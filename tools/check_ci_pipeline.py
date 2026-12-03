@@ -17,7 +17,17 @@ if not ci: problems.append('Missing CI workflow')
 if 'chickensoft-games/setup-godot@v2' not in ci or 'version: "4.4.1"' not in ci:
     problems.append('Pinned Godot setup missing')
 if 'include-templates: true' not in ci: problems.append('Windows export templates not requested')
-if 'tools/run_native_acceptance.sh' not in ci: problems.append('Native Linux QA script not registered')
+# Both strict Linux runners execute the same registered 23 suites:
+# the legacy headless runner or the real Xvfb/GL diagnostic runner.
+if 'tools/diagnose_native_after_xvfb_import.py' in ci:
+    diag_path = root / 'tools' / 'diagnose_native_after_xvfb_import.py'
+    diag = diag_path.read_text(encoding='utf-8') if diag_path.exists() else ''
+    if not diag or 'xvfb-run' not in diag or 'tools/run_native_acceptance.sh' not in diag:
+        problems.append('Xvfb Linux QA runner missing strict import/suite contract')
+    if 'native_qa_certified' not in diag or 'suite_pass_count' not in diag or 'import_clean' not in diag:
+        problems.append('Xvfb Linux QA must enforce import and all 23 native suites')
+elif 'tools/run_native_acceptance.sh' not in ci:
+    problems.append('Native Linux QA script not registered')
 if 'build_windows_release.ps1' not in ci: problems.append('Windows internal build tool not registered')
 if 'workflow_dispatch' not in ci or 'attempt_windows_exe' not in ci:
     problems.append('No manual opt-in for Windows EXE build')

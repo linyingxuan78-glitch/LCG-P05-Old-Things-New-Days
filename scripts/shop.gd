@@ -22,11 +22,11 @@ const TUTORIAL_TITLES = ["OPEN STORE DESK", "BUY YOUR FIRST ITEM", "PLACE ITEM O
 # Short prompts plus a matching static picture and keycap. This improves reading
 # load but is NOT a full non-reader mode or audio narration system.
 const TUTORIAL_INSTRUCTIONS = [
-    "Go to the counter and press E, or press TAB to open the desk.",
-    "Choose an available item. Press BUY and watch it appear in your hands.",
-    "Follow the ▼ sign to the matching shelf. Stand near it and press E, or use STOCK at the desk.",
-    "Change the price with the + or - button. You can revise it later.",
-    "Close the desk. Let a shopper find the item and pay at checkout."
+    "Press TAB.",
+    "Pick a picture. BUY.",
+    "Follow ▼. Press E to place.",
+    "Tap + or - to set price.",
+    "Close TAB. Watch the customer."
 ]
 const TUTORIAL_PICTURE_IDS = [0, 0, 1, 2, 2]
 const TUTORIAL_KEYCAPS = ["E / TAB", "BUY", "E / STOCK", "+ / -", "WATCH CHECKOUT"]
@@ -101,6 +101,7 @@ const COMMUNITY_FINALE_SCENES = [
     {"title":"THE DOOR STAYS OPEN", "body":"Before leaving, a guest places a small note by the counter:\n\n'Thank you for giving these things another chance.'\n\nThe community day ends. Your shop's next chapter is yours to choose."},
 ]
 const BG_MUSIC: String = "res://assets/audio/Swinging Sweet.ogg"
+const SHOP_MUSIC_TRACKS: Array[String] = ["res://assets/audio/Swinging Sweet.ogg", "res://assets/audio/A Brand New Wisdom.ogg", "res://assets/audio/Just Saying Tho.ogg", "res://assets/audio/Winter Dust.ogg"]
 const PRODUCTS = [
     {"name":"Retro Radio",      "cost":7,  "base":18, "unlock":0, "model":"radio",                "scale":2.1, "target":17},
     {"name":"Old Book Set",     "cost":5,  "base":14, "unlock":0, "model":"books",                "scale":3.5, "target":13},
@@ -944,7 +945,8 @@ func _create_audio() -> void:
 
 func _apply_audio() -> void:
     if audio_music != null:
-        audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * 0.28))
+        # Welcoming but not overpowering; remain under player Master/Music sliders.
+        audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * (0.50 if playing else 0.43)))
     if audio_click != null:
         audio_click.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.42))
     if audio_sale != null:
@@ -955,6 +957,22 @@ func _apply_audio() -> void:
         audio_entry_bell.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.28))
     if audio_stock != null:
         audio_stock.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.26))
+
+# Keep menu music alive and choose among the four already-licensed ambient cues.
+# No new third-party files and no audio playback during headless QA.
+func _set_music_for_mode(is_shop: bool) -> void:
+    if audio_music == null:
+        return
+    var path: String = SHOP_MUSIC_TRACKS[(day - 1) % SHOP_MUSIC_TRACKS.size()] if is_shop else BG_MUSIC
+    if audio_music.get_meta("current_track", "") != path:
+        audio_music.stop()
+        audio_music.stream = load(path)
+        if audio_music.stream is AudioStreamOggVorbis:
+            (audio_music.stream as AudioStreamOggVorbis).loop = true
+        audio_music.set_meta("current_track", path)
+    _apply_audio()
+    if not qa_mode and audio_music.stream != null and not audio_music.playing:
+        audio_music.play()
 
 func _play_click() -> void:
     # Native headless QA validates stream availability but cannot verify audible playback.
@@ -1180,7 +1198,10 @@ func _panel(parent: Node, at: Vector2, size_2d: Vector2, color: Color) -> Panel:
     panel.custom_minimum_size = size_2d
     panel.size = size_2d
     var box := StyleBoxFlat.new()
-    box.bg_color = color
+    # Use a warm walnut base for the formerly teal overlay surfaces.
+    # Preserve the exact chosen color as metadata for reversible contrast mode.
+    var warm_color := Color(color.r * 1.35 + 0.018, color.g * 0.78 + 0.004, color.b * 0.55 + 0.003, color.a)
+    box.bg_color = warm_color
     box.corner_radius_top_left = 10
     box.corner_radius_top_right = 10
     box.corner_radius_bottom_left = 10
@@ -1190,7 +1211,7 @@ func _panel(parent: Node, at: Vector2, size_2d: Vector2, color: Color) -> Panel:
     box.content_margin_top = 0
     box.content_margin_bottom = 0
     panel.add_theme_stylebox_override("panel", box)
-    panel.set_meta("ui_original_background", color)
+    panel.set_meta("ui_original_background", warm_color)
     parent.add_child(panel)
     return panel
 
@@ -1220,22 +1241,22 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.tooltip_text = label_text
     b.set_meta("ui_original_font_size", 18)
     var normal_style := StyleBoxFlat.new()
-    normal_style.bg_color = Color("376655")
+    normal_style.bg_color = Color("92503d")
     normal_style.set_corner_radius_all(8)
     normal_style.set_border_width_all(1)
-    normal_style.border_color = Color("819b7b")
+    normal_style.border_color = Color("edbe86")
     b.add_theme_stylebox_override("normal", normal_style)
     var hover_style := normal_style.duplicate() as StyleBoxFlat
-    hover_style.bg_color = Color("508a70")
+    hover_style.bg_color = Color("b86d49")
     b.add_theme_stylebox_override("hover", hover_style)
     var pressed_style := normal_style.duplicate() as StyleBoxFlat
-    pressed_style.bg_color = Color("27473e")
+    pressed_style.bg_color = Color("653729")
     b.add_theme_stylebox_override("pressed", pressed_style)
     # Disabled and keyboard-focused controls must be visually distinct,
     # especially for first-time and older players.
     var disabled_style := normal_style.duplicate() as StyleBoxFlat
-    disabled_style.bg_color = Color("39473e")
-    disabled_style.border_color = Color("69736a")
+    disabled_style.bg_color = Color("4d4540")
+    disabled_style.border_color = Color("827367")
     b.add_theme_stylebox_override("disabled", disabled_style)
     b.add_theme_color_override("font_disabled_color", Color("b3b7ae"))
     var focus_style := StyleBoxFlat.new()
@@ -1253,8 +1274,21 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     })
     b.focus_mode = Control.FOCUS_ALL
     parent.add_child(b)
+    # Micro-interaction: responsive, subtle physical lift and audible keypress.
+    # Reduced-motion setting disables scaling; focus borders remain visible.
+    b.pivot_offset = size_2d * 0.5
+    b.mouse_entered.connect(_button_hover.bind(b, true))
+    b.mouse_exited.connect(_button_hover.bind(b, false))
+    b.focus_entered.connect(_button_hover.bind(b, true))
+    b.focus_exited.connect(_button_hover.bind(b, false))
+    b.button_down.connect(_play_click)
     b.pressed.connect(on_press)
     return b
+
+func _button_hover(button: Button, is_highlighted: bool) -> void:
+    if not is_instance_valid(button):
+        return
+    button.scale = Vector2.ONE if reduced_motion or button.disabled else (Vector2(1.025, 1.025) if is_highlighted else Vector2.ONE)
 
 func _focus_menu_controls(menu: Control, preferred_text: String = "") -> void:
     # Explicit Godot keyboard focus avoids relying on unstable automatic guessing.
@@ -2090,8 +2124,8 @@ func _create_help_ui(parent: Node) -> void:
     guide_scroll.size = Vector2(780, 370)
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
-    guide.custom_minimum_size = Vector2(748, 750)
-    guide.text = "LOOK FOR FOUR PICTURES: BUY > PLACE > SELL > DAY.\nThe 5-step tutorial also shows a picture and a key/action for each step.\nCATALOG: Each item has its own picture + small category symbol.\nBUY = basket icon, STOCK = shelf icon, 3-PACK = three boxes.\nMOUSE LOOK SPEED is adjustable in AUDIO & ACCESSIBILITY.\nCLOSE DAY / N now requests confirmation; ESC cancels.\nMOVE: WASD or arrow keys. LOOK: mouse.\nTAB: store desk (buy, place, and price goods).\nE: stand near the shelf marked with ▼, then place the carried item.\n+ / -: change a shelf price. ESC: pause or back.\nN: close the business day and review your numbers.\n\nSHOP LOOP: Buy a product > put it on a shelf > set its price >\nlet a customer browse and check out. High prices can lose sales.\nBrowse 3 desk pages (PREV / NEXT) for 27 types of goods.\nNine displays hold up to six mixed items each.\n[HOT] shows the daily preferred group. Extra supplier finds rotate.\nLOCAL OFFER: One optional neighbour trade-in per day from Day 2.\nStock can be limited and money can run out; CONSIGNMENT\nhelps when your shelves are completely empty and you are broke.\n\nYou may skip or replay the tutorial.\nCOMMUNITY DAY: Day 4 + 8 sales + Display LV1; optional finale in Store Desk.\nThe shop stays open afterward."
+    guide.custom_minimum_size = Vector2(748, 550)
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\\n\\nTAB  Open the shop desk\\nE  Place an item at the ▼ shelf\\nWASD  Walk   •   MOUSE  Look\\n+ / -  Set shelf price\\nN  Close day   •   ESC  Pause\\n\\nChoose a product picture and BUY.\\nFollow ▼ to the right shelf and press E.\\nCustomers shop while you explore.\\n\\nMore help appears during play.\\nThe tutorial is optional and can be replayed.\\n\\nSUPPLIER: Daily quantities can run out.\\nCONSIGNMENT: Recovery help when broke.\\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
@@ -2129,7 +2163,7 @@ func _skip_tutorial() -> void:
     tutorial_step = TUTORIAL_ACTIONS.size()
     _save_game()
     _refresh_tutorial_ui()
-    _message("Tutorial skipped. Open HOW TO PLAY anytime to review the controls.")
+    _message("Free play! F1 for help.")
 
 func _tutorial_event(action: String) -> void:
     if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
@@ -2139,9 +2173,9 @@ func _tutorial_event(action: String) -> void:
     tutorial_step += 1
     if tutorial_step >= TUTORIAL_ACTIONS.size():
         tutorial_active = false
-        _message("Tutorial complete! You can now grow your shop freely.")
+        _message("Nice! Your shop is open.")
     else:
-        _message("Step complete! Next: " + str(TUTORIAL_TITLES[tutorial_step]))
+        _message("Great! " + str(TUTORIAL_TITLES[tutorial_step]))
     _save_game()
     _refresh_tutorial_ui()
 
@@ -2156,8 +2190,8 @@ func _refresh_tutorial_ui() -> void:
         tutorial_heading.text = heading
         tutorial_body.text = text_line
         tutorial_icon.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
-        tutorial_keycap.text = "KEY / ACTION: " + str(TUTORIAL_KEYCAPS[tutorial_step])
-        desk_tutorial_label.text = "STEP %d/%d · %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_KEYCAPS[tutorial_step]) + " · " + text_line.split(".")[0] + "."]
+        tutorial_keycap.text = str(TUTORIAL_KEYCAPS[tutorial_step])
+        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_KEYCAPS[tutorial_step])]
     else:
         if _community_finale_unlocked():
             desk_tutorial_label.text = "OPTIONAL: COMMUNITY DAY is ready. Open it at the top; you can keep trading afterward."
@@ -2288,7 +2322,7 @@ func _show_title() -> void:
     new_game_confirm_ui.visible = false
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-    audio_music.stop()
+    _set_music_for_mode(false)
     _focus_menu_controls(title_ui, "NEW GAME")
 
 func _new_game() -> void:
@@ -2301,7 +2335,7 @@ func _new_game() -> void:
     if not _save_game():
         _message("SAVE FAILED. You can still play, but your progress is not stored. Check storage before leaving.")
         return
-    _message("Welcome! TAB opens the store desk. " + _demand_message())
+    _message("Welcome in! Your first find starts at the desk. Press TAB.")
 
 func _continue_game() -> void:
     # Customers aren't persisted; discard any active visitor from the menu.
@@ -2345,8 +2379,7 @@ func _enter_game() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     # Automated gameplay QA is silent to avoid retaining active OGG playbacks at exit.
     # Actual gameplay audio (qa_mode=false) is unchanged.
-    if audio_music != null and not audio_music.playing and not qa_mode:
-        audio_music.play()
+    _set_music_for_mode(true)
     _refresh_ui()
     _refresh_tutorial_ui()
 
@@ -2603,7 +2636,7 @@ func _refresh_ui() -> void:
     if hud_status == null:
         return
     var carry_string := "empty hands" if carrying < 0 else str(PRODUCTS[carrying]["name"])
-    hud_status.text = ("DAY %d  |  CASH $%d  |  SOLD %d" % [day,cash,total_sales]) if compact_hud else "LCG-P05 · DAY %d · CASH $%d · SOLD %d · Hot: %s\nGoal %d/%d | Display LV%d | Carrying: %s" % [day,cash,total_sales,str(CATEGORY_NAMES[_featured_category()]),day_sales,_daily_sales_target(),display_level,carry_string]
+    hud_status.text = ("DAY %d  |  CASH $%d  |  SOLD %d" % [day,cash,total_sales]) if compact_hud else "DAY %d    $%d CASH    %d SOLD\n%s   |   %d/%d TODAY" % [day,cash,total_sales,carry_string,day_sales,_daily_sales_target()]
     hud_help_panel.visible = not compact_hud
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = not compact_hud or message_time > 0.0
@@ -2611,21 +2644,21 @@ func _refresh_ui() -> void:
     _refresh_context_action_hint()
     var hit: int = _looked_shelf()
     if customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[E ?] Help the shopper find a stocked alternative. No charge and entirely optional."
+        hud_hint.text = "[E] Help this shopper find an item"
     elif _looking_at_counter():
-        hud_hint.text = "[E] Open shop desk at the checkout counter  ·  TAB also works."
+        hud_hint.text = "[E] SHOP DESK  ·  TAB also opens"
     elif carrying >= 0 and _near_matching_shelf():
-        hud_hint.text = "[E] Place %s on the marked display. No exact aiming needed." % str(PRODUCTS[carrying]["name"])
+        hud_hint.text = "[E] PLACE  %s  ▼" % str(PRODUCTS[carrying]["name"])
     elif hit >= 0:
-        hud_hint.text = "%s  |  Stock: %d  |  Price: $%d\nE = place carried item  ·  +/- = adjust price  ·  TAB = store desk" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit]]
+        hud_hint.text = "%s   %d IN STOCK   $%d\nE PLACE    −/+ PRICE" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit]]
     else:
         var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
-        hud_hint.text = "WASD move · mouse look · TAB desk · F1 help · ESC pause · E stock · N end day\n%s · Visit shelves and checkout to complete sales." % shopper_state
+        hud_hint.text = "TAB  DESK     E  INTERACT     F1  HELP     N  NEXT DAY\n%s" % shopper_state
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"
     if desk_stats != null:
-        desk_stats.text = "Cash $%d | Goal %d/%d | Visitors %d | Display LV%d | Consignment %s\n%s · 9 shared displays" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level,("AVAILABLE" if _is_stranded() else "LOCKED"),_demand_message()]
+        desk_stats.text = "$%d CASH     %d/%d SALES     %d VISITORS     DISPLAY LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
     if desk_page_label != null:
         desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
     for row_index in range(CATALOG_PAGE_SIZE):
@@ -2635,13 +2668,13 @@ func _refresh_ui() -> void:
         var in_supplier_stock: bool = _supplier_available(i)
         var hot_tag: String = "  [HOT]" if _is_featured_product(i) else ""
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
-        var description: String = "%s%s · %s\nCost $%d | Price $%d | Shelf %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, condition, _supplier_cost(i), prices[i], _shelf_inventory_count(_product_shelf(i))]
+        var description: String = "%s%s\nBuy $%d  ·  Sell $%d  ·  %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, _supplier_cost(i), prices[i], _shelf_inventory_count(_product_shelf(i))]
         if not available:
-            description += "  [unlock %d sales]" % int(PRODUCTS[i]["unlock"])
+            description += "  · LOCKED"
         elif not in_supplier_stock:
-            description += "  [no supplier stock today]"
+            description += "  · SOLD OUT"
         else:
-            description += "  [available %d]" % supplier_remaining[i]
+            (row["label"] as Label).tooltip_text = "Supplier stock: %d · %s" % [supplier_remaining[i], condition]
         (row["label"] as Label).text = description
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
@@ -2652,7 +2685,7 @@ func _refresh_ui() -> void:
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _shelf_inventory_count(_product_shelf(i)) <= SHELF_CAPACITY - 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "Three items on the shared display, 10%% off supplier total: $%d" % _bulk_price(i)
-        (row["label"] as Label).tooltip_text = "Item %02d: %s. Image shows its game model; BUY purchases it; STOCK places it." % [i + 1, str(PRODUCTS[i]["name"])]
+        (row["label"] as Label).tooltip_text = "Buy to carry · Stock to place · -/+ adjusts selling price. %s" % condition
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")
@@ -3260,6 +3293,7 @@ func _advance_day() -> void:
     day_bargain_rejected = 0
     day_assisted_shoppers = 0
     _roll_day_event()
+    _set_music_for_mode(true)
     supplier_remaining.clear()
     for i in range(PRODUCTS.size()):
         supplier_remaining.append(_daily_supplier_quota(i))

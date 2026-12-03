@@ -70,7 +70,7 @@ checks={
  'category_per_product': len(re.search(r'const PRODUCT_CATEGORIES = \[([^\]]+)\]',script).group(1).split(','))==27,
  'featured_sales_tracked': 'day_hot_sales += 1' in script and '"hot_sales":day_hot_sales' in script,
  'can_resume_closed_day_once': 'func _resume_after_saved_day() -> bool:' in script and 'if _resume_after_saved_day():' in script,
- 'uses_save_backup': 'SAVE_PATH + ".bak"' in script,
+ 'uses_save_backup': ('func _select_valid_save_data(path: String)' in script and '_read_save_data(path + ".bak")' in script and '_has_any_saved_file(SAVE_PATH)' in script),
  'respects_qa_mode': 'if qa_mode:\n        return' in script,
  'has_six_qa_scripts': len(list((BASE/'tests').glob('qa_*.gd'))) >= 6,
  'keeps_save_compatibility': 'user://lcg_p05_shop_v09.json' in script,

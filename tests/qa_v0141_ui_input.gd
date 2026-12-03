@@ -41,10 +41,43 @@ func _run() -> void:
                 found_button = true
         if not found_button:
             problems.append("Title menu lacks mouse-enabled buttons")
+    # Regression for an actual UI/gameplay integration fault:
+    # F1 Help used to stop walking while the store day kept advancing.
+    var help: Control = shop.get("help_ui") as Control
+    if help == null:
+        problems.append("Help UI unavailable for modal clock regression")
+    else:
+        help.visible = true
+        if not bool(shop.call("_world_ui_blocks_gameplay")):
+            problems.append("Help modal must freeze business time")
+        help.visible = false
+    var health: Control = shop.get("healthy_play") as Control
+    if health != null:
+        var health_panel: Panel = health.get("panel") as Panel
+        if health_panel != null:
+            health_panel.visible = true
+            if not bool(shop.call("_world_ui_blocks_gameplay")):
+                problems.append("Healthy play modal must freeze business time")
+            health_panel.visible = false
+    var privacy: Control = shop.get("privacy_safety") as Control
+    if privacy != null:
+        var privacy_panel: Panel = privacy.get("panel") as Panel
+        if privacy_panel != null:
+            privacy_panel.visible = true
+            if not bool(shop.call("_world_ui_blocks_gameplay")):
+                problems.append("Privacy modal must freeze business time")
+            privacy_panel.visible = false
+    var report: Control = shop.get("report_ui") as Control
+    if report != null:
+        report.visible = true
+        if not bool(shop.call("_world_ui_blocks_gameplay")):
+            problems.append("Daily report must freeze business time")
+        report.visible = false
+
     if not problems.is_empty():
         for problem in problems:
             push_error("QA UI INPUT FAILED: " + problem)
         quit(1)
     else:
-        print("QA UI INPUT PASSED: HUD is click-through; menu buttons remain interactive")
+        print("QA UI INPUT PASSED: HUD click-through, interactive controls, F1/health/privacy/report modal game-clock guard")
         quit(0)

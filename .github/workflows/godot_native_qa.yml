@@ -50,12 +50,20 @@ jobs:
           version: "4.4.1"
           use-dotnet: false
           include-templates: true
-      - name: Run real Godot import, scene boot, and 23 suites
+      - name: Run real Xvfb OpenGL import, scene boot, and 23 suites
         shell: bash
+        env:
+          LIBGL_ALWAYS_SOFTWARE: "1"
+          GODOT_DISABLE_CRASH_HANDLER: "1"
         run: |
           set -euo pipefail
           godot --version
-          GODOT_BIN="$(command -v godot)" bash tools/run_native_acceptance.sh
+          # Headless dummy renderer cannot import textured GLB files; its
+          # texture_2d_get null errors are not a gameplay test failure.
+          # Use the existing strict GL-compatibility diagnostic that requires
+          # clean import, clean startup and explicit PASS from all 23 suites.
+          command -v xvfb-run
+          GODOT_BIN="$(command -v godot)" python3 tools/diagnose_native_after_xvfb_import.py
       - name: Upload QA logs even if tests fail
         if: always()
         uses: actions/upload-artifact@v4
@@ -63,6 +71,7 @@ jobs:
           name: lcg-p05-native-qa-logs
           path: |
             documentation/native_run_logs/
+            documentation/native_diagnostic_xvfb/
             documentation/CI_PIPELINE_STATIC_CHECK_v0169.json
             documentation/CURRENT_RIGHTS_AUDIT.json
             documentation/STATIC_QA_CURRENT.json

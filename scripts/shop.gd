@@ -2803,8 +2803,26 @@ func _unhandled_input(event: InputEvent) -> void:
     elif event is InputEventMouseButton and event.pressed and Input.mouse_mode == Input.MOUSE_MODE_VISIBLE and not desk_ui.visible and not report_ui.visible and not paused and not ledger_ui.visible:
         Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
 
+# A modal must stop the business clock as well as walking and NPC animation.
+# In particular F1 Help was previously blocking movement but NOT day progression.
+func _world_ui_blocks_gameplay() -> bool:
+    return (
+        report_ui.visible
+        or settings_ui.visible
+        or paused
+        or ledger_ui.visible
+        or help_ui.visible
+        or community_finale_ui.visible
+        or resident_offer_ui.visible
+        or customer_bargain_ui.visible
+        or close_day_confirm_ui.visible
+        or (secondhand_events != null and bool(secondhand_events.call("is_open")))
+        or (healthy_play != null and bool(healthy_play.call("is_open")))
+        or (privacy_safety != null and bool(privacy_safety.call("is_open")))
+    )
+
 func _physics_process(delta: float) -> void:
-    if not playing or desk_ui.visible or report_ui.visible or settings_ui.visible or paused or ledger_ui.visible or help_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or close_day_confirm_ui.visible or (secondhand_events != null and bool(secondhand_events.call("is_open"))) or not DisplayServer.window_is_focused() or (healthy_play != null and bool(healthy_play.call("is_open"))) or (privacy_safety != null and bool(privacy_safety.call("is_open"))):
+    if not playing or desk_ui.visible or _world_ui_blocks_gameplay() or not DisplayServer.window_is_focused():
         return
     var motion := Vector3.ZERO
     if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
@@ -2848,9 +2866,9 @@ func _process(delta: float) -> void:
     # The world simulation pauses behind menus; keep the skeletal animation
     # on the same clock so shoppers do not walk in place while the day is frozen.
     if customer_animation_player != null and is_instance_valid(customer_animation_player):
-        var freeze_customer: bool = not DisplayServer.window_is_focused() or not playing or desk_ui.visible or report_ui.visible or settings_ui.visible or paused or ledger_ui.visible or help_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or close_day_confirm_ui.visible or (secondhand_events != null and bool(secondhand_events.call("is_open")))
+        var freeze_customer: bool = not DisplayServer.window_is_focused() or not playing or desk_ui.visible or _world_ui_blocks_gameplay()
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
-    if not playing or not DisplayServer.window_is_focused() or report_ui.visible or settings_ui.visible or paused or ledger_ui.visible or help_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or close_day_confirm_ui.visible or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
+    if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         return
     if message_time > 0.0:
         message_time -= delta

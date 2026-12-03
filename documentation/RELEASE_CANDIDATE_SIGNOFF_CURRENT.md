@@ -1,4 +1,11 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-03 最后实机试玩前复核：当前技术证据（优先于下文历史日期）
+- **Windows 目标平台：23/23 原生 Godot 4.4.1 QA PASS，严格导入、主场景、Export Templates 打包及源码之外的独立 EXE 启动全部通过。** [Windows run 47069518911](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/47069518911)，游戏代码提交 `ddda5d375a502df9aad56c76d88d5ffdd9129f9c`。导出的 `LCG-P05_INTERNAL_TEST_ONLY.exe` 大小 108,024,048 bytes，SHA-256 为 `f2ede65540d13b637b9e6b8b0eeeb23f57f95b427f5541c27eaf711571e0c4b5`；人工提取后复算与 CI 一致。仅为内部实机测试，尚未宣称公开出售。
+- **实际游戏缺陷修复：** [提交 b5e18ea](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/commit/b5e18ea4e249d38958d4064c05198e617eb5e943) 修复 F1 帮助页面遮挡世界时，角色移动停止但营业时间继续增加的流程不一致；统一世界暂停与 NPC 动画的 UI 遮挡判断。[提交 ddda5d3](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/commit/ddda5d375a502df9aad56c76d88d5ffdd9129f9c) 为 F1、健康、隐私和日结页面增加原生 QA 回归测试；新版 Windows 运行中该 suite PASS。
+- **视觉抽查：** [Windows capture run 47069493078](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/47069493078) PASS。已提取并查看 10 张截图：菜单、720p/1080p 店铺、帮助、设置、高对比度、健康与隐私页面、经营事件与结果。抽查未观察到明显的黑屏/重大 UI 遮挡；不是实机 NPC 行走、声卡、持续操作证明。
+- **Linux 跨平台诊断仍 FAILED（必须保留失败状态）：** 旧 Linux 使用 headless Dummy Renderer 时的模型贴图导入报 `texture_2d_get`；现改用 Xvfb/GL 严格运行 [run 47069661234](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/47069661234)，**23/23 Godot 套件 PASS，但导入阶段仍有 4 条 VK_KHR_surface 扩展错误**，因此该 Linux 工作流整体仍 FAIL，不能冒称全平台 QA 完成。目标发行平台为 Windows，Windows 独立测试全通过；Linux 诊断失败需要单独追踪，并非证明 Windows 包有同样错误。
+- **正式收费发布仍需** 玩家真实 Windows 电脑操作/声音/存档复核，游戏名称/Logo 的商业风险确认、最终商品页面及实际销售账户资格。不要把内部测试 EXE 上传为零售版；试玩后如发现高严重级 Bug，须修复并重新构建。
+
 **日期：2026-11-23｜只维护一份游戏｜一次买断、离线游玩、不含广告及游戏内购买｜尚未允许公开售卖。**
 本文件优先于早期 `v0.16.x` 历史状态报告。成功的自动化测试不等于真实用户验收；未测试项目必须保留 NOT TESTED。
 

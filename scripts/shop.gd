@@ -305,6 +305,7 @@ var desk_upgrade_button: Button
 var report_text: Label
 var report_title: Label
 var title_continue: Button
+var title_status: Label
 var message_time: float = 0.0
 var result_is_milestone: bool = false
 var tutorial_panel: Panel
@@ -1316,6 +1317,10 @@ func _create_title_ui(parent: Node) -> void:
     var subtitle := _text(title_ui, Vector2(80, 268), Vector2(420, 32), 16, Color("d1be8e"))
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.text = "Little Cozy Games · development preview"
+    # Visible menu feedback for failed Continue; the game must not overwrite unreadable saves.
+    title_status = _text(title_ui, Vector2(46, 301), Vector2(477, 23), 14, Color("f7d1a2"))
+    title_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    title_status.text = ""
     var start_icon := TextureRect.new()
     start_icon.texture = load("res://assets/selected_v015/ui/icon_checkmark.png")
     start_icon.position = Vector2(105, 331)
@@ -2055,8 +2060,12 @@ func _create_new_game_confirm_ui(parent: Node) -> void:
     _button(new_game_confirm_ui, "OVERWRITE & START", Vector2(284, 207), Vector2(256, 46), _confirm_new_game)
     new_game_confirm_ui.visible = false
 
+func _has_any_saved_file(path: String) -> bool:
+    # The crash-safe staged file also counts as player progress. Never silently overwrite it.
+    return FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak") or FileAccess.file_exists(path + SAVE_PENDING_SUFFIX)
+
 func _request_new_game() -> void:
-    if FileAccess.file_exists(SAVE_PATH) or FileAccess.file_exists(SAVE_PATH + ".bak"):
+    if _has_any_saved_file(SAVE_PATH):
         new_game_confirm_ui.visible = true
         Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
         _focus_menu_controls(new_game_confirm_ui, "CANCEL")
@@ -2258,7 +2267,9 @@ func _show_title() -> void:
     paused = false
     _clear_community_finale_stage()
     title_ui.visible = true
-    title_continue.disabled = not FileAccess.file_exists(SAVE_PATH) and not FileAccess.file_exists(SAVE_PATH + ".bak") and not FileAccess.file_exists(SAVE_PATH + SAVE_PENDING_SUFFIX)
+    title_continue.disabled = not _has_any_saved_file(SAVE_PATH)
+    if title_status != null:
+        title_status.text = ""
     hud_ui.visible = false
     desk_ui.visible = false
     report_ui.visible = false
@@ -2301,7 +2312,11 @@ func _continue_game() -> void:
         _enter_game()
         _message("Recovered backup save! " + _demand_message() if recovered_save else "Shop restored. " + _demand_message())
     else:
-        _new_game()
+        # Continue must never turn a corrupt save into an implicit New Game.
+        # Keep primary/backup/pending bytes for troubleshooting or future recovery.
+        if title_status != null:
+            title_status.text = "SAVE UNREADABLE — ORIGINAL FILES KEPT"
+        _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
     playing = true

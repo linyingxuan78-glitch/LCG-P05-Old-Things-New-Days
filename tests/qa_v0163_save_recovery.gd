@@ -27,12 +27,14 @@ func _run() -> void:
     shop.set("qa_mode", true)
     var problems: Array[String] = []
     _clean()
+    _expect(not bool(shop.call("_has_any_saved_file", TEMP_PATH)), "empty save path incorrectly detected", problems)
     var first: Dictionary = {"stock": [], "prices": [], "cash": 80, "day": 1}
     for i in range(27):
         first["stock"].append(0)
         first["prices"].append(10)
     _expect(bool(shop.call("_write_save_safely", TEMP_PATH, first)), "first write failed", problems)
     _expect(int((shop.call("_read_save_data", TEMP_PATH) as Dictionary).get("cash", -1)) == 80, "first file unreadable", problems)
+    _expect(bool(shop.call("_has_any_saved_file", TEMP_PATH)), "existing primary save ignored", problems)
     var second: Dictionary = first.duplicate(true)
     second["cash"] = 125
     _expect(bool(shop.call("_write_save_safely", TEMP_PATH, second)), "second write failed", problems)
@@ -54,6 +56,13 @@ func _run() -> void:
     _expect(int((shop.call("_select_valid_save_data", TEMP_PATH) as Dictionary).get("cash", -1)) == 210, "validated pending state not recovered", problems)
     # Do not touch the real player save, and reject QA writes to that path.
     _expect(not bool(shop.call("_write_save_safely", "user://lcg_p05_shop_v09.json", first)), "QA guard did not block main save path", problems)
+    _clean()
+    # Pending-only state must trigger explicit overwrite confirmation, not silent New Game.
+    var pending_only: FileAccess = FileAccess.open(TEMP_PATH + ".pending", FileAccess.WRITE)
+    if pending_only != null:
+        pending_only.store_string(JSON.stringify(first))
+        pending_only.close()
+    _expect(bool(shop.call("_has_any_saved_file", TEMP_PATH)), "pending-only save not protected", problems)
     _clean()
     _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending"), "test files left behind", problems)
     if problems.is_empty():

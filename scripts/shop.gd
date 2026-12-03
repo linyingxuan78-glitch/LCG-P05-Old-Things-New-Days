@@ -971,7 +971,9 @@ func _set_music_for_mode(is_shop: bool) -> void:
             (audio_music.stream as AudioStreamOggVorbis).loop = true
         audio_music.set_meta("current_track", path)
     _apply_audio()
-    if not qa_mode and audio_music.stream != null and not audio_music.playing:
+    # Headless smoke tests have no physical audio endpoint; a lingering OGG
+    # decoder can fail at process teardown despite clean gameplay.
+    if not qa_mode and DisplayServer.get_name() != "headless" and audio_music.stream != null and not audio_music.playing:
         audio_music.play()
 
 func _play_click() -> void:

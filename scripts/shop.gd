@@ -1537,6 +1537,10 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "") -> void:
     # The visible panel owns Tab / Shift+Tab; this never remaps gameplay keys.
     if menu == null or not menu.visible or not menu.is_inside_tree():
         return
+    # Returning from Safety, Play Time or Credits must restore the page that
+    # actually contains the requested control. Never focus an invisible button.
+    if menu == title_ui and preferred_text in ["CREDITS / LICENCES", "HOW TO PLAY  (F1)", "PLAY TIME", "SAFETY", "QUIT GAME"]:
+        _set_title_extras(true)
     var focusables: Array[Control] = []
     for item in menu.get_children():
         if item is Control:
@@ -1595,7 +1599,7 @@ func _set_title_extras(open_extras: bool) -> void:
 
 func _toggle_title_extras() -> void:
     _set_title_extras(not title_extras_open)
-    _focus_menu_controls(title_ui, "CREDITS" if title_extras_open else "NEW GAME")
+    _focus_menu_controls(title_ui, "CREDITS / LICENCES" if title_extras_open else "NEW GAME")
 
 func _create_title_ui(parent: Node) -> void:
     title_ui = _panel(parent, Vector2(355, 65), Vector2(570, 590), Color(0.055,0.12,0.11,0.97))
@@ -2621,7 +2625,7 @@ func _close_settings() -> void:
     elif settings_source == "desk" and playing:
         _focus_menu_controls(desk_ui)
     else:
-        _focus_menu_controls(title_ui, "AUDIO + ACCESSIBILITY")
+        _focus_menu_controls(title_ui, "OPTIONS  ⚙")
 
 func _create_new_game_confirm_ui(parent: Node) -> void:
     new_game_confirm_ui = _panel(parent, Vector2(355, 216), Vector2(570, 278), Color(0.055,0.09,0.09,0.99))
@@ -2793,7 +2797,7 @@ func _close_help() -> void:
     elif help_source == "desk":
         _focus_menu_controls(desk_ui, "HELP")
     elif help_source == "title":
-        _focus_menu_controls(title_ui, "CONTROLS / HOW TO PLAY")
+        _focus_menu_controls(title_ui, "HOW TO PLAY  (F1)")
 
 func _restart_tutorial() -> void:
     if not playing:
@@ -3236,7 +3240,7 @@ func _refresh_ui() -> void:
     # Only three readable figures by default. Long statistics belong in LEDGER.
     hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     # Keep one contextual instruction only when the player needs it.
-    hud_help_panel.visible = tutorial_active or carrying >= 0 or customer_phase == "needs_help"
+    hud_help_panel.visible = not compact_hud and (tutorial_active or carrying >= 0 or customer_phase == "needs_help")
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()

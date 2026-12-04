@@ -216,6 +216,7 @@ var total_assisted_shoppers: int = 0
 var sold_milestone: bool = false
 var music_volume: float = 0.50
 var spoken_ui: bool = false # Opt-in system voice; captions and buttons always remain.
+var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
 var sfx_volume: float = 0.70
 var master_volume: float = 0.75
 # Optional first-session, event-driven tutorial. Existing v0.9-v0.13 saves default to complete.
@@ -286,6 +287,10 @@ var hud_ui: Control
 var desk_ui: Panel
 var report_ui: Panel
 var settings_ui: Panel
+var keyboard_ui: Panel
+var keyboard_buttons: Dictionary = {}
+var keyboard_status: Label
+var keyboard_pending: String = ""
 var mouse_speed_button: Button
 var voice_button: Button
 var close_day_confirm_ui: Panel
@@ -1114,6 +1119,7 @@ func _create_ui() -> void:
     _create_pause_ui(ui_root)
     _create_credits_ui(ui_root)
     _create_settings_ui(ui_root)
+    _create_keyboard_ui(ui_root)
     _create_help_ui(ui_root)
     _create_tutorial_ui(ui_root)
     _create_new_game_confirm_ui(ui_root)
@@ -2092,7 +2098,11 @@ func _create_settings_ui(parent: Node) -> void:
     voice_button.set_meta("ui_original_font_size", 14)
     voice_button.tooltip_text = "Optional system voice reads focused controls and shopper greetings. Subtitles are always visible."
     _refresh_voice_button()
-    mouse_speed_button = _button(settings_ui, "", Vector2(45, 314), Vector2(466, 38), _cycle_mouse_speed)
+    mouse_speed_button = _button(settings_ui, "", Vector2(45, 314), Vector2(280, 38), _cycle_mouse_speed)
+    var keys_button := _button(settings_ui, "KEYS", Vector2(334, 314), Vector2(177, 38), _open_keyboard_ui)
+    keys_button.icon = load("res://assets/ui_accessibility/keys.svg")
+    keys_button.add_theme_constant_override("icon_max_width", 24)
+    keys_button.tooltip_text = "Choose additional one-handed keyboard shortcuts, without removing standard keys."
     mouse_speed_button.icon = load("res://assets/ui_accessibility/speed.svg")
     mouse_speed_button.add_theme_constant_override("icon_max_width", 23)
     mouse_speed_button.add_theme_font_size_override("font_size", 14)
@@ -2112,6 +2122,90 @@ func _create_settings_ui(parent: Node) -> void:
     settings_ui.visible = false
     _refresh_accessibility_buttons()
     _refresh_voice_button()
+
+# Optional alternate keys for players who cannot comfortably reach the default
+# keyboard layout. Essential original controls and arrow movement remain.
+# No mouse precision is required to use the mapping panel.
+func _create_keyboard_ui(parent: Node) -> void:
+    keyboard_ui = _panel(parent, Vector2(335, 90), Vector2(610, 540), Color("594232"))
+    _center_panel(keyboard_ui)
+    var header := _text(keyboard_ui, Vector2(24, 15), Vector2(560, 49), 27, COZY_PALETTE[0])
+    header.text = "KEYBOARD SHORTCUTS"
+    keyboard_status = _text(keyboard_ui, Vector2(28, 67), Vector2(555, 53), 17, COZY_PALETTE[13])
+    keyboard_status.text = "Pick a key, then press an unused letter."
+    var controls := [
+        ["forward","MOVE UP"], ["backward","MOVE DOWN"],
+        ["left","MOVE LEFT"], ["right","MOVE RIGHT"],
+        ["interact","INTERACT"], ["desk","SHOP DESK"], ["end_day","END DAY"]
+    ]
+    for i in range(controls.size()):
+        var key_name: String = str(controls[i][0])
+        var key_text: String = str(controls[i][1])
+        var col: int = i % 2
+        var rr: int = int(i / 2)
+        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 293, 140 + rr * 74), Vector2(272, 52), _choose_keyboard_key.bind(key_name))
+        new_key.icon = load("res://assets/ui_accessibility/keys.svg")
+        new_key.add_theme_constant_override("icon_max_width", 22)
+        new_key.add_theme_font_size_override("font_size", 16)
+        new_key.set_meta("ui_original_font_size", 16)
+        new_key.set_meta("key_display", key_text)
+        keyboard_buttons[key_name] = new_key
+    _button(keyboard_ui, "RESET", Vector2(24, 447), Vector2(270, 51), _reset_keyboard_keys)
+    _button(keyboard_ui, "BACK", Vector2(317, 447), Vector2(270, 51), _close_keyboard_ui)
+    _refresh_keyboard_keys()
+    keyboard_ui.visible = false
+
+func _refresh_keyboard_keys() -> void:
+    for action_name in keyboard_buttons.keys():
+        var button: Button = keyboard_buttons[action_name] as Button
+        var number: int = int(alternate_keys.get(action_name, 0))
+        button.text = "%s   %s" % [str(button.get_meta("key_display")), (char(number) if number >= KEY_A and number <= KEY_Z else "DEFAULT")]
+
+func _open_keyboard_ui() -> void:
+    keyboard_pending = ""
+    settings_ui.visible = false
+    keyboard_ui.visible = true
+    keyboard_status.text = "Pick a key, then press an unused letter."
+    _refresh_keyboard_keys()
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _focus_menu_controls(keyboard_ui, "BACK")
+
+func _close_keyboard_ui() -> void:
+    keyboard_pending = ""
+    keyboard_ui.visible = false
+    settings_ui.visible = true
+    _focus_menu_controls(settings_ui, "KEYS")
+
+func _choose_keyboard_key(action_name: String) -> void:
+    keyboard_pending = action_name
+    keyboard_status.text = "PRESS A NEW LETTER  ·  ESC CANCEL"
+
+func _reset_keyboard_keys() -> void:
+    alternate_keys.clear()
+    keyboard_pending = ""
+    _refresh_keyboard_keys()
+    keyboard_status.text = "Original controls restored."
+    _save_audio_settings()
+
+func _assign_keyboard_key(action_name: String, new_code: int) -> bool:
+    var valid_actions := ["forward","backward","left","right","interact","desk","end_day"]
+    if action_name not in valid_actions or new_code < KEY_A or new_code > KEY_Z:
+        return false
+    # Prevent clashes with mandatory defaults and already assigned shortcuts.
+    if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N]:
+        return false
+    for other_action in alternate_keys.keys():
+        if other_action != action_name and int(alternate_keys[other_action]) == new_code:
+            return false
+    alternate_keys[action_name] = new_code
+    return true
+
+func _alternate_pressed(action_name: String, event_code: int) -> bool:
+    return int(alternate_keys.get(action_name, 0)) == event_code and event_code > 0
+
+func _alternate_down(action_name: String) -> bool:
+    var code: int = int(alternate_keys.get(action_name, 0))
+    return code > 0 and Input.is_key_pressed(code)
 
 func _refresh_accessibility_buttons() -> void:
     if accessibility_buttons.size() != 7:
@@ -2538,6 +2632,8 @@ func _show_title() -> void:
     if first_sale_panel != null:
         first_sale_panel.visible = false
         first_sale_remaining = 0.0
+    if keyboard_ui != null:
+        keyboard_ui.visible = false
     if memory_card != null:
         memory_card.visible = false
         memory_card_remaining = 0.0
@@ -2601,6 +2697,8 @@ func _enter_game() -> void:
     first_sale_remaining = 0.0
     if first_sale_panel != null:
         first_sale_panel.visible = false
+    if keyboard_ui != null:
+        keyboard_ui.visible = false
     playing = true
     if healthy_play != null:
         healthy_play.call("begin_session")
@@ -2999,6 +3097,24 @@ func _interact_shelf() -> void:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
 
 func _unhandled_input(event: InputEvent) -> void:
+    if keyboard_ui != null and keyboard_ui.visible:
+        if event is InputEventKey and event.pressed and not event.echo:
+            if event.keycode == KEY_ESCAPE:
+                if keyboard_pending.is_empty():
+                    _close_keyboard_ui()
+                else:
+                    keyboard_pending = ""
+                    keyboard_status.text = "Changed nothing."
+            elif not keyboard_pending.is_empty():
+                if _assign_keyboard_key(keyboard_pending, event.keycode):
+                    keyboard_status.text = "Saved shortcut. Original keys still work."
+                    keyboard_pending = ""
+                    _save_audio_settings()
+                else:
+                    keyboard_status.text = "Choose an unused letter (not W/A/S/D/E/N)."
+                _refresh_keyboard_keys()
+            get_viewport().set_input_as_handled()
+        return
     # One press skips the studio ident. It never forces the player to sit through
     # an animation, and no second ident is shown on New Game or Continue.
     if splash_ui != null and splash_ui.visible:
@@ -3068,7 +3184,7 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.keycode == KEY_F1:
             _open_help()
             get_viewport().set_input_as_handled()
-        elif event.keycode == KEY_TAB:
+        elif event.keycode == KEY_TAB or _alternate_pressed("desk", event.keycode):
             _toggle_desk()
             get_viewport().set_input_as_handled()
         elif event.keycode == KEY_ESCAPE:
@@ -3083,9 +3199,9 @@ func _unhandled_input(event: InputEvent) -> void:
             else:
                 _open_pause()
         elif not desk_ui.visible and not report_ui.visible and not pause_ui.visible and not ledger_ui.visible:
-            if event.keycode == KEY_E:
+            if event.keycode == KEY_E or _alternate_pressed("interact", event.keycode):
                 _interact_shelf()
-            elif event.keycode == KEY_N:
+            elif event.keycode == KEY_N or _alternate_pressed("end_day", event.keycode):
                 _request_finish_day()
             elif event.keycode == KEY_EQUAL or event.keycode == KEY_KP_ADD:
                 _change_price(_looked_shelf(), 1)
@@ -3104,6 +3220,7 @@ func _world_ui_blocks_gameplay() -> bool:
     return (
         report_ui.visible
         or settings_ui.visible
+        or keyboard_ui.visible
         or paused
         or ledger_ui.visible
         or help_ui.visible
@@ -3120,13 +3237,13 @@ func _physics_process(delta: float) -> void:
     if not playing or desk_ui.visible or _world_ui_blocks_gameplay() or not DisplayServer.window_is_focused():
         return
     var motion := Vector3.ZERO
-    if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP):
+    if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or _alternate_down("forward"):
         motion.z -= 1
-    if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN):
+    if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or _alternate_down("backward"):
         motion.z += 1
-    if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT):
+    if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or _alternate_down("left"):
         motion.x -= 1
-    if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT):
+    if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or _alternate_down("right"):
         motion.x += 1
     motion = motion.normalized().rotated(Vector3.UP, player.rotation.y)
     player.velocity.x = motion.x * MOVEMENT_SPEED
@@ -3878,7 +3995,7 @@ func _load_game() -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"spoken_ui":spoken_ui,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"spoken_ui":spoken_ui,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -3894,6 +4011,11 @@ func _load_audio_settings() -> void:
     master_volume = clampf(float(prefs.get("master",0.75)),0.0,1.0)
     music_volume = clampf(float(prefs.get("music",0.50)),0.0,1.0)
     spoken_ui = bool(prefs.get("spoken_ui", false))
+    alternate_keys.clear()
+    var stored_keys: Variant = prefs.get("alternate_keys", {})
+    if stored_keys is Dictionary:
+        for action_name in stored_keys.keys():
+            _assign_keyboard_key(str(action_name), int(stored_keys[action_name]))
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
     large_text = bool(prefs.get("large_text", false))
     high_contrast = bool(prefs.get("high_contrast", false))

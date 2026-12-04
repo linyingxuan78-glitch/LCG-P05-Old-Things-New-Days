@@ -357,6 +357,12 @@ var report_text: Label
 var report_title: Label
 var title_continue: Button
 var title_status: Label
+var title_primary_buttons: Array[Control] = []
+var title_extra_buttons: Array[Control] = []
+var title_more_button: Button
+var title_extras_open: bool = false
+var report_tomorrow: Label
+var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var message_time: float = 0.0
 var result_is_milestone: bool = false
 var tutorial_panel: Panel
@@ -1193,17 +1199,17 @@ func _create_ui() -> void:
     hud_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     ui_root.add_child(hud_ui)
     hud_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var top := _panel(hud_ui, Vector2(16, 16), Vector2(520, 78), Color(0.12,0.095,0.064,0.88))
+    var top := _panel(hud_ui, Vector2(16, 16), Vector2(365, 66), Color(0.12,0.095,0.064,0.88))
     top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_status = _text(top, Vector2(14, 10), Vector2(493, 60), 18, COZY_PALETTE[0])
-    var help := _panel(hud_ui, Vector2(16, 103), Vector2(520, 65), Color(0.12,0.095,0.064,0.82))
+    hud_status = _text(top, Vector2(14, 9), Vector2(335, 46), 21, COZY_PALETTE[0])
+    var help := _panel(hud_ui, Vector2(16, 91), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_hint = _text(help, Vector2(13, 9), Vector2(494, 50), 16, COZY_PALETTE[0])
-    var bottom := _panel(hud_ui, Vector2(16, 653), Vector2(850, 50), Color(0.12,0.095,0.064,0.86))
+    hud_hint = _text(help, Vector2(13, 8), Vector2(372, 41), 17, COZY_PALETTE[0])
+    var bottom := _panel(hud_ui, Vector2(16, 652), Vector2(660, 50), Color(0.12,0.095,0.064,0.86))
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_message = _text(bottom, Vector2(13, 6), Vector2(821, 38), 17, COZY_PALETTE[13])
+    hud_message = _text(bottom, Vector2(13, 6), Vector2(636, 38), 16, COZY_PALETTE[13])
     _create_first_sale_feedback(hud_ui)
     _create_memory_card(hud_ui)
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
@@ -1404,7 +1410,9 @@ func _create_picture_guides(parent: Node) -> void:
 func _refresh_picture_guides() -> void:
     if pictogram_panel == null:
         return
-    pictogram_panel.visible = picture_guides
+    # The four-icon overview is optional, not a permanent wall of information.
+    # Show it when an item is being carried; F1 still explains every control.
+    pictogram_panel.visible = playing and picture_guides and carrying >= 0 and not tutorial_active
     if not picture_guides:
         return
     var enabled: Array[bool] = [carrying < 0, carrying >= 0, customer_phase != "idle", true]
@@ -2694,9 +2702,9 @@ func _refresh_tutorial_ui() -> void:
         desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_KEYCAPS[tutorial_step])]
     else:
         if _community_finale_unlocked():
-            desk_tutorial_label.text = "OPTIONAL: COMMUNITY DAY is ready. Open it at the top; you can keep trading afterward."
+            desk_tutorial_label.text = "★ COMMUNITY DAY READY"
         else:
-            desk_tutorial_label.text = "COMMUNITY DAY: Day 4 + 8 sales + Display LV1. Keep trading at your own pace."
+            desk_tutorial_label.text = "★ DAY 4 · 8 SALES · DISPLAY LV1"
 
 func _open_help() -> void:
     if help_ui.visible:
@@ -3161,10 +3169,12 @@ func _refresh_ui() -> void:
     if hud_status == null:
         return
     var carry_string := "empty hands" if carrying < 0 else str(PRODUCTS[carrying]["name"])
-    hud_status.text = ("DAY %d  |  CASH $%d  |  SOLD %d" % [day,cash,total_sales]) if compact_hud else "DAY %d    $%d CASH    %d SOLD\n%s   |   %d/%d TODAY" % [day,cash,total_sales,carry_string,day_sales,_daily_sales_target()]
-    hud_help_panel.visible = not compact_hud
+    # Only three readable figures by default. Long statistics belong in LEDGER.
+    hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
+    # Keep one contextual instruction only when the player needs it.
+    hud_help_panel.visible = tutorial_active or carrying >= 0 or customer_phase == "needs_help"
     if hud_bottom_panel != null:
-        hud_bottom_panel.visible = not compact_hud or message_time > 0.0
+        hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
     _refresh_context_action_hint()
     var hit: int = _looked_shelf()
@@ -3178,7 +3188,7 @@ func _refresh_ui() -> void:
         hud_hint.text = "%s   %d IN STOCK   $%d\nE PLACE    −/+ PRICE" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit]]
     else:
         var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
-        hud_hint.text = "TAB  DESK     E  INTERACT     F1  HELP     N  NEXT DAY\n%s" % shopper_state
+        hud_hint.text = "TAB  SHOP      E  USE      F1  HELP"
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"
@@ -3486,7 +3496,7 @@ func _process(delta: float) -> void:
     if message_time > 0.0:
         message_time -= delta
         if message_time <= 0.0:
-            hud_message.text = "TAB: shop desk · N: close day · ESC: pause"
+            hud_message.text = ""
     if not desk_ui.visible:
         if _advance_day_clock(delta):
             _finish_day()

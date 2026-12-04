@@ -3584,7 +3584,10 @@ func _process(delta: float) -> void:
         if message_time <= 0.0:
             hud_message.text = ""
     if not desk_ui.visible:
-        if _advance_day_clock(delta):
+        # First-time shoppers learn at their own pace. Keep customer movement
+        # running for the first sale, but never close the shop automatically
+        # before the illustrated five-action tutorial is complete or skipped.
+        if not tutorial_active and _advance_day_clock(delta):
             _finish_day()
             return
         customer_timer -= delta

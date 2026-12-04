@@ -1119,6 +1119,11 @@ func _recorded_shopper_line(kind: String, caption: String) -> void:
         return
     if qa_mode or recorded_voice_volume <= 0.001 or audio_customer_voice == null:
         return
+    # The supplied Alba MacKenna lines are performed by a female actor. Avoid
+    # mismatching them with the two male Kenney character appearances; their
+    # dialogue remains visible, and opt-in OS read-aloud works independently.
+    if last_customer_appearance in [0, 5]:
+        return
     var file_name: String = ""
     var voice_variant: int = posmod(last_customer_appearance, 3)
     if kind == "hello":

@@ -345,6 +345,11 @@ var desk_page: int = 0
 var desk_advanced: bool = false
 var desk_advanced_button: Button
 var desk_page_label: Label
+var desk_show_all: bool = false
+var desk_show_all_button: Button
+var desk_feature_panel: Panel
+var desk_feature_picture: TextureRect
+var desk_feature_caption: Label
 var resident_offer_ui: Panel
 var customer_bargain_ui: Panel
 var customer_bargain_description: Label
@@ -1659,7 +1664,12 @@ func _create_desk_ui(parent: Node) -> void:
     var resident_button := _button(desk_ui, "LOCAL OFFER", Vector2(341, 17), Vector2(105, 39), _open_resident_offer)
     resident_button.add_theme_font_size_override("font_size", 15)
     resident_button.set_meta("ui_original_font_size", 15)
-    _button(desk_ui, "HELP", Vector2(451, 17), Vector2(87, 39), _open_help)
+    # F1 remains Help. Focus mode limits the initial desk view to three
+    # large product cards; the complete nine remain one click away.
+    desk_show_all_button = _button(desk_ui, "ALL 9", Vector2(451, 17), Vector2(87, 39), _toggle_desk_show_all)
+    desk_show_all_button.add_theme_font_size_override("font_size", 14)
+    desk_show_all_button.set_meta("ui_original_font_size", 14)
+    desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
     _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
@@ -1710,6 +1720,18 @@ func _create_desk_ui(parent: Node) -> void:
         stock_btn.tooltip_text = "Place the carried item on a shelf"
         bulk_btn.tooltip_text = "Three-unit bundle · unlocked after your third sale"
         desk_rows.append({"card":card,"label":information,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
+    # A spacious illustrated feature replaces six tiny cards in focus mode.
+    # The pictured product comes from the current catalogue page.
+    desk_feature_panel = _panel(desk_ui, Vector2(24, 305), Vector2(890, 256), COZY_PALETTE[11])
+    desk_feature_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    desk_feature_picture = TextureRect.new()
+    desk_feature_picture.position = Vector2(24, 17)
+    desk_feature_picture.size = Vector2(238, 220)
+    desk_feature_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    desk_feature_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    desk_feature_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    desk_feature_panel.add_child(desk_feature_picture)
+    desk_feature_caption = _text(desk_feature_panel, Vector2(290, 37), Vector2(560, 176), 26, COZY_PALETTE[8])
     desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _buy_display_upgrade)
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
@@ -1720,6 +1742,10 @@ func _create_desk_ui(parent: Node) -> void:
 
 func _toggle_desk_advanced() -> void:
     desk_advanced = not desk_advanced
+    _refresh_ui()
+
+func _toggle_desk_show_all() -> void:
+    desk_show_all = not desk_show_all
     _refresh_ui()
 
 func _create_resident_offer_ui(parent: Node) -> void:
@@ -2722,7 +2748,7 @@ func _refresh_tutorial_ui() -> void:
         tutorial_world_arrow.visible = show_tip and tutorial_step == 0
     # Onboarding uses one action at a time, not four competing HUD boxes.
     if pictogram_panel != null:
-        pictogram_panel.visible = playing and picture_guides and not tutorial_active
+        pictogram_panel.visible = playing and picture_guides and carrying >= 0 and not tutorial_active
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
         var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
         var text_line: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
@@ -3277,6 +3303,24 @@ func _refresh_ui() -> void:
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "Three items on the shared display, 10%% off supplier total: $%d" % _bulk_price(i)
         (row["label"] as Label).tooltip_text = "Buy to carry · Stock to place · -/+ adjusts selling price. %s" % condition
+        var show_this_card: bool = desk_show_all or row_index < 3
+        for field in ["card", "label", "picture", "icon", "buy"]:
+            (row[field] as Control).visible = show_this_card
+        (row["stock"] as Button).visible = show_this_card and carrying == i
+        for field in ["minus", "plus", "bulk"]:
+            (row[field] as Button).visible = show_this_card and show_advanced
+    if desk_show_all_button != null:
+        desk_show_all_button.text = "FOCUS" if desk_show_all else "ALL 9"
+    if desk_feature_panel != null:
+        desk_feature_panel.visible = not desk_show_all
+        var featured_index: int = _catalog_index(0)
+        for row_index in range(3):
+            var check_index: int = _catalog_index(row_index)
+            if _is_featured_product(check_index):
+                featured_index = check_index
+                break
+        desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[featured_index]
+        desk_feature_caption.text = "★ TODAY'S FIND\n%s\n\nEvery old thing\ndeserves a new day." % str(PRODUCTS[featured_index]["name"])
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")

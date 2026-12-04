@@ -29,7 +29,7 @@ const TUTORIAL_INSTRUCTIONS = [
     "Close TAB. Watch the customer."
 ]
 const TUTORIAL_PICTURE_IDS = [0, 0, 1, 2, 2]
-const TUTORIAL_KEYCAPS = ["E / TAB", "BUY", "E / STOCK", "+ / -", "WATCH CHECKOUT"]
+const TUTORIAL_KEYCAPS = ["TAB", "BUY", "E / STOCK", "+ / -", "WATCH CHECKOUT"]
 
 const BULK_DISCOUNT: float = 0.90
 # Daily demand cycles are visible in the shop desk: customers prefer the featured group.
@@ -2471,6 +2471,11 @@ func _accessible_range_description(control: Range) -> String:
 
 func _read_focused_control() -> void:
     var focused: Control = get_viewport().gui_get_focus_owner()
+    # When entering the 3D world the hidden title menu may still own the
+    # last keyboard focus. Never read a hidden button instead of the real
+    # onboarding instruction or current shop status.
+    if focused != null and not focused.is_visible_in_tree():
+        focused = null
     if focused is Button:
         _speak_short(_accessible_button_description(focused as Button))
     elif focused is Range:

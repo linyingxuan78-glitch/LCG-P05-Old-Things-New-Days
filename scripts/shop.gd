@@ -3003,6 +3003,14 @@ func _advance_splash(delta: float) -> void:
     if splash_remaining <= 0.0001:
         _skip_splash()
 
+# Pure clock progression makes the optional relaxed mode testable even in
+# headless Godot runs without a focused Windows display.
+func _advance_day_clock(delta: float) -> bool:
+    if relaxed_mode:
+        return false
+    day_clock += maxf(delta, 0.0)
+    return day_clock >= DAY_SECONDS
+
 func _process(delta: float) -> void:
     if splash_ui != null and splash_ui.visible and DisplayServer.window_is_focused():
         _advance_splash(delta)
@@ -3018,9 +3026,7 @@ func _process(delta: float) -> void:
         if message_time <= 0.0:
             hud_message.text = "TAB: shop desk · N: close day · ESC: pause"
     if not desk_ui.visible:
-        if not relaxed_mode:
-            day_clock += delta
-        if not relaxed_mode and day_clock >= DAY_SECONDS:
+        if _advance_day_clock(delta):
             _finish_day()
             return
         customer_timer -= delta

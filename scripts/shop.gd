@@ -355,6 +355,7 @@ var resident_offer_decline_button: Button
 var desk_upgrade_button: Button
 var report_text: Label
 var report_title: Label
+var report_tomorrow: Label
 var title_continue: Button
 var title_status: Label
 var title_primary_buttons: Array[Control] = []
@@ -2021,7 +2022,8 @@ func _create_report_ui(parent: Node) -> void:
     report_ui = _panel(parent, Vector2(315, 130), Vector2(650, 460), Color(0.06,0.13,0.11,0.99))
     _center_panel(report_ui)
     report_title = _text(report_ui, Vector2(28, 20), Vector2(600, 64), 29, Color("f4e6cf"))
-    report_text = _text(report_ui, Vector2(35, 110), Vector2(585, 235), 24, COZY_PALETTE[0])
+    report_text = _text(report_ui, Vector2(35, 105), Vector2(585, 166), 24, COZY_PALETTE[0])
+    report_tomorrow = _text(report_ui, Vector2(35, 277), Vector2(582, 70), 18, COZY_PALETTE[13])
     # One visual summary for quick understanding. Full figures stay in LEDGER.
     for item in [
         {"path":"res://assets/ui_story_icons/check.svg","at":Vector2(35,81)},
@@ -3026,6 +3028,12 @@ func _demand_message() -> String:
     var next_name: String = str(CATEGORY_NAMES[_featured_category(day + 1)])
     return "TODAY: %s | NEXT: %s | %s" % [today_name, next_name, _day_event_description()]
 
+# Actual category rotation is deterministic; random events are not promised.
+func _tomorrow_preview(for_day: int) -> String:
+    var next_category: String = str(CATEGORY_NAMES[_featured_category(for_day)])
+    var hook: String = "Local resale offers begin." if for_day == 2 else ("Community Day may unlock as you grow." if for_day >= 4 and not community_finale_seen else "New faces, familiar neighbours.")
+    return "TOMORROW  ·  DAY %d\n★ %s  ·  %s" % [for_day, next_category, hook]
+
 func _daily_sales_target() -> int:
     # Prototype targets: day 1 = 2, day 2 = 3, day 3+ = 4.
     return mini(4, day + 1)
@@ -3923,7 +3931,9 @@ func _finish_day() -> void:
         conversion = 100.0 * float(day_sales) / float(day_visitors)
     report_title.text = "DAY %d  ·  CLOSED" % day
     report_text.add_theme_font_size_override("font_size", 23)
-    report_text.text = "%d SALES     %d VISITORS\n\n+$%d REVENUE     -$%d COST\nNET $%+d     BONUS $%d\n\n★ %s" % [day_sales,day_visitors,day_revenue,day_cost,day_cash_change,goal_bonus,("GOAL REACHED!" if day_sales >= _daily_sales_target() else "TOMORROW IS A NEW DAY")]
+    report_text.text = "★ %d SOLD     %d VISITS\n\n+$%d INCOME     $%+d NET\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, ("✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING")]
+    if report_tomorrow != null:
+        report_tomorrow.text = _tomorrow_preview(day + 1)
     # Detailed conversion, trend, feedback and offers remain in the Ledger.
     report_ui.visible = true
     desk_ui.visible = false

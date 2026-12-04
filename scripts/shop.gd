@@ -1872,7 +1872,21 @@ func _create_report_ui(parent: Node) -> void:
     report_ui = _panel(parent, Vector2(315, 130), Vector2(650, 460), Color(0.06,0.13,0.11,0.99))
     _center_panel(report_ui)
     report_title = _text(report_ui, Vector2(28, 20), Vector2(600, 64), 29, Color("f4e6cf"))
-    report_text = _text(report_ui, Vector2(30, 110), Vector2(590, 240), 23, Color("efe9dd"))
+    report_text = _text(report_ui, Vector2(35, 110), Vector2(585, 235), 24, COZY_PALETTE[0])
+    # One visual summary for quick understanding. Full figures stay in LEDGER.
+    for item in [
+        {"path":"res://assets/ui_story_icons/check.svg","at":Vector2(35,81)},
+        {"path":"res://assets/ui_story_icons/cash.svg","at":Vector2(235,81)},
+        {"path":"res://assets/ui_story_icons/care.svg","at":Vector2(435,81)}
+    ]:
+        var symbol := TextureRect.new()
+        symbol.texture = load(str(item["path"]))
+        symbol.position = item["at"]
+        symbol.size = Vector2(39, 39)
+        symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+        symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+        symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        report_ui.add_child(symbol)
     _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report)
     report_ui.visible = false
 
@@ -3563,9 +3577,10 @@ func _finish_day() -> void:
     var conversion: float = 0.0
     if day_visitors > 0:
         conversion = 100.0 * float(day_sales) / float(day_visitors)
-    report_title.text = "DAY %d  ·  BUSINESS SUMMARY" % day
-    report_text.add_theme_font_size_override("font_size", 19)
-    report_text.text = "Visitors: %d | Sales: %d | Conversion: %.0f%%\n%s\nDaily target: %d/%d | Reward: $%d\nRevenue: $%d | Expenses: $%d | Net cash: $%d\nFeedback: happy %d / missing %d / costly %d\nPrice offers: %d (%d accepted) | Customers helped: %d | Closing missed: %d\nLifetime sales: %d | Cash: $%d | Display LV%d" % [day_visitors,day_sales,conversion,_day_event_description(),day_sales,_daily_sales_target(),goal_bonus,day_revenue,day_cost,day_revenue-day_cost+goal_bonus,int(day_feedback.get("pleased",0)),int(day_feedback.get("missing",0)),int(day_feedback.get("expensive",0)),day_bargain_offers,day_bargain_accepted,day_assisted_shoppers,day_unserved_at_close,total_sales,cash,display_level]
+    report_title.text = "DAY %d  ·  CLOSED" % day
+    report_text.add_theme_font_size_override("font_size", 23)
+    report_text.text = "%d SALES     %d VISITORS\n\n+$%d REVENUE     -$%d COST\nNET $%+d     BONUS $%d\n\n★ %s" % [day_sales,day_visitors,day_revenue,day_cost,day_cash_change,goal_bonus,("GOAL REACHED!" if day_sales >= _daily_sales_target() else "TOMORROW IS A NEW DAY")]
+    # Detailed conversion, trend, feedback and offers remain in the Ledger.
     report_ui.visible = true
     desk_ui.visible = false
     _refresh_tutorial_ui()

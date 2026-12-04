@@ -368,6 +368,7 @@ var title_extra_buttons: Array[Control] = []
 var title_more_button: Button
 var title_extras_open: bool = false
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
+var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
 var result_is_milestone: bool = false
 var tutorial_panel: Panel
@@ -453,6 +454,7 @@ func _reset_model() -> void:
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     last_customer_appearance = -1
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
+    customer_favourite_categories = [-1, -1, -1, -1, -1, -1]
     customer_agreed_price = -1
     customer_bargain_offer = -1
     day_bargain_offers = 0
@@ -3776,6 +3778,20 @@ func _spawn_customer() -> void:
     last_customer_appearance = appearance_id
     var returning_visitor: bool = customer_visit_counts[appearance_id] > 0
     customer_visit_counts[appearance_id] += 1
+    # Give each returning appearance a consistent category preference. This is
+    # a light memory system, not a forced dialogue or an extra UI spreadsheet.
+    if not returning_visitor:
+        customer_favourite_categories[appearance_id] = int(PRODUCT_CATEGORIES[customer_target])
+    elif rng.randf() < 0.70:
+        var favourites: Array[int] = []
+        for candidate in candidates:
+            if int(PRODUCT_CATEGORIES[candidate]) == customer_favourite_categories[appearance_id]:
+                favourites.append(candidate)
+        if not favourites.is_empty():
+            customer_target = favourites[rng.randi_range(0, favourites.size() - 1)]
+            var preferred_price: float = float(PRODUCTS[customer_target]["target"])
+            var preferred_multiplier: float = HOT_CATEGORY_BUDGET_BONUS if _is_featured_product(customer_target) else 1.0
+            customer_budget = maxi(1, roundi(preferred_price * preferred_multiplier * rng.randf_range(0.80, 1.35)) + display_level * 4)
     var character_name: String = appearance_pool[appearance_id]
     if character_name in ["character-female-b", "character-female-d", "character-male-b"]:
         customer_visual = _third_party_character(customer, "res://assets/selected_v015/characters/%s.glb" % character_name, 2.15)
@@ -4047,6 +4063,7 @@ func _save_game() -> bool:
         "day_event_id":day_event_id,"last_day_event_id":last_day_event_id,"last_day_event_day":last_day_event_day,
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
         "customer_visit_counts":customer_visit_counts.duplicate(),
+        "customer_favourite_categories":customer_favourite_categories.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
         "day_assisted_shoppers":day_assisted_shoppers,"total_assisted_shoppers":total_assisted_shoppers,
         "day_visitors":day_visitors,"total_visitors":total_visitors,"day_no_stock":day_no_stock,
@@ -4212,6 +4229,11 @@ func _load_game() -> bool:
     if loaded_visits is Array:
         for avatar in range(mini(customer_visit_counts.size(), (loaded_visits as Array).size())):
             customer_visit_counts[avatar] = clampi(int((loaded_visits as Array)[avatar]), 0, 1000000)
+    customer_favourite_categories = [-1, -1, -1, -1, -1, -1]
+    var favourite_categories: Variant = data.get("customer_favourite_categories", [])
+    if favourite_categories is Array:
+        for avatar in range(mini(customer_favourite_categories.size(), (favourite_categories as Array).size())):
+            customer_favourite_categories[avatar] = clampi(int((favourite_categories as Array)[avatar]), -1, CATEGORY_NAMES.size() - 1)
     day_bargain_offers = clampi(int(data.get("day_bargain_offers",0)),0,1)
     day_bargain_accepted = clampi(int(data.get("day_bargain_accepted",0)),0,day_bargain_offers)
     day_bargain_rejected = clampi(int(data.get("day_bargain_rejected",0)),0,day_bargain_offers)

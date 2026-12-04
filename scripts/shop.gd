@@ -215,6 +215,7 @@ var day_assisted_shoppers: int = 0
 var total_assisted_shoppers: int = 0
 var sold_milestone: bool = false
 var music_volume: float = 0.50
+var spoken_ui: bool = false # Opt-in system voice; captions and buttons always remain.
 var sfx_volume: float = 0.70
 var master_volume: float = 0.75
 # Optional first-session, event-driven tutorial. Existing v0.9-v0.13 saves default to complete.
@@ -286,6 +287,7 @@ var desk_ui: Panel
 var report_ui: Panel
 var settings_ui: Panel
 var mouse_speed_button: Button
+var voice_button: Button
 var close_day_confirm_ui: Panel
 var close_day_return_to_desk: bool = false
 var settings_return_to_game: bool = false
@@ -1352,6 +1354,7 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.mouse_entered.connect(_button_hover.bind(b, true))
     b.mouse_exited.connect(_button_hover.bind(b, false))
     b.focus_entered.connect(_button_hover.bind(b, true))
+    b.focus_entered.connect(_speak_button_focus.bind(b))
     b.focus_exited.connect(_button_hover.bind(b, false))
     b.button_down.connect(_play_click)
     b.pressed.connect(on_press)
@@ -2025,9 +2028,16 @@ func _create_settings_ui(parent: Node) -> void:
         settings_ui.add_child(slider)
         slider.value_changed.connect(func(value: float): _change_volume(index,value))
         volume_sliders.append(slider)
-    var note := _text(settings_ui, Vector2(36, 290), Vector2(485, 18), 13, Color("e5d6ad"))
-    note.text = "Flashing avoided; photosensitivity testing is still required."
+    voice_button = _button(settings_ui, "", Vector2(35, 284), Vector2(475, 27), _toggle_spoken_ui)
+    voice_button.icon = load("res://assets/ui_accessibility/sound.svg")
+    voice_button.add_theme_constant_override("icon_max_width", 21)
+    voice_button.add_theme_font_size_override("font_size", 14)
+    voice_button.set_meta("ui_original_font_size", 14)
+    voice_button.tooltip_text = "Optional system voice reads focused controls and shopper greetings. Subtitles are always visible."
+    _refresh_voice_button()
     mouse_speed_button = _button(settings_ui, "", Vector2(45, 314), Vector2(466, 38), _cycle_mouse_speed)
+    mouse_speed_button.icon = load("res://assets/ui_accessibility/speed.svg")
+    mouse_speed_button.add_theme_constant_override("icon_max_width", 23)
     mouse_speed_button.add_theme_font_size_override("font_size", 14)
     mouse_speed_button.set_meta("ui_original_font_size", 14)
     mouse_speed_button.tooltip_text = "Mouse-look speed: slow, standard (original), or fast. No flashing."
@@ -2036,23 +2046,67 @@ func _create_settings_ui(parent: Node) -> void:
         var b: Button = _button(settings_ui, "", Vector2(45, 360 + i*37), Vector2(466, 35), func(): _toggle_accessibility(n))
         b.add_theme_font_size_override("font_size", 16)
         b.set_meta("ui_original_font_size", 16)
+        b.icon = load("res://assets/ui_accessibility/%s.svg" % ["text","contrast","motion","picture","hud","camera","light"][i])
+        b.add_theme_constant_override("icon_max_width", 24)
+        b.add_theme_constant_override("h_separation", 15)
+        b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         accessibility_buttons.append(b)
     _button(settings_ui, "DONE", Vector2(189, 628), Vector2(182, 43), _close_settings)
     settings_ui.visible = false
     _refresh_accessibility_buttons()
+    _refresh_voice_button()
 
 func _refresh_accessibility_buttons() -> void:
     if accessibility_buttons.size() != 7:
         return
-    accessibility_buttons[0].text = "LARGER UI TEXT:  " + ("ON" if large_text else "OFF")
-    accessibility_buttons[1].text = "HIGH CONTRAST:  " + ("ON" if high_contrast else "OFF")
-    accessibility_buttons[2].text = "REDUCED MOTION:  " + ("ON" if reduced_motion else "OFF")
-    accessibility_buttons[3].text = "PICTURE GUIDE:  " + ("ON" if picture_guides else "OFF")
-    accessibility_buttons[4].text = "COMPACT HUD:  " + ("ON" if compact_hud else "OFF")
-    accessibility_buttons[5].text = "GENTLE CAMERA:  " + ("ON" if gentle_camera else "OFF")
-    accessibility_buttons[6].text = "SOFT LIGHTING:  " + ("ON" if soft_lighting else "OFF")
+    # Pictogram + short, predictable state. Long explanations live in tooltips.
+    var feature_names := ["LARGE TYPE", "CONTRAST", "LESS MOTION", "PICTURE HINTS", "SMALL HUD", "CALM CAMERA", "SOFT LIGHT"]
+    var feature_states := [large_text, high_contrast, reduced_motion, picture_guides, compact_hud, gentle_camera, soft_lighting]
+    var feature_details := [
+        "Bigger menu text", "White text and dark surfaces",
+        "Turns off cosmetic motion", "Shows illustrated prompts",
+        "Smaller on-screen text panels", "Softer mouse camera movement",
+        "Gentler world lighting"
+    ]
+    for i in range(accessibility_buttons.size()):
+        accessibility_buttons[i].text = "%s     %s" % [feature_names[i], "ON" if feature_states[i] else "OFF"]
+        accessibility_buttons[i].tooltip_text = feature_details[i]
     if mouse_speed_button != null:
         mouse_speed_button.text = "MOUSE LOOK SPEED:  " + str(LOOK_SPEED_LABELS[mouse_speed_mode])
+
+func _refresh_voice_button() -> void:
+    if voice_button != null:
+        voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
+        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. F2 reads the currently focused button."
+
+func _toggle_spoken_ui() -> void:
+    spoken_ui = not spoken_ui
+    _refresh_voice_button()
+    if not spoken_ui and not qa_mode and DisplayServer.get_name() != "headless":
+        DisplayServer.tts_stop()
+    _save_audio_settings()
+    # Do not force speech; enabling simply permits future focused/menu messages.
+
+func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
+    if qa_mode or DisplayServer.get_name() == "headless" or text_to_read.is_empty():
+        return
+    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
+    if voices.is_empty():
+        return
+    DisplayServer.tts_speak(text_to_read, voices[0], 65, 1.0, 0.91, 0, interrupt)
+
+func _read_focused_control() -> void:
+    var focused: Control = get_viewport().gui_get_focus_owner()
+    if focused is Button:
+        _speak_short((focused as Button).text)
+    elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
+        _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
+    elif hud_message != null and playing:
+        _speak_short(hud_message.text)
+
+func _speak_button_focus(button: Button) -> void:
+    if spoken_ui and button != null and button.visible:
+        _speak_short(button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()
@@ -2158,6 +2212,7 @@ func _open_settings_menu() -> void:
         var labels := ["Master Volume", "Music Volume", "Sound Effects"]
         volume_labels[i].text = "%s  ·  %d%%" % [labels[i], roundi(volume*100.0)]
     _refresh_tutorial_ui()
+    _refresh_voice_button()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(settings_ui)
 
@@ -2939,6 +2994,10 @@ func _unhandled_input(event: InputEvent) -> void:
         if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
             _cancel_new_game()
             get_viewport().set_input_as_handled()
+        return
+    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+        _read_focused_control()
+        get_viewport().set_input_as_handled()
         return
     if not playing or settings_ui.visible:
         return
@@ -3741,7 +3800,7 @@ func _load_game() -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"spoken_ui":spoken_ui,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -3756,6 +3815,7 @@ func _load_audio_settings() -> void:
     var prefs: Dictionary = parsed
     master_volume = clampf(float(prefs.get("master",0.75)),0.0,1.0)
     music_volume = clampf(float(prefs.get("music",0.50)),0.0,1.0)
+    spoken_ui = bool(prefs.get("spoken_ui", false))
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
     large_text = bool(prefs.get("large_text", false))
     high_contrast = bool(prefs.get("high_contrast", false))

@@ -122,6 +122,14 @@ func _run() -> void:
     _check(hear_button_found, "Optional tutorial narration button missing", problems)
     shop.set("qa_mode", true)
     shop.call("_speak_tutorial_step")
+    # First-sale announcement is deliberately non-blocking and multimodal.
+    var celebrate: Panel = shop.get("first_sale_panel") as Panel
+    _check(celebrate != null and celebrate.mouse_filter == Control.MOUSE_FILTER_IGNORE, "First-sale panel should never capture gameplay input", problems)
+    shop.call("_show_first_sale_feedback")
+    _check(celebrate != null and celebrate.visible, "First sale needs visible success feedback", problems)
+    _check(float(shop.get("first_sale_remaining")) >= 4.0, "First sale feedback must remain legible rather than flash", problems)
+    shop.call("_show_title")
+    _check(celebrate != null and not celebrate.visible, "Returning to title must clear first sale overlay", problems)
     if problems.is_empty():
         print("QA 0158 PASSED: tutorial icons, no-overlap, scrollable help, comfort controls and no economy change")
         quit(0)

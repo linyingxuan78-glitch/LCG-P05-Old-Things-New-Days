@@ -118,6 +118,22 @@ func _run() -> void:
     if not (first["minus"] as Button).visible or not (first["bulk"] as Button).visible:
         problems.append("MORE must reveal the full unchanged economy actions")
     shop.call("_toggle_desk_advanced")
+    # Default focus view contains only three pictured goods. Players can
+    # explicitly request all nine items without losing any buy/price controls.
+    var feature: Panel = shop.get("desk_feature_panel") as Panel
+    var all_items: Button = shop.get("desk_show_all_button") as Button
+    if feature == null or all_items == null or not feature.visible:
+        problems.append("Three-card focus view and feature art must be available by default")
+    if (card_rows[3]["card"] as Panel).visible:
+        problems.append("Default catalogue should not overwhelm with nine cards")
+    shop.call("_toggle_desk_show_all")
+    if feature != null and feature.visible:
+        problems.append("ALL 9 must hide the focus showcase")
+    if not (card_rows[8]["card"] as Panel).visible:
+        problems.append("ALL 9 must reveal all remaining products")
+    shop.call("_toggle_desk_show_all")
+    if not (card_rows[0]["card"] as Panel).visible or (card_rows[5]["card"] as Panel).visible:
+        problems.append("FOCUS must restore three illustrated cards")
     shop.set("carrying", 0)
     shop.call("_refresh_ui")
     if not (first["stock"] as Button).visible:

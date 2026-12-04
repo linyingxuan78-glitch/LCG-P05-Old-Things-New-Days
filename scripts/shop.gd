@@ -224,7 +224,7 @@ var large_text: bool = false
 var high_contrast: bool = false
 # Comfortable defaults: no unnecessary animated intro, slightly gentler look,
 # and less intense lighting. Preferences are independent and can be disabled.
-var reduced_motion: bool = true
+var reduced_motion: bool = false
 var picture_guides: bool = true
 var compact_hud: bool = false
 var gentle_camera: bool = true
@@ -3677,7 +3677,7 @@ func _load_audio_settings() -> void:
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
     large_text = bool(prefs.get("large_text", false))
     high_contrast = bool(prefs.get("high_contrast", false))
-    reduced_motion = bool(prefs.get("reduced_motion", true))
+    reduced_motion = bool(prefs.get("reduced_motion", false))
     picture_guides = bool(prefs.get("picture_guides", true))
     compact_hud = bool(prefs.get("compact_hud", false))
     gentle_camera = bool(prefs.get("gentle_camera", true))

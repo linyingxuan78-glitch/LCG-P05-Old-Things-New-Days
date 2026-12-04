@@ -216,6 +216,14 @@ var total_assisted_shoppers: int = 0
 var sold_milestone: bool = false
 var music_volume: float = 0.50
 var spoken_ui: bool = false # Opt-in system voice; captions and buttons always remain.
+var recorded_voice_volume: float = 0.58 # Optional sidecar media; 0 fully mutes voice.
+var font_mode: int = 1 # 1 Atkinson Hyperlegible, 0 Inter; installed media only.
+var font_style_button: Button
+var sidecar_font_inter: FontFile
+var sidecar_font_clear: FontFile
+var audio_customer_voice: AudioStreamPlayer
+var audio_shop_room: AudioStreamPlayer
+var sidecar_audio_cache: Dictionary = {}
 var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
 var sfx_volume: float = 0.70
 var master_volume: float = 0.75
@@ -978,6 +986,53 @@ func _create_player() -> void:
     held_item.visible = false
     camera.add_child(held_item)
 
+# Godot 4.4 supports runtime OGG and dynamic font loading from an OS path.
+# Bundled sidecar media lives beside the exported EXE, not in the PCK.
+# Full original source media notices stay available beside the game.
+func _sidecar_root() -> String:
+    var exe_root: String = OS.get_executable_path().get_base_dir().path_join("game_media")
+    if DirAccess.dir_exists_absolute(exe_root):
+        return exe_root
+    var developer_root: String = ProjectSettings.globalize_path("res://game_media")
+    if DirAccess.dir_exists_absolute(developer_root):
+        return developer_root
+    return ""
+
+func _sidecar_audio(file_name: String) -> AudioStreamOggVorbis:
+    if sidecar_audio_cache.has(file_name):
+        return sidecar_audio_cache[file_name] as AudioStreamOggVorbis
+    var root_path: String = _sidecar_root()
+    if root_path.is_empty():
+        return null
+    var path_to_audio: String = root_path.path_join("audio").path_join(file_name)
+    if not FileAccess.file_exists(path_to_audio):
+        return null
+    var stream: AudioStreamOggVorbis = AudioStreamOggVorbis.load_from_file(path_to_audio)
+    if stream != null:
+        sidecar_audio_cache[file_name] = stream
+    return stream
+
+func _sidecar_font(file_name: String) -> FontFile:
+    var root_path: String = _sidecar_root()
+    if root_path.is_empty():
+        return null
+    var font_path: String = root_path.path_join("fonts").path_join(file_name)
+    if not FileAccess.file_exists(font_path):
+        return null
+    var result_font := FontFile.new()
+    if result_font.load_dynamic_font(font_path) != OK:
+        return null
+    return result_font
+
+func _current_ui_font() -> FontFile:
+    if font_mode == 1:
+        if sidecar_font_clear == null:
+            sidecar_font_clear = _sidecar_font("atkinson_regular.otf")
+        return sidecar_font_clear
+    if sidecar_font_inter == null:
+        sidecar_font_inter = _sidecar_font("inter_regular.ttf")
+    return sidecar_font_inter
+
 func _create_audio() -> void:
     audio_music = AudioStreamPlayer.new()
     audio_music.stream = load(BG_MUSIC)
@@ -1006,6 +1061,15 @@ func _create_audio() -> void:
     audio_stock = AudioStreamPlayer.new()
     audio_stock.stream = load("res://assets/curated_v0147/audio/impactGeneric_light_000.ogg")
     add_child(audio_stock)
+    audio_customer_voice = AudioStreamPlayer.new()
+    audio_customer_voice.name = "OptionalRecordedShopperVoice"
+    add_child(audio_customer_voice)
+    audio_shop_room = AudioStreamPlayer.new()
+    audio_shop_room.name = "QuietOptionalRoomTone"
+    audio_shop_room.stream = _sidecar_audio("low_fridge_room_tone.ogg")
+    if audio_shop_room.stream is AudioStreamOggVorbis:
+        (audio_shop_room.stream as AudioStreamOggVorbis).loop = true
+    add_child(audio_shop_room)
     _apply_audio()
 
 func _apply_audio() -> void:
@@ -1022,6 +1086,12 @@ func _apply_audio() -> void:
         audio_entry_bell.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.28))
     if audio_stock != null:
         audio_stock.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.26))
+    if audio_customer_voice != null:
+        audio_customer_voice.volume_db = linear_to_db(maxf(0.001, recorded_voice_volume * master_volume * 0.60))
+    if audio_shop_room != null:
+        # The uploaded recording is a refrigerator drone, NOT a cheerful crowd ambience.
+        # Keep it near inaudible and subject to the normal SFX and Master controls.
+        audio_shop_room.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.075))
 
 # Keep menu music alive and choose among the four already-licensed ambient cues.
 # No new third-party files and no audio playback during headless QA.
@@ -1040,6 +1110,31 @@ func _set_music_for_mode(is_shop: bool) -> void:
     # decoder can fail at process teardown despite clean gameplay.
     if not qa_mode and DisplayServer.get_name() != "headless" and audio_music.stream != null and not audio_music.playing:
         audio_music.play()
+
+func _recorded_shopper_line(kind: String, caption: String) -> void:
+    # When the user opts into full OS read-aloud, prefer meaningful TTS over
+    # overlapping short recorded greetings; never play both at once.
+    if spoken_ui:
+        _speak_short(caption, false)
+        return
+    if qa_mode or recorded_voice_volume <= 0.001 or audio_customer_voice == null:
+        return
+    var file_name: String = ""
+    var voice_variant: int = posmod(last_customer_appearance, 3)
+    if kind == "hello":
+        file_name = ["customer_hi_a.ogg", "customer_hi_b.ogg", "customer_hi_c.ogg"][voice_variant]
+    elif kind == "thanks":
+        file_name = ["customer_thanks_a.ogg", "customer_thanks_b.ogg", "customer_thanks_c.ogg"][voice_variant]
+    elif kind == "later":
+        file_name = "customer_later.ogg"
+    elif kind == "bye":
+        file_name = "customer_bye.ogg"
+    var resource: AudioStreamOggVorbis = _sidecar_audio(file_name) if not file_name.is_empty() else null
+    if resource != null:
+        audio_customer_voice.stop()
+        audio_customer_voice.stream = resource
+        _apply_audio()
+        audio_customer_voice.play()
 
 func _play_click() -> void:
     # Native headless QA validates stream availability but cannot verify audible playback.
@@ -2669,6 +2764,10 @@ func _show_title() -> void:
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _set_music_for_mode(false)
+    if audio_shop_room != null:
+        audio_shop_room.stop()
+    if audio_customer_voice != null:
+        audio_customer_voice.stop()
     _focus_menu_controls(title_ui, "NEW GAME")
 
 func _new_game() -> void:
@@ -3541,8 +3640,7 @@ func _spawn_customer() -> void:
     _play_entry_bell()
     _route_customer_to_shelf()
     _message("A shopper is looking for %s." % str(PRODUCTS[customer_target]["name"]))
-    if spoken_ui:
-        _speak_short(shopper_speech.text, false)
+    _recorded_shopper_line("hello", shopper_speech.text)
 
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
@@ -3635,6 +3733,9 @@ func _complete_sale() -> void:
             shopper_reaction.modulate = Color("f6d3a6")
         day_feedback["missing"] = int(day_feedback.get("missing", 0)) + 1
         day_no_stock += 1
+        if shopper_speech != null:
+            shopper_speech.text = "Maybe later."
+        _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s is out of stock." % product_name)
         return
     var actual_price: int = prices[customer_target] if customer_agreed_price < 0 else mini(prices[customer_target],customer_agreed_price)
@@ -3644,6 +3745,9 @@ func _complete_sale() -> void:
             shopper_reaction.modulate = Color("f6d3a6")
         day_feedback["expensive"] = int(day_feedback.get("expensive", 0)) + 1
         day_over_budget += 1
+        if shopper_speech != null:
+            shopper_speech.text = "Maybe later."
+        _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,prices[customer_target],customer_budget])
         return
     if shopper_reaction != null:
@@ -3666,8 +3770,7 @@ func _complete_sale() -> void:
         _show_memory_card(customer_target)
     if shopper_speech != null:
         shopper_speech.text = "Thank you! See you again."
-    if spoken_ui:
-        _speak_short("Thank you! A lovely find.", false)
+    _recorded_shopper_line("thanks", "Thank you! A lovely find.")
     day_sales += 1
     day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
     _tutorial_event("sale")

@@ -2423,6 +2423,9 @@ func _show_title() -> void:
         healthy_play.call("finish_session")
     playing = false
     paused = false
+    if first_sale_panel != null:
+        first_sale_panel.visible = false
+        first_sale_remaining = 0.0
     _clear_community_finale_stage()
     title_ui.visible = true
     title_continue.disabled = not _has_any_saved_file(SAVE_PATH)
@@ -2477,6 +2480,9 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    first_sale_remaining = 0.0
+    if first_sale_panel != null:
+        first_sale_panel.visible = false
     playing = true
     if healthy_play != null:
         healthy_play.call("begin_session")

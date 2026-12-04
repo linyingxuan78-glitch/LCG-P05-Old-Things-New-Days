@@ -993,7 +993,7 @@ func _sidecar_root() -> String:
     var exe_root: String = OS.get_executable_path().get_base_dir().path_join("game_media")
     if DirAccess.dir_exists_absolute(exe_root):
         return exe_root
-    var developer_root: String = ProjectSettings.globalize_path("res://game_media")
+    var developer_root: String = ProjectSettings.globalize_path("res://" + "game_media")
     if DirAccess.dir_exists_absolute(developer_root):
         return developer_root
     return ""

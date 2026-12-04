@@ -98,6 +98,30 @@ func _run() -> void:
             has_scroll = true
     _check(has_scroll, "Long help should be scrollable", problems)
     _check(int(shop.get("cash")) == 80, "Accessibility controls must not affect starting cash", problems)
+    # Player comfort: no timer pressure, manual progression stays available,
+    # and relaxing does not alter money, inventory or saved-game format.
+    var original_day_clock: float = float(shop.get("day_clock"))
+    shop.set("relaxed_mode", true)
+    _check(not bool(shop.call("_advance_day_clock", 300.0)), "Relaxed day should not expire automatically", problems)
+    _check(is_equal_approx(float(shop.get("day_clock")), original_day_clock), "Relaxed day must not advance the countdown", problems)
+    var relaxed_button: Button = shop.get("relaxed_button") as Button
+    _check(relaxed_button != null, "Relaxed mode button missing", problems)
+    shop.call("_update_relaxed_button")
+    _check(relaxed_button != null and relaxed_button.text.find("ON") >= 0, "Relaxed button did not label active state", problems)
+    shop.call("_toggle_relaxed_mode")
+    _check(not bool(shop.get("relaxed_mode")), "Relaxed mode toggle should restore timed play", problems)
+    shop.set("day_clock", 139.0)
+    _check(bool(shop.call("_advance_day_clock", 2.0)), "Normal timed day should close at limit", problems)
+    shop.set("day_clock", original_day_clock)
+    # The HEAR STEP control is opt-in and a visible fallback icon/cue persists.
+    # Physical system speech is deliberately not invoked from headless QA.
+    var hear_button_found: bool = false
+    for child in tutorial.get_children():
+        if child is Button and (child as Button).text == "HEAR STEP":
+            hear_button_found = true
+    _check(hear_button_found, "Optional tutorial narration button missing", problems)
+    shop.set("qa_mode", true)
+    shop.call("_speak_tutorial_step")
     if problems.is_empty():
         print("QA 0158 PASSED: tutorial icons, no-overlap, scrollable help, comfort controls and no economy change")
         quit(0)

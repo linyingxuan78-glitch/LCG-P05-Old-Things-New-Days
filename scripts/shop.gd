@@ -2181,7 +2181,7 @@ func _create_help_ui(parent: Node) -> void:
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\\n\\nTAB  Open the shop desk\\nE  Place an item at the ▼ shelf\\nWASD  Walk   •   MOUSE  Look\\n+ / -  Set shelf price\\nN  Close day   •   ESC  Pause\\n\\nChoose a product picture and BUY.\\nFollow ▼ to the right shelf and press E.\\nCustomers shop while you explore.\\n\\nMore help appears during play.\\nThe tutorial is optional and can be replayed.\\n\\nSUPPLIER: Daily quantities can run out.\\nCONSIGNMENT: Recovery help when broke.\\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\n\nChoose a product picture and BUY.\nFollow ▼ to the right shelf and press E.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false

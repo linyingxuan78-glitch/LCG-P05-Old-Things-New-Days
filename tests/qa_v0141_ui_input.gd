@@ -127,6 +127,37 @@ func _run() -> void:
     shop.call("_refresh_ui")
     if not (first["plus"] as Button).visible:
         problems.append("Price tutorial must automatically show adjustment controls")
+    # Read-aloud must work from ALL panels, not only normal gameplay.
+    # A prior regression swallowed F2 via the modal/shortcut early returns.
+    var accessible_button: Button = Button.new()
+    accessible_button.text = "LESS MOTION"
+    accessible_button.tooltip_text = "Turns off cosmetic motion"
+    var spoken_label: String = str(shop.call("_accessible_button_description", accessible_button))
+    if not spoken_label.contains("LESS MOTION") or not spoken_label.contains("Turns off cosmetic motion"):
+        problems.append("F2 explanation must include visible label and purpose")
+    accessible_button.free()
+    var f2: InputEventKey = InputEventKey.new()
+    f2.keycode = KEY_F2
+    f2.pressed = true
+    var mapped_panel: Panel = shop.get("keyboard_ui") as Panel
+    if mapped_panel == null:
+        problems.append("Keyboard shortcut panel not present for F2 regression")
+    else:
+        mapped_panel.visible = true
+        if not bool(shop.call("_handle_read_aloud_hotkey", f2)):
+            problems.append("F2 read-aloud ignored in keyboard shortcut panel")
+        mapped_panel.visible = false
+    var bargain: Panel = shop.get("customer_bargain_ui") as Panel
+    if bargain != null:
+        bargain.visible = true
+        if not bool(shop.call("_handle_read_aloud_hotkey", f2)):
+            problems.append("F2 read-aloud ignored in customer bargaining modal")
+        bargain.visible = false
+    var other_key: InputEventKey = InputEventKey.new()
+    other_key.keycode = KEY_R
+    other_key.pressed = true
+    if bool(shop.call("_handle_read_aloud_hotkey", other_key)):
+        problems.append("Read-aloud handler must not swallow ordinary shortcuts")
     if not problems.is_empty():
         for problem in problems:
             push_error("QA UI INPUT FAILED: " + problem)

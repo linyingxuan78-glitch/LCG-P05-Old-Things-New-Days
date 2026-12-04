@@ -185,6 +185,20 @@ func _run() -> void:
     other_key.pressed = true
     if bool(shop.call("_handle_read_aloud_hotkey", other_key)):
         problems.append("Read-aloud handler must not swallow ordinary shortcuts")
+    # Fresh shops should show their actual merchandise, not nine tiny floating
+    # EMPTY price placards. Existing stocked shelves retain price information.
+    shop.call("_new_game")
+    var price_tags: Array = shop.get("price_tags")
+    if price_tags.size() != 9:
+        problems.append("Nine shelf price-tag nodes must still exist")
+    else:
+        for marker in price_tags:
+            if (marker as Label3D).visible or not (marker as Label3D).text.is_empty():
+                problems.append("Empty shop has a distracting floating stock placard")
+        shop.call("_buy_product", 0)
+        shop.call("_stock_from_desk", 0)
+        if not (price_tags[0] as Label3D).visible or (price_tags[0] as Label3D).text.is_empty():
+            problems.append("Stocked shelf must visibly show its price")
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

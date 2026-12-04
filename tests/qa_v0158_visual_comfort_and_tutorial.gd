@@ -153,7 +153,11 @@ func _run() -> void:
         shop.call("_show_memory_card", 0)
         var memory_image: TextureRect = shop.get("memory_card_image") as TextureRect
         _check(story_card.visible and memory_image != null and memory_image.texture != null, "Memory card needs a real product picture", problems)
-        _check(float(shop.get("memory_card_remaining")) >= 5.0, "Memory card needs enough nonflashing reading time", problems)
+        _check(float(shop.get("memory_card_remaining")) >= 10.0, "Keepsake must remain readable without flashing", problems)
+        shop.call("_show_memory_card", 0, true)
+        var story_caption: Label = shop.get("memory_card_caption") as Label
+        _check(story_caption != null and story_caption.text.contains("TODAY'S FIND"), "First featured find must receive a distinct story reward", problems)
+        _check(int(shop.get("last_keepsake_index")) == 0 and bool(shop.get("last_keepsake_featured")), "Keepsake replay metadata must update", problems)
     if problems.is_empty():
         print("QA 0158 PASSED: tutorial icons, no-overlap, scrollable help, comfort controls and no economy change")
         quit(0)

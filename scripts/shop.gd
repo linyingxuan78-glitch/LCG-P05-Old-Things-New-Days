@@ -2375,14 +2375,37 @@ func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
         return
     DisplayServer.tts_speak(text_to_read, voices[0], 65, 1.0, 0.91, 0, interrupt)
 
+func _accessible_button_description(button: Button) -> String:
+    # Explicit F2 gives both the short visible label and its purpose. Automatic
+    # focus announcements stay short to avoid overwhelming auditory navigation.
+    if button == null:
+        return ""
+    var label: String = button.text.strip_edges()
+    var explanation: String = button.tooltip_text.strip_edges()
+    if explanation.is_empty() or explanation == label:
+        return label
+    if label.is_empty():
+        return explanation
+    return label + ". " + explanation
+
 func _read_focused_control() -> void:
     var focused: Control = get_viewport().gui_get_focus_owner()
     if focused is Button:
-        _speak_short((focused as Button).text)
+        _speak_short(_accessible_button_description(focused as Button))
     elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
     elif hud_message != null and playing:
         _speak_short(hud_message.text)
+
+# Process F2 before modal-specific early returns. Previously read-aloud worked
+# in the shop but silently failed in Help, bargaining, confirmation dialogs and
+# the keyboard-shortcut panel. It must remain reachable inside all these UIs.
+func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
+    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
+        _read_focused_control()
+        get_viewport().set_input_as_handled()
+        return true
+    return false
 
 func _speak_button_focus(button: Button) -> void:
     if spoken_ui and button != null and button.visible:
@@ -3250,6 +3273,8 @@ func _interact_shelf() -> void:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
 
 func _unhandled_input(event: InputEvent) -> void:
+    if _handle_read_aloud_hotkey(event):
+        return
     if keyboard_ui != null and keyboard_ui.visible:
         if event is InputEventKey and event.pressed and not event.echo:
             if event.keycode == KEY_ESCAPE:
@@ -3326,10 +3351,6 @@ func _unhandled_input(event: InputEvent) -> void:
         if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
             _cancel_new_game()
             get_viewport().set_input_as_handled()
-        return
-    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
-        _read_focused_control()
-        get_viewport().set_input_as_handled()
         return
     if not playing or settings_ui.visible:
         return

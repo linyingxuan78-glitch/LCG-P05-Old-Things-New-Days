@@ -130,6 +130,30 @@ func _run() -> void:
     _check(float(shop.get("first_sale_remaining")) >= 4.0, "First sale feedback must remain legible rather than flash", problems)
     shop.call("_show_title")
     _check(celebrate != null and not celebrate.visible, "Returning to title must clear first sale overlay", problems)
+    # Keyboard access: actual alternate keys, focusable icon-first controls,
+    # no shortcut conflicts, no playing clock while remapping, and reset.
+    var keyboard: Panel = shop.get("keyboard_ui") as Panel
+    _check(keyboard != null, "Pictographic alternate keyboard controls missing", problems)
+    if keyboard != null:
+        shop.call("_open_settings_menu")
+        shop.call("_open_keyboard_ui")
+        _check(keyboard.visible and not (shop.get("settings_ui") as Panel).visible, "Key mapping panel must take focus without overlapping settings", problems)
+        _check(bool(shop.call("_world_ui_blocks_gameplay")), "Key mapping must pause simulation", problems)
+        _check(bool(shop.call("_assign_keyboard_key", "desk", KEY_Q)), "Unused letter should map desk shortcut", problems)
+        _check(bool(shop.call("_alternate_pressed", "desk", KEY_Q)), "Mapped desk key must be executable", problems)
+        _check(not bool(shop.call("_assign_keyboard_key", "interact", KEY_Q)), "Duplicate shortcut must be rejected", problems)
+        _check(not bool(shop.call("_assign_keyboard_key", "interact", KEY_W)), "Reserved movement keys must be rejected", problems)
+        shop.call("_reset_keyboard_keys")
+        _check(not bool(shop.call("_alternate_pressed", "desk", KEY_Q)), "Restore defaults did not clear shortcut", problems)
+        shop.call("_close_keyboard_ui")
+        _check(not keyboard.visible and (shop.get("settings_ui") as Panel).visible, "Key mapping must return to settings", problems)
+    var story_card: Panel = shop.get("memory_card") as Panel
+    _check(story_card != null and story_card.mouse_filter == Control.MOUSE_FILTER_IGNORE, "Non-blocking illustrated keepsake feedback missing", problems)
+    if story_card != null:
+        shop.call("_show_memory_card", 0)
+        var memory_image: TextureRect = shop.get("memory_card_image") as TextureRect
+        _check(story_card.visible and memory_image != null and memory_image.texture != null, "Memory card needs a real product picture", problems)
+        _check(float(shop.get("memory_card_remaining")) >= 5.0, "Memory card needs enough nonflashing reading time", problems)
     if problems.is_empty():
         print("QA 0158 PASSED: tutorial icons, no-overlap, scrollable help, comfort controls and no economy change")
         quit(0)

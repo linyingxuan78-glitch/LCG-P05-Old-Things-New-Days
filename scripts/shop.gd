@@ -322,6 +322,10 @@ var hud_message: Label
 var first_sale_panel: Panel
 var first_sale_text: Label
 var first_sale_remaining: float = 0.0
+var memory_card: Panel
+var memory_card_image: TextureRect
+var memory_card_caption: Label
+var memory_card_remaining: float = 0.0
 var desk_stats: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
@@ -1094,6 +1098,7 @@ func _create_ui() -> void:
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_message = _text(bottom, Vector2(13, 6), Vector2(821, 38), 17, COZY_PALETTE[13])
     _create_first_sale_feedback(hud_ui)
+    _create_memory_card(hud_ui)
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
     cross.text = "+"
     _create_context_action_hint(hud_ui)
@@ -1142,6 +1147,44 @@ func _show_first_sale_feedback() -> void:
         return
     first_sale_remaining = 5.0
     first_sale_panel.visible = true
+
+# Optional, visual-first micro-story after a sale.
+# Uses the exact product render already shipped in the game; no extra licensed media.
+func _create_memory_card(parent: Node) -> void:
+    memory_card = _panel(parent, Vector2(880, 474), Vector2(355, 150), Color("7e4e37"))
+    memory_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    memory_card_image = TextureRect.new()
+    memory_card_image.position = Vector2(13, 12)
+    memory_card_image.size = Vector2(119, 116)
+    memory_card_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    memory_card_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    memory_card_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    memory_card.add_child(memory_card_image)
+    memory_card_caption = _text(memory_card, Vector2(141, 18), Vector2(205, 123), 18, COZY_PALETTE[0])
+    memory_card.visible = false
+
+func _product_memory_line(index: int) -> String:
+    if index < 0 or index >= PRODUCTS.size():
+        return "Another old find has a new home."
+    # Fictional snippets, not claims about the prior owners of any product.
+    var category: int = int(PRODUCT_CATEGORIES[index])
+    var lines := [
+        "A familiar tune. A new room.",
+        "A quiet corner feels like home.",
+        "A little comfort for tomorrow.",
+        "Ready for the next journey.",
+        "A small treasure found again.",
+        "A new place for old memories."
+    ]
+    return lines[clampi(category, 0, lines.size() - 1)]
+
+func _show_memory_card(index: int) -> void:
+    if memory_card == null or index < 0 or index >= PRODUCT_PICTURE_TEXTURES.size():
+        return
+    memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
+    memory_card_caption.text = "★ NEW HOME\n" + _product_memory_line(index)
+    memory_card_remaining = 6.0
+    memory_card.visible = true
 
 func _create_context_action_hint(parent: Node) -> void:
     # Picture + one key + short caption. Anchored above the existing message bar.
@@ -2481,6 +2524,9 @@ func _show_title() -> void:
     if first_sale_panel != null:
         first_sale_panel.visible = false
         first_sale_remaining = 0.0
+    if memory_card != null:
+        memory_card.visible = false
+        memory_card_remaining = 0.0
     _clear_community_finale_stage()
     title_ui.visible = true
     title_continue.disabled = not _has_any_saved_file(SAVE_PATH)
@@ -2535,6 +2581,9 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    memory_card_remaining = 0.0
+    if memory_card != null:
+        memory_card.visible = false
     first_sale_remaining = 0.0
     if first_sale_panel != null:
         first_sale_panel.visible = false
@@ -3110,6 +3159,10 @@ func _process(delta: float) -> void:
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         return
+    if memory_card_remaining > 0.0:
+        memory_card_remaining = maxf(0.0, memory_card_remaining - delta)
+        if memory_card_remaining <= 0.0 and memory_card != null:
+            memory_card.visible = false
     if first_sale_remaining > 0.0:
         first_sale_remaining = maxf(0.0, first_sale_remaining - delta)
         if first_sale_remaining <= 0.0 and first_sale_panel != null:
@@ -3341,6 +3394,8 @@ func _spawn_customer() -> void:
     _play_entry_bell()
     _route_customer_to_shelf()
     _message("A shopper is looking for %s." % str(PRODUCTS[customer_target]["name"]))
+    if spoken_ui:
+        _speak_short(shopper_speech.text, false)
 
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
@@ -3366,6 +3421,8 @@ func _update_customer(delta: float) -> void:
                             shopper_reaction.text = "E ?"
                         if shopper_speech != null:
                             shopper_speech.text = "Could you help me?"
+                            if spoken_ui:
+                                _speak_short(shopper_speech.text, false)
                         _play_customer_animation("idle")
                         _message("This shopper is asking about another item. Walk nearby and press E to help, or ignore it.")
                     elif _can_offer_bargain() and rng.randf() < 0.45:
@@ -3458,6 +3515,12 @@ func _complete_sale() -> void:
     total_sales += 1
     if total_sales == 1:
         _show_first_sale_feedback()
+    if total_sales == 1 or total_sales % 5 == 0:
+        _show_memory_card(customer_target)
+    if shopper_speech != null:
+        shopper_speech.text = "Thank you! See you again."
+    if spoken_ui:
+        _speak_short("Thank you! A lovely find.", false)
     day_sales += 1
     day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
     _tutorial_event("sale")

@@ -85,10 +85,21 @@ func _run_capture() -> void:
     await create_timer(0.75).timeout
     var shop_1080_ok: bool = await _capture("shop_1920x1080", Vector2i(1920, 1080))
 
-    # Human-readable asset/choice audit from actual Godot-rendered pixels.
-    # Same QA sandbox: no changes to real saves or external accounts.
+    # Inspect the new calm three-card shop desk AND the complete catalogue.
+    # Automated screenshots do not replace eyes-on visual review.
     root.size = Vector2i(1280, 720)
     await create_timer(0.4).timeout
+    shop.call("_toggle_desk")
+    await create_timer(0.4).timeout
+    var desk_focus_ok: bool = await _capture("desk_focus_1280x720", Vector2i(1280, 720))
+    shop.call("_toggle_desk_show_all")
+    await create_timer(0.4).timeout
+    var desk_all_ok: bool = await _capture("desk_all_1280x720", Vector2i(1280, 720))
+    shop.call("_toggle_desk_show_all")
+    shop.call("_toggle_desk")
+
+    # Human-readable asset/choice audit from actual Godot-rendered pixels.
+    # Same QA sandbox: no changes to real saves or external accounts.
     shop.call("_advance_day")
     shop.call("_advance_day")
     shop.call("_toggle_desk")
@@ -103,6 +114,12 @@ func _run_capture() -> void:
         await create_timer(0.35).timeout
         sorting_result_ok = await _capture("picture_first_sorting_result_1280x720", Vector2i(1280, 720))
         sorter.call("_close")
+    # Verify the next-day promise on the actual rendered closing report.
+    if (shop.get("desk_ui") as Panel).visible:
+        shop.call("_toggle_desk")
+    shop.call("_finish_day")
+    await create_timer(0.4).timeout
+    var day_report_ok: bool = await _capture("day_report_1280x720", Vector2i(1280, 720))
 
     root.remove_child(shop)
     shop.free()
@@ -111,8 +128,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and sorting_ok and sorting_result_ok:
-        print("VISUAL QA CAPTURE PASSED: 10 actual Godot PNGs including icon-first thrift decisions (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok:
+        print("VISUAL QA CAPTURE PASSED: 13 actual Godot PNGs including calm desk, full catalogue and next-day report (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

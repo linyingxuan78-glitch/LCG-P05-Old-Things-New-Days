@@ -368,8 +368,6 @@ var title_extra_buttons: Array[Control] = []
 var title_more_button: Button
 var title_extras_open: bool = false
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
-var report_tomorrow: Label
-var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var message_time: float = 0.0
 var result_is_milestone: bool = false
 var tutorial_panel: Panel

@@ -334,6 +334,8 @@ var memory_card_remaining: float = 0.0
 var desk_stats: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
+var desk_advanced: bool = false
+var desk_advanced_button: Button
 var desk_page_label: Label
 var resident_offer_ui: Panel
 var customer_bargain_ui: Panel
@@ -1570,11 +1572,17 @@ func _create_desk_ui(parent: Node) -> void:
         stock_btn.tooltip_text = "Place the carried item on a shelf"
         bulk_btn.tooltip_text = "Three-unit bundle · unlocked after your third sale"
         desk_rows.append({"card":card,"label":information,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
-    desk_upgrade_button = _button(desk_ui, "UPGRADE DISPLAY", Vector2(23, 585), Vector2(315, 48), _buy_display_upgrade)
+    desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _buy_display_upgrade)
+    desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
+    desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
     _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
     _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
     desk_ui.visible = false
+
+func _toggle_desk_advanced() -> void:
+    desk_advanced = not desk_advanced
+    _refresh_ui()
 
 func _create_resident_offer_ui(parent: Node) -> void:
     resident_offer_ui = _panel(parent, Vector2(294, 163), Vector2(692, 394), Color(0.055, 0.125, 0.105, 0.99))
@@ -3005,6 +3013,8 @@ func _refresh_ui() -> void:
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"
     if desk_stats != null:
         desk_stats.text = "$%d CASH     %d/%d SALES     %d VISITORS     DISPLAY LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
+    if desk_advanced_button != null:
+        desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
     if desk_page_label != null:
         desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
     for row_index in range(CATALOG_PAGE_SIZE):
@@ -3027,8 +3037,9 @@ func _refresh_ui() -> void:
         var card_panel: Panel = row["card"] as Panel
         var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
         card_style.bg_color = tint
-        card_style.set_border_width_all(2 if _is_featured_product(i) else 1)
-        card_style.border_color = COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]
+        var guided_item: bool = tutorial_active and i == 0 and tutorial_step in [1,3]
+        card_style.set_border_width_all(4 if guided_item else (2 if _is_featured_product(i) else 1))
+        card_style.border_color = COZY_PALETTE[13] if guided_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5])
         card_panel.add_theme_stylebox_override("panel", card_style)
         card_panel.set_meta("ui_original_background", tint)
         (row["label"] as Label).add_theme_color_override("font_color", COZY_PALETTE[0] if high_contrast else COZY_PALETTE[8])
@@ -3036,6 +3047,11 @@ func _refresh_ui() -> void:
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
         (row["buy"] as Button).disabled = not available or not in_supplier_stock or carrying != -1 or cash < _supplier_cost(i) or _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY
         (row["stock"] as Button).disabled = carrying != i
+        (row["stock"] as Button).visible = carrying == i
+        var show_advanced: bool = desk_advanced or (tutorial_active and tutorial_step == 3)
+        (row["minus"] as Button).visible = show_advanced
+        (row["plus"] as Button).visible = show_advanced
+        (row["bulk"] as Button).visible = show_advanced
         (row["minus"] as Button).disabled = not available
         (row["plus"] as Button).disabled = not available
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _shelf_inventory_count(_product_shelf(i)) <= SHELF_CAPACITY - 3 and cash >= _bulk_price(i)

@@ -1431,8 +1431,8 @@ func _create_title_ui(parent: Node) -> void:
 func _create_desk_ui(parent: Node) -> void:
     desk_ui = _panel(parent, Vector2(168, 28), Vector2(942, 662), Color(0.06,0.125,0.115,0.98))
     _center_panel(desk_ui)
-    var title := _text(desk_ui, Vector2(24, 16), Vector2(730, 38), 29, Color("f6ede0"))
-    title.text = "STORE DESK"
+    var title := _text(desk_ui, Vector2(24, 16), Vector2(730, 38), 29, COZY_PALETTE[0])
+    title.text = "THE SHOP"
     title.size.x = 188.0
     story_entry_button = _button(desk_ui, "SORT -", Vector2(218, 17), Vector2(116, 39), func(): secondhand_events.call("open"))
     story_entry_button.icon = preload("res://assets/ui_story_icons/sort.svg")
@@ -1448,46 +1448,53 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
     _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
-    desk_stats = _text(desk_ui, Vector2(24, 63), Vector2(880, 56), 17, Color("e8d4a4"))
-    desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, Color("f4e7b5"))
+    desk_stats = _text(desk_ui, Vector2(24, 63), Vector2(880, 43), 19, COZY_PALETTE[0])
+    desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
     desk_page_label = _text(desk_ui, Vector2(605, 114), Vector2(113, 25), 16, Color("eedab5"))
     _button(desk_ui, "PREV", Vector2(715, 110), Vector2(100, 30), func(): _change_catalog_page(-1))
     _button(desk_ui, "NEXT", Vector2(818, 110), Vector2(100, 30), func(): _change_catalog_page(1))
+    # Nine illustrated product cards, not spreadsheet-style rows.
+    # 3 x 3 preserves the old nine-items-per-page save/index logic.
     for i in range(CATALOG_PAGE_SIZE):
         var n: int = i
-        var y: float = 146.0 + float(i) * 48.0
-        # Two cues for non-readers: the actual item's silhouette and a small
-        # category glyph. Numbered item cards help when shapes look similar.
+        var col: int = i % 3
+        var card_row: int = i / 3
+        var card_x: float = 24.0 + float(col) * 302.0
+        var card_y: float = 146.0 + float(card_row) * 145.0
+        var card := _panel(desk_ui, Vector2(card_x, card_y), Vector2(286, 137), COZY_PALETTE[9])
+        card.mouse_filter = Control.MOUSE_FILTER_PASS
         var product_picture := TextureRect.new()
-        product_picture.position = Vector2(24, y)
-        product_picture.size = Vector2(48, 45)
+        product_picture.position = Vector2(card_x + 11, card_y + 10)
+        product_picture.size = Vector2(76, 72)
         product_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         product_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         product_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
         desk_ui.add_child(product_picture)
         var category_icon := TextureRect.new()
-        category_icon.position = Vector2(72, y + 12.0)
-        category_icon.size = Vector2(22, 22)
+        category_icon.position = Vector2(card_x + 261, card_y + 7)
+        category_icon.size = Vector2(18, 18)
         category_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         category_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         category_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
         desk_ui.add_child(category_icon)
-        var information := _text(desk_ui, Vector2(101, y), Vector2(353, 46), 16, Color("f1e9db"))
-        var buy := _button(desk_ui, "BUY", Vector2(468, y), Vector2(95, 36), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(568, y), Vector2(107, 36), func(): _stock_from_desk(_catalog_index(n)))
-        var minus_btn := _button(desk_ui, "−", Vector2(683, y), Vector2(42, 36), func(): _change_price(_catalog_index(n),-1))
-        var plus_btn := _button(desk_ui, "+", Vector2(731, y), Vector2(42, 36), func(): _change_price(_catalog_index(n),1))
-        var bulk_btn := _button(desk_ui, "3-PACK", Vector2(785, y), Vector2(126, 36), func(): _buy_bulk(_catalog_index(n)))
+        var information := _text(desk_ui, Vector2(card_x + 94, card_y + 9), Vector2(167, 73), 15, COZY_PALETTE[8])
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 91), Vector2(58, 35), func(): _buy_product(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 91), Vector2(64, 35), func(): _stock_from_desk(_catalog_index(n)))
+        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 91), Vector2(33, 35), func(): _change_price(_catalog_index(n),-1))
+        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 91), Vector2(33, 35), func(): _change_price(_catalog_index(n),1))
+        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 91), Vector2(68, 35), func(): _buy_bulk(_catalog_index(n)))
+        for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
+            action_button.add_theme_font_size_override("font_size", 13)
+            action_button.set_meta("ui_original_font_size", 13)
         buy.icon = preload("res://assets/ui_symbols_v0162/buy.png")
         stock_btn.icon = preload("res://assets/ui_symbols_v0162/shelf.png")
-        bulk_btn.icon = preload("res://assets/ui_symbols_v0162/bundle.png")
-        for icon_button in [buy, stock_btn, bulk_btn]:
-            icon_button.add_theme_constant_override("icon_max_width", 21)
-            icon_button.add_theme_constant_override("h_separation", 3)
-        buy.tooltip_text = "Buy the pictured item from today's local suppliers"
-        stock_btn.tooltip_text = "Place the carried item on the matching shelf"
-        bulk_btn.tooltip_text = "Buy three items (when available)"
-        desk_rows.append({"label":information,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
+        for icon_button in [buy, stock_btn]:
+            icon_button.add_theme_constant_override("icon_max_width", 16)
+            icon_button.add_theme_constant_override("h_separation", 2)
+        buy.tooltip_text = "Buy this item from a supplier"
+        stock_btn.tooltip_text = "Place the carried item on a shelf"
+        bulk_btn.tooltip_text = "Three-unit bundle · unlocked after your third sale"
+        desk_rows.append({"card":card,"label":information,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
     desk_upgrade_button = _button(desk_ui, "UPGRADE DISPLAY", Vector2(23, 585), Vector2(315, 48), _buy_display_upgrade)
     _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
@@ -2720,16 +2727,26 @@ func _refresh_ui() -> void:
         var row: Dictionary = desk_rows[row_index]
         var available: bool = total_sales >= int(PRODUCTS[i]["unlock"])
         var in_supplier_stock: bool = _supplier_available(i)
-        var hot_tag: String = "  [HOT]" if _is_featured_product(i) else ""
+        var hot_tag: String = " ★" if _is_featured_product(i) else ""
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
-        var description: String = "%s%s\nBuy $%d  ·  Sell $%d  ·  %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, _supplier_cost(i), prices[i], _shelf_inventory_count(_product_shelf(i))]
+        var description: String = "%s%s\n$%d ➜ $%d\nSHELF %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, _supplier_cost(i), prices[i], _shelf_inventory_count(_product_shelf(i))]
         if not available:
-            description += "  · LOCKED"
+            description += "  LOCKED"
         elif not in_supplier_stock:
-            description += "  · SOLD OUT"
+            description += "  OUT"
         else:
             (row["label"] as Label).tooltip_text = "Supplier stock: %d · %s" % [supplier_remaining[i], condition]
         (row["label"] as Label).text = description
+        # Soft category tint, contrast-preserving ink and highlighted finds.
+        var tint: Color = COZY_PALETTE[CARD_COLORS[int(PRODUCT_CATEGORIES[i])]]
+        var card_panel: Panel = row["card"] as Panel
+        var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+        card_style.bg_color = tint
+        card_style.set_border_width_all(2 if _is_featured_product(i) else 1)
+        card_style.border_color = COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]
+        card_panel.add_theme_stylebox_override("panel", card_style)
+        card_panel.set_meta("ui_original_background", tint)
+        (row["label"] as Label).add_theme_color_override("font_color", COZY_PALETTE[0] if high_contrast else COZY_PALETTE[8])
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
         (row["buy"] as Button).disabled = not available or not in_supplier_stock or carrying != -1 or cash < _supplier_cost(i) or _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY

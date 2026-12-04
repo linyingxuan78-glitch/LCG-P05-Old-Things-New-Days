@@ -2201,6 +2201,8 @@ func _create_settings_ui(parent: Node) -> void:
         slider.max_value = 1.0
         slider.step = 0.05
         slider.value = values[i]
+        slider.set_meta("read_aloud_label", descriptions[i])
+        slider.tooltip_text = "%s volume. Left or right arrow changes by five percent." % descriptions[i]
         settings_ui.add_child(slider)
         slider.value_changed.connect(func(value: float): _change_volume(index,value))
         volume_sliders.append(slider)
@@ -2388,10 +2390,19 @@ func _accessible_button_description(button: Button) -> String:
         return explanation
     return label + ". " + explanation
 
+func _accessible_range_description(control: Range) -> String:
+    if control == null:
+        return ""
+    var title: String = str(control.get_meta("read_aloud_label", "ADJUSTMENT"))
+    var percent: int = roundi(control.value * 100.0)
+    return "%s: %d percent. Use the left and right arrow keys to adjust." % [title, percent]
+
 func _read_focused_control() -> void:
     var focused: Control = get_viewport().gui_get_focus_owner()
     if focused is Button:
         _speak_short(_accessible_button_description(focused as Button))
+    elif focused is Range:
+        _speak_short(_accessible_range_description(focused as Range))
     elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
     elif hud_message != null and playing:

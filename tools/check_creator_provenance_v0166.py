@@ -25,7 +25,19 @@ assert_true('Old Things, New Days' in load('documentation/CREATOR_PROVENANCE_AND
 
 with (ROOT/'licenses/USED_ASSET_PROVENANCE.csv').open(encoding='utf-8-sig',newline='') as f:
     rows=list(csv.DictReader(f))
-assert_true(len(rows)==142,'media ledger count must include original event and speech pictograms')
+# Verify both the original 142 entries and every new purpose-built accessibility
+# icon. The broader runtime-ledger audit also checks exact file SHA-256 hashes.
+assert_true(len(rows)>=153,'media ledger must include original assets and new accessible symbols')
+for icon_name in ('text','contrast','motion','picture','hud','camera','light','speed','relax','sound','keys'):
+    icon_path = 'assets/ui_accessibility/' + icon_name + '.svg'
+    expected = next((row for row in rows if row.get('path') == icon_path), None)
+    assert_true(
+        expected is not None
+        and expected.get('author','').startswith('Little Cozy Games')
+        and expected.get('license') == 'ORIGINAL_PROJECT_ASSET'
+        and expected.get('source_verification_level') == 'GENERATED_IN_PROJECT_NO_THIRD_PARTY',
+        f'accessibility icon origin incomplete: {icon_path}'
+    )
 by={r['path']:r for r in rows}
 music=json.loads(load('documentation/MUSIC_SOURCE_EVIDENCE_v0166.json'))['music']
 assert_true(len(music)==4,'4 composer BGM missing')

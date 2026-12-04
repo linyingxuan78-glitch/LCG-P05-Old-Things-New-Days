@@ -1571,10 +1571,28 @@ func _center_panel(panel: Panel) -> void:
     panel.offset_top = -height * 0.5
     panel.offset_bottom = height * 0.5
 
+func _set_title_extras(open_extras: bool) -> void:
+    # Primary page is deliberately short: choose Play, Continue or Options.
+    # Credits, controls, safety and exit remain available behind MORE.
+    title_extras_open = open_extras
+    for item in title_primary_buttons:
+        if is_instance_valid(item):
+            item.visible = not open_extras
+    for item in title_extra_buttons:
+        if is_instance_valid(item):
+            item.visible = open_extras
+    if title_more_button != null:
+        title_more_button.text = "← BACK" if open_extras else "MORE  ···"
+        title_more_button.tooltip_text = "Return to play choices" if open_extras else "Credits, how to play, wellbeing, safety and quit"
+
+func _toggle_title_extras() -> void:
+    _set_title_extras(not title_extras_open)
+    _focus_menu_controls(title_ui, "CREDITS" if title_extras_open else "NEW GAME")
+
 func _create_title_ui(parent: Node) -> void:
     title_ui = _panel(parent, Vector2(355, 65), Vector2(570, 590), Color(0.055,0.12,0.11,0.97))
     _center_panel(title_ui)
-    # Working name only: creator-selected candidate, NOT a registered or legally cleared mark.
+    # Visual title and short subtitle; no competing instructions on the front page.
     var internal_mark := _text(title_ui, Vector2(96, 27), Vector2(378, 150), 33, Color("e7c993"))
     internal_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     internal_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
@@ -1584,11 +1602,11 @@ func _create_title_ui(parent: Node) -> void:
     headline.text = "A COZY SECONDHAND SHOP"
     var subtitle := _text(title_ui, Vector2(80, 268), Vector2(420, 32), 16, Color("d1be8e"))
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    subtitle.text = "Little Cozy Games · development preview"
-    # Visible menu feedback for failed Continue; the game must not overwrite unreadable saves.
+    subtitle.text = "Little Cozy Games"
     title_status = _text(title_ui, Vector2(46, 301), Vector2(477, 23), 14, Color("f7d1a2"))
     title_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title_status.text = ""
+
     var start_icon := TextureRect.new()
     start_icon.texture = load("res://assets/selected_v015/ui/icon_checkmark.png")
     start_icon.position = Vector2(105, 331)
@@ -1596,22 +1614,31 @@ func _create_title_ui(parent: Node) -> void:
     start_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     start_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
     title_ui.add_child(start_icon)
-    _button(title_ui, "NEW GAME", Vector2(144, 325), Vector2(283, 46), _request_new_game)
+    title_primary_buttons.append(start_icon)
+    title_primary_buttons.append(_button(title_ui, "NEW GAME", Vector2(144, 325), Vector2(283, 48), _request_new_game))
+
     var continue_icon := TextureRect.new()
     continue_icon.texture = load("res://assets/selected_v015/ui/icon_circle.png")
     continue_icon.position = Vector2(107, 391)
     continue_icon.size = Vector2(30, 30)
     continue_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
     title_ui.add_child(continue_icon)
-    title_continue = _button(title_ui, "CONTINUE", Vector2(144, 381), Vector2(283, 46), _continue_game)
-    _button(title_ui, "CREDITS / LICENCES", Vector2(144, 437), Vector2(283, 46), _show_credits)
-    _button(title_ui, "AUDIO + ACCESSIBILITY", Vector2(144, 490), Vector2(283, 40), _open_settings_menu)
-    _button(title_ui, "CONTROLS / HOW TO PLAY", Vector2(144, 535), Vector2(283, 38), _open_help)
-    _button(title_ui, "PLAY TIME", Vector2(20, 537), Vector2(120, 35), _open_healthy_play)
-    var safety_entry: Button = _button(title_ui, "SAFETY", Vector2(20, 490), Vector2(120, 37), _open_privacy_safety)
+    title_primary_buttons.append(continue_icon)
+    title_continue = _button(title_ui, "CONTINUE", Vector2(144, 381), Vector2(283, 48), _continue_game)
+    title_primary_buttons.append(title_continue)
+    title_primary_buttons.append(_button(title_ui, "OPTIONS  ⚙", Vector2(144, 438), Vector2(283, 48), _open_settings_menu))
+
+    title_extra_buttons.append(_button(title_ui, "CREDITS / LICENCES", Vector2(144, 325), Vector2(283, 45), _show_credits))
+    title_extra_buttons.append(_button(title_ui, "HOW TO PLAY  (F1)", Vector2(144, 379), Vector2(283, 45), _open_help))
+    title_extra_buttons.append(_button(title_ui, "PLAY TIME", Vector2(144, 433), Vector2(136, 45), _open_healthy_play))
+    var safety_entry: Button = _button(title_ui, "SAFETY", Vector2(291, 433), Vector2(136, 45), _open_privacy_safety)
     safety_entry.tooltip_text = "Privacy, family safety and local save controls"
-    var exit_button: Button = _button(title_ui, "QUIT GAME", Vector2(431, 538), Vector2(130, 33), _quit_desktop)
+    title_extra_buttons.append(safety_entry)
+    var exit_button: Button = _button(title_ui, "QUIT GAME", Vector2(144, 488), Vector2(283, 45), _quit_desktop)
     exit_button.tooltip_text = "Save and quit to desktop"
+    title_extra_buttons.append(exit_button)
+    title_more_button = _button(title_ui, "MORE  ···", Vector2(144, 538), Vector2(283, 42), _toggle_title_extras)
+    _set_title_extras(false)
 
 func _create_desk_ui(parent: Node) -> void:
     desk_ui = _panel(parent, Vector2(168, 28), Vector2(942, 662), Color(0.06,0.125,0.115,0.98))
@@ -2820,6 +2847,7 @@ func _show_title() -> void:
         memory_card_remaining = 0.0
     _clear_community_finale_stage()
     title_ui.visible = true
+    _set_title_extras(false)
     title_continue.disabled = not _has_any_saved_file(SAVE_PATH)
     if title_status != null:
         title_status.text = ""

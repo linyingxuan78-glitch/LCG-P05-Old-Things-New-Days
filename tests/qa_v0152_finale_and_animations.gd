@@ -57,7 +57,10 @@ func _run() -> void:
     for path in [
         "res://assets/models/character-female-a.glb",
         "res://assets/models/character-male-a.glb",
-        "res://assets/selected_v015/characters/character-female-b.glb"
+        "res://assets/models/character-female-c.glb",
+        "res://assets/selected_v015/characters/character-female-b.glb",
+        "res://assets/selected_v015/characters/character-female-d.glb",
+        "res://assets/selected_v015/characters/character-male-b.glb"
     ]:
         var pack: PackedScene = load(path) as PackedScene
         if pack == null:
@@ -77,6 +80,16 @@ func _run() -> void:
                 has_idle = has_idle or (str(name) == "idle" or str(name).ends_with("/idle"))
             if not has_walk or not has_idle:
                 problems.append("Character missing walk/idle clips: " + path)
+            else:
+                var walk_name: String = ""
+                for clip in names:
+                    if str(clip) == "walk" or str(clip).ends_with("/walk"):
+                        walk_name = str(clip)
+                        break
+                animation_player.play(walk_name)
+                if not animation_player.is_playing():
+                    problems.append("Imported humanoid walk cannot start: " + path)
+                animation_player.stop()
         actor.queue_free()
     if problems.is_empty():
         print("QA 0152 PASSED: optional 3-scene finale, no accounting side effects, character animation imports")

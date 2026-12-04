@@ -2999,6 +2999,7 @@ func _dismiss_customer() -> void:
     customer_visual = null
     customer_animation_player = null
     customer_animation_state = ""
+    shopper_speech = null
     customer_agreed_price = -1
     customer_bargain_offer = -1
     if customer_bargain_ui != null:
@@ -3075,6 +3076,8 @@ func _route_customer_to_checkout() -> void:
     customer_route.append(Vector3(0.0, 0.0, customer_checkout.z))
     customer_route.append(customer_checkout)
     customer_phase = "checkout"
+    if shopper_speech != null:
+        shopper_speech.text = "Found it! Thank you."
     _play_customer_animation("walk")
     _message("Shopper is heading to the checkout counter.")
 
@@ -3088,6 +3091,8 @@ func _route_customer_to_exit() -> void:
         customer_route.append(Vector3(0.0, 0.0, customer.position.z))
     customer_route.append(customer_entry)
     customer_phase = "exit"
+    if shopper_speech != null:
+        shopper_speech.text = "See you!"
     _play_customer_animation("walk")
 
 func _walk_customer(delta: float) -> bool:
@@ -3178,6 +3183,21 @@ func _spawn_customer() -> void:
     shopper_reaction.modulate = Color("f6e4b0")
     shopper_reaction.text = "?"
     customer.add_child(shopper_reaction)
+    # Short readable customer speech, no synthetic voices or intrusive dialogue modals.
+    # Grounded in the actual chosen product; optional voice acting can be added
+    # only after the audience, localisation and speaker settings are agreed.
+    shopper_speech = Label3D.new()
+    shopper_speech.name = "ShopperSpeech"
+    shopper_speech.text = "Hi! Looking for a %s." % str(PRODUCTS[customer_target]["name"])
+    shopper_speech.position = Vector3(0.0, 2.98, 0.0)
+    shopper_speech.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    shopper_speech.font_size = 40
+    shopper_speech.pixel_size = 0.004
+    shopper_speech.modulate = COZY_PALETTE[0]
+    shopper_speech.outline_modulate = COZY_PALETTE[8]
+    shopper_speech.outline_size = 9
+    shopper_speech.no_depth_test = false
+    customer.add_child(shopper_speech)
     _play_customer_animation("walk")
     _play_entry_bell()
     _route_customer_to_shelf()
@@ -3205,6 +3225,8 @@ func _update_customer(delta: float) -> void:
                         customer_wait = 7.0
                         if shopper_reaction != null:
                             shopper_reaction.text = "E ?"
+                        if shopper_speech != null:
+                            shopper_speech.text = "Could you help me?"
                         _play_customer_animation("idle")
                         _message("This shopper is asking about another item. Walk nearby and press E to help, or ignore it.")
                     elif _can_offer_bargain() and rng.randf() < 0.45:

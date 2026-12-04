@@ -2156,6 +2156,11 @@ func _create_credits_ui(parent: Node) -> void:
         godot_license = "Godot Engine MIT terms: https://godotengine.org/license/"
     var ai_note: String = FileAccess.get_file_as_string("res://licenses/AI_ASSISTED_PRODUCTION_NOTICE.txt")
     credits_default_text = notice_text + "\n\n" + godot_license
+    var media_source_path: String = _sidecar_root()
+    if not media_source_path.is_empty():
+        var external_credits: String = FileAccess.get_file_as_string(media_source_path.path_join("licenses").path_join("CREDITS_AND_SOURCES.txt"))
+        if not external_credits.is_empty():
+            credits_default_text += "\n\n" + external_credits
     if not ai_note.is_empty():
         credits_default_text += "\n\n" + ai_note
     legal.text = credits_default_text
@@ -2177,16 +2182,16 @@ func _create_settings_ui(parent: Node) -> void:
     _center_panel(settings_ui)
     var title := _text(settings_ui, Vector2(30, 16), Vector2(500, 47), 29, Color("f4e6cf"))
     title.text = "AUDIO & ACCESSIBILITY"
-    var descriptions := ["Master Volume", "Music Volume", "Sound Effects"]
-    var values := [master_volume, music_volume, sfx_volume]
-    for i in range(3):
+    var descriptions := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
+    var values := [master_volume, music_volume, sfx_volume, recorded_voice_volume]
+    for i in range(4):
         var index: int = i
-        var lab := _text(settings_ui, Vector2(35, 70 + i*76), Vector2(460, 32), 19, Color("f4efe6"))
+        var lab := _text(settings_ui, Vector2(35, 65 + i*54), Vector2(460, 27), 17, Color("f4efe6"))
         lab.text = "%s  ·  %d%%" % [descriptions[i], roundi(values[i]*100.0)]
         volume_labels.append(lab)
         var slider := HSlider.new()
-        slider.position = Vector2(35, 107 + i*76)
-        slider.size = Vector2(475, 24)
+        slider.position = Vector2(35, 94 + i*54)
+        slider.size = Vector2(475, 20)
         slider.min_value = 0.0
         slider.max_value = 1.0
         slider.step = 0.05
@@ -2213,14 +2218,19 @@ func _create_settings_ui(parent: Node) -> void:
     mouse_speed_button.tooltip_text = "Mouse-look speed: slow, standard (original), or fast. No flashing."
     for i in range(7):
         var n: int = i
-        var b: Button = _button(settings_ui, "", Vector2(45, 360 + i*37), Vector2(466, 35), func(): _toggle_accessibility(n))
-        b.add_theme_font_size_override("font_size", 16)
-        b.set_meta("ui_original_font_size", 16)
+        var b: Button = _button(settings_ui, "", Vector2(32 + (i % 2) * 250, 361 + int(i / 2) * 55), Vector2(242, 47), func(): _toggle_accessibility(n))
+        b.add_theme_font_size_override("font_size", 14)
+        b.set_meta("ui_original_font_size", 14)
         b.icon = load("res://assets/ui_accessibility/%s.svg" % ["text","contrast","motion","picture","hud","camera","light"][i])
         b.add_theme_constant_override("icon_max_width", 24)
         b.add_theme_constant_override("h_separation", 15)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         accessibility_buttons.append(b)
+    font_style_button = _button(settings_ui, "", Vector2(34, 584), Vector2(472, 37), _toggle_ui_font)
+    font_style_button.icon = load("res://assets/ui_accessibility/text.svg")
+    font_style_button.add_theme_constant_override("icon_max_width", 24)
+    font_style_button.tooltip_text = "Choose Atkinson Hyperlegible Next or Inter. Both fonts are included in the separate optional game_media pack."
+    _refresh_font_button()
     _button(settings_ui, "DONE", Vector2(189, 628), Vector2(182, 43), _close_settings)
     settings_ui.visible = false
     _refresh_accessibility_buttons()
@@ -2328,6 +2338,17 @@ func _refresh_accessibility_buttons() -> void:
     if mouse_speed_button != null:
         mouse_speed_button.text = "MOUSE LOOK SPEED:  " + str(LOOK_SPEED_LABELS[mouse_speed_mode])
 
+func _refresh_font_button() -> void:
+    if font_style_button != null:
+        font_style_button.text = "TYPEFACE: " + ("CLEAR" if font_mode == 1 else "STANDARD")
+        font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. Default font is retained if game_media is missing."
+
+func _toggle_ui_font() -> void:
+    font_mode = 1 - font_mode
+    _refresh_font_button()
+    _apply_accessibility()
+    _save_audio_settings()
+
 func _refresh_voice_button() -> void:
     if voice_button != null:
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
@@ -2407,6 +2428,13 @@ func _apply_accessibility() -> void:
     _apply_accessibility_node(ui_layer)
 
 func _apply_accessibility_node(node: Node) -> void:
+    if node is Label or node is Button or node is RichTextLabel:
+        var ui_control: Control = node as Control
+        var chosen_font: FontFile = _current_ui_font()
+        if chosen_font != null:
+            ui_control.add_theme_font_override("font", chosen_font)
+        elif ui_control.has_theme_font_override("font"):
+            ui_control.remove_theme_font_override("font")
     if node is Label and node.has_meta("ui_original_font_size"):
         var lab: Label = node as Label
         var base_size: int = int(node.get_meta("ui_original_font_size"))
@@ -2442,9 +2470,11 @@ func _change_volume(index: int, value: float) -> void:
         master_volume = value
     elif index == 1:
         music_volume = value
-    else:
+    elif index == 2:
         sfx_volume = value
-    var labels := ["Master Volume", "Music Volume", "Sound Effects"]
+    else:
+        recorded_voice_volume = value
+    var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
     volume_labels[index].text = "%s  ·  %d%%" % [labels[index], roundi(value*100.0)]
     _apply_audio()
     _save_audio_settings()
@@ -2460,13 +2490,14 @@ func _open_settings_menu() -> void:
     title_ui.visible = false
     desk_ui.visible = false
     pause_ui.visible = false
-    for i in range(3):
-        var volume: float = master_volume if i == 0 else (music_volume if i == 1 else sfx_volume)
+    for i in range(4):
+        var volume: float = [master_volume, music_volume, sfx_volume, recorded_voice_volume][i]
         volume_sliders[i].set_value_no_signal(volume)
-        var labels := ["Master Volume", "Music Volume", "Sound Effects"]
+        var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
         volume_labels[i].text = "%s  ·  %d%%" % [labels[i], roundi(volume*100.0)]
     _refresh_tutorial_ui()
     _refresh_voice_button()
+    _refresh_font_button()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(settings_ui)
 
@@ -2833,6 +2864,8 @@ func _enter_game() -> void:
     # Automated gameplay QA is silent to avoid retaining active OGG playbacks at exit.
     # Actual gameplay audio (qa_mode=false) is unchanged.
     _set_music_for_mode(true)
+    if audio_shop_room != null and audio_shop_room.stream != null and not qa_mode and not audio_shop_room.playing:
+        audio_shop_room.play()
     _refresh_ui()
     _refresh_tutorial_ui()
 
@@ -4114,7 +4147,7 @@ func _load_game() -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"spoken_ui":spoken_ui,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -4129,6 +4162,8 @@ func _load_audio_settings() -> void:
     var prefs: Dictionary = parsed
     master_volume = clampf(float(prefs.get("master",0.75)),0.0,1.0)
     music_volume = clampf(float(prefs.get("music",0.50)),0.0,1.0)
+    recorded_voice_volume = clampf(float(prefs.get("voice",0.58)),0.0,1.0)
+    font_mode = clampi(int(prefs.get("font_mode",1)),0,1)
     spoken_ui = bool(prefs.get("spoken_ui", false))
     alternate_keys.clear()
     var stored_keys: Variant = prefs.get("alternate_keys", {})

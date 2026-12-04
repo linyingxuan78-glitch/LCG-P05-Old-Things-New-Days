@@ -2920,7 +2920,7 @@ func _new_game() -> void:
     if not _save_game():
         _message("SAVE FAILED. You can still play, but your progress is not stored. Check storage before leaving.")
         return
-    _message("Welcome in! Your first find starts at the desk. Press TAB.")
+    _message("▼ TAB  ·  OPEN SHOP")
 
 func _continue_game() -> void:
     # Customers aren't persisted; discard any active visitor from the menu.
@@ -2929,7 +2929,7 @@ func _continue_game() -> void:
     if _load_game():
         _recreate_shelf_views()
         _enter_game()
-        _message("Recovered backup save! " + _demand_message() if recovered_save else "Shop restored. " + _demand_message())
+        _message("SAVE RECOVERED  ✓" if recovered_save else "WELCOME BACK  ★  DAY %d" % day)
     else:
         # Continue must never turn a corrupt save into an implicit New Game.
         # Keep primary/backup/pending bytes for troubleshooting or future recovery.
@@ -3168,7 +3168,7 @@ func _buy_product(index: int) -> void:
     _set_carried_model(index)
     _play_click()
     _save_game()
-    _message("Bought %s for $%d. Use STOCK in desk or aim at its shelf and press E." % [str(PRODUCTS[index]["name"]), cost])
+    _message("✓ %s  ·  FOLLOW ▼  ·  E / STOCK" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
 
 func _set_carried_model(index: int) -> void:
@@ -3193,7 +3193,7 @@ func _stock_from_desk(index: int) -> void:
     _refresh_shelf(index)
     _play_stock_sound()
     _save_game()
-    _message("Stocked %s. Visible products now appear on the shelf." % str(PRODUCTS[index]["name"]))
+    _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
 
 func _change_price(index: int, delta: int) -> void:
@@ -3952,7 +3952,7 @@ func _complete_sale() -> void:
     _refresh_shelf(customer_target)
     _play_sale()
     _save_game()
-    _message("SOLD! %s for $%d%s. Cash, inventory and save updated." % [product_name,actual_price,(" (supplier $%d settled)" % supplier_settlement if supplier_settlement > 0 else "")])
+    _message("★ SOLD  ·  %s  ·  +$%d" % [product_name, actual_price - supplier_settlement])
     if total_sales == 5 and not sold_milestone:
         sold_milestone = true
         _message("Milestone: 5 sales! More second-hand finds unlock as you grow. Check the supplier catalogue.")
@@ -4029,7 +4029,7 @@ func _close_report() -> void:
     _advance_day()
     _save_game()
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
-    _message("New day! " + _demand_message())
+    _message("DAY %d  ·  ★ %s" % [day, str(CATEGORY_NAMES[_featured_category()])])
     _refresh_ui()
 
 func _save_game() -> bool:

@@ -136,6 +136,17 @@ func _run() -> void:
     if not spoken_label.contains("LESS MOTION") or not spoken_label.contains("Turns off cosmetic motion"):
         problems.append("F2 explanation must include visible label and purpose")
     accessible_button.free()
+    var volume_controls: Array = shop.get("volume_sliders")
+    if volume_controls.size() != 4:
+        problems.append("Four accessible volume sliders expected")
+    else:
+        var voice_slider: Range = volume_controls[3] as Range
+        var original_slider_value: float = voice_slider.value
+        voice_slider.value = 0.35
+        var spoken_volume: String = str(shop.call("_accessible_range_description", voice_slider))
+        if not spoken_volume.contains("VOICES") or not spoken_volume.contains("35 percent"):
+            problems.append("F2 must describe a focused slider name and value")
+        voice_slider.value = original_slider_value
     var f2: InputEventKey = InputEventKey.new()
     f2.keycode = KEY_F2
     f2.pressed = true

@@ -104,6 +104,29 @@ func _run() -> void:
     var arrow: Label3D = shop.get("tutorial_world_arrow") as Label3D
     if arrow == null or arrow.text.find("TAB") < 0:
         problems.append("World-space counter tutorial arrow missing")
+    # Less like a spreadsheet: normal view hides advanced per-card controls,
+    # carried item reveals STOCK, and first price lesson reveals +/- automatically.
+    shop.call("_new_game")
+    shop.call("_refresh_ui")
+    var card_rows: Array = shop.get("desk_rows")
+    var first: Dictionary = card_rows[0]
+    if (first["minus"] as Button).visible or (first["plus"] as Button).visible or (first["bulk"] as Button).visible:
+        problems.append("Default supplier cards should hide advanced pricing clutter")
+    if (first["stock"] as Button).visible:
+        problems.append("Stock should appear only for a carried item")
+    shop.call("_toggle_desk_advanced")
+    if not (first["minus"] as Button).visible or not (first["bulk"] as Button).visible:
+        problems.append("MORE must reveal the full unchanged economy actions")
+    shop.call("_toggle_desk_advanced")
+    shop.set("carrying", 0)
+    shop.call("_refresh_ui")
+    if not (first["stock"] as Button).visible:
+        problems.append("Carrying the first product must reveal its STOCK action")
+    shop.set("carrying", -1)
+    shop.set("tutorial_step", 3)
+    shop.call("_refresh_ui")
+    if not (first["plus"] as Button).visible:
+        problems.append("Price tutorial must automatically show adjustment controls")
     if not problems.is_empty():
         for problem in problems:
             push_error("QA UI INPUT FAILED: " + problem)

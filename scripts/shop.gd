@@ -339,6 +339,8 @@ var memory_card: Panel
 var memory_card_image: TextureRect
 var memory_card_caption: Label
 var memory_card_remaining: float = 0.0
+var last_keepsake_index: int = -1
+var last_keepsake_featured: bool = false
 var desk_stats: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
@@ -444,6 +446,8 @@ func _reset_model() -> void:
     sold_milestone = false
     community_finale_seen = false
     community_finale_page = 0
+    last_keepsake_index = -1
+    last_keepsake_featured = false
     desk_page = 0
     resident_purchases_total = 0
     resident_purchase_spending = 0
@@ -1303,12 +1307,15 @@ func _product_memory_line(index: int) -> String:
     ]
     return lines[clampi(category, 0, lines.size() - 1)]
 
-func _show_memory_card(index: int) -> void:
+func _show_memory_card(index: int, featured_today: bool = false) -> void:
     if memory_card == null or index < 0 or index >= PRODUCT_PICTURE_TEXTURES.size():
         return
+    last_keepsake_index = index
+    last_keepsake_featured = featured_today
     memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
-    memory_card_caption.text = "★ NEW HOME\n" + _product_memory_line(index)
-    memory_card_remaining = 6.0
+    memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + _product_memory_line(index)
+    # Non-modal and replayable; allow relaxed reading without blocking trading.
+    memory_card_remaining = 12.0
     memory_card.visible = true
 
 func _create_context_action_hint(parent: Node) -> void:
@@ -2480,6 +2487,8 @@ func _read_focused_control() -> void:
         _speak_short(_accessible_button_description(focused as Button))
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
+    elif memory_card != null and memory_card.visible and playing:
+        _speak_short(memory_card_caption.text)
     elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
     elif hud_message != null and playing:
@@ -2677,7 +2686,7 @@ func _create_help_ui(parent: Node) -> void:
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\n\nChoose a product picture and BUY.\nFollow ▼ to the right shelf and press E.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF3  Replay latest keepsake\n\nChoose a product picture and BUY.\nFollow ▼ to the right shelf and press E.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
@@ -3473,6 +3482,9 @@ func _unhandled_input(event: InputEvent) -> void:
         if event.keycode == KEY_F1:
             _open_help()
             get_viewport().set_input_as_handled()
+        elif event.keycode == KEY_F3 and last_keepsake_index >= 0:
+            _show_memory_card(last_keepsake_index, last_keepsake_featured)
+            get_viewport().set_input_as_handled()
         elif event.keycode == KEY_TAB or _alternate_pressed("desk", event.keycode):
             _toggle_desk()
             get_viewport().set_input_as_handled()
@@ -3959,8 +3971,11 @@ func _complete_sale() -> void:
     total_sales += 1
     if total_sales == 1:
         _show_first_sale_feedback()
-    if total_sales == 1 or total_sales % 5 == 0:
-        _show_memory_card(customer_target)
+    # First featured sale of each day earns a visual story, without changing
+    # money or forcing players to read an interrupting dialog.
+    var first_featured_sale: bool = _is_featured_product(customer_target) and day_hot_sales == 0
+    if total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
+        _show_memory_card(customer_target, first_featured_sale)
     if shopper_speech != null:
         shopper_speech.text = "Thank you! See you again."
     _recorded_shopper_line("thanks", "Thank you! A lovely find.")
@@ -4076,6 +4091,7 @@ func _save_game() -> bool:
         "milestone":sold_milestone,"community_finale_seen":community_finale_seen,"music_volume":music_volume,"sfx_volume":sfx_volume,"master_volume":master_volume,
         "consignment_stock":consignment_stock.duplicate(),"day_consignment_paid":day_consignment_paid,"day_hot_sales":day_hot_sales,
         "tutorial_active":tutorial_active,"tutorial_step":tutorial_step,
+        "last_keepsake_index":last_keepsake_index,"last_keepsake_featured":last_keepsake_featured,
         "total_consignment_paid":total_consignment_paid,"daily_history":daily_history.duplicate(true),
         "secondhand_events":secondhand_events.call("export_state") if secondhand_events != null else {}
     }
@@ -4216,6 +4232,8 @@ func _load_game() -> bool:
     tutorial_step = clampi(int(data.get("tutorial_step",TUTORIAL_ACTIONS.size())),0,TUTORIAL_ACTIONS.size())
     if tutorial_step >= TUTORIAL_ACTIONS.size():
         tutorial_active = false
+    last_keepsake_index = clampi(int(data.get("last_keepsake_index", -1)), -1, PRODUCTS.size() - 1)
+    last_keepsake_featured = bool(data.get("last_keepsake_featured", false))
     day_consignment_paid = maxi(0,int(data.get("day_consignment_paid",0)))
     day_hot_sales = maxi(0,int(data.get("day_hot_sales",0)))
     resident_purchases_total = maxi(0,int(data.get("resident_purchases_total",0)))

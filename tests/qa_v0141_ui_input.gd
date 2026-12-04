@@ -169,6 +169,29 @@ func _run() -> void:
     other_key.pressed = true
     if bool(shop.call("_handle_read_aloud_hotkey", other_key)):
         problems.append("Read-aloud handler must not swallow ordinary shortcuts")
+    # Main menu must not overwhelm new players with every secondary action.
+    shop.call("_set_title_extras", false)
+    var front_actions: Array = shop.get("title_primary_buttons")
+    var optional_actions: Array = shop.get("title_extra_buttons")
+    var more_button: Button = shop.get("title_more_button") as Button
+    if front_actions.size() < 3 or optional_actions.size() < 3 or more_button == null:
+        problems.append("Minimal main-menu page and optional subpage are missing")
+    else:
+        for control in optional_actions:
+            if (control as Control).visible:
+                problems.append("Secondary title action shown on first page")
+        shop.call("_set_title_extras", true)
+        if not (optional_actions[0] as Control).visible or (front_actions[1] as Control).visible:
+            problems.append("MORE page must replace primary title choices")
+        shop.call("_set_title_extras", false)
+    # Pacing: next-day category is an actual deterministic demand rotation,
+    # rather than a random event falsely promised to the player.
+    var tomorrow: String = str(shop.call("_tomorrow_preview", 2))
+    if not tomorrow.contains("DAY 2") or not tomorrow.contains("Home & Books"):
+        problems.append("Daily report must preview the real next featured category")
+    var visits: Array = shop.get("customer_visit_counts")
+    if visits.size() != 6:
+        problems.append("Six shopper visit counters must persist across days")
     if not problems.is_empty():
         for problem in problems:
             push_error("QA UI INPUT FAILED: " + problem)

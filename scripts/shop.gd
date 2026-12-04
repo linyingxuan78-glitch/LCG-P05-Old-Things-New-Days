@@ -1737,6 +1737,12 @@ func _create_desk_ui(parent: Node) -> void:
     # A spacious illustrated feature replaces six tiny cards in focus mode.
     # The pictured product comes from the current catalogue page.
     desk_feature_panel = _panel(desk_ui, Vector2(24, 305), Vector2(890, 256), COZY_PALETTE[11])
+    # The generic warm-surface transform made this large card bright orange.
+    # Use a stable muted oat colour: calmer behind the featured artwork.
+    var feature_style: StyleBoxFlat = (desk_feature_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+    feature_style.bg_color = Color("dac9aa")
+    desk_feature_panel.add_theme_stylebox_override("panel", feature_style)
+    desk_feature_panel.set_meta("ui_original_background", Color("dac9aa"))
     desk_feature_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
     desk_feature_picture = TextureRect.new()
     desk_feature_picture.position = Vector2(24, 17)
@@ -3344,7 +3350,7 @@ func _refresh_ui() -> void:
                 featured_index = check_index
                 break
         desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[featured_index]
-        desk_feature_caption.text = "★ TODAY'S FIND\n%s\n\nEvery old thing\ndeserves a new day." % str(PRODUCTS[featured_index]["name"])
+        desk_feature_caption.text = ("★ TODAY'S FIND\n%s\n\nBUY  →  PLACE  →  SELL" if tutorial_active else "★ TODAY'S FIND\n%s\n\nA new home awaits.") % str(PRODUCTS[featured_index]["name"])
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")

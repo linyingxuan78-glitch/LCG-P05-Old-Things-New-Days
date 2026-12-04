@@ -227,6 +227,7 @@ var high_contrast: bool = false
 var reduced_motion: bool = false
 var picture_guides: bool = true
 var compact_hud: bool = false
+var relaxed_mode: bool = false # Optional no-countdown trading; manual end-day still works.
 var gentle_camera: bool = true
 var soft_lighting: bool = true
 var mouse_speed_mode: int = 1  # 0 slow, 1 standard (old saved-game default), 2 fast.
@@ -299,6 +300,7 @@ var credits_legal_label: RichTextLabel
 var credits_scroll: ScrollContainer
 var credits_default_text: String = ""
 var pause_status_label: Label
+var relaxed_button: Button
 var splash_ui: Panel
 var splash_logo: Control
 var splash_remaining: float = BRAND_SPLASH_SECONDS
@@ -1810,13 +1812,18 @@ func _create_report_ui(parent: Node) -> void:
 func _create_pause_ui(parent: Node) -> void:
     pause_ui = _panel(parent, Vector2(383, 145), Vector2(514, 480), Color(0.055, 0.12, 0.11, 0.98))
     _center_panel(pause_ui)
-    var title := _text(pause_ui, Vector2(30, 24), Vector2(460, 65), 34, Color("f4eee1"))
+    var title := _text(pause_ui, Vector2(30, 12), Vector2(460, 49), 30, Color("f4eee1"))
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.text = "PAUSED"
-    var info := _text(pause_ui, Vector2(34, 95), Vector2(446, 55), 17, Color("d9d6c9"))
+    var info := _text(pause_ui, Vector2(34, 64), Vector2(446, 39), 14, Color("d9d6c9"))
     info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    info.text = "Trading stops while the game is paused."
+    info.text = "Trading stops while paused."
     pause_status_label = info
+    relaxed_button = _button(pause_ui, "", Vector2(120, 104), Vector2(274, 34), _toggle_relaxed_mode)
+    relaxed_button.add_theme_font_size_override("font_size", 15)
+    relaxed_button.set_meta("ui_original_font_size", 15)
+    relaxed_button.tooltip_text = "No automatic closing timer; manually end the day with N or CLOSE DAY. Existing save and economy remain."
+    _update_relaxed_button()
     _button(pause_ui, "RESUME", Vector2(120, 145), Vector2(274, 43), _resume_pause)
     _button(pause_ui, "SAVE PROGRESS", Vector2(120, 191), Vector2(274, 43), _pause_save)
     _button(pause_ui, "AUDIO + ACCESSIBILITY", Vector2(120, 237), Vector2(274, 43), _open_settings_menu)
@@ -1825,6 +1832,17 @@ func _create_pause_ui(parent: Node) -> void:
     _button(pause_ui, "PRIVACY / SAFETY", Vector2(120, 375), Vector2(274, 43), _open_privacy_safety)
     _button(pause_ui, "SAVE & MAIN MENU", Vector2(120, 421), Vector2(274, 43), _pause_to_menu)
     pause_ui.visible = false
+
+func _update_relaxed_button() -> void:
+    if relaxed_button != null:
+        relaxed_button.text = "RELAXED DAY: " + ("ON" if relaxed_mode else "OFF")
+
+func _toggle_relaxed_mode() -> void:
+    relaxed_mode = not relaxed_mode
+    _update_relaxed_button()
+    _save_audio_settings()
+    if pause_status_label != null:
+        pause_status_label.text = "No countdown · press N to end day." if relaxed_mode else "Standard day timer enabled."
 
 func _open_healthy_play() -> void:
     if healthy_play != null:
@@ -1894,7 +1912,8 @@ func _open_pause() -> void:
     resident_offer_ui.visible = false
     pause_ui.visible = true
     if pause_status_label != null:
-        pause_status_label.text = "Trading stops while the game is paused."
+        pause_status_label.text = "No countdown · press N to end day." if relaxed_mode else "Trading stops while paused."
+    _update_relaxed_button()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(pause_ui, "RESUME")
@@ -2205,8 +2224,28 @@ func _create_tutorial_ui(parent: Node) -> void:
     tutorial_heading = _text(tutorial_panel, Vector2(86, 13), Vector2(274, 37), 17, COZY_PALETTE[13])
     tutorial_keycap = _text(tutorial_panel, Vector2(86, 50), Vector2(274, 31), 23, COZY_PALETTE[0])
     tutorial_body = _text(tutorial_panel, Vector2(17, 88), Vector2(340, 45), 18, COZY_PALETTE[0])
+    var hear_button := _button(tutorial_panel, "HEAR STEP", Vector2(17, 139), Vector2(154, 30), _speak_tutorial_step)
+    hear_button.add_theme_font_size_override("font_size", 14)
+    hear_button.set_meta("ui_original_font_size", 14)
+    hear_button.tooltip_text = "Speak this short instruction using an installed system voice, if available."
     _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_tutorial)
     tutorial_panel.visible = false
+
+# Explicitly user-initiated TTS; never auto-speak or require sound.
+# Godot 4.4 docs: DisplayServer.tts_get_voices_for_language("en").
+# This is NOT a complete screen reader or narrated game mode.
+func _speak_tutorial_step() -> void:
+    if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_INSTRUCTIONS.size():
+        return
+    if qa_mode or DisplayServer.get_name() == "headless":
+        return
+    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
+    if voices.is_empty():
+        _message("No English system voice found. Follow the picture and key shown.")
+        return
+    var instruction: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
+    DisplayServer.tts_stop()
+    DisplayServer.tts_speak(instruction, voices[0], 55, 1.0, 0.9, tutorial_step, true)
 
 func _start_tutorial() -> void:
     tutorial_active = true
@@ -2979,8 +3018,9 @@ func _process(delta: float) -> void:
         if message_time <= 0.0:
             hud_message.text = "TAB: shop desk · N: close day · ESC: pause"
     if not desk_ui.visible:
-        day_clock += delta
-        if day_clock >= DAY_SECONDS:
+        if not relaxed_mode:
+            day_clock += delta
+        if not relaxed_mode and day_clock >= DAY_SECONDS:
             _finish_day()
             return
         customer_timer -= delta
@@ -3659,7 +3699,7 @@ func _load_game() -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -3680,6 +3720,7 @@ func _load_audio_settings() -> void:
     reduced_motion = bool(prefs.get("reduced_motion", false))
     picture_guides = bool(prefs.get("picture_guides", true))
     compact_hud = bool(prefs.get("compact_hud", false))
+    relaxed_mode = bool(prefs.get("relaxed_mode", false))
     gentle_camera = bool(prefs.get("gentle_camera", true))
     soft_lighting = bool(prefs.get("soft_lighting", true))
     mouse_speed_mode = clampi(int(prefs.get("mouse_speed_mode", 1)), 0, LOOK_SPEED_MULTIPLIERS.size() - 1)

@@ -362,6 +362,7 @@ var title_primary_buttons: Array[Control] = []
 var title_extra_buttons: Array[Control] = []
 var title_more_button: Button
 var title_extras_open: bool = false
+var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var report_tomorrow: Label
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var message_time: float = 0.0
@@ -448,6 +449,7 @@ func _reset_model() -> void:
     event_days_total = 0
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     last_customer_appearance = -1
+    customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_agreed_price = -1
     customer_bargain_offer = -1
     day_bargain_offers = 0
@@ -3720,6 +3722,8 @@ func _spawn_customer() -> void:
     if appearance_id >= last_customer_appearance and last_customer_appearance >= 0:
         appearance_id += 1
     last_customer_appearance = appearance_id
+    var returning_visitor: bool = customer_visit_counts[appearance_id] > 0
+    customer_visit_counts[appearance_id] += 1
     var character_name: String = appearance_pool[appearance_id]
     if character_name in ["character-female-b", "character-female-d", "character-male-b"]:
         customer_visual = _third_party_character(customer, "res://assets/selected_v015/characters/%s.glb" % character_name, 2.15)
@@ -3735,14 +3739,14 @@ func _spawn_customer() -> void:
     shopper_reaction.font_size = 64
     shopper_reaction.pixel_size = 0.005
     shopper_reaction.modulate = Color("f6e4b0")
-    shopper_reaction.text = "?"
+    shopper_reaction.text = "★" if returning_visitor else "?"
     customer.add_child(shopper_reaction)
     # Short readable customer speech, no synthetic voices or intrusive dialogue modals.
     # Grounded in the actual chosen product; optional voice acting can be added
     # only after the audience, localisation and speaker settings are agreed.
     shopper_speech = Label3D.new()
     shopper_speech.name = "ShopperSpeech"
-    shopper_speech.text = "Hi! Looking for a %s." % str(PRODUCTS[customer_target]["name"])
+    shopper_speech.text = ("Back again! %s?" if returning_visitor else "Hi! %s?") % str(PRODUCTS[customer_target]["name"])
     shopper_speech.position = Vector3(0.0, 2.98, 0.0)
     shopper_speech.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     shopper_speech.font_size = 40
@@ -3990,6 +3994,7 @@ func _save_game() -> bool:
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
         "day_event_id":day_event_id,"last_day_event_id":last_day_event_id,"last_day_event_day":last_day_event_day,
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
+        "customer_visit_counts":customer_visit_counts.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
         "day_assisted_shoppers":day_assisted_shoppers,"total_assisted_shoppers":total_assisted_shoppers,
         "day_visitors":day_visitors,"total_visitors":total_visitors,"day_no_stock":day_no_stock,
@@ -4150,6 +4155,11 @@ func _load_game() -> bool:
     last_day_event_day = mini(day, int(data.get("last_day_event_day", -100)))
     event_days_total = maxi(0,int(data.get("event_days_total", 0)))
     last_customer_appearance = clampi(int(data.get("last_customer_appearance", -1)),-1,5)
+    customer_visit_counts = [0, 0, 0, 0, 0, 0]
+    var loaded_visits: Variant = data.get("customer_visit_counts", [])
+    if loaded_visits is Array:
+        for avatar in range(mini(customer_visit_counts.size(), (loaded_visits as Array).size())):
+            customer_visit_counts[avatar] = clampi(int((loaded_visits as Array)[avatar]), 0, 1000000)
     day_bargain_offers = clampi(int(data.get("day_bargain_offers",0)),0,1)
     day_bargain_accepted = clampi(int(data.get("day_bargain_accepted",0)),0,day_bargain_offers)
     day_bargain_rejected = clampi(int(data.get("day_bargain_rejected",0)),0,day_bargain_offers)

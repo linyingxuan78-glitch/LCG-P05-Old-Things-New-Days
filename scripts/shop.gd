@@ -317,6 +317,9 @@ var context_action_key: Label
 var context_action_text: Label
 var hud_hint: Label
 var hud_message: Label
+var first_sale_panel: Panel
+var first_sale_text: Label
+var first_sale_remaining: float = 0.0
 var desk_stats: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
@@ -1088,6 +1091,7 @@ func _create_ui() -> void:
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_message = _text(bottom, Vector2(13, 6), Vector2(821, 38), 17, COZY_PALETTE[13])
+    _create_first_sale_feedback(hud_ui)
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
     cross.text = "+"
     _create_context_action_hint(hud_ui)
@@ -1119,6 +1123,23 @@ func _create_ui() -> void:
     secondhand_events.set("entry_button", story_entry_button)
     secondhand_events.call("refresh_entry")
     hud_ui.visible = false
+
+# Short first-sale feedback, delivered through shape, text and existing SFX.
+# No flashing or looping animation, and never prevents moving or pausing.
+func _create_first_sale_feedback(parent: Node) -> void:
+    first_sale_panel = _panel(parent, Vector2(410, 228), Vector2(460, 112), Color("6c402d"))
+    first_sale_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    first_sale_text = _text(first_sale_panel, Vector2(18, 11), Vector2(424, 90), 25, COZY_PALETTE[13])
+    first_sale_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    first_sale_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    first_sale_text.text = "★ YOUR FIRST SALE!\nAn old find gets a new home."
+    first_sale_panel.visible = false
+
+func _show_first_sale_feedback() -> void:
+    if first_sale_panel == null:
+        return
+    first_sale_remaining = 5.0
+    first_sale_panel.visible = true
 
 func _create_context_action_hint(parent: Node) -> void:
     # Picture + one key + short caption. Anchored above the existing message bar.
@@ -2365,6 +2386,9 @@ func _show_splash() -> void:
     playing = false
     title_ui.visible = false
     hud_ui.visible = false
+    if first_sale_panel != null:
+        first_sale_panel.visible = false
+        first_sale_remaining = 0.0
     desk_ui.visible = false
     report_ui.visible = false
     ledger_ui.visible = false
@@ -3021,6 +3045,10 @@ func _process(delta: float) -> void:
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         return
+    if first_sale_remaining > 0.0:
+        first_sale_remaining = maxf(0.0, first_sale_remaining - delta)
+        if first_sale_remaining <= 0.0 and first_sale_panel != null:
+            first_sale_panel.visible = false
     if message_time > 0.0:
         message_time -= delta
         if message_time <= 0.0:
@@ -3363,6 +3391,8 @@ func _complete_sale() -> void:
         total_consignment_paid += supplier_settlement
     cash += actual_price - supplier_settlement
     total_sales += 1
+    if total_sales == 1:
+        _show_first_sale_feedback()
     day_sales += 1
     day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
     _tutorial_event("sale")

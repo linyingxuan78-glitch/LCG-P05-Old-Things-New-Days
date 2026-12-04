@@ -89,6 +89,23 @@ func _run() -> void:
             issues.append("Identical visitor model spawned back-to-back")
         prev_appearance = current_appearance
         shop.call("_dismiss_customer")
+    # Returning regulars remember a category as well as their previous visits.
+    # This makes NPC preferences affect what they seek, not only their greeting.
+    var regular_visits: Array = shop.get("customer_visit_counts")
+    var regular_favourites: Array = shop.get("customer_favourite_categories")
+    if regular_visits.size() != 6 or regular_favourites.size() != 6:
+        issues.append("Regular shopper memory arrays must represent all six appearances")
+    else:
+        var seen_regular: bool = false
+        for avatar in range(6):
+            var visits: int = int(regular_visits[avatar])
+            var preference: int = int(regular_favourites[avatar])
+            if visits > 0 and (preference < 0 or preference >= 6):
+                issues.append("Visited shopper has no valid remembered product preference")
+            if visits >= 2:
+                seen_regular = true
+        if not seen_regular:
+            issues.append("Repeated shoppers must build persistent visitor memory")
     # New picture-first store decisions share the old economy and safe-save path.
     # A scenario is optional; no forced modal or long story text interrupts day 1.
     shop.call("_new_game")

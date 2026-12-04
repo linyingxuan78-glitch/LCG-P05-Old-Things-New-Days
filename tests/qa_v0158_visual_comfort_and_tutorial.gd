@@ -65,14 +65,14 @@ func _run() -> void:
     _check(focus_owner != null and focus_owner.get_parent() == settings_panel, "Settings must focus a visible control", problems)
     shop.call("_close_settings")
     focus_owner = root.gui_get_focus_owner()
-    _check(focus_owner is Button and (focus_owner as Button).text == "AUDIO + ACCESSIBILITY", "Returning to title must restore settings button focus", problems)
+    _check(focus_owner is Button and (focus_owner as Button).text == "OPTIONS  ⚙", "Returning to title must restore settings button focus", problems)
     shop.call("_open_help")
     var guide_panel: Panel = shop.get("help_ui") as Panel
     focus_owner = root.gui_get_focus_owner()
     _check(focus_owner != null and focus_owner.get_parent() == guide_panel, "Help panel needs a keyboard focus target", problems)
     shop.call("_close_help")
     focus_owner = root.gui_get_focus_owner()
-    _check(focus_owner is Button and (focus_owner as Button).text == "CONTROLS / HOW TO PLAY", "Closing help must restore title controls focus", problems)
+    _check(focus_owner is Button and (focus_owner as Button).text == "HOW TO PLAY  (F1)", "Closing help must restore title controls focus", problems)
     shop.call("_new_game")
     shop.call("_open_pause")
     var paused_panel: Panel = shop.get("pause_ui") as Panel

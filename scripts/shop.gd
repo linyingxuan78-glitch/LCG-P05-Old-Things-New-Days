@@ -2064,7 +2064,10 @@ func _create_report_ui(parent: Node) -> void:
     report_ui = _panel(parent, Vector2(315, 130), Vector2(650, 460), Color(0.06,0.13,0.11,0.99))
     _center_panel(report_ui)
     report_title = _text(report_ui, Vector2(28, 20), Vector2(600, 64), 29, Color("f4e6cf"))
-    report_text = _text(report_ui, Vector2(35, 105), Vector2(585, 166), 24, COZY_PALETTE[0])
+    # Screenshot QA revealed the three report pictograms overlapped the first
+    # line at y=105. Reserve the full 81-120px icon row, then begin readable
+    # summary below it. Keep the next-day promise in its own region.
+    report_text = _text(report_ui, Vector2(35, 142), Vector2(585, 126), 23, COZY_PALETTE[0])
     report_tomorrow = _text(report_ui, Vector2(35, 277), Vector2(582, 70), 18, COZY_PALETTE[13])
     # One visual summary for quick understanding. Full figures stay in LEDGER.
     for item in [

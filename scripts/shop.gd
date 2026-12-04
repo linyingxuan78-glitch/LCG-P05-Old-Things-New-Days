@@ -36,7 +36,7 @@ const BULK_DISCOUNT: float = 0.90
 # Existing nine goods retain their original category order; new finds extend the six groups.
 const CATEGORY_NAMES = ["Vintage Tech", "Home & Books", "Kitchen Finds", "Clothes & Travel", "Toys & Collectibles", "Small Furniture"]
 const PRODUCT_CATEGORIES = [0, 1, 1, 0, 1, 2, 2, 0, 2, 0, 1, 1, 0, 1, 2, 5, 3, 2, 0, 4, 1, 0, 1, 5, 5, 3, 1]
-const SHELF_LABELS = ["ELECTRONICS", "BOOKS & TOYS", "LIGHTING", "SCREENS", "HOME DECOR", "KITCHEN", "COFFEE & FURNITURE", "TRAVEL & AUDIO", "KITCHEN & HOME"]
+const SHELF_LABELS = ["TECH", "BOOKS", "LIGHTS", "SCREENS", "DECOR", "KITCHEN", "COFFEE", "TRAVEL", "HOME"]
 # Fit larger original GLB models to six small shelf slots instead of letting
 # furniture or tall props intersect the board above them. Product scale is
 # retained for carried items; only in-shelf display changes.
@@ -845,12 +845,15 @@ func _refresh_shelf(index: int) -> void:
     var focus: int = _shelf_focus(slot)
     if slot < price_tags.size():
         if total == 0:
-            price_tags[slot].text = "0/%d  ·  EMPTY" % SHELF_CAPACITY
+            price_tags[slot].text = ""
         elif total == stock[focus]:
             # Preserve the familiar single-SKU price tag for old save files.
             price_tags[slot].text = "$%d   |   %d/%d" % [prices[focus], total, SHELF_CAPACITY]
         else:
             price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
+        # No floating EMPTY placards across the new shop: labels only appear
+        # after an actual item is stocked. E / F2 still conveys shelf state.
+        price_tags[slot].visible = total > 0
     var offset: int = 0
     for sku in range(PRODUCTS.size()):
         if _product_shelf(sku) != slot:
@@ -3238,7 +3241,7 @@ func _refresh_ui() -> void:
     # Only three readable figures by default. Long statistics belong in LEDGER.
     hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     # Keep one contextual instruction only when the player needs it.
-    hud_help_panel.visible = not compact_hud and (tutorial_active or carrying >= 0 or customer_phase == "needs_help")
+    hud_help_panel.visible = not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()

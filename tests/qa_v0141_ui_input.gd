@@ -74,6 +74,36 @@ func _run() -> void:
             problems.append("Daily report must freeze business time")
         report.visible = false
 
+    # Owner requirement: no fewer than sixteen intentional colors, actual
+    # pictured cards and one world-space onboarding marker.
+    var palette: Array = []
+    # GDScript constants are not Node properties. Read constants from the script.
+    var constants: Dictionary = shop.get_script().get_script_constant_map()
+    if not constants.has("COZY_PALETTE"):
+        problems.append("16-color visual system missing")
+    else:
+        palette = constants["COZY_PALETTE"]
+        if palette.size() < 16:
+            problems.append("At least sixteen explicit palette colors required")
+        else:
+            var unique_colors: Dictionary = {}
+            for tone in palette:
+                unique_colors[(tone as Color).to_html(false)] = true
+            if unique_colors.size() < 16:
+                problems.append("Sixteen palette entries must be visually distinct colors")
+    var desk_rows: Array = shop.get("desk_rows")
+    if desk_rows.size() != 9:
+        problems.append("Nine illustrated cards expected without catalog migration")
+    else:
+        for index in range(desk_rows.size()):
+            var entry: Dictionary = desk_rows[index]
+            if not entry.has("card") or not entry.has("picture"):
+                problems.append("Card " + str(index) + " missing background/image")
+            if not entry.has("buy") or not entry.has("stock") or not entry.has("plus") or not entry.has("minus") or not entry.has("bulk"):
+                problems.append("Card " + str(index) + " lost an interactive action")
+    var arrow: Label3D = shop.get("tutorial_world_arrow") as Label3D
+    if arrow == null or arrow.text.find("TAB") < 0:
+        problems.append("World-space counter tutorial arrow missing")
     if not problems.is_empty():
         for problem in problems:
             push_error("QA UI INPUT FAILED: " + problem)

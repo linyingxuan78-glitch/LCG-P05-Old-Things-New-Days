@@ -102,6 +102,28 @@ const COMMUNITY_FINALE_SCENES = [
 ]
 const BG_MUSIC: String = "res://assets/audio/Swinging Sweet.ogg"
 const SHOP_MUSIC_TRACKS: Array[String] = ["res://assets/audio/Swinging Sweet.ogg", "res://assets/audio/A Brand New Wisdom.ogg", "res://assets/audio/Just Saying Tho.ogg", "res://assets/audio/Winter Dust.ogg"]
+# Curated sixteen-color visual language. Every entry has a live purpose in
+# the cards, game-world accents, customer feedback or onboarding surfaces.
+# Pale colors carry backgrounds; dark inks carry important text.
+const COZY_PALETTE: Array[Color] = [
+    Color("#FFF8E7"), # 00 vanilla — warm UI
+    Color("#FFD1C1"), # 01 peach — personality
+    Color("#FF9F8A"), # 02 coral — actions
+    Color("#E8B44F"), # 03 honey — rewards
+    Color("#CC7357"), # 04 terracotta — interactive focus
+    Color("#C68E55"), # 05 caramel — furnishings
+    Color("#9BBF91"), # 06 sage — plants
+    Color("#A9D5DE"), # 07 blue — windows
+    Color("#633D2B"), # 08 cocoa — text
+    Color("#F4D8A8"), # 09 apricot — cards
+    Color("#F3B6B8"), # 10 rose — accent
+    Color("#DFCEA8"), # 11 oat — surfaces
+    Color("#B9B5DF"), # 12 lavender — collectibles
+    Color("#FFD96D"), # 13 sunshine — discovery
+    Color("#B6D6B9"), # 14 mint — books
+    Color("#D7A5C9")  # 15 mauve — home objects
+]
+const CARD_COLORS: Array[int] = [9, 14, 1, 12, 10, 11]
 const PRODUCTS = [
     {"name":"Retro Radio",      "cost":7,  "base":18, "unlock":0, "model":"radio",                "scale":2.1, "target":17},
     {"name":"Old Book Set",     "cost":5,  "base":14, "unlock":0, "model":"books",                "scale":3.5, "target":13},
@@ -242,6 +264,8 @@ var customer_walk_phase: float = 0.0
 var customer_animation_player: AnimationPlayer
 var customer_animation_state: String = ""
 var shopper_reaction: Label3D
+var shopper_speech: Label3D
+var tutorial_world_arrow: Label3D
 var customer_checkout: Vector3 = Vector3(3.1, 0.0, 4.1)
 var world: Node3D
 var audio_music: AudioStreamPlayer
@@ -563,9 +587,9 @@ func _create_world() -> void:
     var environment := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_COLOR
-    env.background_color = Color("b6cfce")
+    env.background_color = COZY_PALETTE[7]
     env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-    env.ambient_light_color = Color("e6e9e0")
+    env.ambient_light_color = COZY_PALETTE[0]
     env.ambient_light_energy = 0.82
     shop_environment = env
     environment.environment = env
@@ -610,8 +634,31 @@ func _create_world() -> void:
     store_sign.modulate = Color("f7e8c9")
     store_sign.outline_size = 0
     world.add_child(store_sign)
-    _box(world, Vector3(0, 0.01, 6.5), Vector3(2.4, 0.05, 1.4), Color("536357"), "EntranceMat")
-    _box(world, Vector3(0, 3.0, 8.7), Vector3(0.12, 0.6, 0.28), Color("bea16e"), "SignHighlight")
+    _box(world, Vector3(0, 0.01, 6.5), Vector3(2.4, 0.05, 1.4), COZY_PALETTE[4], "EntranceMat")
+    # Warm shop accents: saturated colors live on small decor, not text panels.
+    # Placed out of the aisles, never in the player's or shopper's path.
+    for accent in [
+        {"p":Vector3(-8.42, 2.75, -5.8), "s":Vector3(0.08, 0.30, 2.4), "c":2},
+        {"p":Vector3(-8.42, 2.75, -0.5), "s":Vector3(0.08, 0.30, 2.4), "c":10},
+        {"p":Vector3(-8.42, 2.75, 4.8), "s":Vector3(0.08, 0.30, 2.4), "c":15},
+        {"p":Vector3(8.41, 2.86, -5.0), "s":Vector3(0.08, 0.20, 3.0), "c":13},
+        {"p":Vector3(8.41, 2.86, 0.0), "s":Vector3(0.08, 0.20, 3.0), "c":12},
+        {"p":Vector3(8.41, 2.86, 5.0), "s":Vector3(0.08, 0.20, 3.0), "c":6}
+    ]:
+        _box(world, accent["p"], accent["s"], COZY_PALETTE[accent["c"]], "ColourAccent")
+    # A static wayfinding arrow: appears only during the first lesson.
+    tutorial_world_arrow = Label3D.new()
+    tutorial_world_arrow.name = "TutorialCounterArrow"
+    tutorial_world_arrow.text = "▼  TAB"
+    tutorial_world_arrow.position = Vector3(4.0, 2.73, 5.25)
+    tutorial_world_arrow.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+    tutorial_world_arrow.font_size = 64
+    tutorial_world_arrow.pixel_size = 0.005
+    tutorial_world_arrow.modulate = COZY_PALETTE[13]
+    tutorial_world_arrow.no_depth_test = true
+    tutorial_world_arrow.visible = false
+    world.add_child(tutorial_world_arrow)
+    _box(world, Vector3(0, 3.0, 8.7), Vector3(0.12, 0.6, 0.28), COZY_PALETTE[3], "SignHighlight")
     _make_light(Vector3(-4.7, 3.02, -3.0), 1.15, 10.4)
     _make_light(Vector3(4.7, 3.02, 1.8), 1.15, 10.4)
     _make_light(Vector3(0, 3.02, 5.0), 0.95, 10.4)
@@ -672,7 +719,7 @@ func _create_world() -> void:
     for xpos in [-8.0, 8.0]:
         _box(world, Vector3(xpos, 1.5, 13.8), Vector3(0.23, 3.0, 0.23), Color("7c624b"), "StreetTree")
         for off in [-0.55,0,0.55]:
-            _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, Color("86aa71"))
+            _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
     _update_display_decor()
 
@@ -1028,17 +1075,17 @@ func _create_ui() -> void:
     hud_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     ui_root.add_child(hud_ui)
     hud_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var top := _panel(hud_ui, Vector2(16, 16), Vector2(766, 105), Color(0.08,0.16,0.14,0.90))
+    var top := _panel(hud_ui, Vector2(16, 16), Vector2(520, 78), Color(0.12,0.095,0.064,0.88))
     top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_status = _text(top, Vector2(14, 12), Vector2(735, 85), 22, Color("f9f5e9"))
-    var help := _panel(hud_ui, Vector2(16, 131), Vector2(850, 78), Color(0.07,0.16,0.15,0.82))
+    hud_status = _text(top, Vector2(14, 10), Vector2(493, 60), 18, COZY_PALETTE[0])
+    var help := _panel(hud_ui, Vector2(16, 103), Vector2(520, 65), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_hint = _text(help, Vector2(13, 12), Vector2(818, 60), 18, Color("f5edda"))
-    var bottom := _panel(hud_ui, Vector2(16, 631), Vector2(1248, 74), Color(0.08,0.15,0.14,0.91))
+    hud_hint = _text(help, Vector2(13, 9), Vector2(494, 50), 16, COZY_PALETTE[0])
+    var bottom := _panel(hud_ui, Vector2(16, 653), Vector2(850, 50), Color(0.12,0.095,0.064,0.86))
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_message = _text(bottom, Vector2(13, 10), Vector2(1220, 58), 19, Color("e6d3a0"))
+    hud_message = _text(bottom, Vector2(13, 6), Vector2(821, 38), 17, COZY_PALETTE[13])
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
     cross.text = "+"
     _create_context_action_hint(hud_ui)
@@ -1074,7 +1121,7 @@ func _create_ui() -> void:
 func _create_context_action_hint(parent: Node) -> void:
     # Picture + one key + short caption. Anchored above the existing message bar.
     # Static colors: no pulses, timed flashes or screen-covering overlays.
-    context_action_panel = _panel(parent, Vector2(440, 526), Vector2(400, 82), Color(0.065, 0.13, 0.11, 0.92))
+    context_action_panel = _panel(parent, Vector2(440, 550), Vector2(400, 82), Color(0.10, 0.095, 0.066, 0.93))
     context_action_panel.anchor_left = 0.5
     context_action_panel.anchor_right = 0.5
     context_action_panel.offset_left = -200.0
@@ -2134,24 +2181,24 @@ func _create_help_ui(parent: Node) -> void:
 
 func _create_tutorial_ui(parent: Node) -> void:
     # Picture guide is anchored at y=14..146; do not overlap it.
-    tutorial_panel = _panel(parent, Vector2(886, 158), Vector2(375, 242), Color(0.065,0.12,0.11,0.97))
+    tutorial_panel = _panel(parent, Vector2(886, 158), Vector2(375, 176), Color(0.12,0.09,0.065,0.96))
     tutorial_panel.anchor_left = 1.0
     tutorial_panel.anchor_right = 1.0
     tutorial_panel.offset_left = -394.0
     tutorial_panel.offset_right = -19.0
     tutorial_panel.offset_top = 158.0
-    tutorial_panel.offset_bottom = 400.0
+    tutorial_panel.offset_bottom = 334.0
     tutorial_icon = TextureRect.new()
     tutorial_icon.position = Vector2(15, 15)
-    tutorial_icon.size = Vector2(60, 60)
+    tutorial_icon.size = Vector2(64, 64)
     tutorial_icon.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     tutorial_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     tutorial_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
     tutorial_panel.add_child(tutorial_icon)
-    tutorial_heading = _text(tutorial_panel, Vector2(84, 13), Vector2(278, 37), 18, Color("f9e3a8"))
-    tutorial_keycap = _text(tutorial_panel, Vector2(84, 52), Vector2(278, 31), 19, Color("fff7e8"))
-    tutorial_body = _text(tutorial_panel, Vector2(16, 92), Vector2(342, 90), 17, Color("fff8e8"))
-    _button(tutorial_panel, "SKIP / REPLAY IN HELP", Vector2(126, 191), Vector2(231, 36), _skip_tutorial)
+    tutorial_heading = _text(tutorial_panel, Vector2(86, 13), Vector2(274, 37), 17, COZY_PALETTE[13])
+    tutorial_keycap = _text(tutorial_panel, Vector2(86, 50), Vector2(274, 31), 23, COZY_PALETTE[0])
+    tutorial_body = _text(tutorial_panel, Vector2(17, 88), Vector2(340, 45), 18, COZY_PALETTE[0])
+    _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_tutorial)
     tutorial_panel.visible = false
 
 func _start_tutorial() -> void:
@@ -2186,8 +2233,13 @@ func _refresh_tutorial_ui() -> void:
         return
     var show_tip: bool = playing and tutorial_active and not desk_ui.visible and not paused and not help_ui.visible and not report_ui.visible and not settings_ui.visible and not ledger_ui.visible and not community_finale_ui.visible and not customer_bargain_ui.visible and not close_day_confirm_ui.visible and not (secondhand_events != null and bool(secondhand_events.call("is_open")))
     tutorial_panel.visible = show_tip
+    if tutorial_world_arrow != null:
+        tutorial_world_arrow.visible = show_tip and tutorial_step == 0
+    # Onboarding uses one action at a time, not four competing HUD boxes.
+    if pictogram_panel != null:
+        pictogram_panel.visible = playing and picture_guides and not tutorial_active
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
-        var heading: String = "STEP %d / %d · %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_TITLES[tutorial_step])]
+        var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
         var text_line: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
         tutorial_heading.text = heading
         tutorial_body.text = text_line

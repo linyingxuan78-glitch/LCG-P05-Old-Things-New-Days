@@ -2446,8 +2446,19 @@ func _toggle_ui_font() -> void:
 
 func _refresh_voice_button() -> void:
     if voice_button != null:
+        var voice_available: bool = _system_english_voice_available()
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
         voice_button.tooltip_text = "Optional English system voice. Turn off anytime. F2 reads the currently focused button."
+        if not voice_available and not qa_mode and DisplayServer.get_name() != "headless":
+            voice_button.text += " · NO SYSTEM VOICE"
+            voice_button.tooltip_text = "No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available."
+
+func _system_english_voice_available() -> bool:
+    if qa_mode or DisplayServer.get_name() == "headless":
+        return false
+    if not DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
+        return false
+    return not DisplayServer.tts_get_voices_for_language("en").is_empty()
 
 func _toggle_spoken_ui() -> void:
     spoken_ui = not spoken_ui
@@ -2458,7 +2469,7 @@ func _toggle_spoken_ui() -> void:
     # Do not force speech; enabling simply permits future focused/menu messages.
 
 func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
-    if qa_mode or DisplayServer.get_name() == "headless" or text_to_read.is_empty():
+    if text_to_read.is_empty() or not _system_english_voice_available():
         return
     var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
     if voices.is_empty():
@@ -2734,10 +2745,10 @@ func _speak_tutorial_step() -> void:
         return
     if qa_mode or DisplayServer.get_name() == "headless":
         return
-    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
-    if voices.is_empty():
+    if not _system_english_voice_available():
         _message("No English system voice found. Follow the picture and key shown.")
         return
+    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
     var instruction: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
     DisplayServer.tts_stop()
     DisplayServer.tts_speak(instruction, voices[0], 55, 1.0, 0.9, tutorial_step, true)

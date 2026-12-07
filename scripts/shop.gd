@@ -351,6 +351,7 @@ var desk_show_all: bool = false
 var desk_show_all_button: Button
 var desk_feature_panel: Panel
 var desk_feature_picture: TextureRect
+var desk_assist_button: Button
 var desk_feature_caption: Label
 var resident_offer_ui: Panel
 var customer_bargain_ui: Panel
@@ -1759,6 +1760,9 @@ func _create_desk_ui(parent: Node) -> void:
     desk_feature_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     desk_feature_panel.add_child(desk_feature_picture)
     desk_feature_caption = _text(desk_feature_panel, Vector2(290, 37), Vector2(560, 176), 26, COZY_PALETTE[8])
+    desk_assist_button = _button(desk_ui, "HELP SHOPPER", Vector2(314, 510), Vector2(260, 38), _assist_from_desk)
+    desk_assist_button.tooltip_text = "Suggest an affordable in-stock alternative without walking to the shopper. No automatic charge."
+    desk_assist_button.visible = false
     desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _buy_display_upgrade)
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
@@ -3032,6 +3036,8 @@ func _toggle_desk() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if desk_ui.visible else Input.MOUSE_MODE_CAPTURED
     _refresh_ui()
     _refresh_tutorial_ui()
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui)
 
 func _show_credits() -> void:
     credits_ui.visible = true
@@ -3370,6 +3376,14 @@ func _refresh_ui() -> void:
                 break
         desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[featured_index]
         desk_feature_caption.text = ("★ TODAY'S FIND\n%s\n\nBUY  →  PLACE  →  SELL" if tutorial_active else "★ TODAY'S FIND\n%s\n\nA new home awaits.") % str(PRODUCTS[featured_index]["name"])
+    if desk_assist_button != null:
+        var pending_help: bool = customer_phase == "needs_help" and customer_target >= 0
+        desk_assist_button.visible = pending_help and not desk_show_all
+        desk_assist_button.disabled = not pending_help
+        if pending_help and not desk_show_all:
+            var substitute: int = _find_customer_alternative()
+            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), ("Suggest: %s" % str(PRODUCTS[substitute]["name"])) if substitute >= 0 else "No suitable item in stock"]
+            desk_assist_button.tooltip_text = "Suggest %s without walking. The shopper decides whether to buy." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")
@@ -3683,8 +3697,16 @@ func _find_customer_alternative() -> int:
 func _player_can_assist_customer() -> bool:
     return player != null and customer != null and is_instance_valid(customer) and player.global_position.distance_to(customer.global_position) <= 3.2
 
-func _assist_customer() -> void:
-    if customer_phase != "needs_help" or not _player_can_assist_customer():
+func _assist_from_desk() -> void:
+    if not playing or not desk_ui.visible or _world_ui_blocks_gameplay():
+        return
+    _assist_customer(true)
+    _refresh_ui()
+
+func _assist_customer(from_desk: bool = false) -> void:
+    if customer_phase != "needs_help" or customer == null or not is_instance_valid(customer):
+        return
+    if not from_desk and not _player_can_assist_customer():
         return
     var alternative: int = _find_customer_alternative()
     if alternative < 0:

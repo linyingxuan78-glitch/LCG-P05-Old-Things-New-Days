@@ -86,6 +86,53 @@ func _run() -> void:
     _expect(shop.get("day"), 2, "day rolls over", failures)
     _expect(shop.get("day_sales"), 0, "daily sales reset", failures)
 
+    # Deterministic three-day standard-mode simulation using actual visitor routes,
+    # supplier availability, prices, negotiations and closing reports.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("relaxed_mode", false)
+    var generator: RandomNumberGenerator = shop.get("rng")
+    generator.seed = 20261207
+    for business_day in range(1, 4):
+        for sku in [0, 1, 2, 22]:
+            if bool(shop.call("_supplier_available", sku)) and int((shop.get("stock") as Array)[sku]) < 2:
+                shop.call("_buy_product", sku)
+                shop.call("_stock_from_desk", sku)
+        var elapsed: float = 0.0
+        var timer: float = 3.0
+        while elapsed < 140.0:
+            var phase: String = str(shop.get("customer_phase"))
+            if phase == "negotiating":
+                shop.call("_accept_customer_bargain")
+            elif phase == "needs_help":
+                shop.call("_assist_customer", true)
+            elif phase == "idle":
+                timer -= 0.25
+                if timer <= 0.0:
+                    shop.call("_spawn_customer")
+                    timer = float(shop.get("customer_timer"))
+            else:
+                shop.call("_update_customer", 0.25)
+            elapsed += 0.25
+            if int(elapsed * 4) % 80 == 0:
+                await process_frame
+        shop.call("_finish_day")
+        var entry: Dictionary = (shop.get("daily_history") as Array).back()
+        print("PACE DAY %d | visitors %d | sales %d | revenue %d | outlays %d | cash %d" % [business_day, int(entry["visitors"]), int(entry["sales"]), int(entry["revenue"]), int(entry["outlays"]), int(shop.get("cash"))])
+        if int(entry["sales"]) > int(entry["visitors"]):
+            failures.append("Pacing simulation sold more items than visitors")
+        if int(shop.get("cash")) < 0:
+            failures.append("Pacing simulation produced negative cash")
+        for qty in shop.get("stock"):
+            if int(qty) < 0:
+                failures.append("Pacing simulation produced negative stock")
+        shop.call("_close_report")
+    _expect(shop.get("day"), 4, "three-day simulation rollover", failures)
+    _expect((shop.get("daily_history") as Array).size(), 3, "three-day simulation ledger", failures)
+    if int(shop.get("total_sales")) <= 0:
+        failures.append("No sales in three-day standard-mode simulation")
+    _expect(shop.get("cash"), 80 + int(shop.get("total_revenue")) - int(shop.get("total_wholesale")) + int(shop.get("total_goal_rewards")), "three-day cash reconciliation", failures)
+
     # Do not terminate SceneTree while the test still owns the instantiated shop.
     # Release scene and loaded resources before asking Godot to exit.
     root.remove_child(shop)

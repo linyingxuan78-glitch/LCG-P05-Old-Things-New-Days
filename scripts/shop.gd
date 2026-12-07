@@ -1392,7 +1392,7 @@ func _show_memory_card(index: int, featured_today: bool = false) -> void:
     last_keepsake_index = index
     last_keepsake_featured = featured_today
     memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
-    memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + _product_memory_line(index)
+    memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + str(PRODUCTS[index]["name"]) + "\n" + _product_memory_line(index)
     # Non-modal and replayable; allow relaxed reading without blocking trading.
     memory_card_remaining = 0.0 if relaxed_mode or spoken_ui else 12.0
     memory_card.visible = true
@@ -2599,7 +2599,9 @@ func _read_focused_control() -> void:
     elif playing:
         var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
         if customer_target >= 0 and customer_phase != "idle":
-            status += " Shopper wants %s." % str(PRODUCTS[customer_target]["name"])
+            status += " %s wants %s. Budget %d dollars." % [str(SHOPPER_NAMES[clampi(last_customer_appearance, 0, SHOPPER_NAMES.size() - 1)]), str(PRODUCTS[customer_target]["name"]), customer_budget]
+            if last_customer_appearance >= 0:
+                status += " " + _shopper_story(last_customer_appearance)
         if carrying >= 0:
             status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
         if hud_message != null and not hud_message.text.is_empty():
@@ -3751,7 +3753,7 @@ func _process(delta: float) -> void:
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         return
-    if memory_card_remaining > 0.0:
+    if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)
         if memory_card_remaining <= 0.0 and memory_card != null:
             memory_card.visible = false
@@ -3759,7 +3761,7 @@ func _process(delta: float) -> void:
         first_sale_remaining = maxf(0.0, first_sale_remaining - delta)
         if first_sale_remaining <= 0.0 and first_sale_panel != null:
             first_sale_panel.visible = false
-    if message_time > 0.0:
+    if message_time > 0.0 and not desk_ui.visible:
         message_time -= delta
         if message_time <= 0.0:
             hud_message.text = ""
@@ -3957,11 +3959,15 @@ func _persona_budget(base_budget: int, appearance_id: int) -> int:
         return maxi(1, base_budget)
     return maxi(1, roundi(float(base_budget) * float(SHOPPER_BUDGET_FACTORS[appearance_id])))
 
+func _shopper_story(appearance_id: int) -> String:
+    var stories: Array[String] = ["A music corner for rainy evenings.", "A reading nook for my family.", "Making my little kitchen feel like home.", "Getting ready for a weekend trip.", "Finding a gift for an old friend.", "Furnishing my first apartment."]
+    return stories[clampi(appearance_id, 0, stories.size() - 1)]
+
 func _shopper_greeting(appearance_id: int, returning: bool, product_name: String) -> String:
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
     var previous: int = customer_last_purchase[appearance_id] if appearance_id >= 0 and appearance_id < customer_last_purchase.size() else -1
     if returning and previous >= 0 and previous < PRODUCTS.size():
-        return "%s: Love my %s! Now, %s?" % [person, str(PRODUCTS[previous]["name"]), product_name]
+        return "%s: My %s has a new home. Next: %s?" % [person, str(PRODUCTS[previous]["name"]), product_name]
     return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
 
 func _spawn_customer() -> void:
@@ -4028,6 +4034,17 @@ func _spawn_customer() -> void:
             var preferred_price: float = float(PRODUCTS[customer_target]["target"])
             var preferred_multiplier: float = HOT_CATEGORY_BUDGET_BONUS if _is_featured_product(customer_target) else 1.0
             customer_budget = maxi(1, roundi(preferred_price * preferred_multiplier * rng.randf_range(0.80, 1.35)) + display_level * 4)
+    # A returning buyer sometimes looks for a different piece for the same home project.
+    var previous_item: int = customer_last_purchase[appearance_id]
+    if previous_item >= 0 and rng.randf() < 0.60:
+        var companion_items: Array[int] = []
+        for candidate in available:
+            if candidate != previous_item and PRODUCT_CATEGORIES[candidate] == PRODUCT_CATEGORIES[previous_item]:
+                companion_items.append(candidate)
+        if not companion_items.is_empty():
+            customer_target = companion_items[rng.randi_range(0, companion_items.size() - 1)]
+            var companion_price: float = float(PRODUCTS[customer_target]["target"])
+            customer_budget = maxi(1, roundi(companion_price * rng.randf_range(0.95, 1.35)) + display_level * 4)
     customer_budget = _persona_budget(customer_budget, appearance_id)
     var character_name: String = appearance_pool[appearance_id]
     if character_name in ["character-female-b", "character-female-d", "character-male-b"]:

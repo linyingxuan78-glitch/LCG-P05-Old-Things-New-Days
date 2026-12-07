@@ -317,6 +317,13 @@ var settings_source: String = "title"
 var pause_ui: Panel
 var ledger_ui: Panel
 var ledger_text: Label
+var keepsake_album_mode: bool = false
+var keepsake_album_index: int = 0
+var keepsake_album_picture: TextureRect
+var keepsake_album_caption: Label
+var keepsake_album_tab: Button
+var keepsake_album_prev: Button
+var keepsake_album_next: Button
 var volume_labels: Array[Label] = []
 var volume_sliders: Array[HSlider] = []
 var credits_ui: Panel
@@ -2246,7 +2253,19 @@ func _create_ledger_ui(parent: Node) -> void:
     var title := _text(ledger_ui, Vector2(30, 18), Vector2(530, 53), 30, Color("f4eee1"))
     title.text = "BUSINESS LEDGER"
     _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger)
-    ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 451), 19, Color("eee8d8"))
+    ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
+    keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
+    keepsake_album_picture = TextureRect.new()
+    keepsake_album_picture.position = Vector2(44, 112)
+    keepsake_album_picture.size = Vector2(270, 300)
+    keepsake_album_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    keepsake_album_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    keepsake_album_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_ui.add_child(keepsake_album_picture)
+    keepsake_album_caption = _text(ledger_ui, Vector2(337, 116), Vector2(393, 345), 23, Color("eee8d8"))
+    keepsake_album_prev = _button(ledger_ui, "PREVIOUS", Vector2(302, 507), Vector2(207, 42), _turn_keepsake_page.bind(-1))
+    keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
+    _refresh_keepsake_album()
     ledger_ui.visible = false
 
 func _open_ledger() -> void:
@@ -2254,6 +2273,8 @@ func _open_ledger() -> void:
         return
     desk_ui.visible = false
     ledger_ui.visible = true
+    keepsake_album_mode = false
+    _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -2268,6 +2289,40 @@ func _close_ledger() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     if playing and not paused:
         _focus_menu_controls(desk_ui)
+
+func _toggle_keepsake_album() -> void:
+    keepsake_album_mode = not keepsake_album_mode
+    if keepsake_album_mode:
+        keepsake_album_index = maxi(0, last_keepsake_index)
+    _refresh_keepsake_album()
+    _focus_menu_controls(ledger_ui, "", true)
+    if spoken_ui and keepsake_album_mode:
+        _speak_short(keepsake_album_caption.text)
+
+func _turn_keepsake_page(direction: int) -> void:
+    keepsake_album_index = posmod(keepsake_album_index + direction, PRODUCTS.size())
+    _refresh_keepsake_album()
+    if spoken_ui:
+        _speak_short(keepsake_album_caption.text)
+
+func _refresh_keepsake_album() -> void:
+    if keepsake_album_caption == null:
+        return
+    ledger_text.visible = not keepsake_album_mode
+    keepsake_album_caption.visible = keepsake_album_mode
+    keepsake_album_prev.visible = keepsake_album_mode
+    keepsake_album_next.visible = keepsake_album_mode
+    keepsake_album_tab.text = "BUSINESS LEDGER" if keepsake_album_mode else "OLD THINGS ALBUM"
+    var index: int = clampi(keepsake_album_index, 0, PRODUCTS.size() - 1)
+    var found: bool = index in discovered_keepsakes
+    keepsake_album_picture.visible = keepsake_album_mode and found
+    if found and index < PRODUCT_PICTURE_TEXTURES.size():
+        keepsake_album_picture.texture = PRODUCT_PICTURE_TEXTURES[index]
+    else:
+        keepsake_album_picture.texture = null
+    keepsake_album_caption.text = "OLD THINGS, NEW HOMES\n%d / %d discovered\n\nItem %d of %d\n%s\n\n%s" % [discovered_keepsakes.size(), PRODUCTS.size(), index + 1, PRODUCTS.size(), str(PRODUCTS[index]["name"]), _product_memory_line(index) if found else "Story undiscovered. Sell this item to find its new-home story."]
+    keepsake_album_prev.tooltip_text = "Previous album item. " + keepsake_album_caption.text
+    keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
 
 func _refresh_ledger() -> void:
     if ledger_text == null:
@@ -2646,6 +2701,8 @@ func _read_focused_control() -> void:
             context = resident_offer_description.text + ". "
         elif report_ui.visible:
             context = report_title.text + ". " + report_text.text + ". "
+        elif ledger_ui.visible:
+            context = (keepsake_album_caption.text if keepsake_album_mode else ledger_text.text) + ". "
         elif desk_ui.visible:
             context = desk_stats.text + ". "
             if desk_feature_panel.visible:

@@ -26,3 +26,7 @@ A CC0 label with a credible original musician page is substantive license eviden
 4. **Age/platform/accessibility:** platform declarations, customer playtests and photosensitivity/UX evaluation remain needed.
 
 Internal builds are permitted to show the creator's studio logo and the new working title. **Do not mark public retail build as cleared.**
+
+## 2026-12-07 — trademark screening update
+
+Public exact-name searches: Little Cozy Games returned the owner-identified itch.io portfolio; Old Things, New Days returned no obvious exact competing game in the reviewed results. MyIPO official search https://www.myipo.gov.my/search-trademark/ and https://iponline2u.myipo.gov.my/TM.html were attempted but inaccessible through the available browser. WIPO https://branddb.wipo.int/ returned a human-verification challenge, not register results. No official no-match finding, similarity clearance, or logo image search is claimed. Relevant scope: Nice class 9 downloadable game software; class 41 where online entertainment services apply. Retain working marks for internal testing; public release gate remains open pending actual register search and similarity assessment. No registration, payment, or representation of exclusive rights was undertaken.

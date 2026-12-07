@@ -3400,7 +3400,9 @@ func _refresh_ui() -> void:
         var pending_help: bool = customer_phase == "needs_help" and customer_target >= 0
         desk_assist_button.visible = pending_help and not desk_show_all
         desk_assist_button.disabled = not pending_help
-        var choices: Array[int] = _customer_alternatives() if pending_help else []
+        var choices: Array[int] = []
+        if pending_help:
+            choices = _customer_alternatives()
         desk_next_alternative.visible = pending_help and not desk_show_all and choices.size() > 1
         if not pending_help:
             desk_alternative_index = -1

@@ -3706,6 +3706,7 @@ func _dismiss_customer() -> void:
         customer_bargain_ui.visible = false
     customer_phase = "idle"
     customer_target = -1
+    desk_alternative_index = -1
     customer_route.clear()
     customer_waypoint = 0
     customer_walk_phase = 0.0
@@ -4131,7 +4132,7 @@ func _finish_day() -> void:
         return
     if customer_phase != "idle":
         # Visitors already exiting after a sale/refusal are NOT unserved.
-        if customer_phase != "exit":
+        if customer_phase not in ["exit", "paid_reaction", "decline"]:
             day_unserved_at_close += 1
         _dismiss_customer()
     var goal_bonus: int = 0
@@ -4161,6 +4162,7 @@ func _finish_day() -> void:
     desk_ui.visible = false
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _focus_menu_controls(report_ui)
 
 func _advance_day() -> void:
     day += 1

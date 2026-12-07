@@ -350,6 +350,7 @@ var memory_card_caption: Label
 var memory_card_remaining: float = 0.0
 var last_keepsake_index: int = -1
 var last_keepsake_featured: bool = false
+var discovered_keepsakes: Array[int] = []
 var desk_stats: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
@@ -467,6 +468,7 @@ func _reset_model() -> void:
     community_finale_page = 0
     last_keepsake_index = -1
     last_keepsake_featured = false
+    discovered_keepsakes.clear()
     desk_page = 0
     resident_purchases_total = 0
     resident_purchase_spending = 0
@@ -1381,23 +1383,15 @@ func _create_memory_card(parent: Node) -> void:
     memory_card_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     memory_card_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
     memory_card.add_child(memory_card_image)
-    memory_card_caption = _text(memory_card, Vector2(141, 18), Vector2(205, 123), 18, COZY_PALETTE[0])
+    memory_card_caption = _text(memory_card, Vector2(141, 10), Vector2(205, 137), 16, COZY_PALETTE[0])
     memory_card.visible = false
 
 func _product_memory_line(index: int) -> String:
-    if index < 0 or index >= PRODUCTS.size():
+    # Original fictional vignettes, one per existing catalogue item.
+    var lines: Array[String] = ["Morning music fills a new room.","Old pages, new bedtime stories.","A warm light for late reading.","Movie nights begin again.","A little green corner of home.","Toast for a slow Sunday.","Coffee shared with a neighbour.","Favourite songs find new ears.","Fresh juice, a fresh start.","A desk ready for new ideas.","A whole world between the pages.","A light for tomorrow's plans.","Room for another family film.","A tiny garden on the windowsill.","Warm leftovers, less waste.","A place for tea and books.","Ready for another little journey.","Cool drinks on a sunny day.","The next chapter starts here.","A soft friend for quiet days.","A gentle glow beside the sofa.","An old screen, a new purpose.","A softer seat after a long day.","A welcome spot for visitors' coats.","One more seat at the table.","A fresh wardrobe from old favourites.","A cosy corner underfoot."]
+    if index < 0 or index >= lines.size():
         return "Another old find has a new home."
-    # Fictional snippets, not claims about the prior owners of any product.
-    var category: int = int(PRODUCT_CATEGORIES[index])
-    var lines := [
-        "A familiar tune. A new room.",
-        "A quiet corner feels like home.",
-        "A little comfort for tomorrow.",
-        "Ready for the next journey.",
-        "A small treasure found again.",
-        "A new place for old memories."
-    ]
-    return lines[clampi(category, 0, lines.size() - 1)]
+    return lines[index]
 
 func _show_memory_card(index: int, featured_today: bool = false) -> void:
     if memory_card == null or index < 0 or index >= PRODUCT_PICTURE_TEXTURES.size():
@@ -1405,7 +1399,7 @@ func _show_memory_card(index: int, featured_today: bool = false) -> void:
     last_keepsake_index = index
     last_keepsake_featured = featured_today
     memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
-    memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + str(PRODUCTS[index]["name"]) + "\n" + _product_memory_line(index)
+    memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + str(PRODUCTS[index]["name"]) + "\n" + _product_memory_line(index) + "\n" + "%d/%d finds" % [discovered_keepsakes.size(), PRODUCTS.size()]
     # Non-modal and replayable; allow relaxed reading without blocking trading.
     memory_card_remaining = 0.0 if relaxed_mode or spoken_ui else 12.0
     memory_card.visible = true
@@ -4333,7 +4327,10 @@ func _complete_sale() -> void:
     # First featured sale of each day earns a visual story, without changing
     # money or forcing players to read an interrupting dialog.
     var first_featured_sale: bool = _is_featured_product(customer_target) and day_hot_sales == 0
-    if total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
+    var new_keepsake: bool = not customer_target in discovered_keepsakes
+    if new_keepsake:
+        discovered_keepsakes.append(customer_target)
+    if new_keepsake or total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
         _show_memory_card(customer_target, first_featured_sale)
     var farewell: String = "Thank you! A lovely find."
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size():
@@ -4463,6 +4460,7 @@ func _save_game() -> bool:
         "consignment_stock":consignment_stock.duplicate(),"day_consignment_paid":day_consignment_paid,"day_hot_sales":day_hot_sales,
         "tutorial_active":tutorial_active,"tutorial_step":tutorial_step,
         "last_keepsake_index":last_keepsake_index,"last_keepsake_featured":last_keepsake_featured,
+        "discovered_keepsakes":discovered_keepsakes.duplicate(),
         "total_consignment_paid":total_consignment_paid,"daily_history":daily_history.duplicate(true),
         "secondhand_events":secondhand_events.call("export_state") if secondhand_events != null else {}
     }
@@ -4605,6 +4603,15 @@ func _load_game() -> bool:
         tutorial_active = false
     last_keepsake_index = clampi(int(data.get("last_keepsake_index", -1)), -1, PRODUCTS.size() - 1)
     last_keepsake_featured = bool(data.get("last_keepsake_featured", false))
+    discovered_keepsakes.clear()
+    var saved_keepsakes: Variant = data.get("discovered_keepsakes", [])
+    if saved_keepsakes is Array:
+        for entry in saved_keepsakes:
+            var item: int = int(entry)
+            if item >= 0 and item < PRODUCTS.size() and not item in discovered_keepsakes:
+                discovered_keepsakes.append(item)
+    if last_keepsake_index >= 0 and not last_keepsake_index in discovered_keepsakes:
+        discovered_keepsakes.append(last_keepsake_index)
     day_consignment_paid = maxi(0,int(data.get("day_consignment_paid",0)))
     day_hot_sales = maxi(0,int(data.get("day_hot_sales",0)))
     resident_purchases_total = maxi(0,int(data.get("resident_purchases_total",0)))

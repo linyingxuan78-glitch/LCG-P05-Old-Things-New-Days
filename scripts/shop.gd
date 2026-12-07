@@ -3684,7 +3684,11 @@ func _assist_customer() -> void:
         return
     var alternative: int = _find_customer_alternative()
     if alternative < 0:
-        _message("No matching in-stock alternative; the visitor can leave normally.")
+        _message("No matching item. The visitor can leave without a purchase.")
+        customer_phase = "decline"
+        customer_wait = 0.50
+        _play_customer_animation("emote-no")
+        _complete_sale()
         return
     customer_target = alternative
     day_assisted_shoppers += 1
@@ -3890,7 +3894,7 @@ func _update_customer(delta: float) -> void:
                 if stock[customer_target] <= 0 or prices[customer_target] > customer_budget:
                     if _find_customer_alternative() >= 0 and rng.randf() < 0.28:
                         customer_phase = "needs_help"
-                        customer_wait = 7.0
+                        customer_wait = 20.0 # Allow time to approach and understand the request.
                         if shopper_reaction != null:
                             shopper_reaction.text = "E ?"
                         if shopper_speech != null:
@@ -3913,7 +3917,8 @@ func _update_customer(delta: float) -> void:
         "negotiating":
             pass # The world stops until the player accepts or declines the offer.
         "needs_help":
-            customer_wait -= delta
+            if not relaxed_mode:
+                customer_wait -= delta
             if customer_wait <= 0.0:
                 # A newly stocked or discounted requested item still goes via checkout.
                 if stock[customer_target] > 0 and prices[customer_target] <= customer_budget:

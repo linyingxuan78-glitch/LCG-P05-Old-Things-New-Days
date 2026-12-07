@@ -2448,7 +2448,7 @@ func _create_settings_ui(parent: Node) -> void:
 # keyboard layout. Essential original controls and arrow movement remain.
 # No mouse precision is required to use the mapping panel.
 func _create_keyboard_ui(parent: Node) -> void:
-    keyboard_ui = _panel(parent, Vector2(335, 90), Vector2(610, 540), Color("594232"))
+    keyboard_ui = _panel(parent, Vector2(335, 30), Vector2(610, 660), Color("594232"))
     _center_panel(keyboard_ui)
     var header := _text(keyboard_ui, Vector2(24, 15), Vector2(560, 49), 27, COZY_PALETTE[0])
     header.text = "KEYBOARD SHORTCUTS"
@@ -2457,22 +2457,23 @@ func _create_keyboard_ui(parent: Node) -> void:
     var controls := [
         ["forward","MOVE UP"], ["backward","MOVE DOWN"],
         ["left","MOVE LEFT"], ["right","MOVE RIGHT"],
-        ["interact","INTERACT"], ["desk","SHOP DESK"], ["end_day","END DAY"]
+        ["interact","INTERACT"], ["desk","SHOP DESK"], ["end_day","END DAY"],
+        ["turn_left","LOOK LEFT"], ["turn_right","LOOK RIGHT"], ["look_up","LOOK UP"], ["look_down","LOOK DOWN"], ["read","READ ALOUD"]
     ]
     for i in range(controls.size()):
         var key_name: String = str(controls[i][0])
         var key_text: String = str(controls[i][1])
         var col: int = i % 2
         var rr: int = int(i / 2)
-        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 293, 140 + rr * 74), Vector2(272, 52), _choose_keyboard_key.bind(key_name))
+        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 293, 128 + rr * 70), Vector2(272, 52), _choose_keyboard_key.bind(key_name))
         new_key.icon = load("res://assets/ui_accessibility/keys.svg")
         new_key.add_theme_constant_override("icon_max_width", 22)
         new_key.add_theme_font_size_override("font_size", 16)
         new_key.set_meta("ui_original_font_size", 16)
         new_key.set_meta("key_display", key_text)
         keyboard_buttons[key_name] = new_key
-    _button(keyboard_ui, "RESET", Vector2(24, 447), Vector2(270, 51), _reset_keyboard_keys)
-    _button(keyboard_ui, "BACK", Vector2(317, 447), Vector2(270, 51), _close_keyboard_ui)
+    _button(keyboard_ui, "RESET", Vector2(24, 572), Vector2(270, 51), _reset_keyboard_keys)
+    _button(keyboard_ui, "BACK", Vector2(317, 572), Vector2(270, 51), _close_keyboard_ui)
     _refresh_keyboard_keys()
     keyboard_ui.visible = false
 
@@ -2480,7 +2481,8 @@ func _refresh_keyboard_keys() -> void:
     for action_name in keyboard_buttons.keys():
         var button: Button = keyboard_buttons[action_name] as Button
         var number: int = int(alternate_keys.get(action_name, 0))
-        button.text = "%s   %s" % [str(button.get_meta("key_display")), (char(number) if number >= KEY_A and number <= KEY_Z else "DEFAULT")]
+        var defaults: Dictionary = {"forward":"W / UP","backward":"S / DOWN","left":"A / LEFT","right":"D / RIGHT","interact":"E","desk":"TAB","end_day":"N","turn_left":"J","turn_right":"L","look_up":"I","look_down":"K","read":"F2"}
+        button.text = "%s   %s" % [str(button.get_meta("key_display")), (char(number) if number >= KEY_A and number <= KEY_Z else str(defaults.get(action_name, "DEFAULT")))]
 
 func _open_keyboard_ui() -> void:
     keyboard_pending = ""
@@ -2500,6 +2502,8 @@ func _close_keyboard_ui() -> void:
 func _choose_keyboard_key(action_name: String) -> void:
     keyboard_pending = action_name
     keyboard_status.text = "PRESS A NEW LETTER  ·  ESC CANCEL"
+    if spoken_ui:
+        _speak_short("Choose an unused letter for " + str(keyboard_buttons[action_name].get_meta("key_display")) + ". Escape cancels.")
 
 func _reset_keyboard_keys() -> void:
     alternate_keys.clear()
@@ -2509,11 +2513,11 @@ func _reset_keyboard_keys() -> void:
     _save_audio_settings()
 
 func _assign_keyboard_key(action_name: String, new_code: int) -> bool:
-    var valid_actions := ["forward","backward","left","right","interact","desk","end_day"]
+    var valid_actions := ["forward","backward","left","right","interact","desk","end_day","turn_left","turn_right","look_up","look_down","read"]
     if action_name not in valid_actions or new_code < KEY_A or new_code > KEY_Z:
         return false
     # Prevent clashes with mandatory defaults and already assigned shortcuts.
-    if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N]:
+    if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N,KEY_I,KEY_J,KEY_K,KEY_L]:
         return false
     for other_action in alternate_keys.keys():
         if other_action != action_name and int(alternate_keys[other_action]) == new_code:
@@ -2670,7 +2674,7 @@ func _read_focused_control() -> void:
 # the keyboard-shortcut panel. It must remain reachable inside all these UIs.
 func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
     if event is InputEventKey and event.pressed and not event.echo:
-        if event.keycode == KEY_F2:
+        if event.keycode == KEY_F2 or (_alternate_pressed("read", event.keycode) and (keyboard_ui == null or not keyboard_ui.visible)):
             _read_focused_control()
             get_viewport().set_input_as_handled()
             return true
@@ -2863,7 +2867,7 @@ func _create_help_ui(parent: Node) -> void:
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
@@ -3640,7 +3644,7 @@ func _unhandled_input(event: InputEvent) -> void:
                     keyboard_pending = ""
                     _save_audio_settings()
                 else:
-                    keyboard_status.text = "Choose an unused letter (not W/A/S/D/E/N)."
+                    keyboard_status.text = "Choose an unused letter (not W/A/S/D/E/N/I/J/K/L)."
                 _refresh_keyboard_keys()
             get_viewport().set_input_as_handled()
         return
@@ -3770,6 +3774,11 @@ func _world_ui_blocks_gameplay() -> bool:
 func _physics_process(delta: float) -> void:
     if not playing or desk_ui.visible or _world_ui_blocks_gameplay() or not DisplayServer.window_is_focused():
         return
+    # Digital camera controls provide an alternative to mouse aiming.
+    var turn: float = float(int(Input.is_key_pressed(KEY_J) or _alternate_down("turn_left"))) - float(int(Input.is_key_pressed(KEY_L) or _alternate_down("turn_right")))
+    var tilt: float = float(int(Input.is_key_pressed(KEY_I) or _alternate_down("look_up"))) - float(int(Input.is_key_pressed(KEY_K) or _alternate_down("look_down")))
+    player.rotate_y(turn * delta * 1.25)
+    head.rotation.x = clampf(head.rotation.x + tilt * delta * 1.0, -1.12, 1.12)
     var motion := Vector3.ZERO
     if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or _alternate_down("forward"):
         motion.z -= 1

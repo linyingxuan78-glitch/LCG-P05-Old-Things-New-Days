@@ -385,6 +385,7 @@ var title_extras_open: bool = false
 const SHOPPER_NAMES := ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
 const SHOPPER_BUDGET_FACTORS := [0.95, 1.10, 0.90, 1.05, 1.00, 1.15]
 var customer_last_purchase: Array[int] = [-1, -1, -1, -1, -1, -1]
+var customer_purchase_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
@@ -476,6 +477,7 @@ func _reset_model() -> void:
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     last_customer_appearance = -1
     customer_last_purchase = [-1, -1, -1, -1, -1, -1]
+    customer_purchase_counts = [0, 0, 0, 0, 0, 0]
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_favourite_categories = [-1, -1, -1, -1, -1, -1]
     customer_agreed_price = -1
@@ -4059,6 +4061,9 @@ func _shopper_greeting(appearance_id: int, returning: bool, product_name: String
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
     var previous: int = customer_last_purchase[appearance_id] if appearance_id >= 0 and appearance_id < customer_last_purchase.size() else -1
     if returning and previous >= 0 and previous < PRODUCTS.size():
+        var count: int = customer_purchase_counts[appearance_id]
+        if count >= 3:
+            return "%s: I know just where to look now! %s?" % [person, product_name]
         return "%s: My %s has a new home. Next: %s?" % [person, str(PRODUCTS[previous]["name"]), product_name]
     return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
 
@@ -4308,6 +4313,7 @@ func _complete_sale() -> void:
     total_sales += 1
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target
+        customer_purchase_counts[last_customer_appearance] = mini(999999, customer_purchase_counts[last_customer_appearance] + 1)
     if total_sales == 1:
         _show_first_sale_feedback()
     # First featured sale of each day earns a visual story, without changing
@@ -4315,9 +4321,16 @@ func _complete_sale() -> void:
     var first_featured_sale: bool = _is_featured_product(customer_target) and day_hot_sales == 0
     if total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
         _show_memory_card(customer_target, first_featured_sale)
+    var farewell: String = "Thank you! A lovely find."
+    if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size():
+        var buyer: int = last_customer_appearance
+        if customer_purchase_counts[buyer] == 2:
+            farewell = "%s: Another lovely find for home!" % str(SHOPPER_NAMES[buyer])
+        elif customer_purchase_counts[buyer] == 3:
+            farewell = "%s: This has become my favourite little shop." % str(SHOPPER_NAMES[buyer])
     if shopper_speech != null:
-        shopper_speech.text = "Thank you! See you again."
-    _recorded_shopper_line("thanks", "Thank you! A lovely find.")
+        shopper_speech.text = farewell
+    _recorded_shopper_line("thanks", farewell)
     day_sales += 1
     day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
     _tutorial_event("sale")
@@ -4329,6 +4342,8 @@ func _complete_sale() -> void:
     _play_sale()
     _save_game()
     _message("★ SOLD  ·  %s  ·  +$%d" % [product_name, actual_price - supplier_settlement])
+    if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
+        _message("★ REGULAR CUSTOMER: %s · 3 finds from your shop!" % str(SHOPPER_NAMES[last_customer_appearance]))
     if total_sales == 5 and not sold_milestone:
         sold_milestone = true
         _message("Milestone: 5 sales! More second-hand finds unlock as you grow. Check the supplier catalogue.")
@@ -4423,6 +4438,7 @@ func _save_game() -> bool:
         "day_event_id":day_event_id,"last_day_event_id":last_day_event_id,"last_day_event_day":last_day_event_day,
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
         "customer_last_purchase":customer_last_purchase.duplicate(),
+        "customer_purchase_counts":customer_purchase_counts.duplicate(),
         "customer_visit_counts":customer_visit_counts.duplicate(),
         "customer_favourite_categories":customer_favourite_categories.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
@@ -4590,10 +4606,16 @@ func _load_game() -> bool:
     last_customer_appearance = clampi(int(data.get("last_customer_appearance", -1)),-1,5)
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_last_purchase = [-1, -1, -1, -1, -1, -1]
+    customer_purchase_counts = [0, 0, 0, 0, 0, 0]
     var previous_purchases: Variant = data.get("customer_last_purchase", [])
     if previous_purchases is Array:
         for avatar in range(mini(customer_last_purchase.size(), (previous_purchases as Array).size())):
             customer_last_purchase[avatar] = clampi(int((previous_purchases as Array)[avatar]), -1, PRODUCTS.size() - 1)
+            customer_purchase_counts[avatar] = 1 if customer_last_purchase[avatar] >= 0 else 0
+    var purchase_counts: Variant = data.get("customer_purchase_counts", [])
+    if purchase_counts is Array:
+        for avatar in range(mini(customer_purchase_counts.size(), (purchase_counts as Array).size())):
+            customer_purchase_counts[avatar] = clampi(int((purchase_counts as Array)[avatar]), customer_purchase_counts[avatar], 999999)
     var loaded_visits: Variant = data.get("customer_visit_counts", [])
     if loaded_visits is Array:
         for avatar in range(mini(customer_visit_counts.size(), (loaded_visits as Array).size())):

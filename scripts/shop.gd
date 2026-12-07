@@ -304,6 +304,12 @@ var keyboard_status: Label
 var keyboard_pending: String = ""
 var mouse_speed_button: Button
 var voice_button: Button
+var narration_rate_button: Button
+var narration_pitch_button: Button
+var narration_rate_index: int = 1
+var narration_pitch_index: int = 1
+const NARRATION_RATES: Array[float] = [0.70, 0.91, 1.20, 1.50]
+const NARRATION_PITCHES: Array[float] = [0.85, 1.0, 1.15]
 var close_day_confirm_ui: Panel
 var close_day_return_to_desk: bool = false
 var settings_return_to_game: bool = false
@@ -2422,10 +2428,16 @@ func _create_settings_ui(parent: Node) -> void:
         b.add_theme_constant_override("h_separation", 15)
         b.alignment = HORIZONTAL_ALIGNMENT_LEFT
         accessibility_buttons.append(b)
-    font_style_button = _button(settings_ui, "", Vector2(34, 584), Vector2(472, 37), _toggle_ui_font)
+    narration_rate_button = _button(settings_ui, "", Vector2(282, 526), Vector2(242, 47), _cycle_narration_rate)
+    narration_rate_button.add_theme_font_size_override("font_size", 14)
+    narration_rate_button.set_meta("ui_original_font_size", 14)
+    font_style_button = _button(settings_ui, "", Vector2(34, 584), Vector2(232, 37), _toggle_ui_font)
+    narration_pitch_button = _button(settings_ui, "", Vector2(282, 584), Vector2(242, 37), _cycle_narration_pitch)
+    narration_pitch_button.add_theme_font_size_override("font_size", 14)
+    narration_pitch_button.set_meta("ui_original_font_size", 14)
     font_style_button.icon = load("res://assets/ui_accessibility/text.svg")
     font_style_button.add_theme_constant_override("icon_max_width", 24)
-    font_style_button.tooltip_text = "Choose Atkinson Hyperlegible Next or Inter. Both fonts are included in the separate optional game_media pack."
+    font_style_button.tooltip_text = "Choose Atkinson Hyperlegible Next or Inter. Both fonts are bundled in the game."
     _refresh_font_button()
     _button(settings_ui, "DONE", Vector2(189, 628), Vector2(182, 43), _close_settings)
     settings_ui.visible = false
@@ -2537,7 +2549,7 @@ func _refresh_accessibility_buttons() -> void:
 func _refresh_font_button() -> void:
     if font_style_button != null:
         font_style_button.text = "TYPEFACE: " + ("CLEAR" if font_mode == 1 else "STANDARD")
-        font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. Default font is retained if game_media is missing."
+        font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. The default font is retained if a font resource is unavailable."
 
 func _toggle_ui_font() -> void:
     font_mode = 1 - font_mode
@@ -2545,7 +2557,27 @@ func _toggle_ui_font() -> void:
     _apply_accessibility()
     _save_audio_settings()
 
+func _cycle_narration_rate() -> void:
+    narration_rate_index = (narration_rate_index + 1) % NARRATION_RATES.size()
+    _refresh_voice_button()
+    _save_audio_settings()
+    if spoken_ui:
+        _speak_short(narration_rate_button.text)
+
+func _cycle_narration_pitch() -> void:
+    narration_pitch_index = (narration_pitch_index + 1) % NARRATION_PITCHES.size()
+    _refresh_voice_button()
+    _save_audio_settings()
+    if spoken_ui:
+        _speak_short(narration_pitch_button.text)
+
 func _refresh_voice_button() -> void:
+    if narration_rate_button != null:
+        narration_rate_button.text = "SPEECH SPEED: %s" % ["SLOW", "NORMAL", "FAST", "FASTER"][narration_rate_index]
+        narration_rate_button.tooltip_text = "Change narration speed. Enter cycles through four speeds."
+    if narration_pitch_button != null:
+        narration_pitch_button.text = "SPEECH PITCH: %s" % ["LOW", "NORMAL", "HIGH"][narration_pitch_index]
+        narration_pitch_button.tooltip_text = "Change narration pitch. Enter cycles through three pitches."
     if voice_button != null:
         var voice_available: bool = _system_english_voice_available()
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
@@ -2575,7 +2607,7 @@ func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
     var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
     if voices.is_empty():
         return
-    DisplayServer.tts_speak(text_to_read, voices[0], roundi(65.0 * master_volume), 1.0, 0.91, 0, interrupt)
+    DisplayServer.tts_speak(text_to_read, voices[0], roundi(65.0 * master_volume), NARRATION_PITCHES[narration_pitch_index], NARRATION_RATES[narration_rate_index], 0, interrupt)
 
 func _accessible_button_description(button: Button) -> String:
     # Explicit F2 gives both the short visible label and its purpose. Automatic
@@ -4632,7 +4664,7 @@ func _load_game() -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -4650,6 +4682,8 @@ func _load_audio_settings() -> void:
     recorded_voice_volume = clampf(float(prefs.get("voice",0.58)),0.0,1.0)
     font_mode = clampi(int(prefs.get("font_mode",1)),0,1)
     spoken_ui = bool(prefs.get("spoken_ui", false))
+    narration_rate_index = clampi(int(prefs.get("narration_rate_index", 1)), 0, NARRATION_RATES.size() - 1)
+    narration_pitch_index = clampi(int(prefs.get("narration_pitch_index", 1)), 0, NARRATION_PITCHES.size() - 1)
     alternate_keys.clear()
     var stored_keys: Variant = prefs.get("alternate_keys", {})
     if stored_keys is Dictionary:

@@ -4528,7 +4528,10 @@ func _close_report() -> void:
 func _save_game() -> bool:
     if qa_mode:
         return not qa_force_save_failure
-    var payload := {
+    return _write_save_safely(SAVE_PATH, _build_save_payload())
+
+func _build_save_payload() -> Dictionary:
+    return {
         "version":21,
         "cash":cash,"total_sales":total_sales,"total_revenue":total_revenue,"total_wholesale":total_wholesale,
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
@@ -4554,7 +4557,6 @@ func _save_game() -> bool:
         "total_consignment_paid":total_consignment_paid,"daily_history":daily_history.duplicate(true),
         "secondhand_events":secondhand_events.call("export_state") if secondhand_events != null else {}
     }
-    return _write_save_safely(SAVE_PATH, payload)
 
 func _write_save_safely(path: String, data: Dictionary) -> bool:
     # Write a complete, parseable .pending first. Never truncate the last
@@ -4656,7 +4658,9 @@ func _resume_after_saved_day() -> bool:
 
 func _load_game() -> bool:
     recovered_save = false
-    var data: Dictionary = _select_valid_save_data(SAVE_PATH)
+    return _apply_save_payload(_select_valid_save_data(SAVE_PATH))
+
+func _apply_save_payload(data: Dictionary) -> bool:
     if data.is_empty():
         return false
     if not data.has("stock") or not data.has("prices"):

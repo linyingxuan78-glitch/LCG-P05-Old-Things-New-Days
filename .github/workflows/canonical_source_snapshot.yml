@@ -21,7 +21,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          TESTED_SHA="ec7d66769a514648b83d85323ddfe349586d0895"
+          TESTED_SHA="bb3d948311d79c83324af0956e638ff128612b05"
           git cat-file -e "$TESTED_SHA^{commit}"
           # Documentation and this backup workflow may differ, but tested gameplay must not.
           # Archive the exact verified commit, rather than mixing untested changes into the backup.
@@ -48,7 +48,7 @@ jobs:
           tests=[p for p in files if p.startswith('tests/qa_') and p.endswith('.gd')]
           assert len(tests)==23, f"Expected exactly 23 native QA scripts; got {len(tests)}"
           sha=subprocess.check_output(['git','rev-parse','HEAD'],text=True).strip()
-          manifest={'project':'LCG-P05 Old Things, New Days','type':'COMPLETE_GODOT_DEVELOPER_SOURCE_NOT_RETAIL','source_commit':sha,'last_successful_windows_23_suites':'ec7d66769a514648b83d85323ddfe349586d0895','source_files':len(files),'asset_files':len(assets),'native_qa_scripts':len(tests),'files':{}}
+          manifest={'project':'LCG-P05 Old Things, New Days','type':'COMPLETE_GODOT_DEVELOPER_SOURCE_NOT_RETAIL','source_commit':sha,'last_successful_windows_23_suites':'bb3d948311d79c83324af0956e638ff128612b05','source_files':len(files),'asset_files':len(assets),'native_qa_scripts':len(tests),'files':{}}
           for name in files:
               p=Path(name)
               assert p.is_file(),f"Tracked source is missing: {name}"

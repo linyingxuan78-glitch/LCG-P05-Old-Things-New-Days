@@ -3774,6 +3774,8 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         shopper_reaction.modulate = Color("c2ebc5")
     _route_customer_to_shelf()
     _play_customer_animation("walk")
+    if shopper_speech != null:
+        shopper_speech.text = "Let me see that one!"
     _message("You suggested %s. The visitor will look before deciding." % str(PRODUCTS[alternative]["name"]))
     _save_game()
 
@@ -3820,8 +3822,8 @@ func _route_customer_to_exit() -> void:
         customer_route.append(Vector3(0.0, 0.0, customer.position.z))
     customer_route.append(customer_entry)
     customer_phase = "exit"
-    if shopper_speech != null:
-        shopper_speech.text = "See you!"
+    # Retain the actual purchase or refusal caption as the shopper leaves.
+    # Do not overwrite it in the same frame with a generic farewell.
     _play_customer_animation("walk")
 
 func _walk_customer(delta: float) -> bool:
@@ -3856,7 +3858,7 @@ func _shopper_greeting(appearance_id: int, returning: bool, product_name: String
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
     var previous: int = customer_last_purchase[appearance_id] if appearance_id >= 0 and appearance_id < customer_last_purchase.size() else -1
     if returning and previous >= 0 and previous < PRODUCTS.size():
-        return "%s: Lovely find last time! %s?" % [person, product_name]
+        return "%s: Love my %s! Now, %s?" % [person, str(PRODUCTS[previous]["name"]), product_name]
     return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
 
 func _spawn_customer() -> void:
@@ -3959,7 +3961,7 @@ func _spawn_customer() -> void:
     _play_customer_animation("walk")
     _play_entry_bell()
     _route_customer_to_shelf()
-    _message("A shopper is looking for %s." % str(PRODUCTS[customer_target]["name"]))
+    _message("%s is looking for %s." % [str(SHOPPER_NAMES[appearance_id]), str(PRODUCTS[customer_target]["name"])])
     _recorded_shopper_line("hello", shopper_speech.text)
 
 func _update_customer(delta: float) -> void:

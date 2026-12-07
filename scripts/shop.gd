@@ -281,6 +281,7 @@ var shopper_speech: Label3D
 var tutorial_world_arrow: Label3D
 var customer_checkout: Vector3 = Vector3(3.1, 0.0, 4.1)
 var world: Node3D
+var audio_brand: AudioStreamPlayer
 var audio_music: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
 var audio_sale: AudioStreamPlayer
@@ -1075,7 +1076,33 @@ func _current_ui_font() -> FontFile:
         sidecar_font_inter = _sidecar_font("inter_regular.ttf")
     return sidecar_font_inter
 
+func _make_brand_chime() -> AudioStreamWAV:
+    # Original three-note wooden bell ident, generated locally; no third-party recording.
+    var rate: int = 22050
+    var pcm := PackedByteArray()
+    pcm.resize(int(rate * 1.2) * 2)
+    var notes: Array[float] = [392.0, 493.883, 587.330]
+    for i in range(int(rate * 1.2)):
+        var t: float = float(i) / rate
+        var sample: float = 0.0
+        for j in range(notes.size()):
+            var age: float = t - float(j) * 0.22
+            if age >= 0.0 and age < 0.65:
+                var envelope: float = minf(age / 0.025, 1.0) * exp(-age * 7.0) * minf((0.65 - age) / 0.08, 1.0)
+                sample += envelope * (sin(TAU * notes[j] * age) + 0.16 * sin(TAU * notes[j] * 2.0 * age)) * 0.19
+        pcm.encode_s16(i * 2, roundi(clampf(sample, -1.0, 1.0) * 32767.0))
+    var stream := AudioStreamWAV.new()
+    stream.format = AudioStreamWAV.FORMAT_16_BITS
+    stream.mix_rate = rate
+    stream.stereo = false
+    stream.data = pcm
+    return stream
+
 func _create_audio() -> void:
+    audio_brand = AudioStreamPlayer.new()
+    audio_brand.name = "OriginalLCGIdent"
+    audio_brand.stream = _make_brand_chime()
+    add_child(audio_brand)
     audio_music = AudioStreamPlayer.new()
     audio_music.stream = load(BG_MUSIC)
     if audio_music.stream is AudioStreamOggVorbis:
@@ -1125,6 +1152,10 @@ func _create_audio() -> void:
     _apply_audio()
 
 func _apply_audio() -> void:
+    if audio_brand != null:
+        audio_brand.volume_db = linear_to_db(maxf(0.001, master_volume * sfx_volume * 0.35))
+        if master_volume <= 0.001 or sfx_volume <= 0.001:
+            audio_brand.stop()
     if audio_music != null:
         # Welcoming but not overpowering; remain under player Master/Music sliders.
         audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * (0.50 if playing else 0.43)))
@@ -2502,7 +2533,7 @@ func _refresh_voice_button() -> void:
     if voice_button != null:
         var voice_available: bool = _system_english_voice_available()
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
-        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. F2 reads the currently focused button."
+        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. F2 repeats the focused information. F4 stops narration."
         if not voice_available and not qa_mode and DisplayServer.get_name() != "headless":
             voice_button.text += " · NO SYSTEM VOICE"
             voice_button.tooltip_text = "No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available."
@@ -2528,7 +2559,7 @@ func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
     var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
     if voices.is_empty():
         return
-    DisplayServer.tts_speak(text_to_read, voices[0], 65, 1.0, 0.91, 0, interrupt)
+    DisplayServer.tts_speak(text_to_read, voices[0], roundi(65.0 * master_volume), 1.0, 0.91, 0, interrupt)
 
 func _accessible_button_description(button: Button) -> String:
     # Explicit F2 gives both the short visible label and its purpose. Automatic
@@ -2579,10 +2610,16 @@ func _read_focused_control() -> void:
 # in the shop but silently failed in Help, bargaining, confirmation dialogs and
 # the keyboard-shortcut panel. It must remain reachable inside all these UIs.
 func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
-    if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_F2:
-        _read_focused_control()
-        get_viewport().set_input_as_handled()
-        return true
+    if event is InputEventKey and event.pressed and not event.echo:
+        if event.keycode == KEY_F2:
+            _read_focused_control()
+            get_viewport().set_input_as_handled()
+            return true
+        if event.keycode == KEY_F4:
+            if _system_english_voice_available():
+                DisplayServer.tts_stop()
+            get_viewport().set_input_as_handled()
+            return true
     return false
 
 func _speak_button_focus(button: Button) -> void:
@@ -2953,12 +2990,16 @@ func _show_splash() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     if reduced_motion:
         _skip_splash()
+    elif audio_brand != null and not qa_mode and DisplayServer.get_name() != "headless" and master_volume > 0.001 and sfx_volume > 0.001:
+        audio_brand.play()
 
 func _skip_splash() -> void:
     # Idempotent: a skip button and an input event may arrive in the same frame.
     if splash_ui == null or not splash_ui.visible:
         return
     splash_remaining = 0.0
+    if audio_brand != null:
+        audio_brand.stop()
     splash_ui.visible = false
     _show_title()
 

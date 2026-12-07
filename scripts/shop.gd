@@ -4354,8 +4354,18 @@ func _update_customer(delta: float) -> void:
         _:
             _dismiss_customer()
 
+func _show_purchased_parcel() -> void:
+    if customer == null or not is_instance_valid(customer) or customer.has_node("PurchasedParcel"):
+        return
+    # A symbolic paper-wrapped purchase, not a replacement for the actual stock model.
+    # Attached to the shopper, so it leaves with them and never blocks an aisle.
+    var parcel: Node3D = _box(customer, Vector3(0.38, 0.90, -0.30), Vector3(0.34, 0.29, 0.25), Color("c6a47c"), "PurchasedParcel")
+    _box(parcel, Vector3(0, 0.148, 0), Vector3(0.055, 0.008, 0.25), Color("698571"), "PaperRibbonTop")
+    _box(parcel, Vector3(0, 0, -0.128), Vector3(0.055, 0.29, 0.008), Color("698571"), "PaperRibbonFront")
+    _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
+
 func _complete_sale() -> void:
-    if customer_target < 0:
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
     var product_name: String = str(PRODUCTS[customer_target]["name"])
     if stock[customer_target] <= 0:
@@ -4426,15 +4436,19 @@ func _complete_sale() -> void:
     day_revenue += actual_price
     total_revenue += actual_price
     _refresh_shelf(customer_target)
+    _show_purchased_parcel()
     _play_sale()
     _save_game()
-    _message("★ SOLD  ·  %s  ·  +$%d" % [product_name, actual_price - supplier_settlement])
+    var sale_notice: String = "★ SOLD  ·  %s  ·  +$%d" % [product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
-        _message("★ REGULAR CUSTOMER: %s · 3 finds from your shop!" % str(SHOPPER_NAMES[last_customer_appearance]))
+        sale_notice += "\nRegular customer: %s · 3 finds!" % str(SHOPPER_NAMES[last_customer_appearance])
     if total_sales == 5 and not sold_milestone:
         sold_milestone = true
-        _message("Milestone: 5 sales! More second-hand finds unlock as you grow. Check the supplier catalogue.")
+        sale_notice += "\nMilestone: 5 sales! Check the supplier catalogue."
         _save_game()
+    _message(sale_notice)
+    if spoken_ui:
+        _speak_short(sale_notice, false)
     _refresh_ui()
 
 func _finish_day() -> void:

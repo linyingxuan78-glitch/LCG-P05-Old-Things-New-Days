@@ -3313,7 +3313,7 @@ func _refresh_ui() -> void:
     _refresh_context_action_hint()
     var hit: int = _looked_shelf()
     if customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[E] Help this shopper find an item"
+        hud_hint.text = "[E] Choose a suggestion for this shopper"
     elif _looking_at_counter():
         hud_hint.text = "[E] SHOP DESK  ·  TAB also opens"
     elif carrying >= 0 and _near_matching_shelf():
@@ -3446,7 +3446,10 @@ func _looking_at_counter() -> bool:
 
 func _interact_shelf() -> void:
     if customer_phase == "needs_help" and _player_can_assist_customer():
-        _assist_customer()
+        # Use the same actual merchandise choices for both interaction paths.
+        _toggle_desk()
+        if desk_assist_button != null and desk_assist_button.visible:
+            desk_assist_button.grab_focus()
         return
     if _looking_at_counter():
         _toggle_desk()
@@ -3991,7 +3994,7 @@ func _update_customer(delta: float) -> void:
                             if spoken_ui:
                                 _speak_short(shopper_speech.text, false)
                         _play_customer_animation("idle")
-                        _message("This shopper is asking about another item. Walk nearby and press E to help, or ignore it.")
+                        _message("Shopper needs help. Press E nearby or TAB at any distance to choose a suggestion.")
                     elif _can_offer_bargain() and rng.randf() < 0.45:
                         _open_customer_bargain()
                     else:
@@ -4038,7 +4041,14 @@ func _update_customer(delta: float) -> void:
                 _play_customer_animation("idle")
             if customer_wait <= 0.0:
                 # Recheck stock and price in case the player changed them mid-visit.
+                var sales_before: int = total_sales
                 _complete_sale()
+                customer_phase = "paid_reaction"
+                customer_wait = 0.72
+                _play_customer_animation("emote-yes" if total_sales > sales_before else "emote-no")
+        "paid_reaction":
+            customer_wait -= delta
+            if customer_wait <= 0.0:
                 _route_customer_to_exit()
         "exit":
             if _walk_customer(delta):

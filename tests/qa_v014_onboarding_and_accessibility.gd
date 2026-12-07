@@ -67,6 +67,52 @@ func _run() -> void:
     shop.call("_toggle_accessibility", 2)
     _check(bool(shop.get("reduced_motion")) != motion_before, "Reduce-motion preference toggle ineffective", problems)
     _check(int(shop.get("cash")) == 92, "Accessibility changes touched game state", problems)
+    # New narration preferences must cycle, display their state, and wrap.
+    shop.set("spoken_ui", false)
+    shop.set("narration_rate_index", 1)
+    for expected in [2, 3, 0, 1]:
+        shop.call("_cycle_narration_rate")
+        _check(int(shop.get("narration_rate_index")) == expected, "Narration speed cycle incorrect", problems)
+    var speed: Button = shop.get("narration_rate_button")
+    _check(speed.text.contains("NORMAL"), "Narration speed label not updated", problems)
+    shop.set("narration_pitch_index", 1)
+    for expected in [2, 0, 1]:
+        shop.call("_cycle_narration_pitch")
+        _check(int(shop.get("narration_pitch_index")) == expected, "Narration pitch cycle incorrect", problems)
+    var pitch: Button = shop.get("narration_pitch_button")
+    _check(pitch.text.contains("NORMAL"), "Narration pitch label not updated", problems)
+    # Alternate camera and reading controls accept distinct unused letters.
+    shop.call("_reset_keyboard_keys")
+    _check(bool(shop.call("_assign_keyboard_key", "turn_left", KEY_Q)), "Camera alternate assignment failed", problems)
+    _check(not bool(shop.call("_assign_keyboard_key", "read", KEY_Q)), "Duplicate shortcut accepted", problems)
+    _check(not bool(shop.call("_assign_keyboard_key", "read", KEY_I)), "Reserved camera shortcut accepted", problems)
+    _check(bool(shop.call("_assign_keyboard_key", "read", KEY_R)), "Read-aloud alternate assignment failed", problems)
+    _check(bool(shop.call("_alternate_pressed", "read", KEY_R)), "Read-aloud alternate not recognized", problems)
+    shop.call("_reset_keyboard_keys")
+    _check((shop.get("alternate_keys") as Dictionary).is_empty(), "Shortcut reset failed", problems)
+    # Reading time does not depend on completing an interaction quickly.
+    shop.set("relaxed_mode", true)
+    shop.set("day_clock", 139.0)
+    _check(not bool(shop.call("_advance_day_clock", 30.0)), "Relaxed mode closed the shop", problems)
+    _check(is_equal_approx(float(shop.get("day_clock")), 139.0), "Relaxed clock advanced", problems)
+    shop.call("_show_first_sale_feedback")
+    _check(float(shop.get("first_sale_remaining")) == 50.0, "Extended first-sale time missing", problems)
+    shop.call("_message", "QA replayable notice")
+    _check(float(shop.get("message_time")) == 60.0, "Extended notice time missing", problems)
+    var message: Label = shop.get("hud_message")
+    message.text = ""
+    shop.set("message_time", 0.0)
+    var replay := InputEventKey.new()
+    replay.keycode = KEY_F5
+    replay.pressed = true
+    _check(bool(shop.call("_handle_read_aloud_hotkey", replay)), "Notice replay shortcut ignored", problems)
+    _check(message.text == "QA replayable notice", "Notice not restored", problems)
+    shop.call("_show_memory_card", 0)
+    _check(float(shop.get("memory_card_remaining")) == 0.0, "Relaxed story card has a countdown", problems)
+    shop.set("relaxed_mode", false)
+    shop.set("day_clock", 139.0)
+    _check(bool(shop.call("_advance_day_clock", 2.0)), "Standard clock no longer ends day", problems)
+    _check(int(shop.get("cash")) == 92, "New accessibility preferences changed cash", problems)
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")

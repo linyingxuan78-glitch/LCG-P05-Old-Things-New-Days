@@ -375,6 +375,7 @@ var title_extras_open: bool = false
 # Fictional regulars: stable identities and distinct shopping priorities.
 const SHOPPER_NAMES := ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
 const SHOPPER_BUDGET_FACTORS := [0.95, 1.10, 0.90, 1.05, 1.00, 1.15]
+var customer_last_purchase: Array[int] = [-1, -1, -1, -1, -1, -1]
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
@@ -463,6 +464,7 @@ func _reset_model() -> void:
     event_days_total = 0
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     last_customer_appearance = -1
+    customer_last_purchase = [-1, -1, -1, -1, -1, -1]
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_favourite_categories = [-1, -1, -1, -1, -1, -1]
     customer_agreed_price = -1
@@ -1141,14 +1143,14 @@ func _set_music_for_mode(is_shop: bool) -> void:
 func _recorded_shopper_line(kind: String, caption: String) -> void:
     # When the user opts into full OS read-aloud, prefer meaningful TTS over
     # overlapping short recorded greetings; never play both at once.
-    if qa_mode or recorded_voice_volume <= 0.001 or master_volume <= 0.001:
+    if qa_mode or master_volume <= 0.001:
         return
     if spoken_ui and _system_english_voice_available():
         if audio_customer_voice != null:
             audio_customer_voice.stop()
         _speak_short(caption, false)
         return
-    if audio_customer_voice == null:
+    if audio_customer_voice == null or recorded_voice_volume <= 0.001:
         return
     # The supplied Alba MacKenna lines are performed by a female actor. Avoid
     # mismatching them with the two male Kenney character appearances; their
@@ -3850,6 +3852,9 @@ func _persona_budget(base_budget: int, appearance_id: int) -> int:
 
 func _shopper_greeting(appearance_id: int, returning: bool, product_name: String) -> String:
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
+    var previous: int = customer_last_purchase[appearance_id] if appearance_id >= 0 and appearance_id < customer_last_purchase.size() else -1
+    if returning and previous >= 0 and previous < PRODUCTS.size():
+        return "%s: Lovely find last time! %s?" % [person, product_name]
     return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
 
 func _spawn_customer() -> void:
@@ -4078,6 +4083,8 @@ func _complete_sale() -> void:
         total_consignment_paid += supplier_settlement
     cash += actual_price - supplier_settlement
     total_sales += 1
+    if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
+        customer_last_purchase[last_customer_appearance] = customer_target
     if total_sales == 1:
         _show_first_sale_feedback()
     # First featured sale of each day earns a visual story, without changing
@@ -4191,6 +4198,7 @@ func _save_game() -> bool:
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
         "day_event_id":day_event_id,"last_day_event_id":last_day_event_id,"last_day_event_day":last_day_event_day,
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
+        "customer_last_purchase":customer_last_purchase.duplicate(),
         "customer_visit_counts":customer_visit_counts.duplicate(),
         "customer_favourite_categories":customer_favourite_categories.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
@@ -4357,6 +4365,11 @@ func _load_game() -> bool:
     event_days_total = maxi(0,int(data.get("event_days_total", 0)))
     last_customer_appearance = clampi(int(data.get("last_customer_appearance", -1)),-1,5)
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
+    customer_last_purchase = [-1, -1, -1, -1, -1, -1]
+    var previous_purchases: Variant = data.get("customer_last_purchase", [])
+    if previous_purchases is Array:
+        for avatar in range(mini(customer_last_purchase.size(), (previous_purchases as Array).size())):
+            customer_last_purchase[avatar] = clampi(int((previous_purchases as Array)[avatar]), -1, PRODUCTS.size() - 1)
     var loaded_visits: Variant = data.get("customer_visit_counts", [])
     if loaded_visits is Array:
         for avatar in range(mini(customer_visit_counts.size(), (loaded_visits as Array).size())):

@@ -48,6 +48,17 @@ func _run() -> void:
     shop.call("_assist_customer")
     if int(shop.get("total_assisted_shoppers")) != 1 or int(shop.get("cash")) != before_cash:
         failures.append("An unavailable substitute caused a phantom transaction")
+    # Relaxed play must not silently expire a pending request.
+    shop.set("customer_phase", "needs_help")
+    shop.set("customer_wait", 2.0)
+    shop.set("relaxed_mode", true)
+    shop.call("_update_customer", 10.0)
+    if str(shop.get("customer_phase")) != "needs_help" or not is_equal_approx(float(shop.get("customer_wait")), 2.0):
+        failures.append("Relaxed mode expired a customer request")
+    shop.set("relaxed_mode", false)
+    shop.call("_update_customer", 1.0)
+    if not is_equal_approx(float(shop.get("customer_wait")), 1.0):
+        failures.append("Standard mode did not advance customer wait")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

@@ -1976,7 +1976,9 @@ func _open_resident_offer() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(resident_offer_ui, "BACK")
     if spoken_ui:
-        _speak_short(resident_offer_description.text + ". Back is selected.")() -> void:
+        _speak_short(resident_offer_description.text + ". Back is selected.")
+
+func _close_resident_offer() -> void:
     resident_offer_ui.visible = false
     if playing and not paused:
         desk_ui.visible = true

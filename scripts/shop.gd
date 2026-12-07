@@ -352,6 +352,8 @@ var desk_show_all_button: Button
 var desk_feature_panel: Panel
 var desk_feature_picture: TextureRect
 var desk_assist_button: Button
+var desk_alternative_index: int = -1
+var desk_next_alternative: Button
 var desk_feature_caption: Label
 var resident_offer_ui: Panel
 var customer_bargain_ui: Panel
@@ -1760,6 +1762,8 @@ func _create_desk_ui(parent: Node) -> void:
     desk_feature_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     desk_feature_panel.add_child(desk_feature_picture)
     desk_feature_caption = _text(desk_feature_panel, Vector2(290, 37), Vector2(560, 176), 26, COZY_PALETTE[8])
+    desk_next_alternative = _button(desk_ui, "OTHER ITEM", Vector2(590, 510), Vector2(220, 38), _cycle_desk_alternative)
+    desk_next_alternative.visible = false
     desk_assist_button = _button(desk_ui, "HELP SHOPPER", Vector2(314, 510), Vector2(260, 38), _assist_from_desk)
     desk_assist_button.tooltip_text = "Suggest an affordable in-stock alternative without walking to the shopper. No automatic charge."
     desk_assist_button.visible = false
@@ -3394,9 +3398,15 @@ func _refresh_ui() -> void:
         var pending_help: bool = customer_phase == "needs_help" and customer_target >= 0
         desk_assist_button.visible = pending_help and not desk_show_all
         desk_assist_button.disabled = not pending_help
+        var choices: Array[int] = _customer_alternatives() if pending_help else []
+        desk_next_alternative.visible = pending_help and not desk_show_all and choices.size() > 1
+        if not pending_help:
+            desk_alternative_index = -1
         if pending_help and not desk_show_all:
-            var substitute: int = _find_customer_alternative()
-            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), ("Suggest: %s" % str(PRODUCTS[substitute]["name"])) if substitute >= 0 else "No suitable item in stock"]
+            if not desk_alternative_index in choices:
+                desk_alternative_index = _find_customer_alternative()
+            var substitute: int = desk_alternative_index
+            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), ("Suggest: %s · $%d" % [str(PRODUCTS[substitute]["name"]), prices[substitute]]) if substitute >= 0 else "No suitable item in stock"]
             desk_assist_button.tooltip_text = "Suggest %s without walking. The shopper decides whether to buy." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
     _refresh_tutorial_ui()
     if secondhand_events != null:
@@ -3711,20 +3721,38 @@ func _find_customer_alternative() -> int:
 func _player_can_assist_customer() -> bool:
     return player != null and customer != null and is_instance_valid(customer) and player.global_position.distance_to(customer.global_position) <= 3.2
 
+func _customer_alternatives() -> Array[int]:
+    var choices: Array[int] = []
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
+        return choices
+    for i in range(PRODUCTS.size()):
+        if i != customer_target and PRODUCT_CATEGORIES[i] == PRODUCT_CATEGORIES[customer_target] and stock[i] > 0 and prices[i] <= customer_budget:
+            choices.append(i)
+    return choices
+
+func _cycle_desk_alternative() -> void:
+    var choices: Array[int] = _customer_alternatives()
+    if choices.size() > 1:
+        desk_alternative_index = choices[(choices.find(desk_alternative_index) + 1) % choices.size()]
+        _refresh_ui()
+        if spoken_ui:
+            _speak_short(desk_feature_caption.text)
+
 func _assist_from_desk() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay():
         return
-    _assist_customer(true)
+    _assist_customer(true, desk_alternative_index)
+    desk_alternative_index = -1
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
 
-func _assist_customer(from_desk: bool = false) -> void:
+func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     if customer_phase != "needs_help" or customer == null or not is_instance_valid(customer):
         return
     if not from_desk and not _player_can_assist_customer():
         return
-    var alternative: int = _find_customer_alternative()
+    var alternative: int = selected if from_desk and selected in _customer_alternatives() else _find_customer_alternative()
     if alternative < 0:
         _message("No matching item. The visitor can leave without a purchase.")
         customer_phase = "decline"

@@ -1135,10 +1135,14 @@ func _set_music_for_mode(is_shop: bool) -> void:
 func _recorded_shopper_line(kind: String, caption: String) -> void:
     # When the user opts into full OS read-aloud, prefer meaningful TTS over
     # overlapping short recorded greetings; never play both at once.
-    if spoken_ui:
+    if qa_mode or recorded_voice_volume <= 0.001 or master_volume <= 0.001:
+        return
+    if spoken_ui and _system_english_voice_available():
+        if audio_customer_voice != null:
+            audio_customer_voice.stop()
         _speak_short(caption, false)
         return
-    if qa_mode or recorded_voice_volume <= 0.001 or audio_customer_voice == null:
+    if audio_customer_voice == null:
         return
     # The supplied Alba MacKenna lines are performed by a female actor. Avoid
     # mismatching them with the two male Kenney character appearances; their

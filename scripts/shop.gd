@@ -981,6 +981,9 @@ func _change_catalog_page(direction: int) -> void:
     desk_page = clampi(desk_page + direction, 0, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE)) - 1)
     _play_click()
     _refresh_ui()
+    _focus_menu_controls(desk_ui, "", true)
+    if spoken_ui and desk_ui.visible:
+        _speak_short(desk_page_label.text)
 
 func _update_display_decor() -> void:
     for node in display_elements:
@@ -1621,7 +1624,7 @@ func _button_hover(button: Button, is_highlighted: bool) -> void:
         return
     button.scale = Vector2.ONE if reduced_motion or button.disabled else (Vector2(1.025, 1.025) if is_highlighted else Vector2.ONE)
 
-func _focus_menu_controls(menu: Control, preferred_text: String = "") -> void:
+func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_focus: bool = false) -> void:
     # Explicit Godot keyboard focus avoids relying on unstable automatic guessing.
     # The visible panel owns Tab / Shift+Tab; this never remaps gameplay keys.
     if menu == null or not menu.visible or not menu.is_inside_tree():
@@ -1651,12 +1654,16 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "") -> void:
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
     var target: Control = focusables[0]
+    var current: Control = get_viewport().gui_get_focus_owner()
+    if preserve_focus and current in focusables:
+        target = current
     if not preferred_text.is_empty():
         for candidate in focusables:
             if candidate is Button and (candidate as Button).text == preferred_text:
                 target = candidate
                 break
-    target.grab_focus()
+    if target != current:
+        target.grab_focus()
 
 func _center_panel(panel: Panel) -> void:
     # Center modal menus independently from screen resolution or aspect ratio.
@@ -1847,10 +1854,12 @@ func _create_desk_ui(parent: Node) -> void:
 func _toggle_desk_advanced() -> void:
     desk_advanced = not desk_advanced
     _refresh_ui()
+    _focus_menu_controls(desk_ui, "", true)
 
 func _toggle_desk_show_all() -> void:
     desk_show_all = not desk_show_all
     _refresh_ui()
+    _focus_menu_controls(desk_ui, "", true)
 
 func _create_resident_offer_ui(parent: Node) -> void:
     resident_offer_ui = _panel(parent, Vector2(294, 163), Vector2(692, 394), Color(0.055, 0.125, 0.105, 0.99))
@@ -1895,6 +1904,8 @@ func _open_customer_bargain() -> void:
     _play_customer_animation("idle")
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(customer_bargain_ui, "KEEP ORIGINAL PRICE")
+    if spoken_ui:
+        _speak_short(customer_bargain_description.text + ". Keep original price is selected.")
 
 func _accept_customer_bargain() -> void:
     if customer_bargain_ui == null or not customer_bargain_ui.visible or customer_phase != "negotiating":
@@ -1963,14 +1974,17 @@ func _open_resident_offer() -> void:
     _refresh_resident_offer_ui()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-
-func _close_resident_offer() -> void:
+    _focus_menu_controls(resident_offer_ui, "BACK")
+    if spoken_ui:
+        _speak_short(resident_offer_description.text + ". Back is selected.")() -> void:
     resident_offer_ui.visible = false
     if playing and not paused:
         desk_ui.visible = true
     _refresh_ui()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui, "", true)
 
 func _accept_resident_offer() -> void:
     if not _resident_offer_available() or carrying != -1:
@@ -2589,7 +2603,16 @@ func _read_focused_control() -> void:
     if focused != null and not focused.is_visible_in_tree():
         focused = null
     if focused is Button:
-        _speak_short(_accessible_button_description(focused as Button))
+        var context: String = ""
+        if customer_bargain_ui.visible:
+            context = customer_bargain_description.text + ". "
+        elif resident_offer_ui.visible:
+            context = resident_offer_description.text + ". "
+        elif report_ui.visible:
+            context = report_title.text + ". " + report_text.text + ". "
+        elif desk_ui.visible:
+            context = desk_stats.text + ". "
+        _speak_short(context + _accessible_button_description(focused as Button))
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
     elif memory_card != null and memory_card.visible and playing:
@@ -2806,7 +2829,7 @@ func _create_help_ui(parent: Node) -> void:
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF3  Replay latest keepsake\n\nChoose a product picture and BUY.\nFollow ▼ to the right shelf and press E.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
@@ -3319,6 +3342,14 @@ func _buy_product(index: int) -> void:
     _save_game()
     _message("✓ %s  ·  FOLLOW ▼  ·  E / STOCK" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui, "", true)
+        for row_index in range(CATALOG_PAGE_SIZE):
+            if _catalog_index(row_index) == index:
+                var stock_button: Button = desk_rows[row_index]["stock"] as Button
+                if stock_button.is_visible_in_tree() and not stock_button.disabled:
+                    stock_button.grab_focus()
+                break
 
 func _set_carried_model(index: int) -> void:
     for item in held_item.get_children():
@@ -3344,6 +3375,10 @@ func _stock_from_desk(index: int) -> void:
     _save_game()
     _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui, "", true)
+    if spoken_ui:
+        _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
 
 func _change_price(index: int, delta: int) -> void:
     if index < 0 or index >= PRODUCTS.size():
@@ -3358,6 +3393,8 @@ func _change_price(index: int, delta: int) -> void:
     _play_click()
     _save_game()
     _refresh_ui()
+    if spoken_ui:
+        _speak_short("%s selling price %d dollars." % [str(PRODUCTS[index]["name"]), prices[index]])
 
 func _buy_display_upgrade() -> void:
     if display_level >= DISPLAY_LEVEL_PRICES.size():

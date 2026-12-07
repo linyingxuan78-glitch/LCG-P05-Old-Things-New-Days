@@ -2654,6 +2654,8 @@ func _read_focused_control() -> void:
             context = report_title.text + ". " + report_text.text + ". "
         elif desk_ui.visible:
             context = desk_stats.text + ". "
+            if desk_feature_panel.visible:
+                context += desk_feature_caption.text + ". "
         _speak_short(context + _accessible_button_description(focused as Button))
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
@@ -3568,6 +3570,9 @@ func _refresh_ui() -> void:
                 break
         desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[featured_index]
         desk_feature_caption.text = ("★ TODAY'S FIND\n%s\n\nBUY  →  PLACE  →  SELL" if tutorial_active else "★ TODAY'S FIND\n%s\n\nA new home awaits.") % str(PRODUCTS[featured_index]["name"])
+        if not tutorial_active and customer_target >= 0 and customer_phase in ["enter", "browse", "needs_help", "pickup"] and last_customer_appearance >= 0:
+            desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[customer_target]
+            desk_feature_caption.text = "%s · LOOKING FOR\n%s · Budget $%d\n%s" % [str(SHOPPER_NAMES[last_customer_appearance]), str(PRODUCTS[customer_target]["name"]), customer_budget, _shopper_story(last_customer_appearance)]
     if desk_assist_button != null:
         var pending_help: bool = customer_phase == "needs_help" and customer_target >= 0
         desk_assist_button.visible = pending_help and not desk_show_all
@@ -4054,8 +4059,17 @@ func _persona_budget(base_budget: int, appearance_id: int) -> int:
     return maxi(1, roundi(float(base_budget) * float(SHOPPER_BUDGET_FACTORS[appearance_id])))
 
 func _shopper_story(appearance_id: int) -> String:
-    var stories: Array[String] = ["A music corner for rainy evenings.", "A reading nook for my family.", "Making my little kitchen feel like home.", "Getting ready for a weekend trip.", "Finding a gift for an old friend.", "Furnishing my first apartment."]
-    return stories[clampi(appearance_id, 0, stories.size() - 1)]
+    var stories: Array = [
+        ["A music corner for rainy evenings.", "Rainy evenings are my quiet time.", "I might invite a neighbour over for music."],
+        ["A reading nook for my family.", "We are making time for bedtime stories.", "Our next plan is a family reading afternoon."],
+        ["Making my little kitchen feel like home.", "I have been trying family recipes.", "I would love to host a small breakfast."],
+        ["Getting ready for a weekend trip.", "I have been planning the route.", "Next time I will bring a travel story."],
+        ["Finding a gift for an old friend.", "We have known each other for years.", "I hope we can spend an afternoon together."],
+        ["Furnishing my first apartment.", "I am getting to know the neighbourhood.", "I hope to invite friends into my new home."]
+    ]
+    var buyer: int = clampi(appearance_id, 0, stories.size() - 1)
+    var stage: int = mini(customer_purchase_counts[buyer], 2)
+    return str(stories[buyer][stage])
 
 func _shopper_greeting(appearance_id: int, returning: bool, product_name: String) -> String:
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
@@ -4063,7 +4077,7 @@ func _shopper_greeting(appearance_id: int, returning: bool, product_name: String
     if returning and previous >= 0 and previous < PRODUCTS.size():
         var count: int = customer_purchase_counts[appearance_id]
         if count >= 3:
-            return "%s: I know just where to look now! %s?" % [person, product_name]
+            return "%s: Good to see you! %s?" % [person, product_name]
         return "%s: My %s has a new home. Next: %s?" % [person, str(PRODUCTS[previous]["name"]), product_name]
     return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
 
@@ -4325,7 +4339,7 @@ func _complete_sale() -> void:
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size():
         var buyer: int = last_customer_appearance
         if customer_purchase_counts[buyer] == 2:
-            farewell = "%s: Another lovely find for home!" % str(SHOPPER_NAMES[buyer])
+            farewell = "%s: %s" % [str(SHOPPER_NAMES[buyer]), _shopper_story(buyer)]
         elif customer_purchase_counts[buyer] == 3:
             farewell = "%s: This has become my favourite little shop." % str(SHOPPER_NAMES[buyer])
     if shopper_speech != null:

@@ -1050,7 +1050,7 @@ func _sidecar_audio(file_name: String) -> AudioStreamOggVorbis:
     return stream
 
 func _sidecar_font(file_name: String) -> FontFile:
-    var bundled_path: String = "res://game_media/fonts/%s" % file_name
+    var bundled_path: String = "res://assets/fonts/%s" % file_name
     if ResourceLoader.exists(bundled_path):
         var bundled_font: FontFile = load(bundled_path) as FontFile
         if bundled_font != null:

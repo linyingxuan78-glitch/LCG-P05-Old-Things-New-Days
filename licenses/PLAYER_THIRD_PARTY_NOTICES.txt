@@ -68,13 +68,17 @@ BUNDLED THIRD-PARTY MEDIA (author / source set / declared license)
   https://kenney.nl/assets/ui-audio
 - Kenney — UI Pack 2.0 — CC0 1.0 (2 media file(s))
   https://kenney.nl/assets/ui-pack
+- The Atkinson Hyperlegible Next Project Authors — Atkinson Hyperlegible Next — SIL OFL 1.1 (1 media file(s))
+  https://github.com/googlefonts/atkinson-hyperlegible-next
+- The Inter Project Authors — Inter — SIL OFL 1.1 (1 media file(s))
+  https://github.com/google/fonts
 
 PROJECT-AUTHORED / SOURCE-DERIVED MEDIA
 37 project-authored or third-party-derived media files are itemized in the provenance register.
 Derived previews retain their underlying creator and license in the register.
 
 DETAILED RECORD
-153 media files listed in licenses/USED_ASSET_PROVENANCE.csv with SHA-256.
+155 media files listed in licenses/USED_ASSET_PROVENANCE.csv with SHA-256.
 Licenses and originals are retained in the project as documented; no claim that every source is copyright-exclusive.
 
 GAME ENGINE

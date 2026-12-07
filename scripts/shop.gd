@@ -2523,8 +2523,15 @@ func _read_focused_control() -> void:
         _speak_short(memory_card_caption.text)
     elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
-    elif hud_message != null and playing:
-        _speak_short(hud_message.text)
+    elif playing:
+        var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
+        if customer_target >= 0 and customer_phase != "idle":
+            status += " Shopper wants %s." % str(PRODUCTS[customer_target]["name"])
+        if carrying >= 0:
+            status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
+        if hud_message != null and not hud_message.text.is_empty():
+            status += " " + hud_message.text
+        _speak_short(status)
 
 # Process F2 before modal-specific early returns. Previously read-aloud worked
 # in the shop but silently failed in Help, bargaining, confirmation dialogs and
@@ -2538,7 +2545,7 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
 
 func _speak_button_focus(button: Button) -> void:
     if spoken_ui and button != null and button.visible:
-        _speak_short(button.text)
+        _speak_short(_accessible_button_description(button) if desk_ui != null and desk_ui.visible and button.get_parent() == desk_ui else button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()
@@ -3032,6 +3039,8 @@ func _toggle_desk() -> void:
         return
     desk_ui.visible = not desk_ui.visible
     if desk_ui.visible:
+        if customer_phase == "needs_help":
+            desk_show_all = false
         _tutorial_event("open_desk")
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if desk_ui.visible else Input.MOUSE_MODE_CAPTURED
     _refresh_ui()
@@ -3332,6 +3341,11 @@ func _refresh_ui() -> void:
         else:
             (row["label"] as Label).tooltip_text = "Supplier stock: %d · %s" % [supplier_remaining[i], condition]
         (row["label"] as Label).text = description
+        var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], condition]
+        (row["buy"] as Button).tooltip_text = spoken_item + " Buy one item."
+        (row["stock"] as Button).tooltip_text = spoken_item + " Place carried item on shelf."
+        (row["minus"] as Button).tooltip_text = spoken_item + " Decrease selling price by one dollar."
+        (row["plus"] as Button).tooltip_text = spoken_item + " Increase selling price by one dollar."
         # Soft category tint, contrast-preserving ink and highlighted finds.
         var tint: Color = COZY_PALETTE[CARD_COLORS[int(PRODUCT_CATEGORIES[i])]]
         var card_panel: Panel = row["card"] as Panel

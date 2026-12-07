@@ -59,6 +59,22 @@ func _run() -> void:
     shop.call("_update_customer", 1.0)
     if not is_equal_approx(float(shop.get("customer_wait")), 1.0):
         failures.append("Standard mode did not advance customer wait")
+    # The desk alternative must preserve the same trade rules without requiring movement.
+    inventory = shop.get("stock")
+    inventory[2] = 1
+    shop.set("stock", inventory)
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 40)
+    shop.set("customer_phase", "needs_help")
+    customer.global_position = player.global_position + Vector3(10.0, 0.0, 0.0)
+    shop.call("_assist_customer")
+    if str(shop.get("customer_phase")) != "needs_help":
+        failures.append("Physical assistance worked outside its permitted range")
+    shop.call("_assist_customer", true)
+    if int(shop.get("customer_target")) != 2 or str(shop.get("customer_phase")) != "enter":
+        failures.append("Desk alternative did not route shopper without movement")
+    if int(shop.get("total_assisted_shoppers")) != 2 or int(shop.get("cash")) != before_cash:
+        failures.append("Desk alternative changed cash or duplicated assistance")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

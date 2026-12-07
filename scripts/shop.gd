@@ -1032,6 +1032,12 @@ func _sidecar_root() -> String:
 func _sidecar_audio(file_name: String) -> AudioStreamOggVorbis:
     if sidecar_audio_cache.has(file_name):
         return sidecar_audio_cache[file_name] as AudioStreamOggVorbis
+    var bundled_path: String = "res://game_media/audio/" + file_name
+    if ResourceLoader.exists(bundled_path):
+        var bundled_stream: AudioStreamOggVorbis = load(bundled_path) as AudioStreamOggVorbis
+        if bundled_stream != null:
+            sidecar_audio_cache[file_name] = bundled_stream
+            return bundled_stream
     var root_path: String = _sidecar_root()
     if root_path.is_empty():
         return null
@@ -1044,6 +1050,11 @@ func _sidecar_audio(file_name: String) -> AudioStreamOggVorbis:
     return stream
 
 func _sidecar_font(file_name: String) -> FontFile:
+    var bundled_path: String = "res://game_media/fonts/" + file_name
+    if ResourceLoader.exists(bundled_path):
+        var bundled_font: FontFile = load(bundled_path) as FontFile
+        if bundled_font != null:
+            return bundled_font
     var root_path: String = _sidecar_root()
     if root_path.is_empty():
         return null
@@ -1173,6 +1184,12 @@ func _recorded_shopper_line(kind: String, caption: String) -> void:
     # mismatching them with the two male Kenney character appearances; their
     # dialogue remains visible, and opt-in OS read-aloud works independently.
     if last_customer_appearance in [0, 5]:
+        var male_line: AudioStreamOggVorbis = _sidecar_audio("male_customer_" + kind + ".ogg")
+        if male_line != null:
+            audio_customer_voice.stop()
+            audio_customer_voice.stream = male_line
+            _apply_audio()
+            audio_customer_voice.play()
         return
     var file_name: String = ""
     var voice_variant: int = posmod(last_customer_appearance, 3)

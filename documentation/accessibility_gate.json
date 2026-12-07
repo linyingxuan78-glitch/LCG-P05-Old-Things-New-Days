@@ -1,0 +1,53 @@
+{
+  "status": "HOLD",
+  "requirements": [
+    {
+      "id": "AG-1",
+      "name": "All applicable mandatory accessibility requirements implemented",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-2",
+      "name": "Mandatory acceptance tests passed",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-3",
+      "name": "No core-flow blocking barriers",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-4",
+      "name": "Assistive technology and target device testing completed",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-5",
+      "name": "Real target-player testing completed",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-6",
+      "name": "All severe findings resolved",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-7",
+      "name": "Final regression tests passed",
+      "status": "PENDING",
+      "evidence": []
+    },
+    {
+      "id": "AG-8",
+      "name": "Public accessibility features and limitations disclosed",
+      "status": "PENDING",
+      "evidence": []
+    }
+  ]
+}

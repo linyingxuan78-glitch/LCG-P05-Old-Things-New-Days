@@ -10,6 +10,10 @@ gate=json.loads((root/'documentation/IP_PUBLIC_RELEASE_GATE_v0165.json').read_te
 issues=[f'{key}: {value}' for key,value in gate['requirements'].items() if value != 'HUMAN_REVIEW_COMPLETED_WITH_EVIDENCE']
 if not (root/'licenses/GODOT_BINARY_DEPENDENCIES.txt').is_file():issues.append('Specific Godot binary copyright/licence snapshot: absent')
 if gate.get('status') != 'REVIEWED_FOR_PUBLIC_BUILD':issues.append('Official public build sign-off: not issued')
+access=json.loads((root/'documentation/accessibility_gate.json').read_text(encoding='utf-8'))
+for item in access['requirements']:
+ if item['status']!='PASS' or not item['evidence']:
+  issues.append('Accessibility: '+item['id']+' — '+item['name'])
 if issues:
  print('PUBLIC COMMERCIAL RELEASE: BLOCKED (this is expected for v0.16.6)')
  for x in issues: print('- '+x)

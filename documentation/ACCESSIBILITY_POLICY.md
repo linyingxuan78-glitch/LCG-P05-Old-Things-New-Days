@@ -1,0 +1,2 @@
+# Little Cozy Games accessibility policy
+Game Enjoyment and Game Accessibility are coequal release criteria. Implemented is not verified. No severe core-flow barrier may be offset by a score elsewhere. Use applicable Xbox Accessibility Guidelines, Game Accessibility Guidelines, and WCAG 2.2 for web surfaces only. No official certification claimed. Four layers: automated, manual, expert, target player. Record evidence and regress after changes. Public release remains blocked until all gates close.

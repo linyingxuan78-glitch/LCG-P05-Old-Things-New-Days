@@ -2427,7 +2427,7 @@ func _create_credits_ui(parent: Node) -> void:
     credits_default_text = notice_text + "\n\n" + godot_license
     var media_source_path: String = _sidecar_root()
     if not media_source_path.is_empty():
-        var external_credits: String = FileAccess.get_file_as_string(media_source_path.path_join("licenses").path_join("CREDITS_AND_SOURCES.txt"))
+        var external_credits: String = FileAccess.get_file_as_string(media_source_path.path_join("AUDIO_CREDITS.txt"))
         if not external_credits.is_empty():
             credits_default_text += "\n\n" + external_credits
     if not ai_note.is_empty():
@@ -2441,9 +2441,11 @@ func _create_credits_ui(parent: Node) -> void:
     legal.custom_minimum_size = Vector2(771.0, legal_height)
     legal.size = Vector2(771.0, legal_height)
     scroll.add_child(legal)
-    _button(credits_ui, "ASSET CREDITS", Vector2(27, 505), Vector2(196, 45), _show_media_licenses)
-    _button(credits_ui, "ENGINE COMPONENTS", Vector2(232, 505), Vector2(375, 45), _show_engine_component_licenses)
-    _button(credits_ui, "BACK", Vector2(655, 505), Vector2(191, 45), _close_credits)
+    _button(credits_ui, "ABOUT", Vector2(27, 505), Vector2(115, 45), _show_about_game)
+    _button(credits_ui, "HELP", Vector2(150, 505), Vector2(110, 45), _show_player_support)
+    _button(credits_ui, "ASSET CREDITS", Vector2(268, 505), Vector2(190, 45), _show_media_licenses)
+    _button(credits_ui, "ENGINE LICENCES", Vector2(466, 505), Vector2(225, 45), _show_engine_component_licenses)
+    _button(credits_ui, "BACK", Vector2(699, 505), Vector2(146, 45), _close_credits)
     credits_ui.visible = false
 
 func _create_settings_ui(parent: Node) -> void:
@@ -3282,8 +3284,15 @@ func _toggle_desk() -> void:
 
 func _show_credits() -> void:
     credits_ui.visible = true
-    _show_media_licenses()
+    _show_about_game()
     title_ui.visible = false
+    _focus_menu_controls(credits_ui, "ABOUT")
+
+func _show_about_game() -> void:
+    _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
+
+func _show_player_support() -> void:
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:

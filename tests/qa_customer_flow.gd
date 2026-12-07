@@ -55,6 +55,32 @@ func _run() -> void:
     _assert_true(int(shop.get("total_sales")) == 1, "Paid sale missing", failures)
     _assert_true(int(shop.get("cash")) == 91, "Expected $80-$7+$18=$91", failures)
 
+    # A real successful checkout unlocks exactly one keepsake and creates a parcel.
+    _assert_true((shop.get("discovered_keepsakes") as Array).has(0), "First sale must discover its actual product", failures)
+    _assert_true((shop.get("discovered_keepsakes") as Array).size() == 1, "First sale must discover exactly one product", failures)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    var buyer: int = int(shop.get("last_customer_appearance"))
+    var count_before: int = int((shop.get("customer_purchase_counts") as Array)[buyer])
+    for _step in range(900):
+        shop.call("_update_customer", 0.10)
+        if str(shop.get("customer_phase")) == "paid_reaction":
+            break
+    var shopper: Node = shop.get("customer") as Node
+    _assert_true(shopper != null and shopper.has_node("PurchasedParcel"), "Successful checkout must show one parcel", failures)
+    _assert_true(int((shop.get("customer_purchase_counts") as Array)[buyer]) == count_before + 1, "Purchase count must increment once", failures)
+    _assert_true((shop.get("discovered_keepsakes") as Array).size() == 1, "Repeat sale must not duplicate collection", failures)
+    _drain_route(shop)
+    _assert_true(int(shop.get("total_sales")) == 2, "Departure must not repeat sale", failures)
+    shop.call("_open_ledger")
+    shop.call("_toggle_keepsake_album")
+    var album: Label = shop.get("keepsake_album_caption") as Label
+    _assert_true(album.visible and album.text.contains("1 / 27 discovered"), "Album must display real discovery count", failures)
+    shop.call("_turn_keepsake_page", 1)
+    _assert_true(album.text.contains("Story undiscovered"), "Unsold item story must remain locked", failures)
+    shop.call("_close_ledger")
+
     # Missing stock: visitor leaves without a sale or charge.
     shop.call("_new_game")
     _set_up_visitor(shop, 0, 100)
@@ -62,6 +88,7 @@ func _run() -> void:
     _assert_true(not rejected.has("checkout"), "Out-of-stock visitor should not pay", failures)
     _assert_true(int(shop.get("day_no_stock")) == 1, "Missing out-of-stock feedback", failures)
     _assert_true(int(shop.get("cash")) == 80, "Empty shelf incorrectly paid", failures)
+    _assert_true((shop.get("discovered_keepsakes") as Array).is_empty(), "Refusal must not discover a keepsake", failures)
 
     # Too expensive: visitor must not enter checkout.
     shop.call("_new_game")

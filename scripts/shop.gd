@@ -1012,6 +1012,22 @@ func _update_display_decor() -> void:
         var position_3d := Vector3(-4.5 + float(lvl) * 4.5, 2.8, -7.7)
         var node := _box(world, position_3d, Vector3(2.1, 0.11, 0.25), Color("bea16e"), "UpgradeLamp")
         display_elements.append(node)
+        # Visible, cumulative wall improvements; decorative only, no collision.
+        var x: float = position_3d.x
+        var frame: Node3D = _box(world, Vector3(x, 2.98, -8.43), Vector3(2.65, 0.38, 0.07), Color("557363"), "DisplayUpgradePlaque")
+        display_elements.append(frame)
+        var label := Label3D.new()
+        label.text = ["CURATED FINDS", "NEIGHBOURHOOD FAVOURITES", "OLD THINGS, NEW HOMES"][lvl]
+        label.position = Vector3(x, 2.98, -8.37)
+        label.font_size = 32
+        label.pixel_size = 0.0035
+        label.modulate = Color("fff1ce")
+        label.outline_size = 0
+        world.add_child(label)
+        display_elements.append(label)
+        for side in [-1, 1]:
+            var trim: Node3D = _box(world, Vector3(x + float(side) * 1.22, 2.56, -8.42), Vector3(0.10, 0.46, 0.08), Color("bd9a62"), "DisplayUpgradeTrim")
+            display_elements.append(trim)
 
 func _create_player() -> void:
     player = CharacterBody3D.new()
@@ -3515,7 +3531,10 @@ func _buy_display_upgrade() -> void:
     _update_display_decor()
     _save_game()
     _play_click()
-    _message("Display upgraded to Level %d. Customers have a higher buying budget." % display_level)
+    var improvement: String = str(["Curated finds display", "Neighbourhood favourites display", "Old things, new homes display"][display_level - 1])
+    _message("Display level %d: %s. Customer budgets increased." % [display_level, improvement])
+    if spoken_ui:
+        _speak_short(last_status_message)
     _refresh_ui()
 
 func _recreate_shelf_views() -> void:

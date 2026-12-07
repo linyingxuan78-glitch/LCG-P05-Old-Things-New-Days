@@ -369,6 +369,9 @@ var title_primary_buttons: Array[Control] = []
 var title_extra_buttons: Array[Control] = []
 var title_more_button: Button
 var title_extras_open: bool = false
+# Fictional regulars: stable identities and distinct shopping priorities.
+const SHOPPER_NAMES := ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
+const SHOPPER_BUDGET_FACTORS := [0.95, 1.10, 0.90, 1.05, 1.00, 1.15]
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
@@ -1814,6 +1817,7 @@ func _open_customer_bargain() -> void:
     customer_bargain_ui.visible = true
     _play_customer_animation("idle")
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _focus_menu_controls(customer_bargain_ui, "KEEP ORIGINAL PRICE")
 
 func _accept_customer_bargain() -> void:
     if customer_bargain_ui == null or not customer_bargain_ui.visible or customer_phase != "negotiating":
@@ -3773,6 +3777,15 @@ func _walk_customer(delta: float) -> bool:
             customer_visual.position.y = 0.0 if reduced_motion or customer_animation_player != null else 0.025 * absf(sin(customer_walk_phase))
     return false
 
+func _persona_budget(base_budget: int, appearance_id: int) -> int:
+    if appearance_id < 0 or appearance_id >= SHOPPER_BUDGET_FACTORS.size():
+        return maxi(1, base_budget)
+    return maxi(1, roundi(float(base_budget) * float(SHOPPER_BUDGET_FACTORS[appearance_id])))
+
+func _shopper_greeting(appearance_id: int, returning: bool, product_name: String) -> String:
+    var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
+    return "%s: %s %s?" % [person, "Back again!" if returning else "Hi!", product_name]
+
 func _spawn_customer() -> void:
     if customer != null and is_instance_valid(customer):
         return
@@ -3837,6 +3850,7 @@ func _spawn_customer() -> void:
             var preferred_price: float = float(PRODUCTS[customer_target]["target"])
             var preferred_multiplier: float = HOT_CATEGORY_BUDGET_BONUS if _is_featured_product(customer_target) else 1.0
             customer_budget = maxi(1, roundi(preferred_price * preferred_multiplier * rng.randf_range(0.80, 1.35)) + display_level * 4)
+    customer_budget = _persona_budget(customer_budget, appearance_id)
     var character_name: String = appearance_pool[appearance_id]
     if character_name in ["character-female-b", "character-female-d", "character-male-b"]:
         customer_visual = _third_party_character(customer, "res://assets/selected_v015/characters/%s.glb" % character_name, 2.15)
@@ -3859,7 +3873,7 @@ func _spawn_customer() -> void:
     # only after the audience, localisation and speaker settings are agreed.
     shopper_speech = Label3D.new()
     shopper_speech.name = "ShopperSpeech"
-    shopper_speech.text = ("Back again! %s?" if returning_visitor else "Hi! %s?") % str(PRODUCTS[customer_target]["name"])
+    shopper_speech.text = _shopper_greeting(appearance_id, returning_visitor, str(PRODUCTS[customer_target]["name"]))
     shopper_speech.position = Vector3(0.0, 2.98, 0.0)
     shopper_speech.billboard = BaseMaterial3D.BILLBOARD_ENABLED
     shopper_speech.font_size = 40

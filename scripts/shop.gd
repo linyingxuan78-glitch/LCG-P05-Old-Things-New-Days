@@ -388,6 +388,7 @@ var customer_last_purchase: Array[int] = [-1, -1, -1, -1, -1, -1]
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
+var last_status_message: String = ""
 var result_is_milestone: bool = false
 var tutorial_panel: Panel
 var tutorial_heading: Label
@@ -434,6 +435,7 @@ func _notification(what: int) -> void:
         Input.set_custom_mouse_cursor(null)
 
 func _reset_model() -> void:
+    last_status_message = ""
     cash = 80
     total_sales = 0
     total_revenue = 0
@@ -1362,7 +1364,7 @@ func _create_first_sale_feedback(parent: Node) -> void:
 func _show_first_sale_feedback() -> void:
     if first_sale_panel == null:
         return
-    first_sale_remaining = 5.0
+    first_sale_remaining = 50.0 if relaxed_mode or spoken_ui else 5.0
     first_sale_panel.visible = true
 
 # Optional, visual-first micro-story after a sale.
@@ -2665,8 +2667,8 @@ func _read_focused_control() -> void:
                 status += " " + _shopper_story(last_customer_appearance)
         if carrying >= 0:
             status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
-        if hud_message != null and not hud_message.text.is_empty():
-            status += " " + hud_message.text
+        if not last_status_message.is_empty():
+            status += " Latest notice: " + last_status_message
         _speak_short(status)
 
 # Process F2 before modal-specific early returns. Previously read-aloud worked
@@ -2676,6 +2678,15 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
     if event is InputEventKey and event.pressed and not event.echo:
         if event.keycode == KEY_F2 or (_alternate_pressed("read", event.keycode) and (keyboard_ui == null or not keyboard_ui.visible)):
             _read_focused_control()
+            get_viewport().set_input_as_handled()
+            return true
+        if event.keycode == KEY_F5 and playing:
+            if not last_status_message.is_empty():
+                if hud_message != null:
+                    hud_message.text = last_status_message
+                message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
+                if spoken_ui:
+                    _speak_short(last_status_message)
             get_viewport().set_input_as_handled()
             return true
         if event.keycode == KEY_F4:
@@ -2867,7 +2878,7 @@ func _create_help_ui(parent: Node) -> void:
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\nF5  Repeat latest shop notice\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
@@ -3318,6 +3329,7 @@ func _save_button() -> void:
         _message("SAVE FAILED. Your current session is still active; check disk space or permissions.")
 
 func _message(message_text: String) -> void:
+    last_status_message = message_text
     if hud_message != null:
         hud_message.text = message_text
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
@@ -3833,11 +3845,11 @@ func _process(delta: float) -> void:
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         return
-    if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui:
+    if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)
         if memory_card_remaining <= 0.0 and memory_card != null:
             memory_card.visible = false
-    if first_sale_remaining > 0.0:
+    if first_sale_remaining > 0.0 and not desk_ui.visible:
         first_sale_remaining = maxf(0.0, first_sale_remaining - delta)
         if first_sale_remaining <= 0.0 and first_sale_panel != null:
             first_sale_panel.visible = false

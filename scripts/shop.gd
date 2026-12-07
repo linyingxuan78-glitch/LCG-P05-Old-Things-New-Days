@@ -3790,7 +3790,8 @@ func _assist_from_desk() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay():
         return
     _assist_customer(true, desk_alternative_index)
-    desk_alternative_index = -1
+    if customer_phase != "needs_help":
+        desk_alternative_index = -1
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
@@ -3800,8 +3801,19 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         return
     if not from_desk and not _player_can_assist_customer():
         return
-    var alternative: int = selected if from_desk and selected in _customer_alternatives() else _find_customer_alternative()
+    # Never silently substitute a different product after the player chooses.
+    if from_desk and selected >= 0 and selected not in _customer_alternatives():
+        _message("That item is no longer available at this price. Choose again.")
+        return
+    var alternative: int = selected if from_desk and selected >= 0 else _find_customer_alternative()
     if alternative < 0:
+        # A restocked original must still go through pickup and checkout.
+        if stock[customer_target] > 0 and prices[customer_target] <= customer_budget:
+            customer_phase = "pickup"
+            customer_wait = 0.60
+            _play_customer_animation("pick-up")
+            _message("The requested item is available now.")
+            return
         _message("No matching item. The visitor can leave without a purchase.")
         customer_phase = "decline"
         customer_wait = 0.50

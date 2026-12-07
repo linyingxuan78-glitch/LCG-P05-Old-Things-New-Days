@@ -223,6 +223,8 @@ var sidecar_font_inter: FontFile
 var sidecar_font_clear: FontFile
 var audio_customer_voice: AudioStreamPlayer
 var audio_shop_room: AudioStreamPlayer
+var audio_outdoors: AudioStreamPlayer
+var audio_wrap: AudioStreamPlayer
 var sidecar_audio_cache: Dictionary = {}
 var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
 var sfx_volume: float = 0.70
@@ -1099,6 +1101,16 @@ func _create_audio() -> void:
     if audio_shop_room.stream is AudioStreamOggVorbis:
         (audio_shop_room.stream as AudioStreamOggVorbis).loop = true
     add_child(audio_shop_room)
+    audio_outdoors = AudioStreamPlayer.new()
+    audio_outdoors.name = "OptionalOutdoorAmbience"
+    audio_outdoors.stream = _sidecar_audio("outdoor_ambience.ogg")
+    if audio_outdoors.stream is AudioStreamOggVorbis:
+        (audio_outdoors.stream as AudioStreamOggVorbis).loop = true
+    add_child(audio_outdoors)
+    audio_wrap = AudioStreamPlayer.new()
+    audio_wrap.name = "OptionalPaperWrap"
+    audio_wrap.stream = _sidecar_audio("paper_wrap.ogg")
+    add_child(audio_wrap)
     _apply_audio()
 
 func _apply_audio() -> void:
@@ -1121,6 +1133,11 @@ func _apply_audio() -> void:
         # The uploaded recording is a refrigerator drone, NOT a cheerful crowd ambience.
         # Keep it near inaudible and subject to the normal SFX and Master controls.
         audio_shop_room.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.075))
+    if audio_outdoors != null:
+        audio_outdoors.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.10))
+        audio_outdoors.stream_paused = sfx_volume <= 0.001 or master_volume <= 0.001
+    if audio_wrap != null:
+        audio_wrap.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.23))
 
 # Keep menu music alive and choose among the four already-licensed ambient cues.
 # No new third-party files and no audio playback during headless QA.
@@ -1183,6 +1200,8 @@ func _play_click() -> void:
 func _play_sale() -> void:
     if audio_sale != null and not qa_mode:
         audio_sale.play()
+    if audio_wrap != null and audio_wrap.stream != null and not qa_mode and sfx_volume > 0.001 and master_volume > 0.001:
+        audio_wrap.play()
 
 func _play_stock_sound() -> void:
     if audio_stock != null and audio_stock.stream != null and not qa_mode:
@@ -2968,6 +2987,8 @@ func _show_title() -> void:
     _set_music_for_mode(false)
     if audio_shop_room != null:
         audio_shop_room.stop()
+    if audio_outdoors != null:
+        audio_outdoors.stop()
     if audio_customer_voice != null:
         audio_customer_voice.stop()
     _focus_menu_controls(title_ui, "NEW GAME")
@@ -3037,6 +3058,8 @@ func _enter_game() -> void:
     _set_music_for_mode(true)
     if audio_shop_room != null and audio_shop_room.stream != null and not qa_mode and not audio_shop_room.playing:
         audio_shop_room.play()
+    if audio_outdoors != null and audio_outdoors.stream != null and not qa_mode and not audio_outdoors.playing:
+        audio_outdoors.play()
     _refresh_ui()
     _refresh_tutorial_ui()
 

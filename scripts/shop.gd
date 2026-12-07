@@ -2475,7 +2475,7 @@ func _system_english_voice_available() -> bool:
 func _toggle_spoken_ui() -> void:
     spoken_ui = not spoken_ui
     _refresh_voice_button()
-    if not spoken_ui and not qa_mode and DisplayServer.get_name() != "headless":
+    if not spoken_ui and not qa_mode and DisplayServer.get_name() != "headless" and DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
         DisplayServer.tts_stop()
     _save_audio_settings()
     # Do not force speech; enabling simply permits future focused/menu messages.
@@ -3370,7 +3370,7 @@ func _refresh_ui() -> void:
         (row["plus"] as Button).disabled = not available
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _shelf_inventory_count(_product_shelf(i)) <= SHELF_CAPACITY - 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
-        (row["bulk"] as Button).tooltip_text = "Three items on the shared display, 10%% off supplier total: $%d" % _bulk_price(i)
+        (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display." % [spoken_item, _bulk_price(i)]
         (row["label"] as Label).tooltip_text = "Buy to carry · Stock to place · -/+ adjusts selling price. %s" % condition
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "label", "picture", "icon", "buy"]:
@@ -3716,6 +3716,8 @@ func _assist_from_desk() -> void:
         return
     _assist_customer(true)
     _refresh_ui()
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui)
 
 func _assist_customer(from_desk: bool = false) -> void:
     if customer_phase != "needs_help" or customer == null or not is_instance_valid(customer):

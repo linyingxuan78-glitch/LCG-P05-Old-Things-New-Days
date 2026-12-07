@@ -1363,7 +1363,7 @@ func _show_memory_card(index: int, featured_today: bool = false) -> void:
     memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
     memory_card_caption.text = ("★ TODAY'S FIND\n" if featured_today else "★ NEW HOME\n") + _product_memory_line(index)
     # Non-modal and replayable; allow relaxed reading without blocking trading.
-    memory_card_remaining = 12.0
+    memory_card_remaining = 0.0 if relaxed_mode or spoken_ui else 12.0
     memory_card.visible = true
 
 func _create_context_action_hint(parent: Node) -> void:
@@ -3216,7 +3216,7 @@ func _save_button() -> void:
 func _message(message_text: String) -> void:
     if hud_message != null:
         hud_message.text = message_text
-    message_time = 6.0
+    message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
 
 func _is_stranded() -> bool:
     # Player cannot buy any unlocked stock, has nothing displayed and carries nothing.
@@ -3596,7 +3596,13 @@ func _unhandled_input(event: InputEvent) -> void:
             _open_help()
             get_viewport().set_input_as_handled()
         elif event.keycode == KEY_F3 and last_keepsake_index >= 0:
-            _show_memory_card(last_keepsake_index, last_keepsake_featured)
+            if memory_card != null and memory_card.visible:
+                memory_card.visible = false
+                memory_card_remaining = 0.0
+            else:
+                _show_memory_card(last_keepsake_index, last_keepsake_featured)
+                if spoken_ui:
+                    _speak_short(memory_card_caption.text)
             get_viewport().set_input_as_handled()
         elif event.keycode == KEY_TAB or _alternate_pressed("desk", event.keycode):
             _toggle_desk()

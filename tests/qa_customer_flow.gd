@@ -57,6 +57,27 @@ func _run() -> void:
     _assert_true(int(shop.get("total_sales")) == 1, "Paid sale missing", failures)
     _assert_true(int(shop.get("cash")) == 91, "Expected $80-$7+$18=$91", failures)
 
+    # A missing imported gesture must not leave the last walking clip active.
+    # Use an isolated animation library, independent of the six shipped models.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    var fallback_actor: Node3D = shop.get("customer")
+    var fallback_player := AnimationPlayer.new()
+    fallback_actor.add_child(fallback_player)
+    var fallback_library := AnimationLibrary.new()
+    fallback_library.add_animation("walk", Animation.new())
+    fallback_library.add_animation("idle", Animation.new())
+    fallback_player.add_animation_library("", fallback_library)
+    shop.set("customer_animation_player", fallback_player)
+    shop.set("customer_animation_state", "")
+    shop.call("_play_customer_animation", "walk")
+    _assert_true(fallback_player.current_animation == "walk", "Fallback fixture did not start walking", failures)
+    shop.call("_play_customer_animation", "interact-left")
+    _assert_true(fallback_player.current_animation == "idle" and str(shop.get("customer_animation_state")) == "idle", "Missing gesture left stale walking animation", failures)
+    fallback_library.remove_animation("idle")
+    shop.call("_play_customer_animation", "interact-left")
+    _assert_true(not fallback_player.is_playing() and str(shop.get("customer_animation_state")).is_empty(), "Missing idle fallback did not stop stale clip", failures)
+
     # Validate real world orientation when each interaction starts.
     shop.call("_new_game")
     shop.call("_buy_product", 0)

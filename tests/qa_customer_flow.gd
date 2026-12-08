@@ -100,6 +100,41 @@ func _run() -> void:
     _assert_true(int(shop.get("day_over_budget")) == 1, "Missing price feedback", failures)
     _assert_true(int(shop.get("cash")) == 73, "Over-budget visitor incorrectly paid", failures)
 
+    # A rejected offer must remain a refusal even if the shelf price changed
+    # before the decision. No money, stock, parcel or keepsake may be awarded.
+    shop.call("_new_game")
+    shop.set("day", 2)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 16)
+    shop.call("_open_customer_bargain")
+    _assert_true(str(shop.get("customer_phase")) == "negotiating", "Bargain did not open", failures)
+    shop.call("_change_price", 0, -3)
+    var cash_before: int = int(shop.get("cash"))
+    var stock_before: int = int((shop.get("stock") as Array)[0])
+    shop.call("_decline_customer_bargain")
+    _assert_true(str(shop.get("customer_phase")) == "decline", "Rejected bargain did not enter refusal", failures)
+    _assert_true(int(shop.get("day_bargain_rejected")) == 1, "Rejected bargain not counted", failures)
+    _assert_true(int(shop.get("cash")) == cash_before and int((shop.get("stock") as Array)[0]) == stock_before, "Rejected bargain settled an unwanted transaction", failures)
+    _assert_true(int(shop.get("total_sales")) == 0 and (shop.get("discovered_keepsakes") as Array).is_empty(), "Rejected bargain earned sale or keepsake", failures)
+    var refused_shopper: Node = shop.get("customer")
+    _assert_true(refused_shopper != null and not refused_shopper.has_node("PurchasedParcel"), "Rejected bargain created parcel", failures)
+    _drain_route(shop)
+    _assert_true(int(shop.get("total_sales")) == 0, "Rejected visitor settled on departure", failures)
+
+    # Normal accepted offer still settles exactly once at the register.
+    shop.call("_new_game")
+    shop.set("day", 2)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 16)
+    shop.call("_open_customer_bargain")
+    shop.call("_accept_customer_bargain")
+    _assert_true(int(shop.get("cash")) == 73 and int(shop.get("total_sales")) == 0, "Accepted offer settled before checkout", failures)
+    var accepted_phases: Array[String] = _drain_route(shop)
+    _assert_true(accepted_phases.has("checkout") and accepted_phases.has("pay"), "Accepted offer bypassed register", failures)
+    _assert_true(int(shop.get("cash")) == 89 and int(shop.get("total_sales")) == 1, "Accepted offer must settle exactly $16 once", failures)
+
     # Closing while a visitor is browsing should safely clear their visual and state.
     shop.call("_new_game")
     _set_up_visitor(shop, 0, 100)

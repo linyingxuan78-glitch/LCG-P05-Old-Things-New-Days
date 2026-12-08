@@ -1970,8 +1970,8 @@ func _decline_customer_bargain() -> void:
     customer_phase = "decline"
     customer_wait = 0.5
     _play_customer_animation("emote-no")
-    # This uses the ordinary no-sale accounting, with no deductions or fines.
-    _complete_sale()
+    # A refusal must never settle a purchase even if the asking price changed.
+    _complete_sale(false)
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     _save_game()
 
@@ -4718,7 +4718,7 @@ func _show_purchased_parcel() -> void:
     _box(parcel, Vector3(0, 0, -0.128), Vector3(0.055, 0.29, 0.008), Color("698571"), "PaperRibbonFront")
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
 
-func _complete_sale() -> void:
+func _complete_sale(allow_purchase: bool = true) -> void:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
     var product_name: String = str(PRODUCTS[customer_target]["name"])
@@ -4744,6 +4744,16 @@ func _complete_sale() -> void:
             shopper_speech.text = "Maybe later."
         _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,prices[customer_target],customer_budget])
+        return
+    if not allow_purchase:
+        # An explicit rejection is not a stock shortage or an over-budget sale.
+        if shopper_reaction != null:
+            shopper_reaction.text = "!"
+            shopper_reaction.modulate = Color("f6d3a6")
+        if shopper_speech != null:
+            shopper_speech.text = "Maybe later."
+        _recorded_shopper_line("later", "Maybe later.")
+        _message("No sale: the offer for %s was declined." % product_name)
         return
     if shopper_reaction != null:
         shopper_reaction.text = "+"

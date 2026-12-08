@@ -144,7 +144,7 @@ func _run() -> void:
     # Physical system speech is deliberately not invoked from headless QA.
     var hear_button_found: bool = false
     for child in tutorial.get_children():
-        if child is Button and (child as Button).text == "HEAR STEP":
+        if child is Button and (child as Button) == shop.get("tutorial_hear_button") and (child as Button).text.begins_with("HEAR"):
             hear_button_found = true
     _check(hear_button_found, "Optional tutorial narration button missing", problems)
     shop.set("qa_mode", true)

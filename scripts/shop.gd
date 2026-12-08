@@ -262,6 +262,9 @@ var show_me_previous: Button
 var show_me_next: Button
 var show_me_try_button: Button
 var show_me_replay_button: Button
+var help_guide_scroll: ScrollContainer
+var help_guide_text: Label
+var show_me_slots: Array[Panel] = []
 var show_me_from: Label
 var show_me_to: Label
 var show_me_product_label: Label
@@ -3279,6 +3282,8 @@ func _read_focused_control() -> void:
         elif desk_ui.visible:
             context = _desk_accessible_context() + ". "
         _speak_short(context + _accessible_button_description(focused as Button))
+    elif focused == help_guide_scroll and help_guide_text != null:
+        _speak_short(help_guide_text.text)
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
     elif memory_card != null and memory_card.visible and playing:
@@ -3385,6 +3390,12 @@ func _apply_accessibility() -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    # The transfer destinations remain distinct even when both surfaces are black.
+    for slot in show_me_slots:
+        var outline: StyleBoxFlat = (slot.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+        outline.set_border_width_all(2)
+        outline.border_color = Color.WHITE if high_contrast else Color("d5bb93")
+        slot.add_theme_stylebox_override("panel", outline)
 
 func _apply_accessibility_node(node: Node) -> void:
     if node is Label or node is Button or node is RichTextLabel:
@@ -3517,10 +3528,14 @@ func _create_help_ui(parent: Node) -> void:
     var guide_scroll := ScrollContainer.new()
     guide_scroll.position = Vector2(26, 80)
     guide_scroll.size = Vector2(780, 326)
+    guide_scroll.focus_mode = Control.FOCUS_ALL
+    guide_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    help_guide_scroll = guide_scroll
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
-    guide.custom_minimum_size = Vector2(748, 550)
-    guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\nF5  Repeat latest shop notice\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    guide.custom_minimum_size = Vector2(748, 750)
+    help_guide_text = guide
+    guide.text = "FIRST SALE\nOpen the desk. Buy an item. Put it on a shelf. Set a price. Let a customer pay.\n\nLEARN AT YOUR PACE\nSHOW ME: watch an example. PRACTISE CONTROLS: try walking and looking in your shop.\n\nKEYBOARD AND MOUSE\nWASD or arrows: walk. Mouse or I/J/K/L: look.\nTAB: desk. E: use. N: end day. ESC: pause.\nF2: read. F4: stop reading. F3: keepsake. F5: repeat notice.\nTab and Shift+Tab: move focus. Enter: select.\n\nCONTROLLER\nLeft stick: walk. Right stick: look. X: desk. A: use or select. Y: read. Start: pause. B: back.\nD-pad: move menu focus. Left/right: scroll this guide.\n\nMORE HELP\nSuppliers may run out of stock. Consignment can help when cash is low. Community Day is an optional story after Day 4."
     help_practice_button = _button(help_ui, "PRACTISE CONTROLS", Vector2(29, 415), Vector2(380, 44), _start_control_practice)
     help_practice_button.tooltip_text = "Practise walking and looking. Trading pauses. No money or tutorial progress changes."
     help_practice_button.visible = false
@@ -3549,6 +3564,7 @@ func _create_show_me_ui() -> void:
     for x in [12, 168]:
         var slot := _panel(picture_card, Vector2(x, 52), Vector2(120, 140), Color("393c30"))
         slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        show_me_slots.append(slot)
     show_me_from = _text(picture_card, Vector2(12, 14), Vector2(120, 34), 15, COZY_PALETTE[0])
     show_me_to = _text(picture_card, Vector2(168, 14), Vector2(120, 34), 15, COZY_PALETTE[0])
     show_me_from.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -3702,13 +3718,13 @@ func _read_show_me() -> void:
 
 func _create_tutorial_ui(parent: Node) -> void:
     # Picture guide is anchored at y=14..146; do not overlap it.
-    tutorial_panel = _panel(parent, Vector2(886, 158), Vector2(375, 176), Color(0.12,0.09,0.065,0.96))
+    tutorial_panel = _panel(parent, Vector2(886, 158), Vector2(375, 218), Color(0.12,0.09,0.065,0.96))
     tutorial_panel.anchor_left = 1.0
     tutorial_panel.anchor_right = 1.0
     tutorial_panel.offset_left = -394.0
     tutorial_panel.offset_right = -19.0
     tutorial_panel.offset_top = 158.0
-    tutorial_panel.offset_bottom = 334.0
+    tutorial_panel.offset_bottom = 376.0
     tutorial_icon = TextureRect.new()
     tutorial_icon.position = Vector2(15, 15)
     tutorial_icon.size = Vector2(64, 64)
@@ -3718,12 +3734,12 @@ func _create_tutorial_ui(parent: Node) -> void:
     tutorial_panel.add_child(tutorial_icon)
     tutorial_heading = _text(tutorial_panel, Vector2(86, 13), Vector2(274, 37), 17, COZY_PALETTE[13])
     tutorial_keycap = _text(tutorial_panel, Vector2(86, 50), Vector2(274, 31), 23, COZY_PALETTE[0])
-    tutorial_body = _text(tutorial_panel, Vector2(17, 88), Vector2(340, 45), 18, COZY_PALETTE[0])
-    tutorial_hear_button = _button(tutorial_panel, "HEAR · F2", Vector2(17, 139), Vector2(154, 30), _speak_tutorial_step)
+    tutorial_body = _text(tutorial_panel, Vector2(17, 88), Vector2(340, 77), 18, COZY_PALETTE[0])
+    tutorial_hear_button = _button(tutorial_panel, "HEAR · F2", Vector2(17, 174), Vector2(154, 36), _speak_tutorial_step)
     tutorial_hear_button.add_theme_font_size_override("font_size", 14)
     tutorial_hear_button.set_meta("ui_original_font_size", 14)
     tutorial_hear_button.tooltip_text = "Read the current instruction using an installed system voice, if available."
-    tutorial_skip_button = _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_current_guide)
+    tutorial_skip_button = _button(tutorial_panel, "SKIP ✕", Vector2(242, 174), Vector2(113, 36), _skip_current_guide)
     tutorial_panel.visible = false
 
 # One source for the visible step, desk prompt and optional spoken help.
@@ -4879,6 +4895,13 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
         if target != null and active.is_ancestor_of(target) and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
             target.grab_focus()
         return true
+    if focused == help_guide_scroll:
+        if _alternate_pressed("left", key):
+            help_guide_scroll.scroll_vertical = maxi(0, help_guide_scroll.scroll_vertical - 80)
+            return true
+        if _alternate_pressed("right", key):
+            help_guide_scroll.scroll_vertical += 80
+            return true
     if focused is Slider:
         if _alternate_pressed("left", key):
             focused.value -= focused.step

@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-08 22:29 MYT 交互优化验收与原包同步（当前）
+- 技术基线 `d5fbf32593f4f5fada86ed3370481871bd934681`：[Native QA 48079812800](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48079812800) SUCCESS；[Windows QA 48079812961](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48079812961) SUCCESS。键盘/手柄世界提示同步、水平位移脚步判定通过自动化。
+- Windows artifact 16176857473：ZIP 38,752,088 bytes，CRC 检查通过，仅含 EXE 108,680,608 bytes；本地计算 SHA-256 `24ad8a93234dfc40fcc5161358499a8e36048da43f44416d41c05729e2c268b7` 与 GitHub artifact digest 相同。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖；重新读取元数据，大小与 SHA-256 一致，原文件名和父目录保留。
+- 后续商品视觉优化：`09a89fa` 按 SKU 复用未变化的货架模型，立即从场景移除多余商品及旧手持模型；`e77e3ae` 增加同帧连续增减库存、混合 SKU 保留、手持模型替换回归。当前验收：LCG P05 native Godot QA 48082251529: in_progress/pending; LCG P05 Windows 4.4.1 verification and gated internal EXE 48082251646: in_progress/pending。未将此新提交替换到 Drive，尚无实际 FPS 或视觉效果测量。
+- RELEASE HOLD / INTERNAL TEST ONLY。仍需最新画面、实际声音、实体手柄、真人长时间运行及权利/发行资格验收；未新增付费支出或扩大玩法。
+
 ## 2026-12-08 22:16 MYT 性能优化验收与原包同步（当前）
 - 技术基线 `732ca2f4cc52cfcb1ff7290323104d0d38db2b9e`：[Native QA 48057517924](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48057517924) SUCCESS；[Windows QA 48057517858](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48057517858) SUCCESS。重复布局、资源查找及可见性切换优化通过回归测试；未测定真实设备 FPS 增幅。
 - 已下载 Windows artifact 16166691850，ZIP 38,751,914 bytes，CRC 完整性检查通过，内含 EXE 108,680,336 bytes。ZIP SHA-256 `7d7d99bc9db2eb5a55b1223a1bae6755ed7fbf2755a6c0b6a0e414ea508293f1`。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，元数据读取确认大小与 SHA-256 相同，文件名及父目录不变。以下较旧的包记录仅作历史证据。

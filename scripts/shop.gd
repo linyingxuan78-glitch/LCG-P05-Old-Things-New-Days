@@ -3642,7 +3642,7 @@ func _try_after_show_me() -> void:
         paused = false
         help_source = "game"
     _close_help()
-    if tutorial_active and tutorial_step in [1, 2, 3] and not desk_ui.visible:
+    if tutorial_active and _tutorial_next_desk_action() in ["buy", "stock", "price", "consignment"] and not desk_ui.visible:
         _toggle_desk()
     elif desk_ui.visible:
         _focus_tutorial_desk_action()
@@ -3770,6 +3770,19 @@ func _layout_tutorial_panel() -> void:
 # Recovery hints are derived from the real shop, not a timer or a forced purchase.
 # Do not advance tutorial progress for a suggested action.
 func _tutorial_recovery_instruction() -> String:
+    match _tutorial_recovery_action():
+        "consignment": return "No items to buy. Choose CONSIGNMENT."
+        "sell":
+            if carrying >= 0:
+                return "Shelf full. Sell some stock first."
+            return "Close the desk. Sell stock first."
+        "buy": return "Buy an item before stocking it." if tutorial_step == 2 else "Buy and stock an item first."
+        "stock": return "Stock your carried item first."
+    return ""
+
+# The hint, focus and catalogue highlight share this decision. Never infer
+# an action by searching translated/visible wording.
+func _tutorial_recovery_action() -> String:
     if not tutorial_active or tutorial_step < 1 or tutorial_step > 4:
         return ""
     var has_stock: bool = false
@@ -3777,24 +3790,19 @@ func _tutorial_recovery_instruction() -> String:
         if quantity > 0:
             has_stock = true
             break
-    if tutorial_step == 1 and carrying < 0 and _tutorial_desk_target() < 0:
-        if _is_stranded():
-            return "No items to buy. Choose CONSIGNMENT."
-        if has_stock:
-            return "Close the desk. Sell stock first."
-    if tutorial_step == 2:
-        if carrying >= 0 and _shelf_inventory_count(_product_shelf(carrying)) >= SHELF_CAPACITY:
-            return "Shelf full. Sell some stock first."
-        if carrying < 0:
-            return "Buy an item before stocking it."
-    if tutorial_step == 3 or tutorial_step == 4:
-        if not has_stock:
-            if carrying >= 0:
-                return "Stock your carried item first."
-            if _is_stranded():
-                return "Choose CONSIGNMENT for an item."
-            return "Buy and stock an item first."
+    if carrying >= 0 and (tutorial_step == 1 or tutorial_step == 2 or not has_stock):
+        if _shelf_inventory_count(_product_shelf(carrying)) >= SHELF_CAPACITY:
+            return "sell"
+        return "" if tutorial_step == 2 else "stock"
+    if (tutorial_step == 1 or tutorial_step == 2 or not has_stock) and carrying < 0:
+        for index in range(PRODUCTS.size()):
+            if _tutorial_can_buy(index):
+                return "" if tutorial_step == 1 else "buy"
+        return "sell" if has_stock else "consignment"
     return ""
+
+func _tutorial_can_buy(index: int) -> bool:
+    return index >= 0 and index < PRODUCTS.size() and carrying == -1 and total_sales >= int(PRODUCTS[index]["unlock"]) and _supplier_available(index) and cash >= _supplier_cost(index) and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
 
 func _tutorial_instruction(for_speech: bool = false) -> String:
     if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
@@ -3804,10 +3812,10 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
     var interact_key: String = "A" if tutorial_uses_controller else "E"
     var recovery: String = _tutorial_recovery_instruction()
     if not recovery.is_empty():
-        if not in_desk and not recovery.contains("Sell") and not recovery.contains("Sell stock") and not recovery.contains("Sell some"):
+        if not in_desk:
+            if _tutorial_recovery_action() == "sell":
+                return "Wait for a customer to buy your stock." if carrying < 0 else recovery
             return ("Press %s to open the desk. " % desk_key + recovery) if for_speech else ("Open the desk.\n" + recovery)
-        if not in_desk and recovery.begins_with("Close the desk."):
-            return "Wait for a customer to buy your stock."
         return recovery
     if in_desk:
         if tutorial_step == 1 and carrying >= 0:
@@ -3836,7 +3844,7 @@ func _tutorial_keycap_text() -> String:
         return ""
     var recovery: String = _tutorial_recovery_instruction()
     if not recovery.is_empty():
-        if recovery.contains("Sell"):
+        if _tutorial_recovery_action() == "sell":
             return "WATCH CHECKOUT"
         return "X" if tutorial_uses_controller else "TAB"
     return str(TUTORIAL_CONTROLLER_KEYCAPS[tutorial_step] if tutorial_uses_controller else TUTORIAL_KEYCAPS[tutorial_step])
@@ -4045,6 +4053,7 @@ func _restart_tutorial() -> void:
         _request_new_game()
         return
     _start_tutorial()
+    paused = false
     help_source = "game"
     _close_help()
     _message("Tutorial restarted. " + _tutorial_instruction(true))
@@ -4436,6 +4445,9 @@ func _request_consignment() -> void:
     _play_click()
     _message("Supplier consignment: one Old Book Set. Pay its $%d cost only after it sells." % int(PRODUCTS[index]["cost"]))
     _refresh_ui()
+    if desk_ui.visible and tutorial_active:
+        _focus_menu_controls(desk_ui, "", true)
+        _focus_tutorial_desk_action()
 
 func _buy_product(index: int) -> void:
     if index < 0 or index >= PRODUCTS.size():
@@ -4482,37 +4494,50 @@ func _set_carried_model(index: int) -> void:
 # Keep focus near the product after a control becomes hidden or disabled.
 # Select only a product which can actually perform the suggested action.
 # Prefer visible merchandise; reveal another page only on entering/resuming a lesson.
-func _tutorial_product_can_act(index: int) -> bool:
+func _tutorial_product_can_act(index: int, action: String = "") -> bool:
     if index < 0 or index >= PRODUCTS.size():
         return false
-    if tutorial_step == 2 or (tutorial_step == 1 and carrying >= 0):
-        return index == carrying and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
-    if tutorial_step == 1:
-        return carrying == -1 and total_sales >= int(PRODUCTS[index]["unlock"]) and _supplier_available(index) and cash >= _supplier_cost(index) and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
-    if tutorial_step == 3:
-        return stock[index] > 0 and total_sales >= int(PRODUCTS[index]["unlock"])
+    var selected: String = action if not action.is_empty() else _tutorial_next_desk_action()
+    match selected:
+        "stock": return index == carrying and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
+        "buy": return _tutorial_can_buy(index)
+        "price": return stock[index] > 0 and total_sales >= int(PRODUCTS[index]["unlock"])
     return false
 
+func _tutorial_next_desk_action() -> String:
+    if not tutorial_active:
+        return ""
+    var recovery: String = _tutorial_recovery_action()
+    if not recovery.is_empty():
+        return recovery
+    match tutorial_step:
+        1: return "buy"
+        2: return "stock"
+        3: return "price"
+        4: return "sell"
+    return ""
+
 func _tutorial_desk_target() -> int:
-    if not tutorial_active or tutorial_step not in [1, 2, 3]:
+    var action: String = _tutorial_next_desk_action()
+    if action not in ["buy", "stock", "price"]:
         return -1
     for row_index in range(CATALOG_PAGE_SIZE if desk_show_all else 3):
         var index: int = _catalog_index(row_index)
-        if _tutorial_product_can_act(index):
+        if _tutorial_product_can_act(index, action):
             return index
     for index in range(PRODUCTS.size()):
-        if _tutorial_product_can_act(index):
+        if _tutorial_product_can_act(index, action):
             return index
     return -1
 
 func _focus_tutorial_desk_action() -> bool:
     if not tutorial_active or not desk_ui.visible or customer_phase == "needs_help":
         return false
-    var recovery: String = _tutorial_recovery_instruction()
-    if recovery.contains("CONSIGNMENT") and desk_consignment_button != null and not desk_consignment_button.disabled:
+    var action: String = _tutorial_next_desk_action()
+    if action == "consignment" and desk_consignment_button != null and not desk_consignment_button.disabled:
         desk_consignment_button.grab_focus()
         return true
-    if recovery.contains("Sell") or tutorial_step == 4 and recovery.is_empty():
+    if action == "sell":
         desk_close_button.grab_focus()
         return true
     var index: int = _tutorial_desk_target()
@@ -4525,10 +4550,7 @@ func _focus_tutorial_desk_action() -> bool:
             desk_show_all = true
         _refresh_ui()
         _focus_menu_controls(desk_ui, "", true)
-    var action: String = "buy"
-    if tutorial_step == 2 or (tutorial_step == 1 and carrying >= 0):
-        action = "stock"
-    elif tutorial_step == 3:
+    if action == "price":
         action = "plus" if prices[index] < 999 else "minus"
     return _focus_desk_product(index, action)
 
@@ -4565,7 +4587,8 @@ func _stock_from_desk(index: int) -> void:
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui, "", true)
-        _focus_desk_product(index, "plus" if tutorial_active and tutorial_step == 3 else "buy")
+        if not _focus_tutorial_desk_action():
+            _focus_desk_product(index, "buy")
     if spoken_ui:
         _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
 

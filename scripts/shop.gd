@@ -261,6 +261,14 @@ var show_me_symbol: TextureRect
 var show_me_previous: Button
 var show_me_next: Button
 var show_me_try_button: Button
+var show_me_replay_button: Button
+var show_me_from: Label
+var show_me_to: Label
+var show_me_product_label: Label
+var show_me_motion: Tween
+const SHOW_ME_LEFT := Vector2(17, 72)
+const SHOW_ME_RIGHT := Vector2(173, 72)
+const SHOW_ME_MOVE_SECONDS: float = 0.55
 var desk_close_button: Button
 var tutorial_skip_button: Button
 # Optional session-only control lesson; saved commerce tutorial stays unchanged.
@@ -3372,6 +3380,8 @@ func _apply_day_atmosphere() -> void:
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()
+    if show_me_active and reduced_motion:
+        _refresh_show_me()
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
@@ -3534,9 +3544,21 @@ func _create_show_me_ui() -> void:
     sample.text = "EXAMPLE ONLY · YOUR SHOP DOES NOT CHANGE"
     var picture_card := _panel(help_ui, Vector2(29, 108), Vector2(300, 280), Color("50422f"))
     picture_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    # Two clearly labelled destinations make the item transfer visible,
+    # including when animation is disabled. Both use existing game art.
+    for x in [12, 168]:
+        var slot := _panel(picture_card, Vector2(x, 52), Vector2(120, 140), Color("393c30"))
+        slot.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    show_me_from = _text(picture_card, Vector2(12, 14), Vector2(120, 34), 15, COZY_PALETTE[0])
+    show_me_to = _text(picture_card, Vector2(168, 14), Vector2(120, 34), 15, COZY_PALETTE[0])
+    show_me_from.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    show_me_to.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    var transfer_arrow := _text(picture_card, Vector2(134, 102), Vector2(32, 40), 23, COZY_PALETTE[13])
+    transfer_arrow.text = "→"
+    transfer_arrow.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     show_me_picture = TextureRect.new()
-    show_me_picture.position = Vector2(20, 20)
-    show_me_picture.size = Vector2(260, 180)
+    show_me_picture.position = SHOW_ME_LEFT
+    show_me_picture.size = Vector2(110, 105)
     show_me_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     show_me_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     show_me_picture.texture = PRODUCT_PICTURE_TEXTURES[0]
@@ -3549,8 +3571,8 @@ func _create_show_me_ui() -> void:
     show_me_symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     show_me_symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
     picture_card.add_child(show_me_symbol)
-    var product_name := _text(picture_card, Vector2(94, 214), Vector2(190, 48), 18, COZY_PALETTE[0])
-    product_name.text = str(PRODUCTS[0]["name"])
+    show_me_product_label = _text(picture_card, Vector2(94, 214), Vector2(190, 48), 18, COZY_PALETTE[0])
+    show_me_product_label.text = str(PRODUCTS[0]["name"])
     var state_card := _panel(help_ui, Vector2(347, 108), Vector2(452, 280), Color("50422f"))
     state_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
     show_me_action = _text(state_card, Vector2(20, 14), Vector2(412, 51), 27, COZY_PALETTE[13])
@@ -3558,11 +3580,13 @@ func _create_show_me_ui() -> void:
     show_me_explanation = _text(state_card, Vector2(20, 178), Vector2(412, 92), 20, COZY_PALETTE[0])
     show_me_previous = _button(help_ui, "PREVIOUS", Vector2(29, 415), Vector2(180, 46), func(): _turn_show_me(-1))
     show_me_next = _button(help_ui, "SHOW RESULT", Vector2(225, 415), Vector2(275, 46), func(): _turn_show_me(1))
-    var read_button := _button(help_ui, "HEAR", Vector2(517, 415), Vector2(282, 46), _read_show_me)
+    var read_button := _button(help_ui, "HEAR", Vector2(517, 415), Vector2(122, 46), _read_show_me)
+    show_me_replay_button = _button(help_ui, "REPLAY", Vector2(651, 415), Vector2(148, 46), _play_show_me_motion)
+    show_me_replay_button.tooltip_text = "Replay this illustrated item transfer without changing the example or your shop."
     var back_button := _button(help_ui, "BACK TO HELP", Vector2(29, 473), Vector2(350, 50), _close_show_me)
     show_me_try_button = _button(help_ui, "LET ME TRY", Vector2(395, 473), Vector2(404, 50), _try_after_show_me)
     show_me_try_button.tooltip_text = "Return to your shop and highlight the next real tutorial action. No automatic purchase or sale."
-    for control in [show_me_heading, sample, picture_card, state_card, show_me_previous, show_me_next, read_button, back_button, show_me_try_button]:
+    for control in [show_me_heading, sample, picture_card, state_card, show_me_previous, show_me_next, read_button, show_me_replay_button, back_button, show_me_try_button]:
         show_me_controls.append(control as Control)
         control.visible = false
 
@@ -3580,6 +3604,7 @@ func _open_show_me() -> void:
     _focus_menu_controls(help_ui, "SHOW RESULT")
 
 func _close_show_me() -> void:
+    _stop_show_me_motion()
     show_me_active = false
     for control in show_me_controls:
         control.visible = false
@@ -3609,15 +3634,38 @@ func _try_after_show_me() -> void:
 func _turn_show_me(direction: int) -> void:
     if not show_me_active:
         return
+    var previous_frame: int = show_me_frame
     show_me_frame = clampi(show_me_frame + direction, 0, 9)
     _refresh_show_me()
+    if direction > 0 and show_me_frame != previous_frame:
+        _play_show_me_motion()
     _focus_menu_controls(help_ui, "", true)
     if spoken_ui:
         _read_show_me()
 
+func _stop_show_me_motion() -> void:
+    if show_me_motion != null and show_me_motion.is_valid():
+        show_me_motion.kill()
+    show_me_motion = null
+
+func _show_me_can_animate() -> bool:
+    return show_me_active and help_ui.visible and not reduced_motion and show_me_frame in [3, 5, 9]
+
+# A single, gentle transfer on explicit forward/replay input. No looping,
+# no camera changes, no auto-advance, and no calls to live trading functions.
+func _play_show_me_motion() -> void:
+    if not _show_me_can_animate():
+        return
+    _stop_show_me_motion()
+    show_me_picture.position = SHOW_ME_LEFT
+    show_me_motion = create_tween()
+    show_me_motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+    show_me_motion.tween_property(show_me_picture, "position", SHOW_ME_RIGHT, SHOW_ME_MOVE_SECONDS)
+
 func _refresh_show_me() -> void:
     if not show_me_active:
         return
+    _stop_show_me_motion()
     var stage: int = floori(float(show_me_frame) / 2.0)
     var after: bool = show_me_frame % 2 == 1
     var open_key: String = "X" if tutorial_uses_controller else "TAB"
@@ -3632,7 +3680,16 @@ func _refresh_show_me() -> void:
     show_me_state.text = after_states[stage] if after else before_states[stage]
     show_me_explanation.text = after_hints[stage] if after else before_hints[stage]
     show_me_symbol.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[stage])
-    show_me_picture.visible = stage > 0 and not (stage == 4 and after)
+    var origins: Array[String] = ["SHOP", "SUPPLIER", "IN HAND", "$18", "SHELF"]
+    var destinations: Array[String] = ["DESK", "IN HAND", "SHELF", "$19", "CUSTOMER"]
+    show_me_from.text = origins[stage]
+    show_me_to.text = destinations[stage]
+    show_me_product_label.text = "Shop desk" if stage == 0 else str(PRODUCTS[0]["name"])
+    show_me_picture.texture = show_me_symbol.texture if stage == 0 else PRODUCT_PICTURE_TEXTURES[0]
+    show_me_picture.visible = true
+    show_me_picture.position = SHOW_ME_RIGHT if after else SHOW_ME_LEFT
+    show_me_replay_button.disabled = not _show_me_can_animate()
+    show_me_replay_button.text = "STATIC" if reduced_motion else "REPLAY"
     show_me_previous.disabled = show_me_frame == 0
     show_me_next.disabled = show_me_frame == 9
     show_me_next.text = "NEXT STEP" if after else "SHOW RESULT"

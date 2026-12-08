@@ -139,6 +139,19 @@ func _run() -> void:
     var activation: Array[int] = [0]
     second.pressed.connect(func(): activation[0] += 1)
     _check(bool(shop.call("_handle_alternate_menu_input", nav)) and activation[0] == 1, "Alternate confirm did not activate exactly once", problems)
+    # Mapped controller buttons use the same isolated focus chain.
+    var pad := InputEventJoypadButton.new()
+    pad.pressed = true
+    pad.button_index = JOY_BUTTON_DPAD_UP
+    _check(bool(shop.call("_handle_joypad_button", pad)) and root.gui_get_focus_owner() == first, "Controller previous focus failed", problems)
+    pad.button_index = JOY_BUTTON_DPAD_DOWN
+    _check(bool(shop.call("_handle_joypad_button", pad)) and root.gui_get_focus_owner() == second, "Controller next focus failed", problems)
+    pad.button_index = JOY_BUTTON_A
+    _check(bool(shop.call("_handle_joypad_button", pad)) and activation[0] == 2, "Controller confirm did not activate exactly once", problems)
+    second.disabled = true
+    shop.call("_handle_joypad_button", pad)
+    _check(activation[0] == 2, "Controller activated disabled control", problems)
+    second.disabled = false
     first.free()
     second.free()
     shop.call("_open_help")
@@ -154,6 +167,11 @@ func _run() -> void:
     shop.call("_handle_alternate_menu_input", nav)
     var owner: Control = root.gui_get_focus_owner()
     _check(owner != null and modal.is_ancestor_of(owner), "Alternate navigation escaped confirmation", problems)
+    underlying.grab_focus()
+    pad.button_index = JOY_BUTTON_A
+    _check(bool(shop.call("_handle_joypad_button", pad)), "Controller confirm escaped active modal", problems)
+    owner = root.gui_get_focus_owner()
+    _check(owner != null and modal.is_ancestor_of(owner) and modal.visible, "Controller confirm must restore focus without accepting confirmation", problems)
     modal.visible = false
     shop.call("_reset_keyboard_keys")
     # Controller math is tested without requiring physical hardware in CI.

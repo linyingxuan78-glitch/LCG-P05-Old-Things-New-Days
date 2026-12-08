@@ -3401,7 +3401,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. The alternate look-left key returns from supported menus (Q in the left-hand preset, Num 7 in the right-hand preset). Escape remains available. Offers and end-of-day reports require their explicit choices. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. The alternate look-left key returns from supported menus (Q in the left-hand preset, Num 7 in the right-hand preset). Escape remains available. Standard mapped controllers: left stick walks, right stick looks, A interacts or selects, B returns from supported menus, X opens the desk, Y reads, Start pauses in the world. D-pad moves menu focus; left/right adjust sliders. Physical controller compatibility is not yet verified. Offers and end-of-day reports require their explicit choices. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:
@@ -3956,12 +3956,36 @@ func _handle_joypad_button(event: InputEvent) -> bool:
     var active: Control = _active_alternate_menu()
     if active != null:
         if event.button_index == JOY_BUTTON_B:
-            return _alternate_menu_back()
+            # Unsupported back actions must not fall through to an underlying menu.
+            _alternate_menu_back()
+            return true
         if event.button_index == JOY_BUTTON_Y:
             _read_focused_control()
             return true
-        # Godot's existing GUI actions retain D-pad and confirm behavior.
-        return false
+        if event.button_index not in [JOY_BUTTON_A, JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_DOWN, JOY_BUTTON_DPAD_LEFT, JOY_BUTTON_DPAD_RIGHT]:
+            return false
+        var focused: Control = get_viewport().gui_get_focus_owner()
+        if focused == null or not focused.is_visible_in_tree() or not active.is_ancestor_of(focused):
+            _focus_menu_controls(active)
+            # A first press restores missing focus, never activates a newly
+            # focused (possibly destructive) action.
+            return true
+        if event.button_index == JOY_BUTTON_A:
+            if focused is Button and not focused.disabled:
+                focused.pressed.emit()
+            return true
+        if focused is Slider:
+            if event.button_index == JOY_BUTTON_DPAD_LEFT:
+                focused.value -= focused.step
+                return true
+            if event.button_index == JOY_BUTTON_DPAD_RIGHT:
+                focused.value += focused.step
+                return true
+        var backwards: bool = event.button_index in [JOY_BUTTON_DPAD_UP, JOY_BUTTON_DPAD_LEFT]
+        var target: Control = focused.find_prev_valid_focus() if backwards else focused.find_next_valid_focus()
+        if target != null and active.is_ancestor_of(target) and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
+            target.grab_focus()
+        return true
     if not playing or _world_ui_blocks_gameplay() or desk_ui.visible:
         return false
     match event.button_index:

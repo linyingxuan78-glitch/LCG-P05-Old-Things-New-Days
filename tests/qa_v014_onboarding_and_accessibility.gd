@@ -107,7 +107,7 @@ func _run() -> void:
     _check((shop.get("alternate_keys") as Dictionary).is_empty(), "Shortcut reset failed", problems)
     _check(bool(shop.call("_apply_keyboard_preset", "left")), "Left-hand preset failed", problems)
     _check(bool(shop.call("_alternate_pressed", "desk", KEY_F)), "Left-hand desk shortcut missing", problems)
-    _check((shop.get("alternate_keys") as Dictionary).size() == 8, "Left-hand preset incomplete", problems)
+    _check((shop.get("alternate_keys") as Dictionary).size() == 10, "Left-hand preset incomplete", problems)
     _check(bool(shop.call("_apply_keyboard_preset", "right")), "Right-hand preset failed", problems)
     _check((shop.get("alternate_keys") as Dictionary).size() == 12, "Right-hand preset incomplete", problems)
     _check(bool(shop.call("_alternate_pressed", "forward", KEY_KP_8)), "Right-hand movement missing", problems)
@@ -116,6 +116,32 @@ func _run() -> void:
     _check((shop.get("alternate_keys") as Dictionary).size() == 12, "Invalid preset changed existing keys", problems)
     shop.call("_reset_keyboard_keys")
     _check((shop.get("alternate_keys") as Dictionary).is_empty(), "Preset reset failed", problems)
+    # Test the actual menu input handler on a controlled focus chain.
+    var menu_probe := Control.new()
+    root.add_child(menu_probe)
+    var first := Button.new()
+    var second := Button.new()
+    menu_probe.add_child(first)
+    menu_probe.add_child(second)
+    first.focus_next = first.get_path_to(second)
+    second.focus_previous = second.get_path_to(first)
+    first.grab_focus()
+    shop.call("_apply_keyboard_preset", "right")
+    var nav := InputEventKey.new()
+    nav.pressed = true
+    nav.keycode = KEY_KP_2
+    _check(bool(shop.call("_handle_alternate_menu_input", nav)), "Alternate menu navigation ignored", problems)
+    _check(root.gui_get_focus_owner() == second, "Alternate menu navigation did not advance focus", problems)
+    second.disabled = true
+    nav.keycode = KEY_KP_5
+    _check(not bool(shop.call("_handle_alternate_menu_input", nav)), "Disabled menu action was activated", problems)
+    second.disabled = false
+    second.grab_focus()
+    var activation: Array[int] = [0]
+    second.pressed.connect(func(): activation[0] += 1)
+    _check(bool(shop.call("_handle_alternate_menu_input", nav)) and activation[0] == 1, "Alternate confirm did not activate exactly once", problems)
+    menu_probe.free()
+    shop.call("_reset_keyboard_keys")
     # Reading time does not depend on completing an interaction quickly.
     shop.set("relaxed_mode", true)
     shop.set("day_clock", 139.0)

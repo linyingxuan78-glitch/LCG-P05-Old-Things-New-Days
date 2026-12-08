@@ -2632,8 +2632,8 @@ func _choose_keyboard_key(action_name: String) -> void:
 func _apply_keyboard_preset(side: String) -> bool:
     var preset: Dictionary
     if side == "left":
-        # Movement keeps the existing WASD keys; all additional actions are nearby.
-        preset = {"interact": KEY_R, "desk": KEY_F, "end_day": KEY_V, "turn_left": KEY_Q, "turn_right": KEY_T, "look_up": KEY_3, "look_down": KEY_C, "read": KEY_G}
+        # WASD stays active in the world; two extra nearby keys also navigate menus.
+        preset = {"forward": KEY_2, "backward": KEY_X, "interact": KEY_R, "desk": KEY_F, "end_day": KEY_V, "turn_left": KEY_Q, "turn_right": KEY_T, "look_up": KEY_3, "look_down": KEY_C, "read": KEY_G}
     elif side == "right":
         preset = {"forward": KEY_KP_8, "backward": KEY_KP_2, "left": KEY_KP_4, "right": KEY_KP_6, "interact": KEY_KP_5, "desk": KEY_KP_0, "end_day": KEY_KP_1, "turn_left": KEY_KP_7, "turn_right": KEY_KP_9, "look_up": KEY_U, "look_down": KEY_KP_3, "read": KEY_O}
     else:
@@ -2646,7 +2646,7 @@ func _apply_keyboard_preset(side: String) -> bool:
             return false
     keyboard_pending = ""
     _refresh_keyboard_keys()
-    keyboard_status.text = ("Left-hand" if side == "left" else "Right-hand keypad") + " shortcuts applied. Reset restores defaults."
+    keyboard_status.text = ("Left-hand" if side == "left" else "Right-hand keypad") + " shortcuts applied. Move keys navigate menus."
     _save_audio_settings()
     if spoken_ui:
         _speak_short(keyboard_status.text)
@@ -3401,7 +3401,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. Escape still returns from supported menus. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:
@@ -3849,6 +3849,43 @@ func _interact_shelf() -> void:
         _message("Wrong shelf. You are carrying %s." % str(PRODUCTS[carrying]["name"]))
     else:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
+
+# Optional alternate movement keys become menu focus controls while a GUI
+# owns focus. The physical defaults and ordinary GUI navigation remain intact.
+func _handle_alternate_menu_input(event: InputEvent) -> bool:
+    if not event is InputEventKey or not event.pressed or event.echo:
+        return false
+    if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
+        return false
+    if splash_ui != null and splash_ui.visible:
+        return false
+    var focused: Control = get_viewport().gui_get_focus_owner()
+    if focused == null or not focused.is_visible_in_tree():
+        return false
+    if focused is LineEdit or focused is TextEdit:
+        return false
+    var key: int = event.keycode
+    if _alternate_pressed("forward", key) or _alternate_pressed("backward", key):
+        var target: Control = focused.find_prev_valid_focus() if _alternate_pressed("forward", key) else focused.find_next_valid_focus()
+        if target != null and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
+            target.grab_focus()
+        return true
+    if focused is Slider:
+        if _alternate_pressed("left", key):
+            focused.value -= focused.step
+            return true
+        if _alternate_pressed("right", key):
+            focused.value += focused.step
+            return true
+    if _alternate_pressed("interact", key) and focused is Button and not focused.disabled:
+        # Use the same signal path as an ordinary menu activation.
+        focused.pressed.emit()
+        return true
+    return false
+
+func _input(event: InputEvent) -> void:
+    if _handle_alternate_menu_input(event):
+        get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
     if _handle_read_aloud_hotkey(event):

@@ -260,6 +260,8 @@ var show_me_picture: TextureRect
 var show_me_symbol: TextureRect
 var show_me_previous: Button
 var show_me_next: Button
+var show_me_try_button: Button
+var desk_close_button: Button
 var tutorial_skip_button: Button
 # Optional session-only control lesson; saved commerce tutorial stays unchanged.
 var control_practice_stage: int = 0
@@ -2173,7 +2175,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
-    _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
+    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
     desk_stats = _text(desk_ui, Vector2(24, 63), Vector2(880, 43), 19, COZY_PALETTE[0])
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
     desk_find_request = _button(desk_ui, "FIND ITEM", Vector2(430, 110), Vector2(164, 30), _jump_to_customer_request)
@@ -3557,8 +3559,10 @@ func _create_show_me_ui() -> void:
     show_me_previous = _button(help_ui, "PREVIOUS", Vector2(29, 415), Vector2(180, 46), func(): _turn_show_me(-1))
     show_me_next = _button(help_ui, "SHOW RESULT", Vector2(225, 415), Vector2(275, 46), func(): _turn_show_me(1))
     var read_button := _button(help_ui, "HEAR", Vector2(517, 415), Vector2(282, 46), _read_show_me)
-    var back_button := _button(help_ui, "BACK TO HELP", Vector2(29, 473), Vector2(770, 50), _close_show_me)
-    for control in [show_me_heading, sample, picture_card, state_card, show_me_previous, show_me_next, read_button, back_button]:
+    var back_button := _button(help_ui, "BACK TO HELP", Vector2(29, 473), Vector2(350, 50), _close_show_me)
+    show_me_try_button = _button(help_ui, "LET ME TRY", Vector2(395, 473), Vector2(404, 50), _try_after_show_me)
+    show_me_try_button.tooltip_text = "Return to your shop and highlight the next real tutorial action. No automatic purchase or sale."
+    for control in [show_me_heading, sample, picture_card, state_card, show_me_previous, show_me_next, read_button, back_button, show_me_try_button]:
         show_me_controls.append(control as Control)
         control.visible = false
 
@@ -3571,6 +3575,7 @@ func _open_show_me() -> void:
         control.visible = false
     for control in show_me_controls:
         control.visible = true
+    show_me_try_button.visible = playing
     _refresh_show_me()
     _focus_menu_controls(help_ui, "SHOW RESULT")
 
@@ -3584,6 +3589,22 @@ func _close_show_me() -> void:
     help_skip_tutorial_button.visible = playing and tutorial_active
     if help_ui.visible:
         _focus_menu_controls(help_ui, "SHOW ME")
+
+# Return to the live lesson, never replay a fictional transaction.
+func _try_after_show_me() -> void:
+    if not playing or not show_me_active or not help_ui.visible:
+        return
+    _close_show_me()
+    if help_source == "pause":
+        paused = false
+        help_source = "game"
+    _close_help()
+    if tutorial_active and tutorial_step in [1, 2, 3] and not desk_ui.visible:
+        _toggle_desk()
+    elif desk_ui.visible:
+        _focus_tutorial_desk_action()
+    if spoken_ui and tutorial_active:
+        _speak_short(_tutorial_instruction(true))
 
 func _turn_show_me(direction: int) -> void:
     if not show_me_active:
@@ -3657,6 +3678,8 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
     var desk_key: String = "X" if tutorial_uses_controller else "Tab"
     var interact_key: String = "A" if tutorial_uses_controller else "E"
     if in_desk:
+        if tutorial_step == 1 and carrying >= 0:
+            return "Stock the item you are carrying first."
         if for_speech:
             match tutorial_step:
                 1: return "Choose Buy on a product. " + ("Use the directional pad to select and A to confirm." if tutorial_uses_controller else "Click it, or use Tab to select and Enter to confirm.")
@@ -3828,7 +3851,7 @@ func _refresh_tutorial_ui() -> void:
         tutorial_body.text = text_line
         tutorial_icon.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
         tutorial_keycap.text = _tutorial_keycap_text()
-        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])]
+        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),"Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])]
         tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
     else:
         if _community_finale_unlocked():
@@ -4090,10 +4113,11 @@ func _toggle_desk() -> void:
     _refresh_tutorial_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
+        var guided: bool = _focus_tutorial_desk_action()
         if spoken_ui:
             if customer_phase == "needs_help" and desk_assist_button.is_visible_in_tree() and not desk_assist_button.disabled:
                 desk_assist_button.grab_focus()
-            elif carrying >= 0:
+            elif carrying >= 0 and not guided:
                 _focus_desk_product(carrying, "stock")
             _speak_short(_desk_accessible_context(), false)
 
@@ -4315,6 +4339,54 @@ func _set_carried_model(index: int) -> void:
         _model(held_item, str(PRODUCTS[index]["model"]), Vector3.ZERO, held_scale)
 
 # Keep focus near the product after a control becomes hidden or disabled.
+# Select only a product which can actually perform the suggested action.
+# Prefer visible merchandise; reveal another page only on entering/resuming a lesson.
+func _tutorial_product_can_act(index: int) -> bool:
+    if index < 0 or index >= PRODUCTS.size():
+        return false
+    if tutorial_step == 2 or (tutorial_step == 1 and carrying >= 0):
+        return index == carrying and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
+    if tutorial_step == 1:
+        return carrying == -1 and total_sales >= int(PRODUCTS[index]["unlock"]) and _supplier_available(index) and cash >= _supplier_cost(index) and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
+    if tutorial_step == 3:
+        return stock[index] > 0 and total_sales >= int(PRODUCTS[index]["unlock"])
+    return false
+
+func _tutorial_desk_target() -> int:
+    if not tutorial_active or tutorial_step not in [1, 2, 3]:
+        return -1
+    for row_index in range(CATALOG_PAGE_SIZE if desk_show_all else 3):
+        var index: int = _catalog_index(row_index)
+        if _tutorial_product_can_act(index):
+            return index
+    for index in range(PRODUCTS.size()):
+        if _tutorial_product_can_act(index):
+            return index
+    return -1
+
+func _focus_tutorial_desk_action() -> bool:
+    if not tutorial_active or not desk_ui.visible or customer_phase == "needs_help":
+        return false
+    if tutorial_step == 4:
+        desk_close_button.grab_focus()
+        return true
+    var index: int = _tutorial_desk_target()
+    if index < 0:
+        return false
+    var page: int = floori(float(index) / float(CATALOG_PAGE_SIZE))
+    if desk_page != page or (not desk_show_all and index % CATALOG_PAGE_SIZE >= 3):
+        desk_page = page
+        if index % CATALOG_PAGE_SIZE >= 3:
+            desk_show_all = true
+        _refresh_ui()
+        _focus_menu_controls(desk_ui, "", true)
+    var action: String = "buy"
+    if tutorial_step == 2 or (tutorial_step == 1 and carrying >= 0):
+        action = "stock"
+    elif tutorial_step == 3:
+        action = "plus" if prices[index] < 999 else "minus"
+    return _focus_desk_product(index, action)
+
 func _focus_desk_product(index: int, preferred_action: String) -> bool:
     if desk_ui == null or not desk_ui.is_visible_in_tree():
         return false
@@ -4361,12 +4433,17 @@ func _change_price(index: int, delta: int) -> void:
     if consignment_stock[index] > 0 and proposed_price <= int(PRODUCTS[index]["cost"]):
         _message("Consignment must be priced above its supplier settlement cost.")
         return
+    if proposed_price == prices[index]:
+        _message("Price is already at its limit.")
+        return
     prices[index] = proposed_price
     _tutorial_event("price")
     _refresh_shelf_price_tag(_product_shelf(index))
     _play_click()
     _save_game()
     _refresh_ui()
+    if tutorial_active and tutorial_step == 4 and desk_ui.visible:
+        _focus_menu_controls(desk_ui, "CLOSE / TAB")
     if spoken_ui:
         _speak_short("%s selling price %d dollars." % [str(PRODUCTS[index]["name"]), prices[index]])
 
@@ -4484,6 +4561,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var on_request_page: bool = has_request and desk_page == floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
         desk_find_request.text = "BACK TO HELP" if desk_show_all and on_request_page else "FIND ITEM"
         desk_find_request.tooltip_text = "Return to the illustrated shopper choices." if desk_show_all and on_request_page else "Show the requested product in the catalogue."
+    var tutorial_target: int = _tutorial_desk_target()
     for row_index in range(CATALOG_PAGE_SIZE):
         var i: int = _catalog_index(row_index)
         var row: Dictionary = desk_rows[row_index]
@@ -4510,7 +4588,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var card_panel: Panel = row["card"] as Panel
         var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
         card_style.bg_color = Color(0.014,0.018,0.020,0.99) if high_contrast else tint
-        var guided_item: bool = tutorial_active and ((tutorial_step == 1 and row_index == 0 and available and in_supplier_stock) or (tutorial_step == 2 and i == carrying) or (tutorial_step == 3 and stock[i] > 0))
+        var guided_item: bool = i == tutorial_target and tutorial_target >= 0
         var requested_item: bool = customer_phase == "needs_help" and i == customer_target
         card_style.set_border_width_all(4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1))
         card_style.border_color = Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))

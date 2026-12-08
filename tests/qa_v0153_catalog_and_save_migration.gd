@@ -53,6 +53,40 @@ func _run() -> void:
     shop.call("_complete_sale")
     if int((shop.get("stock") as Array)[9]) != 0:
         issues.append("Visitor sale must decrease new SKU inventory")
+    # A supplier bundle or donation must not take the final place reserved
+    # for a purchased item. Different physical displays remain independent.
+    shop.call("_new_game")
+    shop.set("total_sales", 15)
+    shop.set("cash", 400)
+    var stock_now: Array = shop.get("stock")
+    var quotas: Array = shop.get("supplier_remaining")
+    stock_now[0] = 3
+    quotas[0] = 4
+    shop.call("_buy_product", 0)
+    var cash_with_carry: int = int(shop.get("cash"))
+    var quota_with_carry: int = int(quotas[0])
+    if int(shop.get("carrying")) != 0 or int(shop.call("_delivery_space", 0)) != 2 or int(shop.call("_delivery_space", 1)) != 6:
+        issues.append("Carried item did not reserve exactly one place on its own display")
+    shop.call("_refresh_ui")
+    if not (rows[0]["bulk"] as Button).disabled:
+        issues.append("Bundle button ignored reserved shelf space")
+    shop.call("_buy_bulk", 0)
+    if int(shop.get("cash")) != cash_with_carry or int(stock_now[0]) != 3 or int(quotas[0]) != quota_with_carry:
+        issues.append("Blocked bundle changed funds, stock or supplier quota")
+    shop.call("_stock_from_desk", 0)
+    if int(stock_now[0]) != 4 or int(shop.get("carrying")) != -1:
+        issues.append("Reserved place was not usable by carried item")
+    # Community donation SKU 25 shares shelf 7. A carried SKU 7 reserves
+    # its last slot; another donation to shelf 5 remains permissible.
+    stock_now[7] = 5
+    quotas[7] = 1
+    shop.call("_buy_product", 7)
+    var sorter: Node = shop.get("secondhand_events")
+    if int(shop.get("carrying")) != 7 or bool(sorter.call("_has_shelf_space", 25)) or not bool(sorter.call("_has_shelf_space", 5)):
+        issues.append("Community delivery ignored reserved space or blocked unrelated shelf")
+    shop.call("_stock_from_desk", 7)
+    if int(stock_now[7]) != 6 or int(shop.get("carrying")) != -1:
+        issues.append("Final reserved display place could not be stocked")
     # Standalone old v0.15/9-SKU save can be parsed without modifying the player's actual save.
     var legacy: Dictionary = {"cash":80,"stock":[1,0,0,0,0,0,0,0,0],"prices":[18,14,23,56,25,30,46,34,40]}
     var path: String = "user://lcg_p05_v0153_legacy_fixture.json"

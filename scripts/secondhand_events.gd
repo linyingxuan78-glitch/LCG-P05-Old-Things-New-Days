@@ -269,7 +269,7 @@ func _refresh_stats() -> void:
     stat_labels[2].text = "%d/%d" % [goodwill, MAX_GOODWILL]
 
 func _has_shelf_space(index: int) -> bool:
-    return int(shop.call("_shelf_inventory_count", int(shop.call("_product_shelf", index)))) < 6
+    return int(shop.call("_delivery_space", index)) >= 1
 
 func _can_choose(case_id: String, option: int) -> bool:
     if option == 1 and case_id == "backroom_cleanup":

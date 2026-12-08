@@ -971,6 +971,13 @@ func _shelf_inventory_count(slot: int) -> int:
             count += stock[i]
     return count
 
+# Reserve a place for an already paid-for carried item when another
+# delivery would occupy the same display. Physical stock counts stay exact.
+func _delivery_space(index: int) -> int:
+    var slot: int = _product_shelf(index)
+    var reserved: int = 1 if carrying >= 0 and _product_shelf(carrying) == slot else 0
+    return maxi(0, SHELF_CAPACITY - _shelf_inventory_count(slot) - reserved)
+
 func _shelf_focus(slot: int) -> int:
     # Prefer something the customer can buy, or the original base item.
     for i in range(PRODUCTS.size()):
@@ -3706,8 +3713,8 @@ func _buy_bulk(index: int) -> void:
     if not _supplier_available(index) or supplier_remaining[index] < 3:
         _message("A three-item supplier bundle is unavailable today. Try a single find or check tomorrow.")
         return
-    if _shelf_inventory_count(_product_shelf(index)) > SHELF_CAPACITY - 3:
-        _message("This display has room for fewer than three items. Sell stock first.")
+    if _delivery_space(index) < 3:
+        _message("Not enough free display space for three items. A place is reserved for carried goods.")
         return
     var cost: int = _bulk_price(index)
     if cash < cost:
@@ -3984,9 +3991,9 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["bulk"] as Button).visible = show_advanced
         (row["minus"] as Button).disabled = not available
         (row["plus"] as Button).disabled = not available
-        var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _shelf_inventory_count(_product_shelf(i)) <= SHELF_CAPACITY - 3 and cash >= _bulk_price(i)
+        var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _delivery_space(i) >= 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
-        (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display." % [spoken_item, _bulk_price(i)]
+        (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display. %d free places after reserving carried goods." % [spoken_item, _bulk_price(i), _delivery_space(i)]
         (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "name", "label", "supplier", "picture", "icon", "buy"]:

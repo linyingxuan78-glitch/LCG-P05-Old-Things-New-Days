@@ -247,6 +247,41 @@ func _run() -> void:
     shop.call("_refresh_world_wayfinder")
     if marker.visible or int(shop.call("_world_shelf_product", requested_slot)) != 22:
         failures.append("Request marker persisted after help or shelf lost stocked item")
+    # Resolve the actual waiting state, including its visible request cues.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    inventory = shop.get("stock")
+    inventory[1] = 1
+    shop.call("_start_customer_help")
+    var reaction: Label3D = shop.get("shopper_reaction")
+    var speech: Label3D = shop.get("shopper_speech")
+    var initial_cash: int = int(shop.get("cash"))
+    shop.call("_assist_customer", true, 1)
+    if reaction.text != "+" or not speech.text.contains("Thank you") or str(shop.get("customer_phase")) != "pickup":
+        failures.append("Resolved request retained the help cue")
+    if int(shop.get("cash")) != initial_cash or int(inventory[1]) != 1:
+        failures.append("Resolved request settled before checkout")
+    shop.call("_start_customer_help")
+    shop.set("relaxed_mode", false)
+    shop.set("spoken_ui", false)
+    shop.call("_update_customer", 21.0)
+    if reaction.text != "+" or not speech.text.contains("Thank you") or str(shop.get("customer_phase")) != "pickup":
+        failures.append("Timed-out but restored request retained the help cue")
+    # SKU 10 shares the physical shelf of SKU 1 and is in the same category.
+    inventory[10] = 1
+    var waiting_actor: Node3D = shop.get("customer")
+    var original_slot: int = int(shop.call("_product_shelf", 1))
+    waiting_actor.position = shop.call("_customer_shelf_arrival", original_slot)
+    var still_position: Vector3 = waiting_actor.position
+    shop.call("_start_customer_help")
+    shop.call("_assist_customer", true, 10)
+    if str(shop.get("customer_phase")) != "face_shelf" or not (shop.get("customer_route") as Array).is_empty() or waiting_actor.position != still_position:
+        failures.append("Same-display substitute triggered an unnecessary walk")
+    if int(shop.get("cash")) != initial_cash or int(inventory[10]) != 1:
+        failures.append("Same-display selection bypassed checkout")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

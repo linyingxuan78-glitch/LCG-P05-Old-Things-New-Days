@@ -79,6 +79,13 @@ func _run() -> void:
         issues.append("Same-shelf alternatives should not send the shopper on another walk")
     if visitor.position.distance_to(left_arrival) > 0.001:
         issues.append("Same-shelf alternative unexpectedly moved the shopper")
+    # Simulate a fallback without touching the actual imported model assets.
+    var fallback: Node3D = shop.get("customer_visual")
+    shop.set("customer_animation_player", null)
+    fallback.position.y = 0.025
+    shop.call("_play_customer_animation", "idle")
+    if not is_zero_approx(fallback.position.y):
+        issues.append("Fallback model floated after walking ended")
     shop.call("_dismiss_customer")
     # Every bundled character should have the animation clips we request.
     for path in [

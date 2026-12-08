@@ -636,6 +636,10 @@ func _customer_animation_name(requested: String) -> String:
     return ""
 
 func _play_customer_animation(requested: String) -> void:
+    # Fallback models use a procedural walk bob. Every stationary action
+    # restores ground contact, including when no imported animation exists.
+    if requested != "walk" and customer_visual != null and is_instance_valid(customer_visual):
+        customer_visual.position.y = 0.0
     if customer_animation_player == null or not is_instance_valid(customer_animation_player):
         return
     var animation_name: String = _customer_animation_name(requested)
@@ -4689,9 +4693,7 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     var alternative: int = selected if from_desk and selected >= 0 else (customer_target if _requested_item_available() else _find_customer_alternative())
     if alternative == customer_target and _requested_item_available():
         # Restored original still follows pickup and checkout, not instant sale.
-        customer_phase = "pickup"
-        customer_wait = 0.60
-        _play_customer_animation("pick-up")
+        _resolve_customer_help_with_original()
         _message("The requested item is available now.")
         return
     if alternative < 0:
@@ -4711,7 +4713,11 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
     _route_customer_to_shelf(previous_shelf)
-    _play_customer_animation("walk")
+    if customer_route.is_empty():
+        customer_phase = "face_shelf"
+        _play_customer_animation("idle")
+    else:
+        _play_customer_animation("walk")
     if shopper_speech != null:
         shopper_speech.text = "Let me see that one!"
     _message("You suggested %s. The visitor will look before deciding." % str(PRODUCTS[alternative]["name"]))
@@ -4988,6 +4994,16 @@ func _start_customer_help() -> void:
     if spoken_ui:
         _speak_short(help_notice, false)
 
+func _resolve_customer_help_with_original() -> void:
+    customer_phase = "pickup"
+    customer_wait = 0.60
+    if shopper_reaction != null:
+        shopper_reaction.text = "+"
+        shopper_reaction.modulate = Color("c2ebc5")
+    if shopper_speech != null:
+        shopper_speech.text = "Found it! Thank you."
+    _play_customer_animation("pick-up")
+
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
         _dismiss_customer()
@@ -5031,10 +5047,8 @@ func _update_customer(delta: float) -> void:
         "needs_help":
             if _advance_customer_help_wait(delta):
                 # A newly stocked or discounted requested item still goes via checkout.
-                if stock[customer_target] > 0 and prices[customer_target] <= customer_budget:
-                    customer_phase = "pickup"
-                    customer_wait = 0.6
-                    _play_customer_animation("pick-up")
+                if _requested_item_available():
+                    _resolve_customer_help_with_original()
                 else:
                     _complete_sale() # A refusal only, never a phantom transaction.
                     customer_phase = "decline"

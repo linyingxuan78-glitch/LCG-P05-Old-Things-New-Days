@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-08 22:16 MYT 性能优化验收与原包同步（当前）
+- 技术基线 `732ca2f4cc52cfcb1ff7290323104d0d38db2b9e`：[Native QA 48057517924](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48057517924) SUCCESS；[Windows QA 48057517858](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48057517858) SUCCESS。重复布局、资源查找及可见性切换优化通过回归测试；未测定真实设备 FPS 增幅。
+- 已下载 Windows artifact 16166691850，ZIP 38,751,914 bytes，CRC 完整性检查通过，内含 EXE 108,680,336 bytes。ZIP SHA-256 `7d7d99bc9db2eb5a55b1223a1bae6755ed7fbf2755a6c0b6a0e414ea508293f1`。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，元数据读取确认大小与 SHA-256 相同，文件名及父目录不变。以下较旧的包记录仅作历史证据。
+- 后续体验优化：`29f1483` 将店内货架、情境图示、HUD 按键与当前键鼠/手柄输入同步，脚步声使用实际水平位移判定；`d5fbf32` 加入设备切换及零位移、垂直位移、碰撞微小抖动等测试。Windows QA 48079812961 仍执行中；本次查询尚未发现同提交的 Native 工作流。不得将其列为通过或声称已经同步至 Drive。
+- RELEASE HOLD。实际声音、实体手柄、720p/1080p 最新画面及真人长时间经营仍未验收；未扩大玩法、未新增付费支出。
+
 ## 2026-12-08 新手教学完整技术基线（优先于以下历史证据）
 - **游戏与测试基线：** `658e725275a0ea157a16c1b95b134b78f9eeee03`。[Native Godot QA 48043671961](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671961) SUCCESS；[Windows 4.4.1 验证及内部 EXE 48043671847](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671847) SUCCESS。此前 `04c4a8f` 的双平台 QA 亦成功。新手教学包括可选控制练习、Show Me 十帧五步示范、商品移动与重播、Reduced Motion、Let Me Try、字体/高对比度、卡关提示及可执行焦点定位。
 - **已取得内部包：** Windows workflow artifact 16160750001，`LCG-P05_INTERNAL_TEST_ONLY.zip`，38,751,050 bytes；ZIP CRC 检查通过，仅含 `LCG-P05_INTERNAL_TEST_ONLY.exe`（108,679,632 bytes）。ZIP SHA-256：`6fc3d44bd1b44112da939a74317889abf237b17e0972726f8418401fb1ca3ebd`。该哈希针对 ZIP，不是 EXE。已下载供私下测试，未公开发行。

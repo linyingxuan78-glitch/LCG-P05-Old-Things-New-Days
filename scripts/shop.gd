@@ -1648,6 +1648,10 @@ func _play_entry_bell() -> void:
     if audio_entry_bell != null and audio_entry_bell.stream != null and not qa_mode and _sfx_enabled():
         audio_entry_bell.play()
 
+func _has_walked(displacement: Vector3, delta: float) -> bool:
+    # Ignore gravity and collision jitter; footsteps follow actual floor travel.
+    return delta > 0.0 and Vector2(displacement.x, displacement.z).length() > 0.10 * delta
+
 func _update_footsteps(delta: float, is_moving: bool) -> void:
     # Audio is driven by actual floor movement and respects the existing SFX slider.
     # Headless QA has no real playback hardware; streams are still loaded and validated.
@@ -1832,7 +1836,7 @@ func _refresh_world_wayfinder() -> void:
     var show_target: bool = _world_guides_available() and picture_guides and item >= 0
     stock_wayfinder.visible = show_target
     if show_target:
-        stock_wayfinder.text = "▼\nE · PLACE" if carrying >= 0 else "▼\nREQUEST"
+        stock_wayfinder.text = ("▼\nA · PLACE" if tutorial_uses_controller else "▼\nE · PLACE") if carrying >= 0 else "▼\nREQUEST"
         stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
         stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
 
@@ -1843,45 +1847,47 @@ func _refresh_context_action_hint() -> void:
     if not _world_guides_available() or not picture_guides:
         context_action_panel.visible = false
         return
+    var use_key: String = "A" if tutorial_uses_controller else "E"
+    var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
     if _near_matching_shelf() and not _looking_at_counter():
         icon_number = 1
-        key_line = "E   PLACE HERE"
+        key_line = use_key + "   PLACE HERE"
         detail = "Put the item on this shelf"
     elif customer_phase == "needs_help" and _player_can_assist_customer():
         icon_number = 2
         if _requested_item_available():
-            key_line = "E   FOUND IT"
-            detail = "TAB for other choices"
+            key_line = use_key + "   FOUND IT"
+            detail = desk_key + " for other choices"
         else:
-            key_line = "E   HELP"
+            key_line = use_key + "   HELP"
             detail = "Restock, price or suggest"
     elif _can_use_sorting_display():
         icon_number = 2
-        key_line = "E   SORT"
+        key_line = use_key + "   SORT"
         detail = "Review community donations"
     elif _can_read_community_notes():
         icon_number = 2
-        key_line = "E   READ NOTES"
+        key_line = use_key + "   READ NOTES"
         detail = "Read your community cards"
     elif _looking_at_counter():
         icon_number = 0
-        key_line = "E   SHOP DESK"
+        key_line = use_key + "   SHOP DESK"
         detail = "Buy · price · manage goods"
     elif carrying >= 0:
         icon_number = 1
         if _near_matching_shelf():
-            key_line = "E   PLACE HERE"
+            key_line = use_key + "   PLACE HERE"
             detail = "Put the item on this shelf"
         else:
             key_line = "▼   FIND SHELF"
             detail = "Follow the sign to place your item"
     elif _looked_shelf() >= 0:
         icon_number = 1
-        key_line = "+ / −   PRICE"
-        detail = "Change this shelf item's price"
+        key_line = "X   PRICE" if tutorial_uses_controller else "+ / −   PRICE"
+        detail = "Change price in the shop desk" if tutorial_uses_controller else "Change this shelf item's price"
     if icon_number < 0:
         context_action_panel.visible = false
         return
@@ -3888,6 +3894,8 @@ func _track_tutorial_input(event: InputEvent) -> void:
         tutorial_uses_controller = controller
         _refresh_tutorial_ui()
         _refresh_show_me()
+        if playing and control_practice_stage == 0 and _world_guides_available():
+            _refresh_ui(false)
 
 # Explicitly requested reading respects the shared narration settings.
 # This is not a complete screen reader or narrated game mode.
@@ -4717,23 +4725,25 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     _refresh_picture_guides()
     _refresh_context_action_hint()
     var hit: int = _looked_shelf()
+    var use_key: String = "A" if tutorial_uses_controller else "E"
+    var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     if _near_matching_shelf() and not _looking_at_counter():
-        hud_hint.text = "[E] PLACE  %s  ▼" % str(PRODUCTS[carrying]["name"])
+        hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[E] Offer requested item · TAB for choices" if _requested_item_available() else "[E] Help shopper · restock or price"
+        hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() else "[%s] Help shopper · restock or price" % use_key
     elif near_sorting:
-        hud_hint.text = "[E] SORT COMMUNITY DONATIONS"
+        hud_hint.text = "[%s] SORT COMMUNITY DONATIONS" % use_key
     elif near_notes:
-        hud_hint.text = "[E] READ NEIGHBOUR NOTES"
+        hud_hint.text = "[%s] READ NEIGHBOUR NOTES" % use_key
     elif _looking_at_counter():
-        hud_hint.text = "[E] SHOP DESK  ·  TAB also opens"
+        hud_hint.text = "[%s] SHOP DESK  ·  %s also opens" % [use_key, desk_key]
     elif carrying >= 0 and _near_matching_shelf():
-        hud_hint.text = "[E] PLACE  %s  ▼" % str(PRODUCTS[carrying]["name"])
+        hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif hit >= 0:
-        hud_hint.text = "%s   %d IN STOCK   $%d\nE PLACE    −/+ PRICE" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit]]
+        hud_hint.text = "%s   %d IN STOCK   $%d\n%s" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit], "A USE    X PRICE" if tutorial_uses_controller else "E PLACE    −/+ PRICE"]
     else:
         var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
-        hud_hint.text = "TAB  SHOP      E  USE      F1  HELP"
+        hud_hint.text = "X  SHOP      A  USE      START  HELP" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"
@@ -5320,8 +5330,10 @@ func _physics_process(delta: float) -> void:
     player.velocity.x = motion.x * MOVEMENT_SPEED
     player.velocity.z = motion.z * MOVEMENT_SPEED
     player.velocity.y -= 9.8 * delta
+    var previous_position: Vector3 = player.global_position
     player.move_and_slide()
-    _update_footsteps(delta, player.is_on_floor() and motion.length_squared() > 0.01)
+    var displacement: Vector3 = player.global_position - previous_position
+    _update_footsteps(delta, player.is_on_floor() and _has_walked(displacement, delta))
     if player.position.y < -2.0:
         player.position = Vector3(0,0.12,5.2)
         player.velocity = Vector3.ZERO

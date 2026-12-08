@@ -3970,7 +3970,7 @@ func _advance_splash(delta: float) -> void:
 # Pure clock progression makes the optional relaxed mode testable even in
 # headless Godot runs without a focused Windows display.
 func _advance_day_clock(delta: float) -> bool:
-    if relaxed_mode:
+    if relaxed_mode or (spoken_ui and customer_phase == "needs_help"):
         return false
     day_clock += maxf(delta, 0.0)
     return day_clock >= DAY_SECONDS
@@ -4325,8 +4325,24 @@ func _spawn_customer() -> void:
     _play_customer_animation("walk")
     _play_entry_bell()
     _route_customer_to_shelf()
-    _message("%s is looking for %s." % [str(SHOPPER_NAMES[appearance_id]), str(PRODUCTS[customer_target]["name"])])
-    _recorded_shopper_line("hello", shopper_speech.text)
+    var arrival_notice: String = _customer_request_summary()
+    _message(arrival_notice)
+    _recorded_shopper_line("hello", arrival_notice if spoken_ui else shopper_speech.text)
+
+func _customer_request_summary() -> String:
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
+        return "No current customer request."
+    var shopper_name: String = str(SHOPPER_NAMES[last_customer_appearance]) if last_customer_appearance >= 0 and last_customer_appearance < SHOPPER_NAMES.size() else "A shopper"
+    return "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], prices[customer_target]]
+
+func _customer_help_has_deadline() -> bool:
+    return not relaxed_mode and not spoken_ui
+
+func _advance_customer_help_wait(delta: float) -> bool:
+    if not _customer_help_has_deadline():
+        return false
+    customer_wait = maxf(0.0, customer_wait - maxf(0.0, delta))
+    return customer_wait <= 0.0
 
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
@@ -4352,10 +4368,11 @@ func _update_customer(delta: float) -> void:
                             shopper_reaction.text = "E ?"
                         if shopper_speech != null:
                             shopper_speech.text = "Could you help me?"
-                            if spoken_ui:
-                                _speak_short(shopper_speech.text, false)
                         _play_customer_animation("idle")
-                        _message("Shopper needs help. Press E nearby or TAB at any distance to choose a suggestion.")
+                        var help_notice: String = _customer_request_summary() + " Shopper needs help. Press TAB to open the desk and choose a suggestion."
+                        _message(help_notice)
+                        if spoken_ui:
+                            _speak_short(help_notice, false)
                     elif _can_offer_bargain() and rng.randf() < 0.45:
                         _open_customer_bargain()
                     else:
@@ -4370,9 +4387,7 @@ func _update_customer(delta: float) -> void:
         "negotiating":
             pass # The world stops until the player accepts or declines the offer.
         "needs_help":
-            if not relaxed_mode:
-                customer_wait -= delta
-            if customer_wait <= 0.0:
+            if _advance_customer_help_wait(delta):
                 # A newly stocked or discounted requested item still goes via checkout.
                 if stock[customer_target] > 0 and prices[customer_target] <= customer_budget:
                     customer_phase = "pickup"

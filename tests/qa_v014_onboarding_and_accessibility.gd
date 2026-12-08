@@ -113,6 +113,22 @@ func _run() -> void:
     shop.set("day_clock", 139.0)
     _check(bool(shop.call("_advance_day_clock", 2.0)), "Standard clock no longer ends day", problems)
     _check(int(shop.get("cash")) == 92, "New accessibility preferences changed cash", problems)
+    # Narration exposes the same actual merchandise and budget as the visual world.
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 37)
+    var request: String = shop.call("_customer_request_summary")
+    _check(request.contains("37 dollars") and request.contains("in stock") and request.contains("selling price"), "Customer request narration incomplete", problems)
+    shop.set("spoken_ui", true)
+    shop.set("relaxed_mode", false)
+    shop.set("customer_phase", "needs_help")
+    shop.set("customer_wait", 20.0)
+    shop.set("day_clock", 139.0)
+    _check(not bool(shop.call("_advance_customer_help_wait", 90.0)), "Narrated request expired", problems)
+    _check(is_equal_approx(float(shop.get("customer_wait")), 20.0), "Narrated request countdown advanced", problems)
+    _check(not bool(shop.call("_advance_day_clock", 90.0)), "Shop closed during narrated help request", problems)
+    shop.set("spoken_ui", false)
+    _check(bool(shop.call("_advance_customer_help_wait", 21.0)), "Standard request no longer expires", problems)
+    shop.set("customer_phase", "idle")
     # Notice history: bound, deduplicate, review without overwriting the report,
     # restore through the actual save payload, and isolate new shops.
     for i in range(55):

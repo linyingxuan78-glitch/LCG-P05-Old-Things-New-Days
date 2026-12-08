@@ -74,8 +74,21 @@ func _run() -> void:
     var practice_skip: Button = shop.get("tutorial_skip_button")
     _check(practice_skip.position.y + practice_skip.size.y <= practice_panel.size.y, "Practice exit button extends beyond panel", problems)
     _check(practice_panel.size.y >= maxf(tutorial_read.position.y + tutorial_read.size.y, practice_skip.position.y + practice_skip.size.y) + 8.0, "Practice panel lost bottom padding", problems)
+    # A repeated frame should neither relayout nor hide/show the active practice panel.
+    shop.call("_refresh_tutorial_ui")
+    var layout_before: int = int(shop.get("tutorial_layout_passes"))
+    var practice_visibility_changes: Array[int] = [0]
+    practice_panel.visibility_changed.connect(func(): practice_visibility_changes[0] += 1)
+    var practice_texture: Texture2D = (shop.get("tutorial_icon") as TextureRect).texture
+    for frame_index in range(120):
+        shop.call("_hide_world_guides", true)
+        shop.call("_refresh_tutorial_ui")
+    _check(int(shop.get("tutorial_layout_passes")) == layout_before, "Unchanged practice frames performed redundant layout", problems)
+    _check(practice_visibility_changes[0] == 0 and practice_panel.visible, "Unchanged practice frames toggled guide visibility", problems)
+    _check((shop.get("tutorial_icon") as TextureRect).texture == practice_texture, "Practice icon changed without new instruction", problems)
     shop.set("large_text", old_large)
     shop.call("_apply_accessibility")
+    _check(int(shop.get("tutorial_layout_passes")) > layout_before, "Accessibility change must invalidate layout cache", problems)
     shop.call("_advance_control_practice")
     _check(int(shop.get("control_practice_stage")) == 1, "Stationary player completed movement practice", problems)
     shop.call("_advance_day_clock", 500.0)

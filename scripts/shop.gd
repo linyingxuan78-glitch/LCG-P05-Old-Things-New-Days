@@ -1993,18 +1993,18 @@ func _create_desk_ui(parent: Node) -> void:
         # Two independent columns below the title. Keep supplier status
         # under the picture, not underneath the two large inventory lines.
         var product_name := _text(desk_ui, Vector2(card_x + 8, card_y + 4), Vector2(248, 25), 15, COZY_PALETTE[8])
-        var price_line := _text(desk_ui, Vector2(card_x + 88, card_y + 31), Vector2(190, 27), 15, COZY_PALETTE[8])
-        var information := _text(desk_ui, Vector2(card_x + 88, card_y + 61), Vector2(190, 27), 15, COZY_PALETTE[8])
-        var supplier_label := _text(desk_ui, Vector2(card_x + 8, card_y + 72), Vector2(76, 20), 11, COZY_PALETTE[8])
+        var price_line := _text(desk_ui, Vector2(card_x + 8, card_y + 70), Vector2(104, 36), 15, COZY_PALETTE[8])
+        var information := _text(desk_ui, Vector2(card_x + 115, card_y + 70), Vector2(163, 36), 15, COZY_PALETTE[8])
+        var supplier_label := _text(desk_ui, Vector2(card_x + 92, card_y + 40), Vector2(184, 20), 11, COZY_PALETTE[8])
         for field in [product_name, price_line, information, supplier_label]:
             field.autowrap_mode = TextServer.AUTOWRAP_OFF
             field.clip_text = true
         supplier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 108), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 108), Vector2(64, 34), func(): _stock_from_desk(_catalog_index(n)))
-        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
-        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
-        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 108), Vector2(68, 34), func(): _buy_bulk(_catalog_index(n)))
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 6, card_y + 108), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 68, card_y + 108), Vector2(78, 34), func(): _stock_from_desk(_catalog_index(n)))
+        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 150, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
+        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 187, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
+        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 224, card_y + 108), Vector2(57, 34), func(): _buy_bulk(_catalog_index(n)))
         for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
             action_button.add_theme_font_size_override("font_size", 13)
             action_button.set_meta("ui_original_font_size", 13)
@@ -3933,24 +3933,27 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     var info: Label = row["label"]
     var supplier: Label = row["supplier"]
     var picture: TextureRect = row["picture"]
-    # Native QA measured 34px per line in enlarged mode. Allocate the
-    # full measured height, with three lines fitting above y=108.
+    # Two financial labels share one baseline rather than stacking three
+    # font-dependent lines above the action row. Use measured actual heights.
     heading.position = origin + Vector2(8, 2)
     heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
-    var body_top: float = maxf(29.0, 2.0 + heading.size.y)
-    price_line.position = origin + Vector2(88, body_top)
-    price_line.size = Vector2(190, maxf(25.0, price_line.get_minimum_size().y))
-    info.position = origin + Vector2(88, body_top + price_line.size.y)
-    info.size = Vector2(190, maxf(25.0, info.get_minimum_size().y))
-    supplier.size = Vector2(76, maxf(20.0, supplier.get_minimum_size().y))
-    supplier.position = origin + Vector2(8, 105.0 - supplier.size.y)
+    var body_top: float = 2.0 + heading.size.y
+    var money_height: float = maxf(34.0, maxf(price_line.get_minimum_size().y, info.get_minimum_size().y))
+    var money_top: float = 106.0 - money_height
+    price_line.position = origin + Vector2(8, money_top)
+    price_line.size = Vector2(104, money_height)
+    info.position = origin + Vector2(115, money_top)
+    info.size = Vector2(163, money_height)
+    supplier.size = Vector2(184, maxf(16.0, supplier.get_minimum_size().y))
+    supplier.position = origin + Vector2(92, maxf(body_top, money_top - supplier.size.y - 1.0))
     picture.position = origin + Vector2(8, body_top)
-    picture.size = Vector2(76, maxf(0.0, supplier.position.y - picture.position.y - 1.0))
+    picture.size = Vector2(76, maxf(0.0, money_top - body_top - 1.0))
     for action in ["buy", "stock", "minus", "plus", "bulk"]:
         var action_button: Button = row[action]
         var desired: Vector2 = action_button.get_meta("catalogue_action_size")
         # set_size re-evaluates the current combined minimum instead of
         # retaining the old generic button size after a font change.
+        action_button.custom_minimum_size = desired
         action_button.size = desired
         action_button.pivot_offset = action_button.size * 0.5
         action_button.scale = Vector2.ONE

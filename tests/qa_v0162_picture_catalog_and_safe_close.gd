@@ -66,6 +66,11 @@ func _run() -> void:
             for page in range(3):
                 shop.set("desk_page", page)
                 shop.call("_refresh_ui")
+                # Let Control's deferred minimum-size notifications settle,
+                # then check the final geometry rather than a stale frame.
+                await process_frame
+                shop.call("_refresh_ui")
+                await process_frame
                 for row in rows:
                     var title_label: Label = row["name"]
                     var price_label: Label = row["price"]

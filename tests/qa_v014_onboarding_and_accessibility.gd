@@ -173,6 +173,24 @@ func _run() -> void:
     _check(desk_instruction.text.contains("Choose BUY") and str(shop.call("_desk_accessible_context")).contains("Choose Buy"), "Desk lost purchase instruction", problems)
     var initial_buy: Button = (shop.get("desk_rows") as Array)[0]["buy"]
     _check(root.gui_get_focus_owner() == initial_buy, "Opening desk should guide the first affordable purchase", problems)
+    # A stranded novice gets a real recovery option, not an impossible BUY prompt.
+    var recovery_cash: int = int(shop.get("cash"))
+    shop.set("cash", 0)
+    shop.call("_refresh_ui")
+    var recovery_before: Dictionary = shop.call("_build_save_payload")
+    _check(desk_instruction.text.contains("CONSIGNMENT") and str(shop.call("_tutorial_instruction", true)).contains("CONSIGNMENT"), "Stranded novice lacks visible or spoken recovery hint", problems)
+    _check(bool(shop.call("_focus_tutorial_desk_action")) and root.gui_get_focus_owner() == shop.get("desk_consignment_button"), "Recovery must focus the existing consignment action", problems)
+    _check((shop.call("_build_save_payload") as Dictionary) == recovery_before, "Recovery suggestion must not transact or advance the tutorial", problems)
+    var recovery_stock: Array = shop.get("stock")
+    var recovery_original_stock: int = recovery_stock[0]
+    recovery_stock[0] = 1
+    shop.call("_refresh_ui")
+    _check(desk_instruction.text.contains("Sell stock first"), "Existing stock should be sold before suggesting consignment", problems)
+    _check(bool(shop.call("_focus_tutorial_desk_action")) and root.gui_get_focus_owner() == shop.get("desk_close_button"), "Stock recovery should guide closing the desk", problems)
+    recovery_stock[0] = recovery_original_stock
+    shop.set("cash", recovery_cash)
+    shop.call("_refresh_ui")
+    _check(desk_instruction.text.contains("Choose BUY"), "Normal tutorial did not return after recovery", problems)
     # Skip a depleted supplier without purchasing anything or changing progress.
     var supply: Array = shop.get("supplier_remaining")
     var original_supply: int = supply[0]

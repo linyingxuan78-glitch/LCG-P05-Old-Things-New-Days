@@ -22,14 +22,16 @@ const TUTORIAL_TITLES = ["OPEN STORE DESK", "BUY YOUR FIRST ITEM", "PLACE ITEM O
 # Short prompts plus a matching static picture and keycap. This improves reading
 # load but is NOT a full non-reader mode or audio narration system.
 const TUTORIAL_INSTRUCTIONS = [
-    "Press TAB.",
-    "Pick a picture. BUY.",
-    "Follow ▼. Press E to place.",
-    "Tap + or - to set price.",
-    "Close TAB. Watch the customer."
+    "Open the shop desk.",
+    "Open the desk and choose BUY.",
+    "Place at the shelf, or use STOCK in the desk.",
+    "Open the desk and choose + or -.",
+    "Wait for a customer to pay."
 ]
 const TUTORIAL_PICTURE_IDS = [0, 0, 1, 2, 2]
-const TUTORIAL_KEYCAPS = ["TAB", "BUY", "E / STOCK", "+ / -", "WATCH CHECKOUT"]
+const TUTORIAL_KEYCAPS = ["TAB", "TAB", "E / TAB", "TAB", "WATCH CHECKOUT"]
+const TUTORIAL_CONTROLLER_KEYCAPS = ["X", "X", "A / X", "X", "WATCH CHECKOUT"]
+const TUTORIAL_DESK_INSTRUCTIONS = ["Open the desk.", "Choose BUY on a product.", "Choose STOCK on your item.", "Choose + or - to set price.", "Close the desk and wait for a sale."]
 
 const BULK_DISCOUNT: float = 0.90
 # Daily demand cycles are visible in the shop desk: customers prefer the featured group.
@@ -240,6 +242,10 @@ var master_volume: float = 0.75
 # Optional first-session, event-driven tutorial. Existing v0.9-v0.13 saves default to complete.
 var tutorial_active: bool = false
 var tutorial_step: int = 0
+# Runtime input preference only; never alter a saved tutorial or device binding.
+var tutorial_uses_controller: bool = false
+var tutorial_hear_button: Button
+var help_skip_tutorial_button: Button
 var large_text: bool = false
 var high_contrast: bool = false
 # Comfortable defaults: no unnecessary animated intro, slightly gentler look,
@@ -3206,7 +3212,7 @@ func _desk_accessible_context() -> String:
         if customer_phase == "needs_help":
             context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
-        context += " " + str(TUTORIAL_INSTRUCTIONS[tutorial_step])
+        context += " " + _tutorial_instruction(true)
     return context
 
 func _read_focused_control() -> void:
@@ -3238,7 +3244,7 @@ func _read_focused_control() -> void:
     elif memory_card != null and memory_card.visible and playing:
         _speak_short(memory_card_caption.text)
     elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
-        _speak_short(str(TUTORIAL_INSTRUCTIONS[tutorial_step]))
+        _speak_short(_tutorial_instruction(true))
     elif playing:
         var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
         if customer_target >= 0 and customer_phase != "idle":
@@ -3474,6 +3480,8 @@ func _create_help_ui(parent: Node) -> void:
     guide.custom_minimum_size = Vector2(748, 550)
     guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\nF5  Repeat latest shop notice\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
+    help_skip_tutorial_button = _button(help_ui, "SKIP TUTORIAL", Vector2(420, 473), Vector2(180, 50), _skip_tutorial_from_help)
+    help_skip_tutorial_button.visible = false
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
     help_ui.visible = false
 
@@ -3496,28 +3504,70 @@ func _create_tutorial_ui(parent: Node) -> void:
     tutorial_heading = _text(tutorial_panel, Vector2(86, 13), Vector2(274, 37), 17, COZY_PALETTE[13])
     tutorial_keycap = _text(tutorial_panel, Vector2(86, 50), Vector2(274, 31), 23, COZY_PALETTE[0])
     tutorial_body = _text(tutorial_panel, Vector2(17, 88), Vector2(340, 45), 18, COZY_PALETTE[0])
-    var hear_button := _button(tutorial_panel, "HEAR STEP", Vector2(17, 139), Vector2(154, 30), _speak_tutorial_step)
-    hear_button.add_theme_font_size_override("font_size", 14)
-    hear_button.set_meta("ui_original_font_size", 14)
-    hear_button.tooltip_text = "Speak this short instruction using an installed system voice, if available."
+    tutorial_hear_button = _button(tutorial_panel, "HEAR · F2", Vector2(17, 139), Vector2(154, 30), _speak_tutorial_step)
+    tutorial_hear_button.add_theme_font_size_override("font_size", 14)
+    tutorial_hear_button.set_meta("ui_original_font_size", 14)
+    tutorial_hear_button.tooltip_text = "Read the current instruction using an installed system voice, if available."
     _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_tutorial)
     tutorial_panel.visible = false
 
-# Explicitly user-initiated TTS; never auto-speak or require sound.
-# Godot 4.4 docs: DisplayServer.tts_get_voices_for_language("en").
-# This is NOT a complete screen reader or narrated game mode.
+# One source for the visible step, desk prompt and optional spoken help.
+# Keyboard and controller instructions follow actual input, not mere connection.
+func _tutorial_instruction(for_speech: bool = false) -> String:
+    if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
+        return ""
+    var in_desk: bool = desk_ui != null and desk_ui.visible
+    var desk_key: String = "X" if tutorial_uses_controller else "Tab"
+    var interact_key: String = "A" if tutorial_uses_controller else "E"
+    if in_desk:
+        if for_speech:
+            match tutorial_step:
+                1: return "Choose Buy on a product. " + ("Use the directional pad to select and A to confirm." if tutorial_uses_controller else "Click it, or use Tab to select and Enter to confirm.")
+                2: return "Choose Stock on the item you bought."
+                3: return "Choose plus or minus on a product to change its selling price."
+                4: return "Close the desk with B or the Close button." if tutorial_uses_controller else "Choose Close. Wait for a customer to pay."
+        return str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])
+    if not for_speech:
+        return str(TUTORIAL_INSTRUCTIONS[tutorial_step])
+    match tutorial_step:
+        0: return "Press %s to open the shop desk." % desk_key
+        1: return "Press %s to open the shop desk. Choose Buy on a product." % desk_key
+        2: return "Press %s to place your item at its shelf. Or press %s to open the desk and choose Stock." % [interact_key, desk_key]
+        3: return "Press %s to open the desk. Choose plus or minus to set a selling price." % desk_key
+        4: return "Wait for a customer to pay. You can look around while the shop is open."
+    return ""
+
+func _tutorial_keycap_text() -> String:
+    if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
+        return ""
+    return str(TUTORIAL_CONTROLLER_KEYCAPS[tutorial_step] if tutorial_uses_controller else TUTORIAL_KEYCAPS[tutorial_step])
+
+func _track_tutorial_input(event: InputEvent) -> void:
+    var controller: bool = tutorial_uses_controller
+    if event is InputEventJoypadButton and event.pressed:
+        controller = true
+    elif event is InputEventJoypadMotion and absf(event.axis_value) > 0.45:
+        controller = true
+    elif event is InputEventKey and event.pressed and not event.echo:
+        controller = false
+    elif event is InputEventMouseButton and event.pressed:
+        controller = false
+    # Ignore stick drift, releases and synthetic mouse motion.
+    if tutorial_uses_controller != controller:
+        tutorial_uses_controller = controller
+        _refresh_tutorial_ui()
+
+# Explicitly requested reading respects the shared narration settings.
+# This is not a complete screen reader or narrated game mode.
 func _speak_tutorial_step() -> void:
-    if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_INSTRUCTIONS.size():
+    if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
         return
     if qa_mode or DisplayServer.get_name() == "headless":
         return
     if not _system_english_voice_available():
         _message("No English system voice found. Follow the picture and key shown.")
         return
-    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
-    var instruction: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
-    DisplayServer.tts_stop()
-    DisplayServer.tts_speak(instruction, voices[0], 55, 1.0, 0.9, tutorial_step, true)
+    _speak_short(_tutorial_instruction(true))
 
 func _start_tutorial() -> void:
     tutorial_active = true
@@ -3531,6 +3581,10 @@ func _skip_tutorial() -> void:
     _save_game()
     _refresh_tutorial_ui()
     _message("Free play! F1 for help.")
+
+func _skip_tutorial_from_help() -> void:
+    _skip_tutorial()
+    _close_help()
 
 func _tutorial_event(action: String) -> void:
     if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
@@ -3558,12 +3612,13 @@ func _refresh_tutorial_ui() -> void:
         pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
         var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
-        var text_line: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
+        var text_line: String = _tutorial_instruction()
         tutorial_heading.text = heading
         tutorial_body.text = text_line
         tutorial_icon.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
-        tutorial_keycap.text = str(TUTORIAL_KEYCAPS[tutorial_step])
-        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_KEYCAPS[tutorial_step])]
+        tutorial_keycap.text = _tutorial_keycap_text()
+        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])]
+        tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
     else:
         if _community_finale_unlocked():
             desk_tutorial_label.text = "★ COMMUNITY DAY READY"
@@ -3575,6 +3630,7 @@ func _open_help() -> void:
         return
     help_source = "pause" if paused else ("desk" if playing and desk_ui.visible else ("game" if playing else "title"))
     help_ui.visible = true
+    help_skip_tutorial_button.visible = playing and tutorial_active
     title_ui.visible = false
     desk_ui.visible = false
     pause_ui.visible = false
@@ -3610,7 +3666,7 @@ func _restart_tutorial() -> void:
     _start_tutorial()
     help_source = "game"
     _close_help()
-    _message("Tutorial restarted. Press TAB to open the store desk.")
+    _message("Tutorial restarted. " + _tutorial_instruction(true))
 
 func _create_splash_ui(parent: Node) -> void:
     splash_ui = _panel(parent, Vector2(286, 77), Vector2(710, 565), Color(0.035,0.095,0.078,0.99))
@@ -3730,7 +3786,7 @@ func _new_game() -> void:
     if not _save_game():
         _message("SAVE FAILED. You can still play, but your progress is not stored. Check storage before leaving.")
         return
-    _message("▼ TAB  ·  OPEN SHOP")
+    _message("▼ %s  ·  OPEN SHOP" % _tutorial_keycap_text())
 
 func _continue_game() -> void:
     # Customers aren't persisted; discard any active visitor from the menu.
@@ -4066,7 +4122,7 @@ func _stock_from_desk(index: int) -> void:
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui, "", true)
-        _focus_desk_product(index, "buy")
+        _focus_desk_product(index, "plus" if tutorial_active and tutorial_step == 3 else "buy")
     if spoken_ui:
         _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
 
@@ -4226,11 +4282,11 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var card_panel: Panel = row["card"] as Panel
         var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
         card_style.bg_color = Color(0.014,0.018,0.020,0.99) if high_contrast else tint
-        var guided_item: bool = tutorial_active and i == 0 and tutorial_step in [1,3]
+        var guided_item: bool = tutorial_active and ((tutorial_step == 1 and row_index == 0 and available and in_supplier_stock) or (tutorial_step == 2 and i == carrying) or (tutorial_step == 3 and stock[i] > 0))
         var requested_item: bool = customer_phase == "needs_help" and i == customer_target
         card_style.set_border_width_all(4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1))
         card_style.border_color = Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
-        if requested_item:
+        if requested_item or guided_item:
             (row["name"] as Label).text = "* " + product_title
         card_panel.add_theme_stylebox_override("panel", card_style)
         card_panel.set_meta("ui_original_background", tint)
@@ -4571,6 +4627,7 @@ func _handle_joypad_button(event: InputEvent) -> bool:
     return true
 
 func _input(event: InputEvent) -> void:
+    _track_tutorial_input(event)
     if _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 

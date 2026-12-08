@@ -2402,6 +2402,14 @@ func _refresh_ledger() -> void:
     summary += "Customers helped to another stocked item: %d\n" % total_assisted_shoppers
     summary += "Supplier-funded items are not counted as owned inventory.\n"
     summary += _demand_message() + "\n\n"
+    # One optional coaching line for the most recent completed day only.
+    if not daily_history.is_empty():
+        var latest: Dictionary = daily_history.back()
+        var feedback: Variant = latest.get("feedback", {})
+        if feedback is Dictionary:
+            var tip: String = _day_coaching_tip(int(feedback.get("missing", 0)), int(feedback.get("expensive", 0)), int(latest.get("unserved_at_close", 0)))
+            if not tip.is_empty():
+                summary += tip + "\n"
     summary += "RECENT CLOSED DAYS   (cash movement, not accounting profit)\n"
     if daily_history.is_empty():
         summary += "No completed days yet. Close a business day to add a report."
@@ -2822,6 +2830,8 @@ func _read_focused_control() -> void:
             context = resident_offer_description.text + ". "
         elif report_ui.visible:
             context = report_title.text + ". " + report_text.text + ". "
+            if report_tomorrow != null:
+                context += report_tomorrow.text + ". "
         elif ledger_ui.visible:
             context = (keepsake_album_caption.text if keepsake_album_mode else ledger_text.text) + ". "
         elif credits_ui.visible:
@@ -3471,6 +3481,17 @@ func _demand_message() -> String:
     return "TODAY: %s | NEXT: %s | %s" % [today_name, next_name, _day_event_description()]
 
 # Actual category rotation is deterministic; random events are not promised.
+# Coaching is based on observed outcomes, not random promises or penalties.
+# Only the strongest recorded issue is shown, keeping the report brief.
+func _day_coaching_tip(missing: int, expensive: int, unserved: int) -> String:
+    if missing > 0 and missing >= expensive and missing >= unserved:
+        return "Tip: restock requested goods."
+    if expensive > 0 and expensive >= unserved:
+        return "Tip: review shelf prices."
+    if unserved > 0:
+        return "Tip: allow time for checkout."
+    return ""
+
 func _tomorrow_preview(for_day: int) -> String:
     var next_category: String = str(CATEGORY_NAMES[_featured_category(for_day)])
     var hook: String = "Local resale offers begin." if for_day == 2 else ("Community Day may unlock as you grow." if for_day >= 4 and not community_finale_seen else "New faces, familiar neighbours.")
@@ -4847,7 +4868,7 @@ func _finish_day() -> void:
         total_goal_rewards += goal_bonus
         day_goal_awarded = true
     var day_cash_change: int = day_revenue - day_cost + goal_bonus
-    var record: Dictionary = {"day":day,"visitors":day_visitors,"sales":day_sales,"revenue":day_revenue,"outlays":day_cost,"bonus":goal_bonus,"cash_change":day_cash_change,"consignment_paid":day_consignment_paid,"trend":str(CATEGORY_NAMES[_featured_category()]),"hot_sales":day_hot_sales,"shop_event":day_event_id,"feedback":day_feedback.duplicate(true),"bargains":day_bargain_offers,"bargains_accepted":day_bargain_accepted,"assisted":day_assisted_shoppers}
+    var record: Dictionary = {"day":day,"visitors":day_visitors,"sales":day_sales,"revenue":day_revenue,"outlays":day_cost,"bonus":goal_bonus,"cash_change":day_cash_change,"consignment_paid":day_consignment_paid,"trend":str(CATEGORY_NAMES[_featured_category()]),"hot_sales":day_hot_sales,"shop_event":day_event_id,"feedback":day_feedback.duplicate(true),"bargains":day_bargain_offers,"bargains_accepted":day_bargain_accepted,"bargains_rejected":day_bargain_rejected,"unserved_at_close":day_unserved_at_close,"assisted":day_assisted_shoppers}
     daily_history.append(record)
     if daily_history.size() > LEDGER_MAX_DAYS:
         daily_history.pop_front()
@@ -4861,7 +4882,12 @@ func _finish_day() -> void:
     report_text.add_theme_font_size_override("font_size", 23)
     report_text.text = "★ %d SOLD     %d VISITS\n\n+$%d INCOME     $%+d NET\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, ("✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING")]
     if report_tomorrow != null:
-        report_tomorrow.text = _tomorrow_preview(day + 1)
+        var preview: String = _tomorrow_preview(day + 1)
+        var tip: String = _day_coaching_tip(day_no_stock, day_over_budget, day_unserved_at_close)
+        # Replace the generic hook rather than adding a third line.
+        if not tip.is_empty():
+            preview = "TOMORROW  ·  DAY %d\n★ %s  ·  %s" % [day + 1, str(CATEGORY_NAMES[_featured_category(day + 1)]), tip]
+        report_tomorrow.text = preview
     # Detailed conversion, trend, feedback and offers remain in the Ledger.
     report_ui.visible = true
     desk_ui.visible = false

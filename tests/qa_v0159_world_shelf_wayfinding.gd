@@ -49,6 +49,22 @@ func _run() -> void:
         shop.call("_refresh_ui")
         _check(shop.call("_near_matching_shelf"), "Near shelf should count even without direct gaze", issues)
         _check(card_key.text.contains("E"), "Nearby icon should state the one-key action", issues)
+        var controller := InputEventJoypadButton.new()
+        controller.button_index = JOY_BUTTON_A
+        controller.pressed = true
+        shop.call("_track_tutorial_input", controller)
+        var world_hint: Label = shop.get("hud_hint") as Label
+        _check(guide.text.contains("A · PLACE") and card_key.text.begins_with("A ") and world_hint.text.contains("[A]"), "Controller prompts must agree across shelf, picture and HUD", issues)
+        var keyboard := InputEventKey.new()
+        keyboard.keycode = KEY_E
+        keyboard.pressed = true
+        shop.call("_track_tutorial_input", keyboard)
+        _check(guide.text.contains("E · PLACE") and card_key.text.begins_with("E ") and world_hint.text.contains("[E]"), "Keyboard must restore all world prompts immediately", issues)
+        # Test the actual floor-travel predicate without relying on audio hardware.
+        _check(not bool(shop.call("_has_walked", Vector3.ZERO, 0.016)), "Stationary body must not produce a step", issues)
+        _check(not bool(shop.call("_has_walked", Vector3(0, -0.02, 0), 0.016)), "Gravity alone must not produce a step", issues)
+        _check(not bool(shop.call("_has_walked", Vector3(0.0001, 0, 0), 0.016)), "Collision jitter must not produce a step", issues)
+        _check(bool(shop.call("_has_walked", Vector3(0.03, 0, 0.02), 0.016)), "Actual walking should permit footsteps", issues)
         var before: int = (shop.get("stock") as Array)[0]
         shop.call("_interact_shelf")
         _check(int(shop.get("carrying")) == -1, "E should put down carried goods by matching shelf", issues)

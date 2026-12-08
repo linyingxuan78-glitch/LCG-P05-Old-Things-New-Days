@@ -74,6 +74,33 @@ func _run() -> void:
     focus_owner = root.gui_get_focus_owner()
     _check(focus_owner is Button and (focus_owner as Button).text == "HOW TO PLAY  (F1)", "Closing help must restore title controls focus", problems)
     shop.call("_new_game")
+    var windows: Array = shop.get("weather_window_materials")
+    var puddles: Array = shop.get("weather_puddles")
+    var sidewalk: StandardMaterial3D = shop.get("weather_sidewalk_material")
+    _check(windows.size() == 2 and puddles.size() == 3 and sidewalk != null, "Weather scene resources missing", problems)
+    var normal_sky: Color = environment.background_color
+    var normal_sun: float = sun.light_energy
+    shop.set("day_event_id", "rain")
+    shop.call("_apply_day_atmosphere")
+    _check(environment.background_color != normal_sky and sun.light_energy < normal_sun, "Rain did not change exterior atmosphere", problems)
+    _check(is_equal_approx(environment.ambient_light_energy, 0.82), "Rain changed indoor comfort brightness", problems)
+    for puddle in puddles:
+        _check(puddle.visible and puddle is MeshInstance3D, "Rain puddle not visible or not decorative", problems)
+    _check(sidewalk.albedo_color == Color("a2aaa9"), "Wet sidewalk tint missing", problems)
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.set("day_event_id", "none")
+    shop.call("_apply_day_atmosphere")
+    _check(environment.background_color == normal_sky and is_equal_approx(sun.light_energy, normal_sun), "Clear day did not restore lighting", problems)
+    for puddle in puddles:
+        _check(not puddle.visible, "Dry weather retained puddles", problems)
+    _check(bool(shop.call("_apply_save_payload", snapshot)), "Rain save restoration failed", problems)
+    shop.call("_enter_game")
+    _check(str(shop.get("day_event_id")) == "rain" and (puddles[0] as MeshInstance3D).visible, "Loaded weather did not restore scene", problems)
+    shop.set("soft_lighting", true)
+    shop.call("_apply_visual_comfort")
+    _check(is_equal_approx(sun.light_energy, 0.72 * 0.88), "Rain ignored soft lighting", problems)
+    shop.call("_new_game")
+    _check(not (puddles[0] as MeshInstance3D).visible and is_equal_approx(sun.light_energy, 0.72), "New game retained rainy atmosphere", problems)
     shop.call("_open_pause")
     var paused_panel: Panel = shop.get("pause_ui") as Panel
     focus_owner = root.gui_get_focus_owner()

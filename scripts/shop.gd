@@ -247,6 +247,9 @@ var soft_lighting: bool = true
 var mouse_speed_mode: int = 1  # 0 slow, 1 standard (old saved-game default), 2 fast.
 var sunlight_light: DirectionalLight3D
 var shop_environment: Environment
+var weather_window_materials: Array[StandardMaterial3D] = []
+var weather_sidewalk_material: StandardMaterial3D
+var weather_puddles: Array[MeshInstance3D] = []
 
 
 var healthy_play: Control
@@ -715,6 +718,7 @@ func _create_world() -> void:
         mat.albedo_color = Color(0.55, 0.79, 0.79, 0.24)
         mat.roughness = 0.16
         mesh.material_override = mat
+        weather_window_materials.append(mat)
     _box(world, Vector3(0, 2.65, 8.62), Vector3(3.2, 0.55, 0.14), Color("25302c"), "ShopSign")
     var store_sign := Label3D.new()
     store_sign.name = "StorefrontName"
@@ -805,7 +809,11 @@ func _create_world() -> void:
     # v0.15.0: single storefront canopy; no game logic attached to decoration.
     _third_party_decoration(world, "res://assets/selected_v015/urban/detail-awning-wide.glb", Vector3(0.0, 2.93, 8.88), 2.3)
     # Outdoor reference: sidewalk and trees are original primitive geometry.
-    _box(world, Vector3(0, -0.25, 12.7), Vector3(19, 0.36, 6.0), Color("c6beb0"), "Sidewalk", true)
+    var sidewalk: Node3D = _box(world, Vector3(0, -0.25, 12.7), Vector3(19, 0.36, 6.0), Color("c6beb0"), "Sidewalk", true)
+    for child in sidewalk.get_children():
+        if child is MeshInstance3D:
+            weather_sidewalk_material = child.material_override as StandardMaterial3D
+    _create_weather_puddles()
     _box(world, Vector3(0, -0.35, 17), Vector3(28, 0.25, 4.7), Color("59605e"), "Road")
     for xpos in [-8.0, 8.0]:
         _box(world, Vector3(xpos, 1.5, 13.8), Vector3(0.23, 3.0, 0.23), Color("7c624b"), "StreetTree")
@@ -813,6 +821,27 @@ func _create_world() -> void:
             _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
     _update_display_decor()
+
+# Original static geometry, no particles, physics bodies or reflected cameras.
+func _create_weather_puddles() -> void:
+    var material := StandardMaterial3D.new()
+    material.albedo_color = Color("819c9f")
+    material.roughness = 0.72
+    for location in [Vector3(-3.0, -0.064, 11.7), Vector3(2.6, -0.064, 13.1), Vector3(-6.0, -0.064, 14.2)]:
+        var puddle := MeshInstance3D.new()
+        puddle.name = "RainPuddle"
+        var mesh := CylinderMesh.new()
+        mesh.top_radius = 1.0
+        mesh.bottom_radius = 1.0
+        mesh.height = 0.008
+        mesh.radial_segments = 24
+        puddle.mesh = mesh
+        puddle.material_override = material
+        puddle.position = location
+        puddle.scale = Vector3(0.90, 1.0, 0.34)
+        puddle.visible = false
+        world.add_child(puddle)
+        weather_puddles.append(puddle)
 
 func _create_shelves() -> void:
     for i in range(SHELF_POINTS.size()):
@@ -2944,10 +2973,24 @@ func _apply_visual_comfort() -> void:
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:
         camera.fov = 70.0 if gentle_camera else 74.0
+    _apply_day_atmosphere()
+
+func _apply_day_atmosphere() -> void:
+    # Weather is a presentation of the already-persisted day event.
+    # Keep the indoor ambient energy and comfort setting intact.
+    var rainy: bool = playing and day_event_id == "rain"
     if sunlight_light != null:
-        sunlight_light.light_energy = 0.72 if soft_lighting else 0.95
+        sunlight_light.light_energy = (0.72 if soft_lighting else 0.95) * (0.88 if rainy else 1.0)
+        sunlight_light.light_color = Color("e2e8ed") if rainy else Color("fff3dc")
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82
+        shop_environment.background_color = Color("a3b5bb") if rainy else COZY_PALETTE[7]
+    for material in weather_window_materials:
+        material.albedo_color = Color(0.47, 0.62, 0.69, 0.34) if rainy else Color(0.55, 0.79, 0.79, 0.24)
+    if weather_sidewalk_material != null:
+        weather_sidewalk_material.albedo_color = Color("a2aaa9") if rainy else Color("c6beb0")
+    for puddle in weather_puddles:
+        puddle.visible = rainy
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()
@@ -3294,6 +3337,7 @@ func _show_title() -> void:
     if healthy_play != null:
         healthy_play.call("finish_session")
     playing = false
+    _apply_day_atmosphere()
     paused = false
     if first_sale_panel != null:
         first_sale_panel.visible = false
@@ -3375,6 +3419,7 @@ func _enter_game() -> void:
     if keyboard_ui != null:
         keyboard_ui.visible = false
     playing = true
+    _apply_day_atmosphere()
     if healthy_play != null:
         healthy_play.call("begin_session")
     paused = false
@@ -5000,6 +5045,7 @@ func _advance_day() -> void:
     day_bargain_rejected = 0
     day_assisted_shoppers = 0
     _roll_day_event()
+    _apply_day_atmosphere()
     _set_music_for_mode(true)
     supplier_remaining.clear()
     for i in range(PRODUCTS.size()):

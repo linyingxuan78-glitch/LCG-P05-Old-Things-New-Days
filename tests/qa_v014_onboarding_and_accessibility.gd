@@ -129,6 +129,22 @@ func _run() -> void:
     shop.set("spoken_ui", false)
     _check(bool(shop.call("_advance_customer_help_wait", 21.0)), "Standard request no longer expires", problems)
     shop.set("customer_phase", "idle")
+    # Desk context must be independent of the selected visual catalogue view.
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 37)
+    shop.set("customer_phase", "needs_help")
+    shop.set("carrying", 0)
+    shop.set("desk_show_all", true)
+    var desk_context: String = shop.call("_desk_accessible_context")
+    _check(desk_context.contains("Cash 92 dollars") and desk_context.contains("Catalogue page") and desk_context.contains("Carrying") and desk_context.contains("37 dollars") and desk_context.contains("Help Shopper"), "Desk context omitted essential nonvisual information", problems)
+    shop.set("carrying", -1)
+    shop.set("customer_phase", "idle")
+    shop.set("desk_show_all", false)
+    var unavailable := Button.new()
+    unavailable.text = "BUY"
+    unavailable.disabled = true
+    _check(str(shop.call("_accessible_button_description", unavailable)).contains("Unavailable"), "Disabled control narration missing", problems)
+    unavailable.free()
     # Notice history: bound, deduplicate, review without overwriting the report,
     # restore through the actual save payload, and isolate new shops.
     for i in range(55):

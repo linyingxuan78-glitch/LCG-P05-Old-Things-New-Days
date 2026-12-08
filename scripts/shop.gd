@@ -2741,11 +2741,12 @@ func _accessible_button_description(button: Button) -> String:
         return ""
     var label: String = button.text.strip_edges()
     var explanation: String = button.tooltip_text.strip_edges()
-    if explanation.is_empty() or explanation == label:
-        return label
-    if label.is_empty():
-        return explanation
-    return label + ". " + explanation
+    var description: String = label
+    if not explanation.is_empty() and explanation != label:
+        description = explanation if label.is_empty() else label + ". " + explanation
+    if button.disabled:
+        description += ". Unavailable."
+    return description
 
 func _accessible_range_description(control: Range) -> String:
     if control == null:
@@ -2753,6 +2754,18 @@ func _accessible_range_description(control: Range) -> String:
     var title: String = str(control.get_meta("read_aloud_label", "ADJUSTMENT"))
     var percent: int = roundi(control.value * 100.0)
     return "%s: %d percent. Use the left and right arrow keys to adjust." % [title, percent]
+
+func _desk_accessible_context() -> String:
+    var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
+    if carrying >= 0:
+        context += " Carrying %s. Choose Stock to place it." % str(PRODUCTS[carrying]["name"])
+    if customer_phase in ["enter", "browse", "needs_help", "pickup", "checkout", "pay"]:
+        context += " " + _customer_request_summary()
+        if customer_phase == "needs_help":
+            context += " Choose Help Shopper or Other Item in focus view."
+    if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
+        context += " " + str(TUTORIAL_INSTRUCTIONS[tutorial_step])
+    return context
 
 func _read_focused_control() -> void:
     var focused: Control = get_viewport().gui_get_focus_owner()
@@ -2771,10 +2784,10 @@ func _read_focused_control() -> void:
             context = report_title.text + ". " + report_text.text + ". "
         elif ledger_ui.visible:
             context = (keepsake_album_caption.text if keepsake_album_mode else ledger_text.text) + ". "
+        elif credits_ui.visible:
+            context = credits_legal_label.text + ". "
         elif desk_ui.visible:
-            context = desk_stats.text + ". "
-            if desk_feature_panel.visible:
-                context += desk_feature_caption.text + ". "
+            context = _desk_accessible_context() + ". "
         _speak_short(context + _accessible_button_description(focused as Button))
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
@@ -2820,7 +2833,7 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
     return false
 
 func _speak_button_focus(button: Button) -> void:
-    if spoken_ui and button != null and button.visible:
+    if spoken_ui and button != null and button.is_visible_in_tree():
         _speak_short(_accessible_button_description(button) if desk_ui != null and desk_ui.visible and button.get_parent() == desk_ui else button.text)
 
 func _cycle_mouse_speed() -> void:
@@ -3331,6 +3344,8 @@ func _toggle_desk() -> void:
     _refresh_tutorial_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
+        if spoken_ui:
+            _speak_short(_desk_accessible_context(), false)
 
 func _show_credits() -> void:
     credits_ui.visible = true

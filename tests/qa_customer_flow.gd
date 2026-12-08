@@ -40,6 +40,40 @@ func _run() -> void:
     shop.set("qa_mode", true)
     var failures: Array[String] = []
 
+    # Route motion uses actual elapsed time, including the last few centimetres.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    var route_actor: Node3D = shop.get("customer")
+    var route_points: Array = shop.get("customer_route")
+    route_points.clear()
+    route_actor.position = Vector3.ZERO
+    route_actor.rotation.y = 0.0
+    route_points.append(Vector3(0, 0, -0.10))
+    shop.set("customer_waypoint", 0)
+    _assert_true(not bool(shop.call("_walk_customer", 0.0)) and route_actor.position == Vector3.ZERO, "Zero-time update moved shopper", failures)
+    var close_arrival: bool = bool(shop.call("_walk_customer", 0.016))
+    _assert_true(not close_arrival and route_actor.position.distance_to(Vector3.ZERO) <= 1.65 * 0.016 + 0.0001, "Near-waypoint travel exceeded frame budget", failures)
+    for frame_index in range(10):
+        if bool(shop.call("_walk_customer", 0.016)):
+            break
+    _assert_true(route_actor.position.is_equal_approx(Vector3(0, 0, -0.10)), "Short route failed to reach exact target", failures)
+    route_points.clear()
+    route_points.append(Vector3(0, 0, 0.5))
+    shop.set("customer_waypoint", 0)
+    route_actor.rotation.y = 0.0
+    var corner_start: Vector3 = route_actor.position
+    shop.call("_walk_customer", 0.016)
+    _assert_true(route_actor.position.is_equal_approx(corner_start) and absf(route_actor.rotation.y) > 0.01, "Sharp turn moved before facing next aisle", failures)
+    for frame_index in range(120):
+        var frame_start: Vector3 = route_actor.position
+        var arrived: bool = bool(shop.call("_walk_customer", 0.016))
+        _assert_true(route_actor.position.distance_to(frame_start) <= 1.65 * 0.016 + 0.0001, "Turn route exceeded frame travel budget", failures)
+        if arrived:
+            break
+    _assert_true(route_actor.position.is_equal_approx(Vector3(0, 0, 0.5)), "Shopper stalled after sharp turn", failures)
+    _assert_true(int(shop.get("cash")) == 80 and int(shop.get("total_sales")) == 0, "Route-only movement changed commerce", failures)
+    shop.call("_dismiss_customer")
+
     # Happy path: a sale must happen at checkout rather than on the shelf.
     shop.call("_new_game")
     shop.call("_buy_product", 0)

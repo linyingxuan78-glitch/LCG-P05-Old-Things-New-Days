@@ -77,6 +77,7 @@ func _run() -> void:
             var basket: Node3D = actor.get_node_or_null("CheckoutBasket")
             saw_checkout_basket = basket != null and int(basket.get_meta("preview_product", -1)) == 0 and basket.has_node("SelectedItemPreview")
             _assert_true(not actor.has_node("PurchasedParcel") and int(shop.get("cash")) == 73 and int((shop.get("stock") as Array)[0]) == 1, "Unpaid basket changed inventory or cash", failures)
+            _assert_true(basket != null and not basket.top_level and not basket.has_meta("on_counter"), "Walking basket must follow shopper", failures)
             shop.call("_show_checkout_basket")
             var basket_count: int = 0
             for child in actor.get_children():
@@ -88,6 +89,13 @@ func _run() -> void:
             direction.y = 0.0
             counter_faced = (-actor.transform.basis.z).dot(direction.normalized()) > 0.99
             _assert_true(int(shop.get("total_sales")) == 0, "Facing register must not settle sale", failures)
+            var counter_basket: Node3D = actor.get_node_or_null("CheckoutBasket")
+            _assert_true(counter_basket != null and counter_basket.top_level and bool(counter_basket.get_meta("on_counter", false)), "Payment did not place unpaid basket on counter", failures)
+            if counter_basket != null:
+                var placed_bounds: AABB = shop.call("_preview_mesh_bounds", counter_basket, counter_basket.global_transform)
+                _assert_true(absf(placed_bounds.position.y - 1.445) < 0.002, "Basket base must rest on countertop", failures)
+                _assert_true(placed_bounds.position.x >= 2.335 and placed_bounds.end.x <= 5.665 and placed_bounds.position.z >= 4.62 and placed_bounds.end.z <= 5.98, "Basket extends beyond countertop", failures)
+            _assert_true(int(shop.get("cash")) == 73 and int((shop.get("stock") as Array)[0]) == 1, "Placing basket settled payment early", failures)
             break
         shop.call("_update_customer", 0.10)
     _assert_true(shelf_faced, "Browse gesture did not face the shelf", failures)
@@ -291,6 +299,23 @@ func _run() -> void:
         _assert_true(int(all_stock[sku]) == 1 and int(shop.get("cash")) == fit_cash and int(shop.get("total_sales")) == 0, "Preview altered economy for SKU %d" % sku, failures)
         all_stock[sku] = 0
     shop.call("_dismiss_customer")
+
+    # Closing with a basket already on the counter must remove the visual
+    # immediately, and cannot silently charge the unpaid shopper.
+    shop.call("_new_game")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    for _step in range(900):
+        if str(shop.get("customer_phase")) == "pay":
+            break
+        shop.call("_update_customer", 0.1)
+    var closing_actor: Node3D = shop.get("customer")
+    _assert_true(closing_actor != null and closing_actor.has_node("CheckoutBasket"), "Closing fixture has no counter basket", failures)
+    shop.call("_finish_day")
+    if is_instance_valid(closing_actor):
+        _assert_true(not closing_actor.has_node("CheckoutBasket"), "Closing left a stale counter basket", failures)
+    _assert_true(int(shop.get("total_sales")) == 0 and int(shop.get("cash")) == 73 and int((shop.get("stock") as Array)[0]) == 1, "Closing charged an unpaid shopper", failures)
 
     # Closing while a visitor is browsing should safely clear their visual and state.
     shop.call("_new_game")

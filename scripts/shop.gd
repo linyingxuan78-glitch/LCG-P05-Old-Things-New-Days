@@ -4824,6 +4824,7 @@ func _advance_customer_flow(delta: float) -> void:
 func _dismiss_customer() -> void:
     # One active visitor at a time. Dismiss at closing and between saved sessions.
     if customer != null and is_instance_valid(customer):
+        _clear_checkout_basket()
         customer.queue_free()
     customer = null
     shopper_reaction = null
@@ -5314,6 +5315,7 @@ func _update_customer(delta: float) -> void:
             if _face_customer_toward(Vector3(4.0, 0.0, 5.3), delta):
                 customer_phase = "pay"
                 customer_wait = 0.65
+                _place_checkout_basket_on_counter()
                 _play_customer_animation("interact-left")
         "pay":
             customer_wait -= delta
@@ -5389,6 +5391,21 @@ func _preview_mesh_bounds(node: Node, local_transform: Transform3D) -> AABB:
         result = result.merge(child_bounds) if found else child_bounds
         found = true
     return result
+
+# Transfer the visual basket to the counter only when the visitor has
+# reached and faced it. Its lifetime still belongs to the active visitor.
+# The counter top is y=1.445; basket base extends 0.105 below its origin.
+func _place_checkout_basket_on_counter() -> void:
+    if customer == null or not is_instance_valid(customer) or customer_phase != "pay":
+        return
+    var basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D
+    if basket == null:
+        return
+    basket.top_level = true
+    basket.global_transform = Transform3D(Basis.IDENTITY, Vector3(3.65, 1.55, 4.83))
+    basket.set_meta("on_counter", true)
+    if shopper_speech != null:
+        shopper_speech.text = "Ready to pay."
 
 func _clear_checkout_basket() -> void:
     if customer == null or not is_instance_valid(customer):

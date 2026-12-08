@@ -317,6 +317,10 @@ var settings_source: String = "title"
 var pause_ui: Panel
 var ledger_ui: Panel
 var ledger_text: Label
+var notice_history: Array[String] = []
+var notice_history_mode: bool = false
+var notice_history_index: int = 0
+var notice_history_tab: Button
 var keepsake_album_mode: bool = false
 var keepsake_album_index: int = 0
 var keepsake_album_picture: TextureRect
@@ -445,6 +449,7 @@ func _notification(what: int) -> void:
 
 func _reset_model() -> void:
     last_status_message = ""
+    notice_history.clear()
     cash = 80
     total_sales = 0
     total_revenue = 0
@@ -2281,6 +2286,7 @@ func _create_ledger_ui(parent: Node) -> void:
     keepsake_album_caption = _text(ledger_ui, Vector2(337, 116), Vector2(393, 345), 23, Color("eee8d8"))
     keepsake_album_prev = _button(ledger_ui, "PREVIOUS", Vector2(302, 507), Vector2(207, 42), _turn_keepsake_page.bind(-1))
     keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
+    notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
     _refresh_keepsake_album()
     ledger_ui.visible = false
 
@@ -2290,6 +2296,7 @@ func _open_ledger() -> void:
     desk_ui.visible = false
     ledger_ui.visible = true
     keepsake_album_mode = false
+    notice_history_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -2307,6 +2314,13 @@ func _close_ledger() -> void:
         _focus_menu_controls(desk_ui)
 
 func _toggle_keepsake_album() -> void:
+    if notice_history_mode:
+        notice_history_mode = false
+        keepsake_album_mode = false
+        _refresh_keepsake_album()
+        _refresh_ledger()
+        _focus_menu_controls(ledger_ui)
+        return
     keepsake_album_mode = not keepsake_album_mode
     if keepsake_album_mode:
         keepsake_album_index = maxi(0, last_keepsake_index)
@@ -2316,18 +2330,49 @@ func _toggle_keepsake_album() -> void:
         _speak_short(keepsake_album_caption.text)
 
 func _turn_keepsake_page(direction: int) -> void:
+    if notice_history_mode:
+        notice_history_index = clampi(notice_history_index + direction, 0, maxi(0, notice_history.size() - 1))
+        _refresh_notice_history()
+        if spoken_ui:
+            _speak_short(ledger_text.text)
+        return
     keepsake_album_index = posmod(keepsake_album_index + direction, PRODUCTS.size())
     _refresh_keepsake_album()
     if spoken_ui:
         _speak_short(keepsake_album_caption.text)
+
+func _toggle_notice_history() -> void:
+    notice_history_mode = not notice_history_mode
+    keepsake_album_mode = false
+    notice_history_index = maxi(0, notice_history.size() - 1)
+    _refresh_keepsake_album()
+    if notice_history_mode:
+        _refresh_notice_history()
+    else:
+        _refresh_ledger()
+    _focus_menu_controls(ledger_ui)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _refresh_notice_history() -> void:
+    if notice_history.is_empty():
+        ledger_text.text = "RECENT NOTICES\n\nNo notices yet."
+    else:
+        notice_history_index = clampi(notice_history_index, 0, notice_history.size() - 1)
+        ledger_text.text = "RECENT NOTICES  %d / %d\n\n%s\n\nUse Previous and Next to review. No reading deadline." % [notice_history_index + 1, notice_history.size(), notice_history[notice_history_index]]
 
 func _refresh_keepsake_album() -> void:
     if keepsake_album_caption == null:
         return
     ledger_text.visible = not keepsake_album_mode
     keepsake_album_caption.visible = keepsake_album_mode
-    keepsake_album_prev.visible = keepsake_album_mode
-    keepsake_album_next.visible = keepsake_album_mode
+    keepsake_album_prev.visible = keepsake_album_mode or notice_history_mode
+    keepsake_album_next.visible = keepsake_album_mode or notice_history_mode
+    if notice_history_tab != null:
+        notice_history_tab.visible = not keepsake_album_mode and not notice_history_mode
+    if notice_history_mode:
+        keepsake_album_tab.text = "BUSINESS LEDGER"
+        return
     keepsake_album_tab.text = "BUSINESS LEDGER" if keepsake_album_mode else "OLD THINGS ALBUM"
     var index: int = clampi(keepsake_album_index, 0, PRODUCTS.size() - 1)
     var found: bool = index in discovered_keepsakes
@@ -3410,6 +3455,10 @@ func _save_button() -> void:
 
 func _message(message_text: String) -> void:
     last_status_message = message_text
+    if notice_history.is_empty() or notice_history.back() != message_text:
+        notice_history.append(message_text)
+        if notice_history.size() > 50:
+            notice_history.pop_front()
     if hud_message != null:
         hud_message.text = message_text
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0

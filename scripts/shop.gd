@@ -3727,7 +3727,9 @@ func _recreate_shelf_views() -> void:
     _update_display_decor()
     _set_carried_model(carrying)
 
-func _refresh_ui() -> void:
+# Explicit actions refresh the catalogue; frame ticks only refresh live HUD.
+# The shop simulation already pauses while the desk is open.
+func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
     var carry_string := "empty hands" if carrying < 0 else str(PRODUCTS[carrying]["name"])
@@ -3754,6 +3756,9 @@ func _refresh_ui() -> void:
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"
+    if not refresh_catalogue:
+        _refresh_tutorial_ui()
+        return
     if desk_stats != null:
         desk_stats.text = "$%d CASH     %d/%d SALES     %d VISITORS     DISPLAY LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
     if desk_advanced_button != null:
@@ -3784,7 +3789,7 @@ func _refresh_ui() -> void:
         var tint: Color = COZY_PALETTE[CARD_COLORS[int(PRODUCT_CATEGORIES[i])]]
         var card_panel: Panel = row["card"] as Panel
         var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
-        card_style.bg_color = tint
+        card_style.bg_color = Color(0.014,0.018,0.020,0.99) if high_contrast else tint
         var guided_item: bool = tutorial_active and i == 0 and tutorial_step in [1,3]
         card_style.set_border_width_all(4 if guided_item else (2 if _is_featured_product(i) else 1))
         card_style.border_color = COZY_PALETTE[13] if guided_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5])
@@ -4331,7 +4336,7 @@ func _process(delta: float) -> void:
             _finish_day()
             return
         _advance_customer_flow(delta)
-    _refresh_ui()
+    _refresh_ui(false)
 
 # Shared by real gameplay and deterministic economy QA.
 # The arrival clock runs during shopping, but a departure always leaves

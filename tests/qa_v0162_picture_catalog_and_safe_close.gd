@@ -33,6 +33,30 @@ func _run() -> void:
     _check(bool(shop.get("playing")), "new game not active", failures)
     shop.call("_toggle_desk")
     _check((shop.get("desk_ui") as Panel).visible, "store desk did not open", failures)
+    # Repeated world/HUD updates must preserve the existing catalogue style
+    # resources; actual stock actions and reopening the desk must refresh it.
+    var first_card: Panel = rows[0]["card"]
+    var first_label: Label = rows[0]["label"]
+    var first_buy: Button = rows[0]["buy"]
+    var style_before: StyleBox = first_card.get_theme_stylebox("panel")
+    for _frame in range(60):
+        shop.call("_refresh_ui", false)
+    _check(first_card.get_theme_stylebox("panel") == style_before, "idle HUD ticks rebuilt catalogue card styles", failures)
+    shop.call("_buy_product", 0)
+    _check(first_buy.disabled, "buy action did not refresh carrying-dependent buttons", failures)
+    shop.call("_stock_from_desk", 0)
+    _check(first_label.text.contains("SHELF 1/6"), "stock action left stale catalogue quantity", failures)
+    shop.call("_toggle_desk")
+    style_before = first_card.get_theme_stylebox("panel")
+    for _frame in range(60):
+        shop.call("_refresh_ui", false)
+    _check(first_card.get_theme_stylebox("panel") == style_before, "hidden catalogue rebuilt on HUD ticks", failures)
+    shop.set("high_contrast", true)
+    shop.call("_toggle_desk")
+    var contrast_style: StyleBoxFlat = first_card.get_theme_stylebox("panel") as StyleBoxFlat
+    _check(contrast_style != null and contrast_style.bg_color.r < 0.05, "catalogue refresh overwrote high contrast background", failures)
+    shop.set("high_contrast", false)
+    shop.call("_refresh_ui")
     var day_before: int = int(shop.get("day"))
     shop.call("_request_finish_day")
     _check((shop.get("close_day_confirm_ui") as Panel).visible, "close-day confirmation missing", failures)

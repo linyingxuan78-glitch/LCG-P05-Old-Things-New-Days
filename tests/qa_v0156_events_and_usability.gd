@@ -161,8 +161,13 @@ func _run() -> void:
         if not bool(sorter.call("is_open")) or not bool(shop.call("_world_ui_blocks_gameplay")):
             issues.append("World interaction did not open and pause sorting")
         sorter.call("_close")
-        if (shop.get("desk_ui") as Panel).visible or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-            issues.append("World sorting did not return to 3D gameplay")
+        if (shop.get("desk_ui") as Panel).visible or bool(sorter.call("is_open")) or bool(shop.call("_world_ui_blocks_gameplay")) or bool(sorter.get("return_to_desk")):
+            issues.append("World sorting did not return to unblocked 3D gameplay")
+        # Both CI platforms execute this suite using --headless. The dummy
+        # display server cannot validate OS pointer capture. Keep the check
+        # for a focused real window, and test the modal state on every run.
+        if DisplayServer.get_name() != "headless" and DisplayServer.window_is_focused() and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+            issues.append("World sorting did not restore mouse capture in a focused window")
         if (sorter.call("export_state") as Dictionary) != event_state:
             issues.append("Opening or cancelling sorting changed the stored decision")
         owner.position = old_position

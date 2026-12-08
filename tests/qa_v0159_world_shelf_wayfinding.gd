@@ -55,6 +55,17 @@ func _run() -> void:
         _check(int((shop.get("stock") as Array)[0]) == before + 1, "E must increase inventory exactly once", issues)
         shop.call("_refresh_ui")
         _check(not guide.visible, "Guide should disappear when hands are empty", issues)
+        # Repricing should update the sign immediately without recreating any
+        # existing merchandise mesh, or changing stock/cash.
+        var holder: Node3D = (shop.get("product_visuals") as Array)[0]
+        var placard: Label3D = (shop.get("price_tags") as Array)[0]
+        var previous_models: Array = holder.get_children()
+        var old_cash: int = int(shop.get("cash"))
+        var old_price: int = int((shop.get("prices") as Array)[0])
+        shop.call("_change_price", 0, 1)
+        _check(holder.get_children() == previous_models and not previous_models.is_empty(), "Repricing recreated displayed models", issues)
+        _check(placard.text.contains("$%d" % (old_price + 1)), "Repricing did not update shelf placard", issues)
+        _check(int(shop.get("cash")) == old_cash and int((shop.get("stock") as Array)[0]) == before + 1, "Repricing altered inventory or cash", issues)
         shop.set("carrying", 1)
         shop.set("picture_guides", false)
         shop.call("_refresh_ui")

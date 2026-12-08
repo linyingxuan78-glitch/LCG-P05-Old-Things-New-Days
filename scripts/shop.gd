@@ -985,19 +985,7 @@ func _refresh_shelf(index: int) -> void:
     var holder: Node3D = product_visuals[slot]
     for item in holder.get_children():
         item.queue_free()
-    var total: int = _shelf_inventory_count(slot)
-    var focus: int = _shelf_focus(slot)
-    if slot < price_tags.size():
-        if total == 0:
-            price_tags[slot].text = ""
-        elif total == stock[focus]:
-            # Preserve the familiar single-SKU price tag for old save files.
-            price_tags[slot].text = "$%d   |   %d/%d" % [prices[focus], total, SHELF_CAPACITY]
-        else:
-            price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
-        # No floating EMPTY placards across the new shop: labels only appear
-        # after an actual item is stocked. E / F2 still conveys shelf state.
-        price_tags[slot].visible = total > 0
+    _refresh_shelf_price_tag(slot)
     var offset: int = 0
     for sku in range(PRODUCTS.size()):
         if _product_shelf(sku) != slot:
@@ -1010,6 +998,20 @@ func _refresh_shelf(index: int) -> void:
             var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
             _model(holder, str(PRODUCTS[sku]["model"]), Vector3(x, y, 0.71), fitted_scale)
             offset += 1
+
+# Repricing only changes the placard; never rebuild unchanged stock meshes.
+func _refresh_shelf_price_tag(slot: int) -> void:
+    if slot < 0 or slot >= price_tags.size():
+        return
+    var total: int = _shelf_inventory_count(slot)
+    var focus: int = _shelf_focus(slot)
+    if total == 0:
+        price_tags[slot].text = ""
+    elif total == stock[focus]:
+        price_tags[slot].text = "$%d   |   %d/%d" % [prices[focus], total, SHELF_CAPACITY]
+    else:
+        price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
+    price_tags[slot].visible = total > 0
 
 func min_price_at_shelf(slot: int) -> int:
     var lowest: int = 999
@@ -3848,7 +3850,7 @@ func _change_price(index: int, delta: int) -> void:
         return
     prices[index] = proposed_price
     _tutorial_event("price")
-    _refresh_shelf(index)
+    _refresh_shelf_price_tag(_product_shelf(index))
     _play_click()
     _save_game()
     _refresh_ui()

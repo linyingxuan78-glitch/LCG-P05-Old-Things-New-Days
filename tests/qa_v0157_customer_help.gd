@@ -196,9 +196,11 @@ func _run() -> void:
     if find_button.visible:
         failures.append("Find Item remained visible after help ended")
     # In-world restocking must work even while the waiting shopper is close.
+    # SKU 22 is unavailable on day 2 (22 + 2 is divisible by 4).
+    # Choose a real supplier day rather than bypassing the purchase rules.
     shop.call("_new_game")
     shop.set("tutorial_active", false)
-    shop.set("day", 2)
+    shop.set("day", 3)
     shop.call("_spawn_customer")
     shop.set("customer_target", 22)
     shop.set("customer_budget", 100)
@@ -209,7 +211,11 @@ func _run() -> void:
     var requested_slot: int = int(shop.call("_product_shelf", 22))
     if not marker.visible or not marker.text.contains("REQUEST") or int(shop.call("_world_shelf_product", requested_slot)) != 22:
         failures.append("World request marker or exact shelf SKU missing")
+    if not bool(shop.call("_supplier_available", 22)):
+        failures.append("World restocking fixture must have real supplier stock")
     shop.call("_buy_product", 22)
+    if int(shop.get("carrying")) != 22:
+        failures.append("World restocking fixture could not purchase requested item")
     shop.call("_refresh_world_wayfinder")
     if not marker.text.contains("PLACE"):
         failures.append("Carried stock did not take priority over request marker")

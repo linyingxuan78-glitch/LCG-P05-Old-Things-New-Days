@@ -250,6 +250,8 @@ var shop_environment: Environment
 var weather_window_materials: Array[StandardMaterial3D] = []
 var weather_sidewalk_material: StandardMaterial3D
 var weather_puddles: Array[MeshInstance3D] = []
+var sorting_display_boxes: Array[Node3D] = []
+var sorting_display_sign: Label3D
 
 
 var healthy_play: Control
@@ -820,7 +822,46 @@ func _create_world() -> void:
         for off in [-0.55,0,0.55]:
             _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
+    _create_sorting_display()
     _update_display_decor()
+
+# A small visual index of the existing backroom inventory, not extra sellable stock.
+# Mount against the interior front wall, outside the customer routes.
+func _create_sorting_display() -> void:
+    var rack := Node3D.new()
+    rack.name = "CommunitySortingDisplay"
+    rack.position = Vector3(6.7, 1.30, 8.10)
+    world.add_child(rack)
+    _box(rack, Vector3(0, 0.30, 0.18), Vector3(2.10, 1.23, 0.08), Color("557363"), "SortingBack")
+    for y in [-0.30, 0.28, 0.86]:
+        _box(rack, Vector3(0, y, 0), Vector3(2.10, 0.08, 0.54), Color("bea16e"), "SortingShelf")
+    for x in [-1.02, 1.02]:
+        _box(rack, Vector3(x, 0.28, 0), Vector3(0.08, 1.20, 0.54), Color("82917b"), "SortingSide")
+    for i in range(8):
+        var x: float = -0.72 + float(i % 4) * 0.48
+        var y: float = -0.05 if i < 4 else 0.53
+        var parcel: Node3D = _box(rack, Vector3(x, y, -0.03), Vector3(0.40, 0.40, 0.40), Color("c6a47c"), "StoredBox_%d" % (i + 1))
+        _box(parcel, Vector3(0, 0, -0.203), Vector3(0.065, 0.40, 0.006), Color("f0dfbd"), "PaperTape")
+        _box(parcel, Vector3(0, 0.203, 0), Vector3(0.065, 0.006, 0.40), Color("f0dfbd"), "PaperTapeTop")
+        parcel.visible = false
+        sorting_display_boxes.append(parcel)
+    sorting_display_sign = Label3D.new()
+    sorting_display_sign.name = "SortingCount"
+    sorting_display_sign.position = Vector3(0, 1.06, -0.12)
+    sorting_display_sign.rotation.y = PI
+    sorting_display_sign.font_size = 36
+    sorting_display_sign.pixel_size = 0.004
+    sorting_display_sign.modulate = Color("f5e7c9")
+    sorting_display_sign.outline_size = 6
+    rack.add_child(sorting_display_sign)
+    _refresh_sorting_display(0, false)
+
+func _refresh_sorting_display(count: int, pending: bool) -> void:
+    var visible_count: int = clampi(count, 0, sorting_display_boxes.size())
+    for i in range(sorting_display_boxes.size()):
+        sorting_display_boxes[i].visible = i < visible_count
+    if sorting_display_sign != null:
+        sorting_display_sign.text = ("SORT · " if pending else "STORED · ") + "%d/8" % visible_count
 
 # Original static geometry, no particles, physics bodies or reflected cameras.
 func _create_weather_puddles() -> void:

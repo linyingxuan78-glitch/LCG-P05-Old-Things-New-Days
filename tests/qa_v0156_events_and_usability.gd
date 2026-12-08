@@ -113,6 +113,13 @@ func _run() -> void:
     if sorter == null:
         issues.append("Optional sorting and free-rack module missing")
     else:
+        var display_boxes: Array = shop.get("sorting_display_boxes")
+        var display_sign: Label3D = shop.get("sorting_display_sign")
+        if display_boxes.size() != 8 or display_sign == null:
+            issues.append("Physical sorting display missing its eight visual slots")
+        for box in display_boxes:
+            if box.visible or box is CollisionObject3D:
+                issues.append("Empty sorting display contains visible boxes or collision")
         var start_state: Dictionary = sorter.call("export_state")
         if str(start_state.get("active_id", "")) != "" or int(start_state.get("boxes", 0)) != 0:
             issues.append("Tutorial must begin without donation events")
@@ -123,6 +130,11 @@ func _run() -> void:
         var event_state: Dictionary = sorter.call("export_state")
         if str(event_state.get("active_id", "")) != "textile_surplus" or int(event_state.get("boxes", 0)) != 2:
             issues.append("Day 3 must offer the optional overflow/free-rack problem")
+        var shown: int = 0
+        for box in display_boxes:
+            shown += int(box.visible)
+        if shown != 2 or display_sign == null or display_sign.text != "SORT · 2/8":
+            issues.append("Day 3 storage state not reflected in the world")
         shop.call("_toggle_desk")
         sorter.call("open")
         if not bool(sorter.call("is_open")):
@@ -171,6 +183,21 @@ func _run() -> void:
         var restored: Dictionary = sorter.call("export_state")
         if restored != after_choice:
             issues.append("Sorting outcome was not restored by save-data import")
+        # Imported and updated states use the same eight prebuilt boxes.
+        var visual_probe: Dictionary = after_choice.duplicate(true)
+        visual_probe["boxes"] = 5
+        sorter.call("import_state", visual_probe, int(shop.get("day")), int(shop.get("total_sales")))
+        shown = 0
+        for box in display_boxes:
+            shown += int(box.visible)
+        if shown != 5:
+            issues.append("Imported storage did not show five boxes")
+        sorter.call("import_state", after_choice, int(shop.get("day")), int(shop.get("total_sales")))
+        shown = 0
+        for box in display_boxes:
+            shown += int(box.visible)
+        if shown != original_boxes or shop.get("sorting_display_boxes") != display_boxes:
+            issues.append("Storage restore did not reuse and synchronize display nodes")
         sorter.call("_close")
         if not (shop.get("desk_ui") as Panel).visible:
             issues.append("Closing optional incident should return to the shop desk")
@@ -182,6 +209,10 @@ func _run() -> void:
             issues.append("Goodwill should be bounded")
         if int(current_event.get("boxes", 0)) < 0 or int(current_event.get("boxes", 0)) > 8:
             issues.append("Backroom must never exceed physical storage limit")
+        shop.call("_new_game")
+        for box in display_boxes:
+            if box.visible:
+                issues.append("New game retained previous sorting boxes")
     # Existing 23 native QA suites remain unchanged in number.
     if issues.is_empty():
         print("QA 0156 PASSED: picture HUD preferences, low-frequency events, visitor negotiation and stock accounting, and varied adjacent character appearances")

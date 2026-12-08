@@ -195,9 +195,11 @@ func _current_case() -> Dictionary:
     return {}
 
 func refresh_entry() -> void:
+    var available: bool = not _current_case().is_empty()
+    if shop != null:
+        shop.call("_refresh_sorting_display", backroom_boxes, available)
     if entry_button == null:
         return
-    var available: bool = not _current_case().is_empty()
     entry_button.disabled = not available
     entry_button.text = "SORT" if available else "SORT -"
     entry_button.tooltip_text = "Picture-first optional second-hand decision" if available else "No boxes or decisions waiting today"

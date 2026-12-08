@@ -83,6 +83,12 @@ func _run() -> void:
                         _check(bounds.encloses(field.get_rect()), "Catalogue label outside card: " + field.text, failures)
                         _check(field.get_rect().end.y <= buy_control.position.y, "Catalogue label overlaps action buttons: %s (rect %s, button y %.1f, font %d, large %s)" % [field.text, str(field.get_rect()), buy_control.position.y, font_index, str(enlarged)], failures)
                         _check(field.get_minimum_size().y <= field.size.y + 0.5, "Catalogue label height exceeds lane: " + field.text, failures)
+                    # The taller card must still fit its original grid cell.
+                    _check(bounds.size.y <= 145.0, "Card exceeds catalogue row pitch", failures)
+                    _check(bounds.end.y <= 585.0, "Catalogue card overlaps footer", failures)
+                    for action in ["buy", "stock", "minus", "plus", "bulk"]:
+                        var action_button: Button = row[action]
+                        _check(action_button.get_rect().end.y <= bounds.end.y + 0.5, "Action button below card: " + action, failures)
                     var visual_fields: Array[Control] = [title_label, price_label, info_label, supplier, picture, row["icon"] as TextureRect]
                     for left in range(visual_fields.size()):
                         for right in range(left + 1, visual_fields.size()):

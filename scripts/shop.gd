@@ -1968,7 +1968,7 @@ func _create_desk_ui(parent: Node) -> void:
         var card_row: int = i / 3
         var card_x: float = 24.0 + float(col) * 302.0
         var card_y: float = 146.0 + float(card_row) * 145.0
-        var card := _panel(desk_ui, Vector2(card_x, card_y), Vector2(286, 137), COZY_PALETTE[9])
+        var card := _panel(desk_ui, Vector2(card_x, card_y), Vector2(286, 144), COZY_PALETTE[9])
         card.mouse_filter = Control.MOUSE_FILTER_PASS
         var product_picture := TextureRect.new()
         product_picture.position = Vector2(card_x + 8, card_y + 31)
@@ -1994,11 +1994,11 @@ func _create_desk_ui(parent: Node) -> void:
             field.autowrap_mode = TextServer.AUTOWRAP_OFF
             field.clip_text = true
         supplier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 98), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 98), Vector2(64, 34), func(): _stock_from_desk(_catalog_index(n)))
-        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 98), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
-        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 98), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
-        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 98), Vector2(68, 34), func(): _buy_bulk(_catalog_index(n)))
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 108), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 108), Vector2(64, 34), func(): _stock_from_desk(_catalog_index(n)))
+        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
+        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
+        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 108), Vector2(68, 34), func(): _buy_bulk(_catalog_index(n)))
         for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
             action_button.add_theme_font_size_override("font_size", 13)
             action_button.set_meta("ui_original_font_size", 13)
@@ -3910,15 +3910,17 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     var info: Label = row["label"]
     var supplier: Label = row["supplier"]
     var picture: TextureRect = row["picture"]
-    heading.position = origin + Vector2(8, 4)
+    # Native QA measured 34px per line in enlarged mode. Allocate the
+    # full measured height, with three lines fitting above y=108.
+    heading.position = origin + Vector2(8, 2)
     heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
-    var body_top: float = maxf(31.0, 4.0 + heading.size.y + 1.0)
+    var body_top: float = maxf(29.0, 2.0 + heading.size.y)
     price_line.position = origin + Vector2(88, body_top)
     price_line.size = Vector2(190, maxf(25.0, price_line.get_minimum_size().y))
-    info.position = origin + Vector2(88, body_top + price_line.size.y + 2.0)
+    info.position = origin + Vector2(88, body_top + price_line.size.y)
     info.size = Vector2(190, maxf(25.0, info.get_minimum_size().y))
     supplier.size = Vector2(76, maxf(20.0, supplier.get_minimum_size().y))
-    supplier.position = origin + Vector2(8, 96.0 - supplier.size.y)
+    supplier.position = origin + Vector2(8, 105.0 - supplier.size.y)
     picture.position = origin + Vector2(8, body_top)
     picture.size = Vector2(76, maxf(0.0, supplier.position.y - picture.position.y - 1.0))
 

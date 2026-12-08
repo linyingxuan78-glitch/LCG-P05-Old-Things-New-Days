@@ -156,6 +156,14 @@ func _run() -> void:
     _check(owner != null and modal.is_ancestor_of(owner), "Alternate navigation escaped confirmation", problems)
     modal.visible = false
     shop.call("_reset_keyboard_keys")
+    # Controller math is tested without requiring physical hardware in CI.
+    _check((shop.call("_joypad_deadzone", Vector2(0.1, 0.1)) as Vector2).is_zero_approx(), "Controller drift was not suppressed", problems)
+    _check((shop.call("_joypad_deadzone", Vector2(1.0, 1.0)) as Vector2).length() <= 1.001, "Controller diagonal exceeded maximum speed", problems)
+    _check(is_equal_approx((shop.call("_joypad_deadzone", Vector2(0.625, 0.0)) as Vector2).x, 0.5), "Controller analog response incorrect", problems)
+    var release := InputEventJoypadButton.new()
+    release.button_index = JOY_BUTTON_A
+    release.pressed = false
+    _check(not bool(shop.call("_handle_joypad_button", release)), "Controller release activated an action", problems)
     # Reading time does not depend on completing an interaction quickly.
     shop.set("relaxed_mode", true)
     shop.set("day_clock", 139.0)

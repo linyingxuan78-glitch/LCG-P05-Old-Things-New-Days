@@ -3935,8 +3935,50 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
         return true
     return false
 
+# Standard mapped joypads use the same transaction and menu functions as
+# keyboard controls. Unmapped physical hardware still needs device testing.
+func _joypad_deadzone(raw: Vector2) -> Vector2:
+    var magnitude: float = raw.length()
+    if magnitude <= 0.25:
+        return Vector2.ZERO
+    return raw.normalized() * clampf((magnitude - 0.25) / 0.75, 0.0, 1.0)
+
+func _handle_joypad_button(event: InputEvent) -> bool:
+    if not event is InputEventJoypadButton or not event.pressed:
+        return false
+    if splash_ui != null and splash_ui.visible:
+        if event.button_index == JOY_BUTTON_A or event.button_index == JOY_BUTTON_START:
+            _skip_splash()
+            return true
+        return false
+    if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
+        return false
+    var active: Control = _active_alternate_menu()
+    if active != null:
+        if event.button_index == JOY_BUTTON_B:
+            return _alternate_menu_back()
+        if event.button_index == JOY_BUTTON_Y:
+            _read_focused_control()
+            return true
+        # Godot's existing GUI actions retain D-pad and confirm behavior.
+        return false
+    if not playing or _world_ui_blocks_gameplay() or desk_ui.visible:
+        return false
+    match event.button_index:
+        JOY_BUTTON_A:
+            _interact_shelf()
+        JOY_BUTTON_X:
+            _toggle_desk()
+        JOY_BUTTON_Y:
+            _read_focused_control()
+        JOY_BUTTON_START:
+            _open_pause()
+        _:
+            return false
+    return true
+
 func _input(event: InputEvent) -> void:
-    if _handle_alternate_menu_input(event):
+    if _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -4094,6 +4136,14 @@ func _physics_process(delta: float) -> void:
     # Digital camera controls provide an alternative to mouse aiming.
     var turn: float = float(int(Input.is_key_pressed(KEY_J) or _alternate_down("turn_left"))) - float(int(Input.is_key_pressed(KEY_L) or _alternate_down("turn_right")))
     var tilt: float = float(int(Input.is_key_pressed(KEY_I) or _alternate_down("look_up"))) - float(int(Input.is_key_pressed(KEY_K) or _alternate_down("look_down")))
+    var stick_move := Vector2.ZERO
+    var joypads: Array[int] = Input.get_connected_joypads()
+    if not joypads.is_empty():
+        var device: int = joypads[0]
+        stick_move = _joypad_deadzone(Vector2(Input.get_joy_axis(device, JOY_AXIS_LEFT_X), Input.get_joy_axis(device, JOY_AXIS_LEFT_Y)))
+        var stick_look: Vector2 = _joypad_deadzone(Vector2(Input.get_joy_axis(device, JOY_AXIS_RIGHT_X), Input.get_joy_axis(device, JOY_AXIS_RIGHT_Y)))
+        turn = clampf(turn - stick_look.x, -1.0, 1.0)
+        tilt = clampf(tilt - stick_look.y, -1.0, 1.0)
     player.rotate_y(turn * delta * 1.25)
     head.rotation.x = clampf(head.rotation.x + tilt * delta * 1.0, -1.12, 1.12)
     var motion := Vector3.ZERO
@@ -4105,7 +4155,11 @@ func _physics_process(delta: float) -> void:
         motion.x -= 1
     if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or _alternate_down("right"):
         motion.x += 1
-    motion = motion.normalized().rotated(Vector3.UP, player.rotation.y)
+    if motion.length_squared() > 0.0:
+        motion = motion.normalized()
+    else:
+        motion = Vector3(stick_move.x, 0.0, stick_move.y)
+    motion = motion.rotated(Vector3.UP, player.rotation.y)
     player.velocity.x = motion.x * MOVEMENT_SPEED
     player.velocity.z = motion.z * MOVEMENT_SPEED
     player.velocity.y -= 9.8 * delta

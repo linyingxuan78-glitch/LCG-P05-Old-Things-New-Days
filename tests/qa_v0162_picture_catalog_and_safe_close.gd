@@ -76,7 +76,13 @@ func _run() -> void:
                         var font_size: int = field.get_theme_font_size("font_size")
                         for line in field.text.split("\n"):
                             _check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= field.size.x + 0.5, "Catalogue text exceeds lane: " + line, failures)
-                    _check(title_label.position.y + title_label.size.y <= info_label.position.y + 0.5 and info_label.position.y + info_label.size.y <= supplier.position.y + 0.5 and supplier.position.y + supplier.size.y <= buy_control.position.y, "Catalogue text lanes overlap controls", failures)
+                    var picture: TextureRect = row["picture"]
+                    var bounds: Rect2 = (row["card"] as Panel).get_rect()
+                    for field in [title_label, info_label, supplier]:
+                        _check(bounds.encloses(field.get_rect()), "Catalogue label outside card: " + field.text, failures)
+                        _check(field.get_rect().end.y <= buy_control.position.y, "Catalogue label overlaps action buttons: " + field.text, failures)
+                        _check(field.get_minimum_size().y <= field.size.y + 0.5, "Catalogue label height exceeds lane: " + field.text, failures)
+                    _check(not title_label.get_rect().intersects(info_label.get_rect()) and not title_label.get_rect().intersects(picture.get_rect()) and not info_label.get_rect().intersects(supplier.get_rect()) and not info_label.get_rect().intersects(picture.get_rect()) and not supplier.get_rect().intersects(picture.get_rect()), "Catalogue independent lanes overlap: " + title_label.text, failures)
     shop.set("font_mode", original_font)
     shop.set("large_text", original_large)
     shop.set("desk_show_all", original_all)

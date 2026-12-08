@@ -1971,8 +1971,8 @@ func _create_desk_ui(parent: Node) -> void:
         var card := _panel(desk_ui, Vector2(card_x, card_y), Vector2(286, 137), COZY_PALETTE[9])
         card.mouse_filter = Control.MOUSE_FILTER_PASS
         var product_picture := TextureRect.new()
-        product_picture.position = Vector2(card_x + 8, card_y + 30)
-        product_picture.size = Vector2(70, 55)
+        product_picture.position = Vector2(card_x + 8, card_y + 31)
+        product_picture.size = Vector2(76, 40)
         product_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         product_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         product_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -1984,19 +1984,20 @@ func _create_desk_ui(parent: Node) -> void:
         category_icon.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         category_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
         desk_ui.add_child(category_icon)
-        # Fixed lanes keep name, stock, supplier status and action buttons
-        # separate at both supported font sizes. Names retain their full text.
+        # Two independent columns below the title. Keep supplier status
+        # under the picture, not underneath the two large inventory lines.
         var product_name := _text(desk_ui, Vector2(card_x + 8, card_y + 4), Vector2(248, 25), 15, COZY_PALETTE[8])
-        var information := _text(desk_ui, Vector2(card_x + 82, card_y + 29), Vector2(196, 44), 15, COZY_PALETTE[8])
-        var supplier_label := _text(desk_ui, Vector2(card_x + 82, card_y + 73), Vector2(196, 17), 11, COZY_PALETTE[8])
+        var information := _text(desk_ui, Vector2(card_x + 88, card_y + 31), Vector2(190, 58), 15, COZY_PALETTE[8])
+        var supplier_label := _text(desk_ui, Vector2(card_x + 8, card_y + 72), Vector2(76, 20), 11, COZY_PALETTE[8])
         for field in [product_name, information, supplier_label]:
             field.autowrap_mode = TextServer.AUTOWRAP_OFF
             field.clip_text = true
-        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 91), Vector2(58, 35), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 91), Vector2(64, 35), func(): _stock_from_desk(_catalog_index(n)))
-        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 91), Vector2(33, 35), func(): _change_price(_catalog_index(n),-1))
-        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 91), Vector2(33, 35), func(): _change_price(_catalog_index(n),1))
-        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 91), Vector2(68, 35), func(): _buy_bulk(_catalog_index(n)))
+        supplier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 8, card_y + 98), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 69, card_y + 98), Vector2(64, 34), func(): _stock_from_desk(_catalog_index(n)))
+        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 137, card_y + 98), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
+        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 173, card_y + 98), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
+        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 209, card_y + 98), Vector2(68, 34), func(): _buy_bulk(_catalog_index(n)))
         for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
             action_button.add_theme_font_size_override("font_size", 13)
             action_button.set_meta("ui_original_font_size", 13)
@@ -3899,6 +3900,24 @@ func _recreate_shelf_views() -> void:
 
 # Explicit actions refresh the catalogue; frame ticks only refresh live HUD.
 # The shop simulation already pauses while the desk is open.
+# Label minimum sizes are affected by the current font and may retain a
+# previous larger rect. Explicitly reset them after content/theme changes.
+func _layout_catalogue_card(row: Dictionary) -> void:
+    var origin: Vector2 = (row["card"] as Panel).position
+    var heading: Label = row["name"]
+    var info: Label = row["label"]
+    var supplier: Label = row["supplier"]
+    var picture: TextureRect = row["picture"]
+    heading.position = origin + Vector2(8, 4)
+    heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
+    var body_top: float = maxf(31.0, 4.0 + heading.size.y + 1.0)
+    info.position = origin + Vector2(88, body_top)
+    info.size = Vector2(190, maxf(0.0, 96.0 - body_top))
+    supplier.size = Vector2(76, maxf(20.0, supplier.get_minimum_size().y))
+    supplier.position = origin + Vector2(8, 96.0 - supplier.size.y)
+    picture.position = origin + Vector2(8, body_top)
+    picture.size = Vector2(76, maxf(0.0, supplier.position.y - picture.position.y - 1.0))
+
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
@@ -3958,7 +3977,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var product_title: String = str(PRODUCTS[i]["name"])
         (row["name"] as Label).text = product_title + hot_tag
         (row["label"] as Label).text = "$%d ➜ $%d\n%d IN · SHELF %d/6" % [_supplier_cost(i), prices[i], stock[i], shared_count]
-        (row["supplier"] as Label).text = "LOCKED" if not available else ("SUPPLIER OUT" if not in_supplier_stock else "SUPPLIER %d" % supplier_remaining[i])
+        (row["supplier"] as Label).text = "LOCKED" if not available else ("SUPPLY OUT" if not in_supplier_stock else "SUPPLY %d" % supplier_remaining[i])
+        _layout_catalogue_card(row)
         var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
         (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " Buy one item."

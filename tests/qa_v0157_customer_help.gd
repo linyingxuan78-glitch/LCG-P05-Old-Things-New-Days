@@ -314,6 +314,74 @@ func _run() -> void:
     shop.call("_interact_shelf")
     if not (shop.get("desk_ui") as Panel).visible or str(shop.get("customer_phase")) != "needs_help":
         failures.append("Unavailable request did not retain explicit choice menu")
+    # Count community service only after the actual checkout, not on
+    # selecting a suggestion. Exercise both original and alternative paths.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.call("_spawn_customer")
+    inventory = shop.get("stock")
+    inventory[1] = 1
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.call("_start_customer_help")
+    shop.call("_assist_customer", true, 1)
+    if int(shop.get("total_helped_sales")) != 0:
+        failures.append("Assistance counted before payment")
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if int(shop.get("total_helped_sales")) != 1 or int(shop.get("day_helped_sales")) != 1 or not str(shop.get("last_status_message")).contains("HELPED & SOLD"):
+        failures.append("Original request checkout was not credited")
+    shop.call("_dismiss_customer")
+    shop.call("_spawn_customer")
+    inventory[10] = 1
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.call("_start_customer_help")
+    shop.call("_assist_customer", true, 10)
+    if int(shop.get("total_helped_sales")) != 1:
+        failures.append("Substitute counted before checkout")
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if int(shop.get("total_helped_sales")) != 2:
+        failures.append("Substitute checkout was not credited")
+    shop.call("_dismiss_customer")
+    shop.call("_spawn_customer")
+    inventory[1] = 1
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.call("_start_customer_help")
+    shop.call("_assist_customer", true, 1)
+    shop.set("customer_budget", 0)
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if int(shop.get("total_helped_sales")) != 2:
+        failures.append("Failed checkout incorrectly earned assistance credit")
+    shop.call("_dismiss_customer")
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if int(shop.get("total_helped_sales")) != 2:
+        failures.append("Ordinary shopper inherited previous assistance credit")
+    var helped_save: Dictionary = shop.call("_build_save_payload")
+    if not bool(shop.call("_apply_save_payload", helped_save)) or int(shop.get("total_helped_sales")) != 2 or int(shop.get("day_helped_sales")) != 2:
+        failures.append("Assisted checkout counters did not round trip")
+    shop.call("_finish_day")
+    var history: Array = shop.get("daily_history")
+    if history.is_empty() or int(history.back().get("helped_sales", -1)) != 2:
+        failures.append("Daily report lost assisted checkout totals")
+    shop.call("_close_report")
+    if int(shop.get("day_helped_sales")) != 0 or int(shop.get("total_helped_sales")) != 2:
+        failures.append("Day rollover did not preserve lifetime assisted checkouts")
+    helped_save.erase("day_helped_sales")
+    helped_save.erase("total_helped_sales")
+    if not bool(shop.call("_apply_save_payload", helped_save)) or int(shop.get("total_helped_sales")) != 0:
+        failures.append("Legacy save fabricated assisted checkout totals")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

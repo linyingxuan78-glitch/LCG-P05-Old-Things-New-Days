@@ -215,6 +215,10 @@ var day_bargain_accepted: int = 0
 var day_bargain_rejected: int = 0
 var day_assisted_shoppers: int = 0
 var total_assisted_shoppers: int = 0
+# Keep legacy suggestion counts separate from completed assisted purchases.
+var day_helped_sales: int = 0
+var total_helped_sales: int = 0
+var customer_helped_this_visit: bool = false
 var sold_milestone: bool = false
 var music_volume: float = 0.50
 var spoken_ui: bool = false # Opt-in system voice; captions and buttons always remain.
@@ -519,6 +523,8 @@ func _reset_model() -> void:
     day_bargain_rejected = 0
     day_assisted_shoppers = 0
     total_assisted_shoppers = 0
+    day_helped_sales = 0
+    total_helped_sales = 0
     tutorial_active = false
     tutorial_step = TUTORIAL_ACTIONS.size()
     _dismiss_customer()
@@ -2681,7 +2687,7 @@ func _refresh_ledger() -> void:
     var summary := "Cash $%d    |    Owned stock at supplier cost $%d    |    Sales %d\n" % [cash, goods_value, total_sales]
     summary += "Revenue $%d    |    Goods purchases $%d\n" % [total_revenue, total_wholesale]
     summary += "Local trade-ins %d | Cash spent $%d (included in goods purchases)\n" % [resident_purchases_total, resident_purchase_spending]
-    summary += "Customers helped to another stocked item: %d\n" % total_assisted_shoppers
+    summary += "Substitute suggestions: %d | Assisted sales: %d\n" % [total_assisted_shoppers, total_helped_sales]
     summary += "Supplier-funded items are not counted as owned inventory.\n"
     summary += _demand_message() + "\n\n"
     # One optional coaching line for the most recent completed day only.
@@ -2699,7 +2705,7 @@ func _refresh_ledger() -> void:
         var start: int = maxi(0, daily_history.size() - 7)
         for i in range(daily_history.size() - 1, start - 1, -1):
             var entry: Dictionary = daily_history[i]
-            summary += "Day %d | %s | %d visitors | %d sales (%d hot) | helped %d | revenue $%d | cash %d\n" % [int(entry.get("day",0)),str(entry.get("trend","—")),int(entry.get("visitors",0)),int(entry.get("sales",0)),int(entry.get("hot_sales",0)),int(entry.get("assisted",0)),int(entry.get("revenue",0)),int(entry.get("cash_change",0))]
+            summary += "Day %d | %s | %d visitors | %d sales (%d hot) | assisted sales %d | revenue $%d | cash %d\n" % [int(entry.get("day",0)),str(entry.get("trend","—")),int(entry.get("visitors",0)),int(entry.get("sales",0)),int(entry.get("hot_sales",0)),int(entry.get("helped_sales",0)),int(entry.get("revenue",0)),int(entry.get("cash_change",0))]
     ledger_text.text = summary
 
 func _open_pause() -> void:
@@ -4728,6 +4734,7 @@ func _dismiss_customer() -> void:
         customer_bargain_ui.visible = false
     customer_phase = "idle"
     customer_target = -1
+    customer_helped_this_visit = false
     desk_alternative_index = -1
     customer_route.clear()
     customer_waypoint = 0
@@ -4830,6 +4837,7 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     customer_target = alternative
     day_assisted_shoppers += 1
     total_assisted_shoppers += 1
+    customer_helped_this_visit = true
     customer_phase = "enter"
     customer_wait = 0.0
     if shopper_reaction != null:
@@ -4976,6 +4984,7 @@ func _shopper_greeting(appearance_id: int, returning: bool, product_name: String
 func _spawn_customer() -> void:
     if customer != null and is_instance_valid(customer):
         return
+    customer_helped_this_visit = false
     customer_timer = _customer_arrival_time()
     customer_departure_gap = customer_timer * CUSTOMER_GAP_FRACTION
     customer_agreed_price = -1
@@ -5118,6 +5127,7 @@ func _start_customer_help() -> void:
         _speak_short(help_notice, false)
 
 func _resolve_customer_help_with_original() -> void:
+    customer_helped_this_visit = true
     customer_phase = "pickup"
     customer_wait = 0.60
     if shopper_reaction != null:
@@ -5285,6 +5295,11 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if shopper_reaction != null:
         shopper_reaction.text = "+$%d" % (actual_price - supplier_settlement)
     total_sales += 1
+    var assisted_checkout: bool = customer_helped_this_visit
+    customer_helped_this_visit = false
+    if assisted_checkout:
+        day_helped_sales += 1
+        total_helped_sales += 1
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target
         customer_purchase_counts[last_customer_appearance] = mini(999999, customer_purchase_counts[last_customer_appearance] + 1)
@@ -5319,7 +5334,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     _show_purchased_parcel()
     _play_sale()
     _save_game()
-    var sale_notice: String = "★ SOLD  ·  %s  ·  +$%d" % [product_name, actual_price - supplier_settlement]
+    var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
         sale_notice += "\nRegular customer: %s · 3 finds!" % str(SHOPPER_NAMES[last_customer_appearance])
     if total_sales == 5 and not sold_milestone:
@@ -5346,7 +5361,7 @@ func _finish_day() -> void:
         total_goal_rewards += goal_bonus
         day_goal_awarded = true
     var day_cash_change: int = day_revenue - day_cost + goal_bonus
-    var record: Dictionary = {"day":day,"visitors":day_visitors,"sales":day_sales,"revenue":day_revenue,"outlays":day_cost,"bonus":goal_bonus,"cash_change":day_cash_change,"consignment_paid":day_consignment_paid,"trend":str(CATEGORY_NAMES[_featured_category()]),"hot_sales":day_hot_sales,"shop_event":day_event_id,"feedback":day_feedback.duplicate(true),"bargains":day_bargain_offers,"bargains_accepted":day_bargain_accepted,"bargains_rejected":day_bargain_rejected,"unserved_at_close":day_unserved_at_close,"assisted":day_assisted_shoppers}
+    var record: Dictionary = {"day":day,"visitors":day_visitors,"sales":day_sales,"revenue":day_revenue,"outlays":day_cost,"bonus":goal_bonus,"cash_change":day_cash_change,"consignment_paid":day_consignment_paid,"trend":str(CATEGORY_NAMES[_featured_category()]),"hot_sales":day_hot_sales,"shop_event":day_event_id,"feedback":day_feedback.duplicate(true),"bargains":day_bargain_offers,"bargains_accepted":day_bargain_accepted,"bargains_rejected":day_bargain_rejected,"unserved_at_close":day_unserved_at_close,"assisted":day_assisted_shoppers,"helped_sales":day_helped_sales}
     daily_history.append(record)
     if daily_history.size() > LEDGER_MAX_DAYS:
         daily_history.pop_front()
@@ -5404,6 +5419,7 @@ func _advance_day() -> void:
     day_bargain_accepted = 0
     day_bargain_rejected = 0
     day_assisted_shoppers = 0
+    day_helped_sales = 0
     _roll_day_event()
     _apply_day_atmosphere()
     _set_music_for_mode(true)
@@ -5459,6 +5475,7 @@ func _build_save_payload() -> Dictionary:
         "customer_favourite_categories":customer_favourite_categories.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
         "day_assisted_shoppers":day_assisted_shoppers,"total_assisted_shoppers":total_assisted_shoppers,
+        "day_helped_sales":day_helped_sales,"total_helped_sales":total_helped_sales,
         "day_visitors":day_visitors,"total_visitors":total_visitors,"day_no_stock":day_no_stock,
         "day_over_budget":day_over_budget,"day_unserved_at_close":day_unserved_at_close,"total_goal_rewards":total_goal_rewards,"day_goal_awarded":day_goal_awarded,
         "milestone":sold_milestone,"community_finale_seen":community_finale_seen,"music_volume":music_volume,"sfx_volume":sfx_volume,"master_volume":master_volume,
@@ -5669,6 +5686,9 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_bargain_rejected = clampi(int(data.get("day_bargain_rejected",0)),0,day_bargain_offers)
     day_assisted_shoppers = maxi(0,int(data.get("day_assisted_shoppers",0)))
     total_assisted_shoppers = maxi(0,int(data.get("total_assisted_shoppers",0)))
+    day_helped_sales = clampi(int(data.get("day_helped_sales",0)),0,day_sales)
+    total_helped_sales = clampi(int(data.get("total_helped_sales",0)),0,total_sales)
+    customer_helped_this_visit = false
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     var saved_feedback: Variant = data.get("day_feedback", {})
     if saved_feedback is Dictionary:

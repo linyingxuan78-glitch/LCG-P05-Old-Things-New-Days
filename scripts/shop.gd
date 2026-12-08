@@ -2574,7 +2574,7 @@ func _create_keyboard_ui(parent: Node) -> void:
     var header := _text(keyboard_ui, Vector2(24, 15), Vector2(560, 49), 27, COZY_PALETTE[0])
     header.text = "KEYBOARD SHORTCUTS"
     keyboard_status = _text(keyboard_ui, Vector2(28, 67), Vector2(555, 53), 17, COZY_PALETTE[13])
-    keyboard_status.text = "Pick a key, then press an unused letter."
+    keyboard_status.text = "Choose an action, then a free letter or number."
     var controls := [
         ["forward","MOVE UP"], ["backward","MOVE DOWN"],
         ["left","MOVE LEFT"], ["right","MOVE RIGHT"],
@@ -2603,13 +2603,13 @@ func _refresh_keyboard_keys() -> void:
         var button: Button = keyboard_buttons[action_name] as Button
         var number: int = int(alternate_keys.get(action_name, 0))
         var defaults: Dictionary = {"forward":"W / UP","backward":"S / DOWN","left":"A / LEFT","right":"D / RIGHT","interact":"E","desk":"TAB","end_day":"N","turn_left":"J","turn_right":"L","look_up":"I","look_down":"K","read":"F2"}
-        button.text = "%s   %s" % [str(button.get_meta("key_display")), (char(number) if number >= KEY_A and number <= KEY_Z else str(defaults.get(action_name, "DEFAULT")))]
+        button.text = "%s   %s" % [str(button.get_meta("key_display")), (_alternate_key_label(number) if _is_supported_alternate_key(number) else str(defaults.get(action_name, "DEFAULT")))]
 
 func _open_keyboard_ui() -> void:
     keyboard_pending = ""
     settings_ui.visible = false
     keyboard_ui.visible = true
-    keyboard_status.text = "Pick a key, then press an unused letter."
+    keyboard_status.text = "Choose an action, then a free letter or number."
     _refresh_keyboard_keys()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(keyboard_ui, "BACK")
@@ -2622,9 +2622,9 @@ func _close_keyboard_ui() -> void:
 
 func _choose_keyboard_key(action_name: String) -> void:
     keyboard_pending = action_name
-    keyboard_status.text = "PRESS A NEW LETTER  ·  ESC CANCEL"
+    keyboard_status.text = "LETTER / NUMBER · DEL CLEAR · ESC CANCEL"
     if spoken_ui:
-        _speak_short("Choose an unused letter for " + str(keyboard_buttons[action_name].get_meta("key_display")) + ". Escape cancels.")
+        _speak_short("Choose an unused letter or number for " + str(keyboard_buttons[action_name].get_meta("key_display")) + ". Delete removes the extra key. Escape cancels.")
 
 func _reset_keyboard_keys() -> void:
     alternate_keys.clear()
@@ -2633,9 +2633,23 @@ func _reset_keyboard_keys() -> void:
     keyboard_status.text = "Original controls restored."
     _save_audio_settings()
 
+func _is_supported_alternate_key(code: int) -> bool:
+    return (code >= KEY_A and code <= KEY_Z) or (code >= KEY_0 and code <= KEY_9) or (code >= KEY_KP_0 and code <= KEY_KP_9)
+
+func _alternate_key_label(code: int) -> String:
+    if code >= KEY_KP_0 and code <= KEY_KP_9:
+        return "NUM " + str(code - KEY_KP_0)
+    return OS.get_keycode_string(code)
+
+func _clear_alternate_key(action_name: String) -> bool:
+    if not keyboard_buttons.has(action_name):
+        return false
+    alternate_keys.erase(action_name)
+    return true
+
 func _assign_keyboard_key(action_name: String, new_code: int) -> bool:
     var valid_actions := ["forward","backward","left","right","interact","desk","end_day","turn_left","turn_right","look_up","look_down","read"]
-    if action_name not in valid_actions or new_code < KEY_A or new_code > KEY_Z:
+    if action_name not in valid_actions or not _is_supported_alternate_key(new_code):
         return false
     # Prevent clashes with mandatory defaults and already assigned shortcuts.
     if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N,KEY_I,KEY_J,KEY_K,KEY_L]:
@@ -3822,12 +3836,17 @@ func _unhandled_input(event: InputEvent) -> void:
                     keyboard_pending = ""
                     keyboard_status.text = "Changed nothing."
             elif not keyboard_pending.is_empty():
-                if _assign_keyboard_key(keyboard_pending, event.keycode):
+                if event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE:
+                    _clear_alternate_key(keyboard_pending)
+                    keyboard_status.text = "Extra key removed. Original keys still work."
+                    keyboard_pending = ""
+                    _save_audio_settings()
+                elif _assign_keyboard_key(keyboard_pending, event.keycode):
                     keyboard_status.text = "Saved shortcut. Original keys still work."
                     keyboard_pending = ""
                     _save_audio_settings()
                 else:
-                    keyboard_status.text = "Choose an unused letter (not W/A/S/D/E/N/I/J/K/L)."
+                    keyboard_status.text = "Choose a free letter, number or keypad digit."
                 _refresh_keyboard_keys()
             get_viewport().set_input_as_handled()
         return

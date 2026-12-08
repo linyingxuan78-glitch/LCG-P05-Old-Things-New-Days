@@ -191,6 +191,23 @@ func _run() -> void:
     shop.set("cash", recovery_cash)
     shop.call("_refresh_ui")
     _check(desk_instruction.text.contains("Choose BUY"), "Normal tutorial did not return after recovery", problems)
+    # Later tutorial stages can have missing stock after a real sale or reload.
+    # Recovery must point at an executable action, without marking the lesson done.
+    for missing_step in [2, 3, 4]:
+        shop.set("tutorial_step", missing_step)
+        shop.call("_refresh_ui")
+        var missing_before: Dictionary = shop.call("_build_save_payload")
+        _check(str(shop.call("_tutorial_next_desk_action")) == "buy", "Missing stock recovery must select BUY", problems)
+        _check(bool(shop.call("_focus_tutorial_desk_action")) and root.gui_get_focus_owner() == initial_buy, "Missing stock recovery did not focus BUY", problems)
+        _check((shop.call("_build_save_payload") as Dictionary) == missing_before, "Recovery focus changed saved state", problems)
+    shop.set("tutorial_step", 2)
+    shop.set("cash", 0)
+    shop.call("_refresh_ui")
+    _check(str(shop.call("_tutorial_next_desk_action")) == "consignment", "Empty-handed stocking lesson should offer consignment when stranded", problems)
+    _check(bool(shop.call("_focus_tutorial_desk_action")) and root.gui_get_focus_owner() == shop.get("desk_consignment_button"), "Stocking recovery did not focus consignment", problems)
+    shop.set("cash", recovery_cash)
+    shop.set("tutorial_step", 1)
+    shop.call("_refresh_ui")
     # Skip a depleted supplier without purchasing anything or changing progress.
     var supply: Array = shop.get("supplier_remaining")
     var original_supply: int = supply[0]

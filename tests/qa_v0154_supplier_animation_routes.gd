@@ -56,6 +56,29 @@ func _run() -> void:
     var route: Array = shop.get("customer_route")
     if route.size() != 4 or (route[2] as Vector3).distance_to(Vector3(-4.9,0,2.0)) > 0.05:
         issues.append("Front-left customer aisle route is missing a table detour")
+    # Alternative requests should start at the current shelf, not the entrance.
+    var visitor: Node3D = shop.get("customer")
+    var left_arrival: Vector3 = shop.call("_customer_shelf_arrival", 5)
+    visitor.position = left_arrival
+    shop.set("customer_target", 1)
+    shop.call("_route_customer_to_shelf", 5)
+    route = shop.get("customer_route")
+    if route.size() != 4 or (route[0] as Vector3).distance_to(Vector3(-4.9,0,2.0)) > 0.05 or (route[1] as Vector3).distance_to(Vector3(0,0,2.0)) > 0.05:
+        issues.append("Alternative from front-left shelf must use the safe outward detour")
+    var back_arrival: Vector3 = shop.call("_customer_shelf_arrival", 1)
+    visitor.position = back_arrival
+    shop.set("customer_target", 5)
+    shop.call("_route_customer_to_shelf", 1)
+    route = shop.get("customer_route")
+    if route.size() != 4 or (route[0] as Vector3).distance_to(Vector3(0,0,back_arrival.z)) > 0.05 or (route[2] as Vector3).distance_to(Vector3(-4.9,0,2.0)) > 0.05:
+        issues.append("Alternative to front-left shelf must approach through the current aisle")
+    visitor.position = left_arrival
+    shop.call("_route_customer_to_shelf", 5)
+    route = shop.get("customer_route")
+    if not route.is_empty() or not bool(shop.call("_walk_customer", 0.1)):
+        issues.append("Same-shelf alternatives should not send the shopper on another walk")
+    if visitor.position.distance_to(left_arrival) > 0.001:
+        issues.append("Same-shelf alternative unexpectedly moved the shopper")
     shop.call("_dismiss_customer")
     # Every bundled character should have the animation clips we request.
     for path in [

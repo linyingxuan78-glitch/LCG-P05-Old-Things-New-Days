@@ -4377,6 +4377,7 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         _play_customer_animation("emote-no")
         _complete_sale()
         return
+    var previous_shelf: int = _product_shelf(customer_target)
     customer_target = alternative
     day_assisted_shoppers += 1
     total_assisted_shoppers += 1
@@ -4385,23 +4386,39 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     if shopper_reaction != null:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
-    _route_customer_to_shelf()
+    _route_customer_to_shelf(previous_shelf)
     _play_customer_animation("walk")
     if shopper_speech != null:
         shopper_speech.text = "Let me see that one!"
     _message("You suggested %s. The visitor will look before deciding." % str(PRODUCTS[alternative]["name"]))
     _save_game()
 
-func _route_customer_to_shelf() -> void:
+func _customer_shelf_arrival(slot: int) -> Vector3:
+    var arrival: Vector3 = shelves[slot].to_global(Vector3(0.0, -0.95, 1.68))
+    arrival.y = 0.0
+    return arrival
+
+func _route_customer_to_shelf(previous_shelf: int = -1) -> void:
     customer_route.clear()
     customer_waypoint = 0
-    # Central aisle -> target aisle -> shelf. Avoid the register and display furniture.
-    var arrival: Vector3 = shelves[_product_shelf(customer_target)].to_global(Vector3(0.0, -0.95, 1.68))
-    arrival.y = 0.0
-    customer_route.append(Vector3(0.0, 0.0, 5.2))
+    var target_shelf: int = _product_shelf(customer_target)
+    var arrival: Vector3 = _customer_shelf_arrival(target_shelf)
+    # Returning from a shelf is not the same as entering the shop.
+    # For another item on the same display, keep the existing position.
+    if previous_shelf == target_shelf and customer != null and customer.position.distance_to(arrival) <= 0.20:
+        return
+    if previous_shelf >= 0 and previous_shelf < shelves.size():
+        # Leave the original shelf by its safe aisle before crossing the room.
+        if previous_shelf == 5:
+            customer_route.append(Vector3(-4.9, 0.0, 2.0))
+            customer_route.append(Vector3(0.0, 0.0, 2.0))
+        else:
+            customer_route.append(Vector3(0.0, 0.0, _customer_shelf_arrival(previous_shelf).z))
+    else:
+        customer_route.append(Vector3(0.0, 0.0, 5.2))
     # The front-left display is behind a low coffee table. Approach from
     # the outer aisle instead of walking visually through that furniture.
-    if _product_shelf(customer_target) == 5:
+    if target_shelf == 5:
         customer_route.append(Vector3(0.0, 0.0, 2.0))
         customer_route.append(Vector3(-4.9, 0.0, 2.0))
     else:

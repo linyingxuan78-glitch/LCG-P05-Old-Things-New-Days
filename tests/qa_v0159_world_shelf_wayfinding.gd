@@ -82,6 +82,46 @@ func _run() -> void:
         _check(holder.get_children() == previous_models and not previous_models.is_empty(), "Repricing recreated displayed models", issues)
         _check(placard.text.contains("$%d" % (old_price + 1)), "Repricing did not update shelf placard", issues)
         _check(int(shop.get("cash")) == old_cash and int((shop.get("stock") as Array)[0]) == before + 1, "Repricing altered inventory or cash", issues)
+        # Repeated stock refreshes in one frame must not leave queued models visible.
+        var quantities: Array = shop.get("stock")
+        var saved_quantities: Array = quantities.duplicate()
+        var other_sku: int = -1
+        for sku in range(quantities.size()):
+            if int(shop.call("_product_shelf", sku)) == 0:
+                quantities[sku] = 0
+                if sku != 0:
+                    other_sku = sku
+        quantities[0] = 1
+        shop.call("_refresh_shelf", 0)
+        _check(holder.get_child_count() == 1, "A refreshed shelf must contain exactly one visual", issues)
+        if holder.get_child_count() == 1:
+            var first_visual: Node = holder.get_child(0)
+            shop.call("_refresh_shelf", 0)
+            _check(holder.get_child_count() == 1 and holder.get_child(0) == first_visual, "Unchanged stock must reuse its visual", issues)
+            quantities[0] = 2
+            shop.call("_refresh_shelf", 0)
+            _check(holder.get_child_count() == 2 and holder.get_child(0) == first_visual, "Adding stock recreated existing merchandise or duplicated visuals", issues)
+            quantities[0] = 1
+            shop.call("_refresh_shelf", 0)
+            _check(holder.get_child_count() == 1 and holder.get_child(0) == first_visual, "Removing stock must immediately detach only the surplus visual", issues)
+            if other_sku >= 0:
+                quantities[other_sku] = 1
+                shop.call("_refresh_shelf", other_sku)
+                _check(holder.get_child_count() == 2, "Mixed shelf must display both products", issues)
+                if holder.get_child_count() == 2:
+                    var retained: Node = holder.get_child(1)
+                    quantities[0] = 0
+                    shop.call("_refresh_shelf", 0)
+                    _check(holder.get_child_count() == 1 and holder.get_child(0) == retained, "Selling a different product must retain the remaining SKU visual", issues)
+        for sku in range(quantities.size()):
+            quantities[sku] = saved_quantities[sku]
+        shop.call("_refresh_shelf", 0)
+        var hands: Node3D = shop.get("held_item")
+        shop.call("_set_carried_model", 0)
+        shop.call("_set_carried_model", 1)
+        _check(hands.get_child_count() == 1, "Changing carried item must not overlap old and new models", issues)
+        shop.call("_set_carried_model", -1)
+        _check(hands.get_child_count() == 0 and not hands.visible, "Clearing carried item must detach immediately", issues)
         shop.set("carrying", 1)
         shop.set("picture_guides", false)
         shop.call("_refresh_ui")

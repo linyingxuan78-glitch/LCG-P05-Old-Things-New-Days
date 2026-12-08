@@ -273,6 +273,7 @@ const SHOW_ME_LEFT := Vector2(17, 72)
 const SHOW_ME_RIGHT := Vector2(173, 72)
 const SHOW_ME_MOVE_SECONDS: float = 0.55
 var desk_close_button: Button
+var desk_consignment_button: Button
 var tutorial_skip_button: Button
 # Optional session-only control lesson; saved commerce tutorial stays unchanged.
 var control_practice_stage: int = 0
@@ -2290,7 +2291,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _buy_display_upgrade)
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
-    _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
+    desk_consignment_button = _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
     _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
     desk_ui.visible = false
@@ -3766,12 +3767,48 @@ func _layout_tutorial_panel() -> void:
 
 # One source for the visible step, desk prompt and optional spoken help.
 # Keyboard and controller instructions follow actual input, not mere connection.
+# Recovery hints are derived from the real shop, not a timer or a forced purchase.
+# Do not advance tutorial progress for a suggested action.
+func _tutorial_recovery_instruction() -> String:
+    if not tutorial_active or tutorial_step < 1 or tutorial_step > 4:
+        return ""
+    var has_stock: bool = false
+    for quantity in stock:
+        if quantity > 0:
+            has_stock = true
+            break
+    if tutorial_step == 1 and carrying < 0 and _tutorial_desk_target() < 0:
+        if _is_stranded():
+            return "No items to buy. Choose CONSIGNMENT."
+        if has_stock:
+            return "Close the desk. Sell stock first."
+    if tutorial_step == 2:
+        if carrying >= 0 and _shelf_inventory_count(_product_shelf(carrying)) >= SHELF_CAPACITY:
+            return "Shelf full. Sell some stock first."
+        if carrying < 0:
+            return "Buy an item before stocking it."
+    if tutorial_step == 3 or tutorial_step == 4:
+        if not has_stock:
+            if carrying >= 0:
+                return "Stock your carried item first."
+            if _is_stranded():
+                return "Choose CONSIGNMENT for an item."
+            return "Buy and stock an item first."
+    return ""
+
 func _tutorial_instruction(for_speech: bool = false) -> String:
     if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
         return ""
     var in_desk: bool = desk_ui != null and desk_ui.visible
     var desk_key: String = "X" if tutorial_uses_controller else "Tab"
     var interact_key: String = "A" if tutorial_uses_controller else "E"
+    var recovery: String = _tutorial_recovery_instruction()
+    if not recovery.is_empty():
+        if not in_desk and not recovery.contains("Sell") and not recovery.contains("Sell stock") and not recovery.contains("Sell some"):
+            return ("Press %s to open the desk. " % desk_key + recovery) if for_speech else ("Open the desk.\n" + recovery)
+        if not in_desk and recovery.begins_with("Close the desk."):
+            return "Wait for a customer to buy your stock."
+        return recovery
     if in_desk:
         if tutorial_step == 1 and carrying >= 0:
             return "Stock the item you are carrying first."
@@ -3797,6 +3834,11 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
 func _tutorial_keycap_text() -> String:
     if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
         return ""
+    var recovery: String = _tutorial_recovery_instruction()
+    if not recovery.is_empty():
+        if recovery.contains("Sell"):
+            return "WATCH CHECKOUT"
+        return "X" if tutorial_uses_controller else "TAB"
     return str(TUTORIAL_CONTROLLER_KEYCAPS[tutorial_step] if tutorial_uses_controller else TUTORIAL_KEYCAPS[tutorial_step])
 
 func _track_tutorial_input(event: InputEvent) -> void:
@@ -3947,7 +3989,9 @@ func _refresh_tutorial_ui() -> void:
         tutorial_body.text = text_line
         tutorial_icon.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
         tutorial_keycap.text = _tutorial_keycap_text()
-        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),"Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])]
+        var recovery: String = _tutorial_recovery_instruction()
+        var desk_instruction: String = recovery if not recovery.is_empty() else ("Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step]))
+        desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),desk_instruction]
         tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
         _layout_tutorial_panel()
     else:
@@ -4464,7 +4508,11 @@ func _tutorial_desk_target() -> int:
 func _focus_tutorial_desk_action() -> bool:
     if not tutorial_active or not desk_ui.visible or customer_phase == "needs_help":
         return false
-    if tutorial_step == 4:
+    var recovery: String = _tutorial_recovery_instruction()
+    if recovery.contains("CONSIGNMENT") and desk_consignment_button != null and not desk_consignment_button.disabled:
+        desk_consignment_button.grab_focus()
+        return true
+    if recovery.contains("Sell") or tutorial_step == 4 and recovery.is_empty():
         desk_close_button.grab_focus()
         return true
     var index: int = _tutorial_desk_target()
@@ -4843,7 +4891,7 @@ func _interact_shelf() -> void:
     elif carrying == idx:
         _stock_from_desk(idx)
     elif carrying >= 0:
-        _message("Wrong shelf. You are carrying %s." % str(PRODUCTS[carrying]["name"]))
+        _message("Wrong shelf. Carrying %s. Follow the shelf arrow, or use STOCK in the desk." % str(PRODUCTS[carrying]["name"]))
     else:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
 

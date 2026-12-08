@@ -74,6 +74,8 @@ const CATALOG_PAGE_SIZE: int = 9
 const SUPPLIER_ROTATION: int = 4
 const BASE_SUPPLIER_QUOTA: int = 8 # Common donated goods; allows two 3-packs after two normal orders.
 const CUSTOMER_TURN_SPEED: float = 9.0
+const CHECKOUT_PLACEMENT_SECONDS: float = 0.36
+const CHECKOUT_BASKET_POSITION := Vector3(3.65, 1.55, 4.83)
 const CUSTOMER_WALK_SPEED: float = 1.65 # A casual walk, not a sprint across the shop.
 const CUSTOMER_GAP_FRACTION: float = 0.25 # Preserve a small weather-sensitive gap after departure.
 const CUSTOMER_OPENING_WAIT: float = 4.0
@@ -3191,7 +3193,7 @@ func _desk_accessible_context() -> String:
     var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
     if carrying >= 0:
         context += " Carrying %s. Choose Stock to place it." % str(PRODUCTS[carrying]["name"])
-    if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "pay"]:
+    if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "place_basket", "pay"]:
         context += " " + _customer_request_summary()
         if customer_phase == "needs_help":
             context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
@@ -5313,10 +5315,9 @@ func _update_customer(delta: float) -> void:
         "face_checkout":
             # Actual counter position, not the previous direction of travel.
             if _face_customer_toward(Vector3(4.0, 0.0, 5.3), delta):
-                customer_phase = "pay"
-                customer_wait = 0.65
-                _place_checkout_basket_on_counter()
-                _play_customer_animation("interact-left")
+                _begin_checkout_placement()
+        "place_basket":
+            _advance_checkout_placement(delta)
         "pay":
             customer_wait -= delta
             if customer_wait <= 0.18 and customer_wait > 0.0:
@@ -5395,6 +5396,48 @@ func _preview_mesh_bounds(node: Node, local_transform: Transform3D) -> AABB:
 # Transfer the visual basket to the counter only when the visitor has
 # reached and faced it. Its lifetime still belongs to the active visitor.
 # The counter top is y=1.445; basket base extends 0.105 below its origin.
+# Advance on the same simulation clock as customer walking; no independent
+# tween can continue behind a menu or after the shop closes.
+func _begin_checkout_placement() -> void:
+    var basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D
+    if reduced_motion or basket == null:
+        _begin_checkout_payment()
+        return
+    var original: Transform3D = basket.global_transform
+    basket.top_level = true
+    basket.global_transform = original
+    basket.set_meta("placement_start", original)
+    customer_phase = "place_basket"
+    customer_wait = CHECKOUT_PLACEMENT_SECONDS
+    _play_customer_animation("interact-left")
+
+func _advance_checkout_placement(delta: float) -> void:
+    var basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D
+    if reduced_motion or basket == null or not basket.has_meta("placement_start"):
+        _begin_checkout_payment()
+        return
+    customer_wait = maxf(0.0, customer_wait - maxf(0.0, delta))
+    var progress: float = 1.0 - customer_wait / CHECKOUT_PLACEMENT_SECONDS
+    var start: Transform3D = basket.get_meta("placement_start")
+    # First lift clear of the counter edge, then slide at tabletop height.
+    var lifted := Vector3(start.origin.x, CHECKOUT_BASKET_POSITION.y + 0.04, start.origin.z)
+    var position_3d: Vector3
+    if progress < 0.45:
+        position_3d = start.origin.lerp(lifted, smoothstep(0.0, 0.45, progress))
+    else:
+        position_3d = lifted.lerp(CHECKOUT_BASKET_POSITION, smoothstep(0.45, 1.0, progress))
+    var pose: Transform3D = start.interpolate_with(Transform3D(Basis.IDENTITY, CHECKOUT_BASKET_POSITION), smoothstep(0.0, 1.0, progress))
+    pose.origin = position_3d
+    basket.global_transform = pose
+    if customer_wait <= 0.0:
+        _begin_checkout_payment()
+
+func _begin_checkout_payment() -> void:
+    customer_phase = "pay"
+    customer_wait = 0.65
+    _place_checkout_basket_on_counter()
+    _play_customer_animation("interact-left")
+
 func _place_checkout_basket_on_counter() -> void:
     if customer == null or not is_instance_valid(customer) or customer_phase != "pay":
         return
@@ -5402,7 +5445,9 @@ func _place_checkout_basket_on_counter() -> void:
     if basket == null:
         return
     basket.top_level = true
-    basket.global_transform = Transform3D(Basis.IDENTITY, Vector3(3.65, 1.55, 4.83))
+    basket.global_transform = Transform3D(Basis.IDENTITY, CHECKOUT_BASKET_POSITION)
+    if basket.has_meta("placement_start"):
+        basket.remove_meta("placement_start")
     basket.set_meta("on_counter", true)
     if shopper_speech != null:
         shopper_speech.text = "Ready to pay."

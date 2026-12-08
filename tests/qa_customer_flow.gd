@@ -66,6 +66,8 @@ func _run() -> void:
     var shelf_faced: bool = false
     var counter_faced: bool = false
     var saw_checkout_basket: bool = false
+    var saw_placement: bool = false
+    shop.set("reduced_motion", false)
     for _step in range(900):
         var phase: String = str(shop.get("customer_phase"))
         if phase == "browse" and not shelf_faced:
@@ -84,6 +86,18 @@ func _run() -> void:
                 if child.name == "CheckoutBasket":
                     basket_count += 1
             _assert_true(basket_count == 1, "Checkout preview duplicated", failures)
+        if phase == "place_basket" and not saw_placement:
+            var moving_basket: Node3D = actor.get_node_or_null("CheckoutBasket")
+            if moving_basket != null:
+                var start: Vector3 = moving_basket.global_position
+                shop.call("_update_customer", 0.10)
+                saw_placement = moving_basket.global_position.y > start.y and absf(moving_basket.global_position.x - start.x) < 0.001 and absf(moving_basket.global_position.z - start.z) < 0.001
+                _assert_true(not moving_basket.has_meta("on_counter") and int(shop.get("total_sales")) == 0 and int(shop.get("cash")) == 73, "Basket placement charged before payment", failures)
+                var frozen: Transform3D = moving_basket.global_transform
+                shop.call("_toggle_desk")
+                shop.call("_process", 1.0)
+                _assert_true(moving_basket.global_transform.is_equal_approx(frozen) and str(shop.get("customer_phase")) == "place_basket", "Basket moved behind shop desk", failures)
+                shop.call("_toggle_desk")
         if phase == "pay":
             var direction: Vector3 = Vector3(4.0, 0.0, 5.3) - actor.position
             direction.y = 0.0
@@ -101,10 +115,30 @@ func _run() -> void:
     _assert_true(shelf_faced, "Browse gesture did not face the shelf", failures)
     _assert_true(counter_faced, "Payment gesture did not face the counter", failures)
     _assert_true(saw_checkout_basket, "Checkout did not show selected merchandise", failures)
+    _assert_true(saw_placement, "Basket did not lift before reaching the counter", failures)
     shop.call("_update_customer", 1.0)
     _assert_true(not actor.has_node("CheckoutBasket") and actor.has_node("PurchasedParcel"), "Successful payment did not exchange preview for parcel", failures)
     _drain_route(shop)
     _assert_true(int(shop.get("total_sales")) == 1, "Facing transitions changed settlement", failures)
+
+    # Reduced motion skips the optional basket movement, but never payment.
+    shop.call("_new_game")
+    shop.set("reduced_motion", true)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    var calm_phases: Array[String] = []
+    for _step in range(900):
+        var calm_phase: String = str(shop.get("customer_phase"))
+        if calm_phase not in calm_phases:
+            calm_phases.append(calm_phase)
+        if calm_phase == "pay":
+            break
+        shop.call("_update_customer", 0.10)
+    _assert_true("pay" in calm_phases and "place_basket" not in calm_phases and int(shop.get("total_sales")) == 0, "Reduced motion did not skip placement safely", failures)
+    _drain_route(shop)
+    _assert_true(int(shop.get("total_sales")) == 1, "Reduced motion altered payment", failures)
+    shop.set("reduced_motion", false)
 
     # The real customer clock cannot spawn another visitor in the same frame
     # as departure, even if the original interval expired while browsing.

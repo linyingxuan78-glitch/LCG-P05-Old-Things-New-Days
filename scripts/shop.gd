@@ -478,6 +478,8 @@ var result_is_milestone: bool = false
 var tutorial_panel: Panel
 var tutorial_heading: Label
 var tutorial_body: Label
+var tutorial_layout_key: Array = []
+var tutorial_layout_passes: int = 0
 var tutorial_icon: TextureRect
 var tutorial_keycap: Label
 var desk_tutorial_label: Label
@@ -1818,9 +1820,9 @@ func _world_request_item() -> int:
 func _world_guides_available() -> bool:
     return playing and desk_ui != null and not desk_ui.visible and not _world_ui_blocks_gameplay()
 
-func _hide_world_guides() -> void:
+func _hide_world_guides(keep_tutorial: bool = false) -> void:
     for guide in [stock_wayfinder, context_action_panel, tutorial_panel, tutorial_world_arrow, pictogram_panel, hud_help_panel]:
-        if guide != null:
+        if guide != null and not (keep_tutorial and guide == tutorial_panel):
             guide.visible = false
 
 func _refresh_world_wayfinder() -> void:
@@ -1838,8 +1840,8 @@ func _refresh_context_action_hint() -> void:
     if context_action_panel == null:
         return
     _refresh_world_wayfinder()
-    context_action_panel.visible = false
     if not _world_guides_available() or not picture_guides:
+        context_action_panel.visible = false
         return
     var icon_number: int = -1
     var key_line: String = ""
@@ -1881,11 +1883,23 @@ func _refresh_context_action_hint() -> void:
         key_line = "+ / −   PRICE"
         detail = "Change this shelf item's price"
     if icon_number < 0:
+        context_action_panel.visible = false
         return
-    context_action_icon.texture = load("res://assets/ui_guides/guide_%d.png" % icon_number)
-    context_action_key.text = key_line
-    context_action_text.text = detail
+    _set_guide_texture(context_action_icon, "res://assets/ui_guides/guide_%d.png" % icon_number)
+    if context_action_key.text != key_line:
+        context_action_key.text = key_line
+    if context_action_text.text != detail:
+        context_action_text.text = detail
     context_action_panel.visible = true
+
+# Avoid repeated resource lookups while the same prompt remains visible.
+func _set_guide_texture(control: TextureRect, path: String) -> void:
+    if control.texture != null and control.get_meta("guide_texture_path", "") == path:
+        return
+    var texture: Texture2D = load(path) as Texture2D
+    if texture != null:
+        control.texture = texture
+        control.set_meta("guide_texture_path", path)
 
 func _create_picture_guides(parent: Node) -> void:
     # Four static pictograms, not flashing prompts. Text is supplementary.
@@ -3391,6 +3405,7 @@ func _apply_accessibility() -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    tutorial_layout_key.clear()
     _layout_tutorial_panel()
     # The transfer destinations remain distinct even when both surfaces are black.
     for slot in show_me_slots:
@@ -3750,6 +3765,13 @@ func _create_tutorial_ui(parent: Node) -> void:
 func _layout_tutorial_panel() -> void:
     if tutorial_panel == null or tutorial_body == null or tutorial_hear_button == null or tutorial_skip_button == null:
         return
+    # Text, theme and width determine this fixed-layout panel. Reuse its
+    # previous layout while those inputs are unchanged; accessibility applies
+    # invalidate the key even if the new font has the same nominal size.
+    var next_key: Array = [tutorial_body.text, tutorial_hear_button.text, tutorial_skip_button.text, tutorial_body.get_theme_font_size("font_size"), tutorial_hear_button.get_theme_font_size("font_size"), tutorial_skip_button.get_theme_font_size("font_size"), tutorial_panel.size.x]
+    if tutorial_layout_key == next_key:
+        return
+    tutorial_layout_passes += 1
     var body_height: float = maxf(77.0, tutorial_body.get_combined_minimum_size().y)
     tutorial_body.set_size(Vector2(340, body_height))
     var button_y: float = tutorial_body.position.y + tutorial_body.size.y + 9.0
@@ -3764,6 +3786,8 @@ func _layout_tutorial_panel() -> void:
     tutorial_panel.custom_minimum_size = Vector2(375, required_height)
     tutorial_panel.offset_bottom = tutorial_panel.offset_top + required_height
     tutorial_panel.set_size(Vector2(375, required_height))
+    next_key[6] = tutorial_panel.size.x
+    tutorial_layout_key = next_key
 
 # One source for the visible step, desk prompt and optional spoken help.
 # Keyboard and controller instructions follow actual input, not mere connection.
@@ -3983,7 +4007,7 @@ func _refresh_tutorial_ui() -> void:
     if control_practice_stage > 0:
         tutorial_heading.text = "PRACTICE   %d / 2" % control_practice_stage
         tutorial_body.text = _practice_instruction() + ("\nX: leave practice" if tutorial_uses_controller else "\nTab: leave practice")
-        tutorial_icon.texture = load("res://assets/ui_accessibility/keys.svg" if control_practice_stage == 1 else "res://assets/ui_accessibility/motion.svg")
+        _set_guide_texture(tutorial_icon, "res://assets/ui_accessibility/keys.svg" if control_practice_stage == 1 else "res://assets/ui_accessibility/motion.svg")
         if control_practice_stage == 1:
             tutorial_keycap.text = "LEFT STICK" if tutorial_uses_controller else "WASD / ARROWS"
         else:
@@ -3995,7 +4019,7 @@ func _refresh_tutorial_ui() -> void:
         var text_line: String = _tutorial_instruction()
         tutorial_heading.text = heading
         tutorial_body.text = text_line
-        tutorial_icon.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
+        _set_guide_texture(tutorial_icon, "res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[tutorial_step])
         tutorial_keycap.text = _tutorial_keycap_text()
         var recovery: String = _tutorial_recovery_instruction()
         var desk_instruction: String = recovery if not recovery.is_empty() else ("Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step]))
@@ -5342,7 +5366,7 @@ func _process(delta: float) -> void:
         _hide_world_guides()
         return
     if control_practice_stage > 0:
-        _hide_world_guides()
+        _hide_world_guides(true)
         _refresh_tutorial_ui()
         return
     if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:

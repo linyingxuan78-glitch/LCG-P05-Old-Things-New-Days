@@ -195,6 +195,52 @@ func _run() -> void:
     shop.call("_refresh_ui")
     if find_button.visible:
         failures.append("Find Item remained visible after help ended")
+    # In-world restocking must work even while the waiting shopper is close.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("day", 2)
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 22)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "needs_help")
+    shop.set("picture_guides", true)
+    var marker: Label3D = shop.get("stock_wayfinder")
+    shop.call("_refresh_world_wayfinder")
+    var requested_slot: int = int(shop.call("_product_shelf", 22))
+    if not marker.visible or not marker.text.contains("REQUEST") or int(shop.call("_world_shelf_product", requested_slot)) != 22:
+        failures.append("World request marker or exact shelf SKU missing")
+    shop.call("_buy_product", 22)
+    shop.call("_refresh_world_wayfinder")
+    if not marker.text.contains("PLACE"):
+        failures.append("Carried stock did not take priority over request marker")
+    var live_customer: Node3D = shop.get("customer")
+    var arrival: Vector3 = shop.call("_customer_shelf_arrival", requested_slot)
+    player.position = arrival + Vector3(0, 0.12, 0)
+    player.rotation = Vector3.ZERO
+    live_customer.position = arrival
+    shop.call("_refresh_context_action_hint")
+    if not (shop.get("context_action_key") as Label).text.contains("PLACE"):
+        failures.append("Nearby customer obscured the physical stock prompt")
+    shop.call("_interact_shelf")
+    if int(shop.get("carrying")) != -1 or int((shop.get("stock") as Array)[22]) != 1 or (shop.get("desk_ui") as Panel).visible:
+        failures.append("Physical restock opened help instead of placing stock")
+    shop.call("_refresh_world_wayfinder")
+    if not marker.visible or not marker.text.contains("REQUEST"):
+        failures.append("Request marker did not resume after stocking")
+    shop.call("_toggle_desk")
+    shop.call("_refresh_world_wayfinder")
+    if marker.visible:
+        failures.append("Request marker remained visible behind desk")
+    shop.call("_toggle_desk")
+    shop.set("picture_guides", false)
+    shop.call("_refresh_world_wayfinder")
+    if marker.visible:
+        failures.append("Request marker ignored picture guide preference")
+    shop.set("picture_guides", true)
+    shop.set("customer_phase", "pickup")
+    shop.call("_refresh_world_wayfinder")
+    if marker.visible or int(shop.call("_world_shelf_product", requested_slot)) != 22:
+        failures.append("Request marker persisted after help or shelf lost stocked item")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

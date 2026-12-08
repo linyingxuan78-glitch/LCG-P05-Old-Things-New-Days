@@ -1582,25 +1582,40 @@ func _near_matching_shelf() -> bool:
     var target: Vector3 = shelves[slot].global_position
     return Vector2(origin.x, origin.z).distance_to(Vector2(target.x, target.z)) <= 2.25
 
+func _world_request_item() -> int:
+    if customer_phase == "needs_help" and customer_target >= 0 and customer_target < PRODUCTS.size():
+        return customer_target
+    return -1
+
+func _refresh_world_wayfinder() -> void:
+    if stock_wayfinder == null:
+        return
+    var item: int = carrying if carrying >= 0 else _world_request_item()
+    var show_target: bool = playing and picture_guides and item >= 0 and not desk_ui.visible and not _world_ui_blocks_gameplay()
+    stock_wayfinder.visible = show_target
+    if show_target:
+        stock_wayfinder.text = "▼\nE · PLACE" if carrying >= 0 else "▼\nREQUEST"
+        stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
+        stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
+
 func _refresh_context_action_hint() -> void:
     if context_action_panel == null:
         return
-    if stock_wayfinder != null:
-        var show_target: bool = playing and picture_guides and carrying >= 0 and not desk_ui.visible and not pause_ui.visible and not report_ui.visible and not help_ui.visible and not settings_ui.visible and not community_finale_ui.visible and not resident_offer_ui.visible and not customer_bargain_ui.visible and not ledger_ui.visible
-        stock_wayfinder.visible = show_target
-        if show_target:
-            stock_wayfinder.position = SHELF_POINTS[_product_shelf(carrying)] + Vector3(0.0, 1.85, 0.0)
-            stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
+    _refresh_world_wayfinder()
     context_action_panel.visible = false
-    if not playing or not picture_guides or desk_ui.visible or paused or report_ui.visible or help_ui.visible or settings_ui.visible or ledger_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible:
+    if not playing or not picture_guides or desk_ui.visible or _world_ui_blocks_gameplay():
         return
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
-    if customer_phase == "needs_help" and _player_can_assist_customer():
+    if _near_matching_shelf() and not _looking_at_counter():
+        icon_number = 1
+        key_line = "E   PLACE HERE"
+        detail = "Put the item on this shelf"
+    elif customer_phase == "needs_help" and _player_can_assist_customer():
         icon_number = 2
         key_line = "E   HELP"
-        detail = "Offer a stocked alternative"
+        detail = "Restock, price or suggest"
     elif _can_use_sorting_display():
         icon_number = 2
         key_line = "E   SORT"
@@ -3882,8 +3897,10 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     _refresh_picture_guides()
     _refresh_context_action_hint()
     var hit: int = _looked_shelf()
-    if customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[E] Choose a suggestion for this shopper"
+    if _near_matching_shelf() and not _looking_at_counter():
+        hud_hint.text = "[E] PLACE  %s  ▼" % str(PRODUCTS[carrying]["name"])
+    elif customer_phase == "needs_help" and _player_can_assist_customer():
+        hud_hint.text = "[E] Help shopper · restock or price"
     elif near_sorting:
         hud_hint.text = "[E] SORT COMMUNITY DONATIONS"
     elif _looking_at_counter():
@@ -4029,10 +4046,18 @@ func _looked_shelf() -> int:
         var collider: Object = ray.get_collider()
         if collider is StaticBody3D and (collider as StaticBody3D).has_meta("item_index"):
             var display_slot: int = int((collider as StaticBody3D).get_meta("item_index"))
-            if carrying >= 0 and _product_shelf(carrying) == display_slot:
-                return carrying
-            return _shelf_focus(display_slot)
+            return _world_shelf_product(display_slot)
     return -1
+
+# Shared shelves can contain three different SKUs. The contextual request
+# must identify the exact SKU rather than accidentally repricing its neighbour.
+func _world_shelf_product(slot: int) -> int:
+    if carrying >= 0 and _product_shelf(carrying) == slot:
+        return carrying
+    var requested: int = _world_request_item()
+    if requested >= 0 and _product_shelf(requested) == slot:
+        return requested
+    return _shelf_focus(slot)
 
 func _looking_at_counter() -> bool:
     if ray == null:
@@ -4042,6 +4067,11 @@ func _looking_at_counter() -> bool:
     return obj is StaticBody3D and (obj as StaticBody3D).get_meta("kind", "") == "desk"
 
 func _interact_shelf() -> void:
+    # Stocking takes priority over a nearby shopper, unless the owner
+    # deliberately points at the checkout counter.
+    if _near_matching_shelf() and not _looking_at_counter():
+        _stock_from_desk(carrying)
+        return
     if customer_phase == "needs_help" and _player_can_assist_customer():
         # Use the same actual merchandise choices for both interaction paths.
         _toggle_desk()
@@ -4479,6 +4509,8 @@ func _process(delta: float) -> void:
         var freeze_customer: bool = not DisplayServer.window_is_focused() or not playing or desk_ui.visible or _world_ui_blocks_gameplay()
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
+        if stock_wayfinder != null:
+            stock_wayfinder.visible = false
         return
     if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)

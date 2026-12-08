@@ -2,7 +2,8 @@
 ## 2026-12-08 新手教学完整技术基线（优先于以下历史证据）
 - **游戏与测试基线：** `658e725275a0ea157a16c1b95b134b78f9eeee03`。[Native Godot QA 48043671961](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671961) SUCCESS；[Windows 4.4.1 验证及内部 EXE 48043671847](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671847) SUCCESS。此前 `04c4a8f` 的双平台 QA 亦成功。新手教学包括可选控制练习、Show Me 十帧五步示范、商品移动与重播、Reduced Motion、Let Me Try、字体/高对比度、卡关提示及可执行焦点定位。
 - **已取得内部包：** Windows workflow artifact 16160750001，`LCG-P05_INTERNAL_TEST_ONLY.zip`，38,751,050 bytes；ZIP CRC 检查通过，仅含 `LCG-P05_INTERNAL_TEST_ONLY.exe`（108,679,632 bytes）。ZIP SHA-256：`6fc3d44bd1b44112da939a74317889abf237b17e0972726f8418401fb1ca3ebd`。该哈希针对 ZIP，不是 EXE。已下载供私下测试，未公开发行。
-- **Drive 同步未完成：** 已核实原文件 `LCG_P05_LATEST_WINDOWS_INTERNAL_TEST_ONLY.zip` 的文件 ID 与父文件夹；两次文件交接均因 connector file_uri 格式被拒绝，未新建重复文件、未改共享权限。原文件仍为 38597266 bytes，SHA-256 `16d1e98239f8796df60b9d344ebe256fd717c033ad9f1ebc34234bdf3d92f7ab`。待本次视觉证据及可用的同 ID 原文件替换能力确认后再同步。
+- **Drive 同步完成（2026-12-08）：** 原文件 `LCG_P05_LATEST_WINDOWS_INTERNAL_TEST_ONLY.zip`（ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8`）已原位替换；重新读取 Drive 元数据确认 38,751,050 bytes，SHA-256 `6fc3d44bd1b44112da939a74317889abf237b17e0972726f8418401fb1ca3ebd` 与本地 ZIP 一致。原 ID、父文件夹及文件名不变，未新建副本。此包仍对应 `658e725` 的已验收技术基线，仅供内部试玩，不是零售发布。
+- **后续性能优化待验收：** `af3caec` 减少情境指引重复隐藏/显示、重复纹理查找和未变化的教学布局重算；`732ca2f` 增加 120 次不变状态刷新与字体变化失效检查。Native run 48057517924、Windows run 48057517858 本次检查仍在执行；不得宣称 FPS 提升或已打包同步此新提交。
 - **新手教学视觉/真人检查：NOT TESTED（最新提交）。** 实际运行 720p/1080p，检查普通/大字体/高对比度下全部十帧示范、三个动画结果及重播、低动态即时结果、Practice 两步及退出按钮、经营桌焦点和缺货/寄售恢复；另检查真实系统英语声音、键鼠及物理手柄、暂停后重播、正常首单、保存退出重启。不得以自动化成功替代这些人工验收。
 - **RELEASE HOLD / INTERNAL TEST ONLY。** 不提高版本号，不增加经营范围或新增付费支出。当前仅冻结教学功能转入验证，保留原有发行、名称/Logo 及素材权利审查关口。
  

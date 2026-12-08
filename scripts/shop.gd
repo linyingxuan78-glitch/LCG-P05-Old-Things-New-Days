@@ -3942,7 +3942,7 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     heading.position = origin + Vector2(8, 2)
     heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
     var body_top: float = 2.0 + heading.size.y
-    var money_height: float = maxf(34.0, maxf(price_line.get_minimum_size().y, info.get_minimum_size().y))
+    var money_height: float = maxf(30.0, maxf(price_line.get_minimum_size().y, info.get_minimum_size().y))
     var money_top: float = 106.0 - money_height
     price_line.position = origin + Vector2(8, money_top)
     price_line.size = Vector2(104, money_height)
@@ -4015,12 +4015,14 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var row: Dictionary = desk_rows[row_index]
         var available: bool = total_sales >= int(PRODUCTS[i]["unlock"])
         var in_supplier_stock: bool = _supplier_available(i)
-        var hot_tag: String = " ★" if _is_featured_product(i) else ""
+        # ASCII markers avoid OS-dependent fallback glyph metrics in dense cards.
+        # The existing coloured/thick border still distinguishes special finds.
+        var hot_tag: String = " *" if _is_featured_product(i) else ""
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
         var shared_count: int = _shelf_inventory_count(_product_shelf(i))
         var product_title: String = str(PRODUCTS[i]["name"])
         (row["name"] as Label).text = product_title + hot_tag
-        (row["price"] as Label).text = "$%d ➜ $%d" % [_supplier_cost(i), prices[i]]
+        (row["price"] as Label).text = "$%d > $%d" % [_supplier_cost(i), prices[i]]
         (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
         (row["supplier"] as Label).text = "LOCKED" if not available else ("SUPPLY OUT" if not in_supplier_stock else "SUPPLY %d" % supplier_remaining[i])
         var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
@@ -4039,7 +4041,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         card_style.set_border_width_all(4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1))
         card_style.border_color = Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
         if requested_item:
-            (row["name"] as Label).text = "★ " + product_title
+            (row["name"] as Label).text = "* " + product_title
         card_panel.add_theme_stylebox_override("panel", card_style)
         card_panel.set_meta("ui_original_background", tint)
         for field in ["name", "price", "label", "supplier"]:
@@ -4060,6 +4062,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display. %d free places after reserving carried goods." % [spoken_item, _bulk_price(i), _delivery_space(i)]
         (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status
+        (row["name"] as Label).tooltip_text = spoken_item + (" Requested by the current shopper." if requested_item else (" Today's featured find." if _is_featured_product(i) else ""))
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "name", "price", "label", "supplier", "picture", "icon", "buy"]:
             (row[field] as Control).visible = show_this_card

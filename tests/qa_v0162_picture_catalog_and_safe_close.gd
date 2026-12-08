@@ -82,6 +82,9 @@ func _run() -> void:
                         var font_size: int = field.get_theme_font_size("font_size")
                         for line in field.text.split("\n"):
                             _check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= field.size.x + 0.5, "Catalogue text exceeds lane: " + line, failures)
+                    # Decorative Unicode fallback fonts had expanded Windows
+                    # line heights. Verify the compact labels use safe glyphs.
+                    _check(not title_label.text.contains("★") and not price_label.text.contains("➜"), "Dense card uses OS-dependent decorative glyphs", failures)
                     var picture: TextureRect = row["picture"]
                     var bounds: Rect2 = (row["card"] as Panel).get_rect()
                     for field in [title_label, price_label, info_label, supplier]:
@@ -89,6 +92,7 @@ func _run() -> void:
                         _check(field.get_rect().end.y <= buy_control.position.y, "Catalogue label overlaps action buttons: %s (rect %s, button y %.1f, font %d, large %s)" % [field.text, str(field.get_rect()), buy_control.position.y, font_index, str(enlarged)], failures)
                         _check(field.get_minimum_size().y <= field.size.y + 0.5, "Catalogue label height exceeds lane: " + field.text, failures)
                     # The taller card must still fit its original grid cell.
+                    _check(picture.size.y >= 16.0, "Catalogue preview has insufficient visible height: %s %s" % [title_label.text, str(picture.size)], failures)
                     _check(bounds.size.y <= 145.0, "Card exceeds catalogue row pitch", failures)
                     _check(bounds.end.y <= 585.0, "Catalogue card overlaps footer", failures)
                     for action in ["buy", "stock", "minus", "plus", "bulk"]:

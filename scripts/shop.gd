@@ -5651,26 +5651,38 @@ func _face_customer_toward(target: Vector3, delta: float) -> bool:
     return absf(angle_difference(customer.rotation.y, desired_yaw)) <= 0.01
 
 func _walk_customer(delta: float) -> bool:
+    if customer == null or not is_instance_valid(customer):
+        return false
     if customer_waypoint >= customer_route.size():
         return true
+    if delta <= 0.0:
+        return false
     var destination: Vector3 = customer_route[customer_waypoint]
     var offset: Vector3 = destination - customer.position
     offset.y = 0.0
-    if offset.length() <= 0.14:
+    var distance: float = offset.length()
+    if distance <= 0.0001:
         customer.position = destination
         customer_waypoint += 1
         return customer_waypoint >= customer_route.size()
-    var step: Vector3 = offset.normalized() * minf(delta * CUSTOMER_WALK_SPEED, offset.length())
-    customer.position += step
-    if step.length() > 0.0001:
-        # Interpolate body yaw to avoid instant 90-degree character snaps.
-        var desired_yaw: float = atan2(-step.x, -step.z)
-        customer.rotation.y = lerp_angle(customer.rotation.y, desired_yaw, clampf(delta * CUSTOMER_TURN_SPEED, 0.0, 1.0))
-        _play_customer_animation("walk")
-        customer_walk_phase += delta * 11.0
-        if customer_visual != null:
-            # Imported characters animate their own skeleton. Bob is only a fallback.
-            customer_visual.position.y = 0.0 if reduced_motion or customer_animation_player != null else 0.025 * absf(sin(customer_walk_phase))
+    # Turn at a bounded angular speed. At a sharp corner, face the next
+    # aisle before walking instead of sliding sideways or backwards.
+    var desired_yaw: float = atan2(-offset.x, -offset.z)
+    customer.rotation.y = rotate_toward(customer.rotation.y, desired_yaw, CUSTOMER_TURN_SPEED * delta)
+    if absf(angle_difference(customer.rotation.y, desired_yaw)) > 0.65:
+        _play_customer_animation("idle")
+        return false
+    # Even the last few centimetres obey the same travel budget.
+    var travel: float = minf(delta * CUSTOMER_WALK_SPEED, distance)
+    customer.position += offset / distance * travel
+    _play_customer_animation("walk")
+    customer_walk_phase += travel / CUSTOMER_WALK_SPEED * 11.0
+    if customer_visual != null and is_instance_valid(customer_visual):
+        customer_visual.position.y = 0.0 if reduced_motion or customer_animation_player != null else 0.025 * absf(sin(customer_walk_phase))
+    if travel >= distance:
+        customer.position = destination
+        customer_waypoint += 1
+        return customer_waypoint >= customer_route.size()
     return false
 
 func _persona_budget(base_budget: int, appearance_id: int) -> int:

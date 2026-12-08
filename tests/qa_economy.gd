@@ -99,20 +99,14 @@ func _run() -> void:
                 shop.call("_buy_product", sku)
                 shop.call("_stock_from_desk", sku)
         var elapsed: float = 0.0
-        var timer: float = 3.0
         while elapsed < 140.0:
             var phase: String = str(shop.get("customer_phase"))
             if phase == "negotiating":
                 shop.call("_accept_customer_bargain")
             elif phase == "needs_help":
                 shop.call("_assist_customer", true)
-            elif phase == "idle":
-                timer -= 0.25
-                if timer <= 0.0:
-                    shop.call("_spawn_customer")
-                    timer = float(shop.get("customer_timer"))
             else:
-                shop.call("_update_customer", 0.25)
+                shop.call("_advance_customer_flow", 0.25)
             elapsed += 0.25
             if int(elapsed * 4) % 80 == 0:
                 await process_frame

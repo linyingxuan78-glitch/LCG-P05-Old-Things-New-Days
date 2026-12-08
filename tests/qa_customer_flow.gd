@@ -55,6 +55,30 @@ func _run() -> void:
     _assert_true(int(shop.get("total_sales")) == 1, "Paid sale missing", failures)
     _assert_true(int(shop.get("cash")) == 91, "Expected $80-$7+$18=$91", failures)
 
+    # The real customer clock cannot spawn another visitor in the same frame
+    # as departure, even if the original interval expired while browsing.
+    shop.call("_new_game")
+    _set_up_visitor(shop, 0, 100)
+    shop.set("customer_timer", 0.0)
+    var gap: float = float(shop.get("customer_departure_gap"))
+    _assert_true(gap > 0.0, "Spawn did not establish a departure gap", failures)
+    var visitor_count: int = int(shop.get("day_visitors"))
+    _drain_route(shop)
+    _assert_true(float(shop.get("customer_timer")) >= gap, "Departure failed to restore minimum interval", failures)
+    shop.call("_advance_customer_flow", gap * 0.5)
+    _assert_true(str(shop.get("customer_phase")) == "idle" and int(shop.get("day_visitors")) == visitor_count, "New visitor arrived during departure gap", failures)
+    shop.call("_advance_customer_flow", gap)
+    _assert_true(str(shop.get("customer_phase")) == "enter" and int(shop.get("day_visitors")) == visitor_count + 1, "Next visitor did not arrive after gap", failures)
+    shop.call("_finish_day")
+    shop.call("_close_report")
+    _assert_true(is_equal_approx(float(shop.get("customer_timer")), 4.0), "New day inherited previous visitor timer", failures)
+
+    # Restore the original sale setup for the keepsake/repeat-sale checks.
+    shop.call("_new_game")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    _drain_route(shop)
     # A real successful checkout unlocks exactly one keepsake and creates a parcel.
     _assert_true((shop.get("discovered_keepsakes") as Array).has(0), "First sale must discover its actual product", failures)
     _assert_true((shop.get("discovered_keepsakes") as Array).size() == 1, "First sale must discover exactly one product", failures)

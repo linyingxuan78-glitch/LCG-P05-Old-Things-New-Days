@@ -75,6 +75,8 @@ const SUPPLIER_ROTATION: int = 4
 const BASE_SUPPLIER_QUOTA: int = 8 # Common donated goods; allows two 3-packs after two normal orders.
 const CUSTOMER_TURN_SPEED: float = 9.0
 const CUSTOMER_WALK_SPEED: float = 1.65 # A casual walk, not a sprint across the shop.
+const CUSTOMER_GAP_FRACTION: float = 0.25 # Preserve a small weather-sensitive gap after departure.
+const CUSTOMER_OPENING_WAIT: float = 4.0
 # Optional, low-frequency events. Never use flashing lights, jump scares or punish the player without explanation.
 const DAY_EVENT_IDS = ["rain", "delivery_delay", "neighbour_tip", "donation_day"]
 const DAY_EVENT_TITLES = {
@@ -266,7 +268,8 @@ var display_elements: Array[Node3D] = []
 var customer: Node3D
 var customer_target: int = -1
 var customer_phase: String = "idle"
-var customer_timer: float = 4.0
+var customer_timer: float = CUSTOMER_OPENING_WAIT
+var customer_departure_gap: float = 0.0
 var customer_wait: float = 0.0
 var customer_budget: int = 0
 var customer_entry: Vector3 = Vector3(0, 0, 6.7)
@@ -513,7 +516,8 @@ func _reset_model() -> void:
     tutorial_step = TUTORIAL_ACTIONS.size()
     _dismiss_customer()
     _clear_community_finale_stage()
-    customer_timer = 4.0
+    customer_timer = CUSTOMER_OPENING_WAIT
+    customer_departure_gap = 0.0
     stock.clear()
     prices.clear()
     supplier_remaining.clear()
@@ -4326,12 +4330,19 @@ func _process(delta: float) -> void:
         if not tutorial_active and _advance_day_clock(delta):
             _finish_day()
             return
-        customer_timer -= delta
-        if customer_phase == "idle" and customer_timer <= 0.0:
-            _spawn_customer()
-        elif customer_phase != "idle":
-            _update_customer(delta)
+        _advance_customer_flow(delta)
     _refresh_ui()
+
+# Shared by real gameplay and deterministic economy QA.
+# The arrival clock runs during shopping, but a departure always leaves
+# a short breathing space. Never enqueue a second simultaneous visitor.
+func _advance_customer_flow(delta: float) -> void:
+    customer_timer = maxf(0.0, customer_timer - maxf(0.0, delta))
+    if customer_phase == "idle":
+        if customer_timer <= 0.0:
+            _spawn_customer()
+    else:
+        _update_customer(delta)
 
 func _dismiss_customer() -> void:
     # One active visitor at a time. Dismiss at closing and between saved sessions.
@@ -4557,6 +4568,7 @@ func _spawn_customer() -> void:
     if customer != null and is_instance_valid(customer):
         return
     customer_timer = _customer_arrival_time()
+    customer_departure_gap = customer_timer * CUSTOMER_GAP_FRACTION
     customer_agreed_price = -1
     customer_bargain_offer = -1
     var available: Array[int] = []
@@ -4767,6 +4779,9 @@ func _update_customer(delta: float) -> void:
                 _route_customer_to_exit()
         "exit":
             if _walk_customer(delta):
+                # Keep any longer remaining interval; do not add a full
+                # second arrival delay after a slow shopping trip.
+                customer_timer = maxf(customer_timer, customer_departure_gap)
                 _dismiss_customer()
         _:
             _dismiss_customer()
@@ -4939,6 +4954,8 @@ func _show_report_save_failure() -> void:
 func _advance_day() -> void:
     day += 1
     day_clock = 0.0
+    customer_timer = CUSTOMER_OPENING_WAIT
+    customer_departure_gap = 0.0
     day_revenue = 0
     day_sales = 0
     day_cost = 0

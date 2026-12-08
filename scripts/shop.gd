@@ -664,19 +664,27 @@ func _play_customer_animation(requested: String) -> void:
         customer_visual.position.y = 0.0
     if customer_animation_player == null or not is_instance_valid(customer_animation_player):
         return
-    var animation_name: String = _customer_animation_name(requested)
+    var effective: String = requested
+    var animation_name: String = _customer_animation_name(effective)
+    # Some imported characters may lack a particular gesture. Never leave
+    # a stationary shopper playing their previous walk or reach animation.
     if animation_name.is_empty():
+        effective = "idle"
+        animation_name = _customer_animation_name(effective)
+    if animation_name.is_empty():
+        customer_animation_player.stop()
+        customer_animation_state = ""
         return
     var playing_clip: Animation = customer_animation_player.get_animation(animation_name)
-    if playing_clip != null and requested in ["walk", "idle"]:
+    if playing_clip != null and effective in ["walk", "idle"]:
         # Imported glTF clips are not guaranteed to be flagged as looping.
         # Make movement seamless instead of restarting on every final frame.
         playing_clip.loop_mode = Animation.LOOP_LINEAR
-    if customer_animation_state == requested:
+    if customer_animation_state == effective:
         # Short gestures are one-shot, not replayed each frame after completion.
-        if requested not in ["walk", "idle"] or customer_animation_player.is_playing():
+        if effective not in ["walk", "idle"] or customer_animation_player.is_playing():
             return
-    customer_animation_state = requested
+    customer_animation_state = effective
     customer_animation_player.play(animation_name, 0.15)
 
 func _third_party_decoration(parent: Node3D, scene_path: String, location: Vector3, size_factor: float = 1.0) -> void:
@@ -4937,7 +4945,7 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         customer_phase = "decline"
         customer_wait = 0.50
         _play_customer_animation("emote-no")
-        _complete_sale()
+        _complete_sale(false)
         return
     var previous_shelf: int = _product_shelf(customer_target)
     customer_target = alternative
@@ -5287,7 +5295,7 @@ func _update_customer(delta: float) -> void:
                         # A restockable request can be helped even without substitutes.
                         _start_customer_help()
                     else:
-                        _complete_sale()
+                        _complete_sale(false)
                         customer_phase = "decline"
                         customer_wait = 0.50
                         _play_customer_animation("emote-no")
@@ -5303,7 +5311,7 @@ func _update_customer(delta: float) -> void:
                 if _requested_item_available():
                     _resolve_customer_help_with_original()
                 else:
-                    _complete_sale() # A refusal only, never a phantom transaction.
+                    _complete_sale(false) # A refusal only, never a phantom transaction.
                     customer_phase = "decline"
                     customer_wait = 0.50
                     _play_customer_animation("emote-no")

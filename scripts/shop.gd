@@ -257,6 +257,8 @@ var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
 var sorting_display_sign: Label3D
 var sorting_display_pending: bool = false
+const COMMUNITY_NOTE_THRESHOLDS = [1, 3, 5]
+var community_note_cards: Array[Node3D] = []
 
 
 var healthy_play: Control
@@ -835,6 +837,7 @@ func _create_world() -> void:
             _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
     _create_sorting_display()
+    _create_community_note_board()
     _update_display_decor()
 
 # A small visual index of the existing backroom inventory, not extra sellable stock.
@@ -867,6 +870,47 @@ func _create_sorting_display() -> void:
     sorting_display_sign.outline_size = 6
     rack.add_child(sorting_display_sign)
     _refresh_sorting_display(0, false)
+
+# A small permanent corkboard on the interior front wall. Earned cards
+# derive from recorded assisted purchases, not random events or new currency.
+func _create_community_note_board() -> void:
+    var board := Node3D.new()
+    board.name = "CommunityThankYouBoard"
+    board.position = Vector3(-6.7, 2.25, 8.38)
+    board.rotation.y = PI
+    world.add_child(board)
+    _box(board, Vector3.ZERO, Vector3(2.52, 0.98, 0.08), Color("896548"), "WoodFrame")
+    _box(board, Vector3(0, 0, 0.05), Vector3(2.38, 0.84, 0.035), Color("bb9b75"), "Cork")
+    var heading := Label3D.new()
+    heading.text = "NEIGHBOUR NOTES"
+    heading.position = Vector3(0, 0.30, 0.078)
+    heading.font_size = 32
+    heading.pixel_size = 0.004
+    heading.modulate = Color("392f26")
+    heading.outline_size = 0
+    board.add_child(heading)
+    for i in range(COMMUNITY_NOTE_THRESHOLDS.size()):
+        var card := Node3D.new()
+        card.name = "ThanksCard%d" % COMMUNITY_NOTE_THRESHOLDS[i]
+        card.position = Vector3(-0.78 + float(i) * 0.78, -0.10, 0.09)
+        card.set_meta("assisted_sales_required", COMMUNITY_NOTE_THRESHOLDS[i])
+        board.add_child(card)
+        _box(card, Vector3.ZERO, Vector3(0.67, 0.47, 0.018), [Color("f4e6ca"), Color("d9e2ce"), Color("e9c8b3")][i], "NotePaper")
+        _box(card, Vector3(0, 0.19, 0.018), Vector3(0.085, 0.065, 0.025), Color("a17b48"), "Pin")
+        var note := Label3D.new()
+        note.text = ["THANK YOU", "A KIND SHOP", "GOOD NEIGHBOUR"][i]
+        note.position = Vector3(0, -0.035, 0.023)
+        note.font_size = 25
+        note.pixel_size = 0.002
+        note.modulate = Color("3a4539")
+        note.outline_size = 0
+        card.add_child(note)
+        community_note_cards.append(card)
+    _refresh_community_notes()
+
+func _refresh_community_notes() -> void:
+    for i in range(community_note_cards.size()):
+        community_note_cards[i].visible = total_helped_sales >= int(COMMUNITY_NOTE_THRESHOLDS[i])
 
 func _refresh_sorting_display(count: int, pending: bool) -> void:
     sorting_display_pending = pending
@@ -4004,6 +4048,7 @@ func _recreate_shelf_views() -> void:
     for i in range(SHELF_POINTS.size()):
         _refresh_shelf(i)
     _update_display_decor()
+    _refresh_community_notes()
     _set_carried_model(carrying)
 
 # Explicit actions refresh the catalogue; frame ticks only refresh live HUD.
@@ -5300,6 +5345,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if assisted_checkout:
         day_helped_sales += 1
         total_helped_sales += 1
+        _refresh_community_notes()
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target
         customer_purchase_counts[last_customer_appearance] = mini(999999, customer_purchase_counts[last_customer_appearance] + 1)
@@ -5341,6 +5387,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         sold_milestone = true
         sale_notice += "\nMilestone: 5 sales! Check the supplier catalogue."
         _save_game()
+    if assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS:
+        sale_notice += "\nNew neighbour note on the shop wall!"
     _message(sale_notice)
     if spoken_ui:
         _speak_short(sale_notice, false)
@@ -5689,6 +5737,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_helped_sales = clampi(int(data.get("day_helped_sales",0)),0,day_sales)
     total_helped_sales = clampi(int(data.get("total_helped_sales",0)),0,total_sales)
     customer_helped_this_visit = false
+    _refresh_community_notes()
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     var saved_feedback: Variant = data.get("day_feedback", {})
     if saved_feedback is Dictionary:

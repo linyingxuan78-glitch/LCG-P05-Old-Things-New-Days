@@ -325,6 +325,12 @@ func _run() -> void:
     shop.set("customer_budget", 100)
     shop.call("_start_customer_help")
     shop.call("_assist_customer", true, 1)
+    var note_cards: Array = shop.get("community_note_cards")
+    if note_cards.size() != 3:
+        failures.append("Community board needs three persistent cards")
+    for card in note_cards:
+        if card.visible or card is CollisionObject3D:
+            failures.append("Unearned note or colliding wall decoration")
     if int(shop.get("total_helped_sales")) != 0:
         failures.append("Assistance counted before payment")
     shop.set("customer_phase", "pay")
@@ -332,6 +338,10 @@ func _run() -> void:
     shop.call("_update_customer", 0.1)
     if int(shop.get("total_helped_sales")) != 1 or int(shop.get("day_helped_sales")) != 1 or not str(shop.get("last_status_message")).contains("HELPED & SOLD"):
         failures.append("Original request checkout was not credited")
+    if note_cards.size() == 3 and (not note_cards[0].visible or note_cards[1].visible or note_cards[2].visible):
+        failures.append("First assisted checkout did not unlock only the first note")
+    if not str(shop.get("last_status_message")).contains("New neighbour note"):
+        failures.append("Newly earned note did not announce its location")
     shop.call("_dismiss_customer")
     shop.call("_spawn_customer")
     inventory[10] = 1
@@ -382,6 +392,28 @@ func _run() -> void:
     helped_save.erase("total_helped_sales")
     if not bool(shop.call("_apply_save_payload", helped_save)) or int(shop.get("total_helped_sales")) != 0:
         failures.append("Legacy save fabricated assisted checkout totals")
+    for card in note_cards:
+        if card.visible:
+            failures.append("Legacy save incorrectly retained earned notes")
+    # Check later milestones using a valid saved lifetime total; no economy
+    # mutation is needed to exercise the derived visual state.
+    helped_save["total_sales"] = 5
+    helped_save["total_helped_sales"] = 3
+    if not bool(shop.call("_apply_save_payload", helped_save)):
+        failures.append("Milestone fixture failed to restore")
+    if note_cards.size() == 3 and (not note_cards[0].visible or not note_cards[1].visible or note_cards[2].visible):
+        failures.append("Three assisted checkouts did not reveal two notes")
+    helped_save["total_helped_sales"] = 5
+    shop.call("_apply_save_payload", helped_save)
+    for card in note_cards:
+        if not card.visible:
+            failures.append("Five assisted checkouts did not reveal all notes")
+    shop.call("_new_game")
+    if (shop.get("community_note_cards") as Array) != note_cards:
+        failures.append("Community cards were unnecessarily recreated")
+    for card in note_cards:
+        if card.visible:
+            failures.append("New game retained a previously earned note")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

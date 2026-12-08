@@ -3940,16 +3940,16 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var in_supplier_stock: bool = _supplier_available(i)
         var hot_tag: String = " ★" if _is_featured_product(i) else ""
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
-        var description: String = "%s%s\n$%d ➜ $%d\nSHELF %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, _supplier_cost(i), prices[i], _shelf_inventory_count(_product_shelf(i))]
+        var shared_count: int = _shelf_inventory_count(_product_shelf(i))
+        var description: String = "%s%s\n$%d ➜ $%d\n%d IN · SHELF %d/6" % [str(PRODUCTS[i]["name"]), hot_tag, _supplier_cost(i), prices[i], stock[i], shared_count]
         if not available:
             description += "  LOCKED"
         elif not in_supplier_stock:
             description += "  OUT"
-        else:
-            (row["label"] as Label).tooltip_text = "Supplier stock: %d · %s" % [supplier_remaining[i], condition]
         (row["label"] as Label).text = description
-        var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], condition]
-        (row["buy"] as Button).tooltip_text = spoken_item + " Buy one item."
+        var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
+        var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
+        (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " Buy one item."
         (row["stock"] as Button).tooltip_text = spoken_item + " Place carried item on shelf."
         (row["minus"] as Button).tooltip_text = spoken_item + " Decrease selling price by one dollar."
         (row["plus"] as Button).tooltip_text = spoken_item + " Increase selling price by one dollar."
@@ -3981,7 +3981,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _shelf_inventory_count(_product_shelf(i)) <= SHELF_CAPACITY - 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display." % [spoken_item, _bulk_price(i)]
-        (row["label"] as Label).tooltip_text = "Buy to carry · Stock to place · -/+ adjusts selling price. %s" % condition
+        (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "label", "picture", "icon", "buy"]:
             (row[field] as Control).visible = show_this_card

@@ -45,7 +45,14 @@ func _run() -> void:
     shop.call("_buy_product", 0)
     _check(first_buy.disabled, "buy action did not refresh carrying-dependent buttons", failures)
     shop.call("_stock_from_desk", 0)
-    _check(first_label.text.contains("SHELF 1/6"), "stock action left stale catalogue quantity", failures)
+    _check(first_label.text.contains("1 IN · SHELF 1/6"), "stock action left stale catalogue quantity", failures)
+    # SKU 9 shares the radio shelf but is not a radio. Show its own stock
+    # separately from the total shared capacity, including locked stock.
+    shop.call("_change_catalog_page", 1)
+    _check(first_label.text.contains("0 IN · SHELF 1/6"), "shared shelf quantity misrepresented as SKU inventory", failures)
+    _check(first_buy.tooltip_text.contains("0 units in stock") and first_buy.tooltip_text.contains("Shared shelf 1 of 6") and first_buy.tooltip_text.contains("Unlock after"), "accessible stock or supplier status missing", failures)
+    shop.call("_change_catalog_page", -1)
+    _check(first_label.text.contains("1 IN · SHELF 1/6"), "returning to SKU page lost individual inventory", failures)
     shop.call("_toggle_desk")
     style_before = first_card.get_theme_stylebox("panel")
     for _frame in range(60):

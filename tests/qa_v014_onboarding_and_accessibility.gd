@@ -271,7 +271,7 @@ func _run() -> void:
     shop.set("carrying", 0)
     shop.set("desk_show_all", true)
     var desk_context: String = shop.call("_desk_accessible_context")
-    _check(desk_context.contains("Cash 92 dollars") and desk_context.contains("Catalogue page") and desk_context.contains("Carrying") and desk_context.contains("37 dollars") and desk_context.contains("Help Shopper"), "Desk context omitted essential nonvisual information", problems)
+    _check(desk_context.contains("Cash 92 dollars") and desk_context.contains("Catalogue page") and desk_context.contains("Carrying") and desk_context.contains("37 dollars") and desk_context.contains("Help Shopper") and desk_context.contains("Find Item") and desk_context.contains("Back to Help"), "Desk context omitted essential nonvisual information", problems)
     shop.set("carrying", -1)
     shop.set("customer_phase", "idle")
     shop.set("desk_show_all", false)

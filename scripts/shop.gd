@@ -2973,7 +2973,7 @@ func _desk_accessible_context() -> String:
     if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "pay"]:
         context += " " + _customer_request_summary()
         if customer_phase == "needs_help":
-            context += " Choose Find Item to locate the requested product, or return to Help to select a recommendation."
+            context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         context += " " + str(TUTORIAL_INSTRUCTIONS[tutorial_step])
     return context

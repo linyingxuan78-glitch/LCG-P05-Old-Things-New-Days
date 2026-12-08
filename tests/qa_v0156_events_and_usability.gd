@@ -194,6 +194,12 @@ func _run() -> void:
                         issues.append("A long counter could overlap the next pictogram")
             if root.gui_get_focus_owner() == null:
                 issues.append("Sorting panel needs keyboard focus for non-mouse users")
+        var before_choice: Dictionary = sorter.call("export_state")
+        sorter.call("_choose", -1)
+        sorter.call("_choose", 2)
+        if (sorter.call("export_state") as Dictionary) != before_choice:
+            issues.append("Invalid decision index changed the event")
+        shop.set("qa_force_save_failure", true)
         sorter.call("_choose", 0)
         var after_choice: Dictionary = sorter.call("export_state")
         if not bool(after_choice.get("handled", false)):
@@ -206,6 +212,21 @@ func _run() -> void:
             issues.append("Outcome must have a distinct visual symbol and readable number for players who do not read")
         elif not result_picture.visible or result_picture.texture == null or not result_number.visible or result_number.text.is_empty():
             issues.append("Choice result relies on a paragraph instead of a large symbol and count")
+        var retry_button: Button = sorter.get("done_button")
+        if not bool(sorter.get("result_save_pending")) or retry_button.text != "RETRY SAVE":
+            issues.append("Failed decision save did not expose retry")
+        var cash_after_choice: int = int(shop.get("cash"))
+        var cost_after_choice: int = int(shop.get("day_cost"))
+        var stock_after_choice: Array = (shop.get("stock") as Array).duplicate()
+        sorter.call("_close")
+        sorter.call("_close")
+        if not bool(sorter.call("is_open")) or not bool(shop.call("_world_ui_blocks_gameplay")):
+            issues.append("Failed save allowed leaving the result")
+        if (sorter.call("export_state") as Dictionary) != after_choice or int(shop.get("cash")) != cash_after_choice or int(shop.get("day_cost")) != cost_after_choice or shop.get("stock") != stock_after_choice:
+            issues.append("Save retry repeated a community transaction")
+        shop.set("qa_force_save_failure", false)
+        if not bool(sorter.call("_retry_result_save")) or bool(sorter.get("result_save_pending")) or retry_button.text != "CONTINUE":
+            issues.append("Successful save retry did not restore continuation")
         var original_boxes: int = int(after_choice.get("boxes", 0))
         var original_goodwill: int = int(after_choice.get("goodwill", 0))
         sorter.call("_choose", 0)
@@ -234,6 +255,20 @@ func _run() -> void:
         sorter.call("_close")
         if not (shop.get("desk_ui") as Panel).visible:
             issues.append("Closing optional incident should return to the shop desk")
+        # Paid cleanup must also remain a single transaction across save failure.
+        sorter.call("import_state", {"active_id":"","handled":true,"boxes":2,"goodwill":0,"outcome":""}, int(shop.get("day")), int(shop.get("total_sales")))
+        sorter.call("open")
+        var cash_before_cleanup: int = int(shop.get("cash"))
+        shop.set("qa_force_save_failure", true)
+        sorter.call("_choose", 1)
+        sorter.call("_choose", 1)
+        sorter.call("_close")
+        if int(shop.get("cash")) != cash_before_cleanup - 1 or int(sorter.get("backroom_boxes")) != 1 or not bool(sorter.call("is_open")):
+            issues.append("Paid cleanup was repeated or dismissed before save")
+        shop.set("qa_force_save_failure", false)
+        sorter.call("_close")
+        if bool(sorter.call("is_open")) or not (shop.get("desk_ui") as Panel).visible or int(shop.get("cash")) != cash_before_cleanup - 1:
+            issues.append("Paid cleanup recovery did not return safely")
         # Unpriced and keepsake cases should never sell a privately owned or unchecked item.
         for index in range(1, 7):
             shop.call("_advance_day")

@@ -40,6 +40,7 @@ var backroom_boxes: int = 0
 var goodwill: int = 0
 var outcome_summary: String = ""
 var panel_choice_consumed: bool = false
+var result_save_pending: bool = false
 var panel: Panel
 var item_picture: TextureRect
 var action_icon: TextureRect
@@ -143,6 +144,7 @@ func reset_state() -> void:
     goodwill = 0
     outcome_summary = ""
     panel_choice_consumed = false
+    result_save_pending = false
     speech_used = false
     if panel != null:
         panel.visible = false
@@ -220,6 +222,7 @@ func open(from_world: bool = false) -> void:
     elif not desk.visible:
         return
     return_to_desk = not from_world
+    result_save_pending = false
     desk.visible = false
     panel.visible = true
     panel_choice_consumed = false
@@ -255,6 +258,8 @@ func _refresh_panel() -> void:
         buttons[i].tooltip_text = str(data["hint"])
         buttons[i].disabled = not _can_choose(str(entry["id"]), i)
     done_button.text = "BACK"
+    done_button.tooltip_text = "Return without making a decision."
+    speech_button.tooltip_text = "Listen to this event and both choices (English system voice)"
 
 func _refresh_stats() -> void:
     if stat_labels.size() != 3:
@@ -301,7 +306,7 @@ func _try_free_rack() -> int:
 func _choose(option: int) -> void:
     # The result screen is a hard one-shot guard, even if backroom cleanup
     # becomes available immediately after resolving today\u0027s main incident.
-    if panel_choice_consumed or not is_open():
+    if panel_choice_consumed or not is_open() or option < 0 or option > 1:
         return
     var entry: Dictionary = _current_case()
     if entry.is_empty() or not _can_choose(str(entry["id"]), option):
@@ -405,13 +410,34 @@ func _choose(option: int) -> void:
     outcome_number.visible = true
     done_button.text = "CONTINUE"
     speech_button.tooltip_text = "Listen to the decision result"
-    # Prevent repeat rewards across reloads; the existing safe-save path is used.
-    shop.call("_save_game")
+    # A choice is applied once in memory. Never silently dismiss a result
+    # whose save failed, and never reapply the choice during a save retry.
+    result_save_pending = true
+    _retry_result_save()
     shop.call("_refresh_ui")
-    shop.call("_focus_menu_controls", panel, "CONTINUE")
+    shop.call("_focus_menu_controls", panel, done_button.text)
+
+func _retry_result_save() -> bool:
+    if not result_save_pending:
+        return true
+    if not bool(shop.call("_save_game")):
+        explanation.text = "SAVE FAILED — CHECK STORAGE"
+        done_button.text = "RETRY SAVE"
+        done_button.tooltip_text = "Your choice is already applied. Retry saving without repeating it."
+        shop.call("_focus_menu_controls", panel, "RETRY SAVE")
+        if bool(shop.get("spoken_ui")):
+            shop.call("_speak_short", "Save failed. Check storage. Retry saving your choice.")
+        return false
+    result_save_pending = false
+    explanation.text = "STORE RESULT"
+    done_button.text = "CONTINUE"
+    done_button.tooltip_text = "Return without repeating this choice."
+    return true
 
 func _close() -> void:
-    if panel == null:
+    if panel == null or not panel.visible:
+        return
+    if result_save_pending and not _retry_result_save():
         return
     panel.visible = false
     panel_choice_consumed = false
@@ -439,7 +465,11 @@ func _speak_event() -> void:
         "First choice: " + first.text + ". " + first.tooltip_text + ". " +
         "Second choice: " + second.text + ". " + second.tooltip_text
     )
+    if result_save_pending:
+        spoken += " Save failed. Check storage and retry."
     var volume: int = clampi(roundi(float(shop.get("master_volume")) * 75.0), 0, 100)
+    if volume <= 0:
+        return
     DisplayServer.tts_speak(spoken, voices[0], volume, 1.0, 0.85, 0, true)
     speech_used = true
 

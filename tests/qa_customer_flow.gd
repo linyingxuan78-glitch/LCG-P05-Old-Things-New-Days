@@ -103,6 +103,8 @@ func _run() -> void:
             direction.y = 0.0
             counter_faced = (-actor.transform.basis.z).dot(direction.normalized()) > 0.99
             _assert_true(int(shop.get("total_sales")) == 0, "Facing register must not settle sale", failures)
+            var payment_caption: Label3D = shop.get("shopper_speech")
+            _assert_true(payment_caption != null and payment_caption.text == "Ready to pay: $18.", "Checkout caption must show the actual asking price", failures)
             var counter_basket: Node3D = actor.get_node_or_null("CheckoutBasket")
             _assert_true(counter_basket != null and counter_basket.top_level and bool(counter_basket.get_meta("on_counter", false)), "Payment did not place unpaid basket on counter", failures)
             if counter_basket != null:
@@ -215,6 +217,12 @@ func _run() -> void:
     _assert_true(unpaid_actor.has_node("CheckoutBasket"), "Refusal fixture missing unpaid preview", failures)
     shop.call("_change_price", 0, 200)
     for _step in range(900):
+        if str(shop.get("customer_phase")) == "pay":
+            break
+        shop.call("_update_customer", 0.10)
+    var unavailable_caption: Label3D = shop.get("shopper_speech")
+    _assert_true(str(shop.get("customer_phase")) == "pay" and unavailable_caption != null and unavailable_caption.text == "Checking price.", "Over-budget checkout must not advertise an affordable payment", failures)
+    for _step in range(900):
         if str(shop.get("customer_phase")) == "paid_reaction":
             break
         shop.call("_update_customer", 0.10)
@@ -265,11 +273,16 @@ func _run() -> void:
     shop.call("_open_customer_bargain")
     shop.call("_accept_customer_bargain")
     _assert_true(int(shop.get("cash")) == 73 and int(shop.get("total_sales")) == 0, "Accepted offer settled before checkout", failures)
+    var quote_summary: String = str(shop.call("_customer_request_summary"))
+    _assert_true(quote_summary.contains("Checkout price 16 dollars."), "Accessible context omitted the negotiated price", failures)
     var accepted_phases: Array[String] = []
     for _step in range(900):
         var phase: String = str(shop.get("customer_phase"))
         if phase not in accepted_phases:
             accepted_phases.append(phase)
+        if phase == "pay":
+            var agreed_caption: Label3D = shop.get("shopper_speech")
+            _assert_true(agreed_caption != null and agreed_caption.text == "Ready to pay: $16.", "Negotiated checkout caption differs from agreed price", failures)
         if phase == "paid_reaction":
             break
         shop.call("_update_customer", 0.1)

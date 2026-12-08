@@ -1142,12 +1142,13 @@ func _shelf_focus(slot: int) -> int:
 
 func _refresh_shelf(index: int) -> void:
     var slot: int = _product_shelf(index)
-    if slot >= product_visuals.size():
+    if slot < 0 or slot >= product_visuals.size():
         return
     var holder: Node3D = product_visuals[slot]
-    for item in holder.get_children():
-        item.queue_free()
     _refresh_shelf_price_tag(slot)
+    # Reuse existing merchandise of the same SKU. A sale or delivery
+    # should not destroy every model on the shared display.
+    var unused: Array[Node] = holder.get_children()
     var offset: int = 0
     for sku in range(PRODUCTS.size()):
         if _product_shelf(sku) != slot:
@@ -1157,9 +1158,26 @@ func _refresh_shelf(index: int) -> void:
                 break
             var x: float = -0.57 + float(offset % 3) * 0.57
             var y: float = (-0.62 if offset >= 3 else 0.04)
-            var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
-            _model(holder, str(PRODUCTS[sku]["model"]), Vector3(x, y, 0.71), fitted_scale)
+            var location := Vector3(x, y, 0.71)
+            var visual: Node3D = null
+            for candidate in unused:
+                if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
+                    visual = candidate as Node3D
+                    break
+            if visual != null:
+                unused.erase(visual)
+                visual.position = location
+            else:
+                var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
+                visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
+                visual.set_meta("stock_sku", sku)
+            holder.move_child(visual, offset)
             offset += 1
+    # Remove obsolete models from the rendered tree immediately, even
+    # when several stock operations happen before the next frame.
+    for item in unused:
+        holder.remove_child(item)
+        item.queue_free()
 
 # Repricing only changes the placard; never rebuild unchanged stock meshes.
 func _refresh_shelf_price_tag(slot: int) -> void:
@@ -4517,6 +4535,7 @@ func _buy_product(index: int) -> void:
 
 func _set_carried_model(index: int) -> void:
     for item in held_item.get_children():
+        held_item.remove_child(item)
         item.queue_free()
     held_item.visible = index >= 0
     if index >= 0:

@@ -53,6 +53,40 @@ func _run() -> void:
         problems.append("Optional finale must not end game or change cash")
     if int(shop.get("total_sales")) != 8:
         problems.append("Finale must not create an artificial sale")
+    # Existing paid display levels now unlock cumulative original wall art.
+    shop.call("_new_game")
+    shop.set("cash", 300)
+    var upgrade_spending: int = int(shop.get("day_cost"))
+    for level in range(1, 4):
+        shop.call("_buy_display_upgrade")
+        var art_count: int = 0
+        for element in (shop.get("display_elements") as Array):
+            if element.has_meta("upgrade_picture"):
+                art_count += 1
+                if element is CollisionObject3D or not element.is_inside_tree() or element.get_child_count() < 4:
+                    problems.append("Upgrade art must be visible decorative geometry")
+        if art_count != level or int(shop.get("display_level")) != level:
+            problems.append("Display upgrade did not add its cumulative artwork")
+    if int(shop.get("cash")) != 90 or int(shop.get("day_cost")) != upgrade_spending + 210:
+        problems.append("Display art changed the existing upgrade prices")
+    var saved_upgrade: Dictionary = shop.call("_build_save_payload")
+    shop.call("_new_game")
+    if not (shop.get("display_elements") as Array).is_empty():
+        problems.append("New shop retained old display decorations")
+    if not bool(shop.call("_apply_save_payload", saved_upgrade)):
+        problems.append("Display upgrade save could not restore")
+    shop.call("_enter_game")
+    shop.call("_update_display_decor")
+    var restored_art: int = 0
+    var world_art: int = 0
+    for element in (shop.get("display_elements") as Array):
+        if element.has_meta("upgrade_picture"):
+            restored_art += 1
+    for element in (shop.get("world") as Node3D).get_children():
+        if element.has_meta("upgrade_picture"):
+            world_art += 1
+    if restored_art != 3 or world_art != 3:
+        problems.append("Reload or repeated refresh duplicated or lost upgrade art")
     # Import-level animation verification on actual GLB character scenes.
     for path in [
         "res://assets/models/character-female-a.glb",

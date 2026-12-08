@@ -1125,11 +1125,53 @@ func _change_catalog_page(direction: int) -> void:
     if spoken_ui and desk_ui.visible:
         _speak_short(desk_page_label.text + ". " + _desk_accessible_context())
 
+# Three original low-poly wall pictures are earned with the existing
+# display upgrades. They are decorative, never stock or collision objects.
+func _create_upgrade_picture(level: int) -> Node3D:
+    var picture := Node3D.new()
+    picture.name = "UpgradePicture%d" % (level + 1)
+    picture.position = Vector3(8.43, 2.34, [-2.5, 2.5, -7.1][level])
+    picture.rotation.y = -PI / 2.0
+    world.add_child(picture)
+    picture.set_meta("upgrade_picture", level + 1)
+    _box(picture, Vector3.ZERO, Vector3(1.32, 0.78, 0.08), Color("896548"), "WoodFrame")
+    _box(picture, Vector3(0, 0, 0.05), Vector3(1.18, 0.64, 0.03), Color("f1e4c9"), "Paper")
+    match level:
+        0:
+            # A miniature collection of books and a gold bookmark.
+            for i in range(4):
+                var height: float = [0.36, 0.47, 0.40, 0.30][i]
+                var tone: Color = [Color("537968"), Color("b7835c"), Color("bfaa74"), Color("8c9eaa")][i]
+                _box(picture, Vector3(-0.34 + i * 0.21, -0.24 + height * 0.5, 0.08), Vector3(0.17, height, 0.025), tone, "Book")
+            _box(picture, Vector3(0, -0.25, 0.09), Vector3(0.96, 0.035, 0.025), Color("896548"), "BookLedge")
+        1:
+            # A small neighbourhood of homes, made from original shapes.
+            for i in range(3):
+                var x: float = -0.34 + i * 0.34
+                _box(picture, Vector3(x, -0.08, 0.08), Vector3(0.25, 0.27, 0.025), [Color("af7458"), Color("d5b579"), Color("729487")][i], "House")
+                var roof: Node3D = _box(picture, Vector3(x, 0.12, 0.09), Vector3(0.21, 0.21, 0.025), Color("755d4c"), "Roof")
+                roof.rotation.z = PI / 4.0
+                _box(picture, Vector3(x, -0.13, 0.10), Vector3(0.07, 0.14, 0.025), Color("f1e4c9"), "Door")
+        2:
+            # A growing plant represents a shop with a second life.
+            _box(picture, Vector3(0, -0.18, 0.08), Vector3(0.28, 0.19, 0.03), Color("b77b57"), "Pot")
+            _box(picture, Vector3(0, 0.02, 0.09), Vector3(0.035, 0.32, 0.025), Color("52745c"), "Stem")
+            for i in range(4):
+                var side: float = -1.0 if i % 2 == 0 else 1.0
+                var leaf: Node3D = _box(picture, Vector3(side * 0.12, -0.02 + i * 0.07, 0.09), Vector3(0.23, 0.09, 0.025), Color("729487"), "Leaf")
+                leaf.rotation.z = side * PI / 6.0
+    return picture
+
 func _update_display_decor() -> void:
     for node in display_elements:
-        node.queue_free()
+        if is_instance_valid(node):
+            # Remove immediately: repeated refreshes must not display two
+            # copies until the end of the next rendered frame.
+            node.get_parent().remove_child(node)
+            node.queue_free()
     display_elements.clear()
     for lvl in range(display_level):
+        display_elements.append(_create_upgrade_picture(lvl))
         var position_3d := Vector3(-4.5 + float(lvl) * 4.5, 2.8, -7.7)
         var node := _box(world, position_3d, Vector3(2.1, 0.11, 0.25), Color("bea16e"), "UpgradeLamp")
         display_elements.append(node)
@@ -3925,7 +3967,7 @@ func _buy_display_upgrade() -> void:
     _save_game()
     _play_click()
     var improvement: String = str(["Curated finds display", "Neighbourhood favourites display", "Old things, new homes display"][display_level - 1])
-    _message("Display level %d: %s. Customer budgets increased." % [display_level, improvement])
+    _message("Display level %d: %s. New wall art installed; customer budgets increased." % [display_level, improvement])
     if spoken_ui:
         _speak_short(last_status_message)
     _refresh_ui()

@@ -426,6 +426,8 @@ const SHOPPER_NAMES := ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
 const SHOPPER_BUDGET_FACTORS := [0.95, 1.10, 0.90, 1.05, 1.00, 1.15]
 var customer_last_purchase: Array[int] = [-1, -1, -1, -1, -1, -1]
 var customer_purchase_counts: Array[int] = [0, 0, 0, 0, 0, 0]
+# The last completed purchase, not an unaccepted suggestion.
+var customer_last_purchase_helped: Array[bool] = [false, false, false, false, false, false]
 var customer_visit_counts: Array[int] = [0, 0, 0, 0, 0, 0]
 var customer_favourite_categories: Array[int] = [-1, -1, -1, -1, -1, -1]
 var message_time: float = 0.0
@@ -524,6 +526,7 @@ func _reset_model() -> void:
     last_customer_appearance = -1
     customer_last_purchase = [-1, -1, -1, -1, -1, -1]
     customer_purchase_counts = [0, 0, 0, 0, 0, 0]
+    customer_last_purchase_helped = [false, false, false, false, false, false]
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_favourite_categories = [-1, -1, -1, -1, -1, -1]
     customer_agreed_price = -1
@@ -5075,6 +5078,8 @@ func _shopper_greeting(appearance_id: int, returning: bool, product_name: String
     var person: String = str(SHOPPER_NAMES[clampi(appearance_id, 0, SHOPPER_NAMES.size() - 1)])
     var previous: int = customer_last_purchase[appearance_id] if appearance_id >= 0 and appearance_id < customer_last_purchase.size() else -1
     if returning and previous >= 0 and previous < PRODUCTS.size():
+        if customer_last_purchase_helped[appearance_id]:
+            return "%s: Thanks for your help last time! %s?" % [person, product_name]
         var count: int = customer_purchase_counts[appearance_id]
         if count >= 3:
             return "%s: Good to see you! %s?" % [person, product_name]
@@ -5131,7 +5136,7 @@ func _spawn_customer() -> void:
     if appearance_id >= last_customer_appearance and last_customer_appearance >= 0:
         appearance_id += 1
     last_customer_appearance = appearance_id
-    var returning_visitor: bool = customer_visit_counts[appearance_id] > 0
+    var returning_visitor: bool = customer_visit_counts[appearance_id] > 0 or customer_last_purchase[appearance_id] >= 0
     customer_visit_counts[appearance_id] += 1
     # Give each returning appearance a consistent category preference. This is
     # a light memory system, not a forced dialogue or an extra UI spreadsheet.
@@ -5196,7 +5201,10 @@ func _spawn_customer() -> void:
     _route_customer_to_shelf()
     var arrival_notice: String = _customer_request_summary()
     _message(arrival_notice)
-    _recorded_shopper_line("hello", arrival_notice if spoken_ui else shopper_speech.text)
+    var arrival_spoken: String = arrival_notice if spoken_ui else shopper_speech.text
+    if spoken_ui and returning_visitor and customer_last_purchase_helped[appearance_id]:
+        arrival_spoken = "Thanks for your help last time. " + arrival_spoken
+    _recorded_shopper_line("hello", arrival_spoken)
 
 func _customer_request_summary() -> String:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
@@ -5403,6 +5411,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _refresh_community_notes()
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target
+        customer_last_purchase_helped[last_customer_appearance] = assisted_checkout
         customer_purchase_counts[last_customer_appearance] = mini(999999, customer_purchase_counts[last_customer_appearance] + 1)
     if total_sales == 1:
         _show_first_sale_feedback()
@@ -5574,6 +5583,7 @@ func _build_save_payload() -> Dictionary:
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
         "customer_last_purchase":customer_last_purchase.duplicate(),
         "customer_purchase_counts":customer_purchase_counts.duplicate(),
+        "customer_last_purchase_helped":customer_last_purchase_helped.duplicate(),
         "customer_visit_counts":customer_visit_counts.duplicate(),
         "customer_favourite_categories":customer_favourite_categories.duplicate(),
         "day_bargain_offers":day_bargain_offers,"day_bargain_accepted":day_bargain_accepted,"day_bargain_rejected":day_bargain_rejected,
@@ -5766,6 +5776,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     customer_visit_counts = [0, 0, 0, 0, 0, 0]
     customer_last_purchase = [-1, -1, -1, -1, -1, -1]
     customer_purchase_counts = [0, 0, 0, 0, 0, 0]
+    customer_last_purchase_helped = [false, false, false, false, false, false]
     var previous_purchases: Variant = data.get("customer_last_purchase", [])
     if previous_purchases is Array:
         for avatar in range(mini(customer_last_purchase.size(), (previous_purchases as Array).size())):
@@ -5775,6 +5786,11 @@ func _apply_save_payload(data: Dictionary) -> bool:
     if purchase_counts is Array:
         for avatar in range(mini(customer_purchase_counts.size(), (purchase_counts as Array).size())):
             customer_purchase_counts[avatar] = clampi(int((purchase_counts as Array)[avatar]), customer_purchase_counts[avatar], 999999)
+    var helped_purchases: Variant = data.get("customer_last_purchase_helped", [])
+    if helped_purchases is Array:
+        for avatar in range(mini(customer_last_purchase_helped.size(), helped_purchases.size())):
+            # Missing or malformed legacy values must not invent memories.
+            customer_last_purchase_helped[avatar] = customer_last_purchase[avatar] >= 0 and helped_purchases[avatar] is bool and helped_purchases[avatar] == true
     var loaded_visits: Variant = data.get("customer_visit_counts", [])
     if loaded_visits is Array:
         for avatar in range(mini(customer_visit_counts.size(), (loaded_visits as Array).size())):

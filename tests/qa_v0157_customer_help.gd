@@ -455,6 +455,52 @@ func _run() -> void:
     shop.call("_refresh_ui")
     if not (shop.get("hud_help_panel") as Panel).visible or not (shop.get("hud_hint") as Label).text.contains("READ NEIGHBOUR NOTES"):
         failures.append("Text-only note interaction hint missing")
+    # Returning residents remember only a real completed assisted purchase.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.call("_spawn_customer")
+    var remembered_buyer: int = int(shop.get("last_customer_appearance"))
+    inventory = shop.get("stock")
+    inventory[1] = 2
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.call("_start_customer_help")
+    shop.call("_assist_customer", true, 1)
+    if (shop.get("customer_last_purchase_helped") as Array)[remembered_buyer]:
+        failures.append("Pending help created a premature resident memory")
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if not (shop.get("customer_last_purchase_helped") as Array)[remembered_buyer]:
+        failures.append("Assisted checkout did not create resident memory")
+    var greeting: String = shop.call("_shopper_greeting", remembered_buyer, true, "Retro Radio")
+    if not greeting.contains("Thanks for your help last time") or not greeting.contains("Retro Radio"):
+        failures.append("Return greeting omitted remembered help or new request")
+    for avatar in range(6):
+        if avatar != remembered_buyer and (shop.get("customer_last_purchase_helped") as Array)[avatar]:
+            failures.append("Assisted purchase memory leaked to another resident")
+    var memory_save: Dictionary = shop.call("_build_save_payload")
+    shop.call("_dismiss_customer")
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload", memory_save)) or not (shop.get("customer_last_purchase_helped") as Array)[remembered_buyer]:
+        failures.append("Resident help memory did not survive save restoration")
+    # Simulate the same resident's later ordinary checkout.
+    shop.call("_spawn_customer")
+    shop.set("last_customer_appearance", remembered_buyer)
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "pay")
+    shop.set("customer_wait", 0.0)
+    shop.call("_update_customer", 0.1)
+    if (shop.get("customer_last_purchase_helped") as Array)[remembered_buyer]:
+        failures.append("Ordinary purchase did not replace previous help memory")
+    if str(shop.call("_shopper_greeting", remembered_buyer, true, "Retro Radio")).contains("Thanks for your help last time"):
+        failures.append("Greeting inaccurately described the latest ordinary purchase")
+    memory_save.erase("customer_last_purchase_helped")
+    shop.call("_apply_save_payload", memory_save)
+    for remembered in (shop.get("customer_last_purchase_helped") as Array):
+        if remembered:
+            failures.append("Legacy save fabricated personal assistance memories")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

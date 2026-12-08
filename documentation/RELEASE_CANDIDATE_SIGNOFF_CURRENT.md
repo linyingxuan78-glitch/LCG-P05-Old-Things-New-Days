@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-08 22:47 MYT 顾客移动优化验收与原包同步（当前）
+- 技术基线 `f0f1de7b26e40aa0ba476fe998829ff681ddc720`：[Native QA 48083591786](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48083591786) SUCCESS；[Windows QA 48083591884](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48083591884) SUCCESS。顾客转向、短距离终点、零时间更新等回归通过。
+- Windows artifact 16178996321：ZIP 38,753,304 bytes，CRC 检查通过，内含 EXE 108,681,536 bytes；本地 SHA-256 `49ba37cc5de0e733f69128759939d64bb54548a4406917d7c5604fe23547d6fb` 与 GitHub digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位覆盖成功，读取元数据确认大小和 SHA-256 相同。
+- 后续稳定性优化：`a71db03` 立即将离店顾客从场景树分离，再延迟销毁；`e4bb339` 新增16营业日、32笔交易、16次隔离存档读写、每4日加载、14日账本窗口、重复日结防护及节点释放断言。Native QA 48085823027、Windows QA 48085823228 仍执行中，尚无通过结论，未将新提交同步至 Drive。该测试是加速逻辑回归，不是16个真实营业日或长时图形、音频性能测量。
+- RELEASE HOLD / INTERNAL TEST ONLY。未扩大玩法、未增加付费支出；实际画面、声音、实体手柄、长时实机、权利及发行资格验收仍待完成。
+
 ## 2026-12-08 22:36 MYT 商品视觉优化验收与原包同步（当前）
 - 技术基线 `e77e3ae3d59673dbb06c4f420f788b727aa9d094`：[Native QA 48082251529](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48082251529) SUCCESS；[Windows QA 48082251646](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48082251646) SUCCESS。货架模型增量更新、混合 SKU 保留、手持模型清理通过回归。
 - Windows artifact 16178175432：ZIP 38,752,680 bytes，CRC 检查通过，仅含 EXE 108,681,024 bytes；本地 SHA-256 `9eefae1f05751ee322d8fab5819f80a8bd3b09fe7c4bf929cf9c0f1abebeb265` 与 GitHub digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位替换成功，重新读取元数据确认大小及 SHA-256 一致，保留文件名与父目录。

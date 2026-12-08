@@ -1,4 +1,11 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-08 新手教学完整技术基线（优先于以下历史证据）
+- **游戏与测试基线：** `658e725275a0ea157a16c1b95b134b78f9eeee03`。[Native Godot QA 48043671961](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671961) SUCCESS；[Windows 4.4.1 验证及内部 EXE 48043671847](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48043671847) SUCCESS。此前 `04c4a8f` 的双平台 QA 亦成功。新手教学包括可选控制练习、Show Me 十帧五步示范、商品移动与重播、Reduced Motion、Let Me Try、字体/高对比度、卡关提示及可执行焦点定位。
+- **已取得内部包：** Windows workflow artifact 16160750001，`LCG-P05_INTERNAL_TEST_ONLY.zip`，38,751,050 bytes；ZIP CRC 检查通过，仅含 `LCG-P05_INTERNAL_TEST_ONLY.exe`（108,679,632 bytes）。ZIP SHA-256：`6fc3d44bd1b44112da939a74317889abf237b17e0972726f8418401fb1ca3ebd`。该哈希针对 ZIP，不是 EXE。已下载供私下测试，未公开发行。
+- **Drive 同步未完成：** 已核实原文件 `LCG_P05_LATEST_WINDOWS_INTERNAL_TEST_ONLY.zip` 的文件 ID 与父文件夹；两次文件交接均因 connector file_uri 格式被拒绝，未新建重复文件、未改共享权限。原文件仍为 38597266 bytes，SHA-256 `16d1e98239f8796df60b9d344ebe256fd717c033ad9f1ebc34234bdf3d92f7ab`。待本次视觉证据及可用的同 ID 原文件替换能力确认后再同步。
+- **新手教学视觉/真人检查：NOT TESTED（最新提交）。** 实际运行 720p/1080p，检查普通/大字体/高对比度下全部十帧示范、三个动画结果及重播、低动态即时结果、Practice 两步及退出按钮、经营桌焦点和缺货/寄售恢复；另检查真实系统英语声音、键鼠及物理手柄、暂停后重播、正常首单、保存退出重启。不得以自动化成功替代这些人工验收。
+- **RELEASE HOLD / INTERNAL TEST ONLY。** 不提高版本号，不增加经营范围或新增付费支出。当前仅冻结教学功能转入验证，保留原有发行、名称/Logo 及素材权利审查关口。
+ 
 ## 2026-12-08 当前发行证据（优先于下方历史记录）
 - **当前技术基线：** `4de6c1533b9cca0b1120112241f60228c2eb045b`。 [Native Godot QA run 48018662186](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48018662186) 已成功；[Windows run 48018662415](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48018662415) 本次复核时仍在执行，不能视为已通过。该提交尚无本次确认的视觉验收记录。
 - 之前 `2a76734` 的原生与 Windows QA 均失败（22/23 清洁通过）。原生日志 `qa_customer_flow.log` 有两条 `!has_animation(p_name)` 引擎错误，但顾客业务断言通过。测试中删除仍被混合器引用的动画是已识别的触发条件；`4de6c15` 将缺失 idle 的场景改为独立动画播放器，未放宽错误检测。

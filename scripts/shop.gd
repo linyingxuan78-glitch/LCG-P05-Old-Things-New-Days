@@ -1600,11 +1600,21 @@ func _world_request_item() -> int:
         return customer_target
     return -1
 
+# All in-world prompts share the same menu guard. Keep business status and
+# narration separate so dismissing a menu does not lose player information.
+func _world_guides_available() -> bool:
+    return playing and desk_ui != null and not desk_ui.visible and not _world_ui_blocks_gameplay()
+
+func _hide_world_guides() -> void:
+    for guide in [stock_wayfinder, context_action_panel, tutorial_panel, tutorial_world_arrow, pictogram_panel, hud_help_panel]:
+        if guide != null:
+            guide.visible = false
+
 func _refresh_world_wayfinder() -> void:
     if stock_wayfinder == null:
         return
     var item: int = carrying if carrying >= 0 else _world_request_item()
-    var show_target: bool = playing and picture_guides and item >= 0 and not desk_ui.visible and not _world_ui_blocks_gameplay()
+    var show_target: bool = _world_guides_available() and picture_guides and item >= 0
     stock_wayfinder.visible = show_target
     if show_target:
         stock_wayfinder.text = "▼\nE · PLACE" if carrying >= 0 else "▼\nREQUEST"
@@ -1616,7 +1626,7 @@ func _refresh_context_action_hint() -> void:
         return
     _refresh_world_wayfinder()
     context_action_panel.visible = false
-    if not playing or not picture_guides or desk_ui.visible or _world_ui_blocks_gameplay():
+    if not _world_guides_available() or not picture_guides:
         return
     var icon_number: int = -1
     var key_line: String = ""
@@ -1698,7 +1708,7 @@ func _refresh_picture_guides() -> void:
         return
     # The four-icon overview is optional, not a permanent wall of information.
     # Show it when an item is being carried; F1 still explains every control.
-    pictogram_panel.visible = playing and picture_guides and carrying >= 0 and not tutorial_active
+    pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active
     if not picture_guides:
         return
     var enabled: Array[bool] = [carrying < 0, carrying >= 0, customer_phase != "idle", true]
@@ -3363,13 +3373,13 @@ func _tutorial_event(action: String) -> void:
 func _refresh_tutorial_ui() -> void:
     if tutorial_panel == null:
         return
-    var show_tip: bool = playing and tutorial_active and not desk_ui.visible and not paused and not help_ui.visible and not report_ui.visible and not settings_ui.visible and not ledger_ui.visible and not community_finale_ui.visible and not customer_bargain_ui.visible and not close_day_confirm_ui.visible and not (secondhand_events != null and bool(secondhand_events.call("is_open")))
+    var show_tip: bool = _world_guides_available() and tutorial_active
     tutorial_panel.visible = show_tip
     if tutorial_world_arrow != null:
         tutorial_world_arrow.visible = show_tip and tutorial_step == 0
     # Onboarding uses one action at a time, not four competing HUD boxes.
     if pictogram_panel != null:
-        pictogram_panel.visible = playing and picture_guides and carrying >= 0 and not tutorial_active
+        pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
         var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
         var text_line: String = str(TUTORIAL_INSTRUCTIONS[tutorial_step])
@@ -3610,7 +3620,7 @@ func _enter_game() -> void:
     _refresh_tutorial_ui()
 
 func _toggle_desk() -> void:
-    if not playing or report_ui.visible or settings_ui.visible or paused or ledger_ui.visible or help_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or close_day_confirm_ui.visible or (secondhand_events != null and bool(secondhand_events.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
+    if not playing or _world_ui_blocks_gameplay():
         return
     desk_ui.visible = not desk_ui.visible
     if desk_ui.visible:
@@ -3970,7 +3980,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
-    hud_help_panel.visible = (not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or (near_sorting and not picture_guides)
+    hud_help_panel.visible = _world_guides_available() and ((not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or (near_sorting and not picture_guides))
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
@@ -4598,8 +4608,7 @@ func _process(delta: float) -> void:
         var freeze_customer: bool = not DisplayServer.window_is_focused() or not playing or desk_ui.visible or _world_ui_blocks_gameplay()
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
-        if stock_wayfinder != null:
-            stock_wayfinder.visible = false
+        _hide_world_guides()
         return
     if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)

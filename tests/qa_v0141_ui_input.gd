@@ -74,6 +74,45 @@ func _run() -> void:
             problems.append("Daily report must freeze business time")
         report.visible = false
 
+    # World prompts cannot remain active behind a menu, even when a caller
+    # requests the desk directly rather than using the normal input path.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("picture_guides", true)
+    shop.call("_buy_product", 0)
+    shop.call("_refresh_ui")
+    var world_marker: Label3D = shop.get("stock_wayfinder")
+    var world_hint: Panel = shop.get("context_action_panel")
+    var overview: Panel = shop.get("pictogram_panel")
+    var desk: Panel = shop.get("desk_ui")
+    if not world_marker.visible or not overview.visible:
+        problems.append("Carrying a find must show world guidance")
+    shop.call("_toggle_desk")
+    if not desk.visible or world_marker.visible or world_hint.visible or overview.visible:
+        problems.append("Shop desk must hide world guidance")
+    shop.call("_toggle_desk")
+    if not world_marker.visible or not overview.visible:
+        problems.append("Returning to world must restore carried item guidance")
+    for independent in [health, privacy]:
+        if independent == null:
+            continue
+        var modal: Panel = independent.get("panel")
+        if modal == null:
+            continue
+        modal.visible = true
+        shop.call("_toggle_desk")
+        if desk.visible:
+            problems.append("Independent modal allowed underlying shop desk to open")
+        # Exercise the same early-return branch as a real paused frame.
+        shop.call("_process", 0.0)
+        if world_marker.visible or world_hint.visible or overview.visible:
+            problems.append("Independent modal retained stale world guidance")
+        modal.visible = false
+        shop.call("_refresh_ui")
+        if not world_marker.visible or not overview.visible:
+            problems.append("World guidance did not resume after modal closure")
+    shop.call("_new_game")
+
     # Owner requirement: no fewer than sixteen intentional colors, actual
     # pictured cards and one world-space onboarding marker.
     var palette: Array = []

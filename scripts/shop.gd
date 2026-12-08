@@ -3856,6 +3856,8 @@ func _interact_shelf() -> void:
 # Only reversible menu transitions are handled here. Do not implicitly buy,
 # decline a customer's offer, overwrite a save, or advance a business day.
 func _alternate_menu_back() -> bool:
+    if (privacy_safety != null and bool(privacy_safety.call("is_open"))) or (healthy_play != null and bool(healthy_play.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
+        return false
     if keyboard_ui.visible:
         if not keyboard_pending.is_empty():
             return false
@@ -3884,6 +3886,16 @@ func _alternate_menu_back() -> bool:
         return false
     return true
 
+# Resolve the active built-in menu before accepting optional shortcuts.
+# Independent safety/story panels retain their own normal GUI input.
+func _active_alternate_menu() -> Control:
+    if (privacy_safety != null and bool(privacy_safety.call("is_open"))) or (healthy_play != null and bool(healthy_play.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
+        return null
+    for panel in [keyboard_ui, close_day_confirm_ui, new_game_confirm_ui, customer_bargain_ui, resident_offer_ui, community_finale_ui, help_ui, credits_ui, settings_ui, report_ui, ledger_ui, pause_ui, desk_ui, title_ui]:
+        if panel != null and panel.is_visible_in_tree():
+            return panel as Control
+    return null
+
 func _handle_alternate_menu_input(event: InputEvent) -> bool:
     if not event is InputEventKey or not event.pressed or event.echo:
         return false
@@ -3891,8 +3903,14 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
         return false
     if splash_ui != null and splash_ui.visible:
         return false
+    var active: Control = _active_alternate_menu()
+    if active == null:
+        return false
     var focused: Control = get_viewport().gui_get_focus_owner()
-    if focused == null or not focused.is_visible_in_tree():
+    if focused == null or not focused.is_visible_in_tree() or not active.is_ancestor_of(focused):
+        _focus_menu_controls(active)
+        focused = get_viewport().gui_get_focus_owner()
+    if focused == null or not active.is_ancestor_of(focused):
         return false
     if focused is LineEdit or focused is TextEdit:
         return false
@@ -3901,7 +3919,7 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
         return true
     if _alternate_pressed("forward", key) or _alternate_pressed("backward", key):
         var target: Control = focused.find_prev_valid_focus() if _alternate_pressed("forward", key) else focused.find_next_valid_focus()
-        if target != null and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
+        if target != null and active.is_ancestor_of(target) and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
             target.grab_focus()
         return true
     if focused is Slider:

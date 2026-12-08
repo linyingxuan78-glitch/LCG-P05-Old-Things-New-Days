@@ -173,7 +173,7 @@ func _run() -> void:
     find_button.pressed.emit()
     var rows: Array = shop.get("desk_rows")
     var requested_row: Dictionary = rows[4]
-    if int(shop.get("desk_page")) != 2 or not bool(shop.get("desk_show_all")) or not (requested_row["card"] as Panel).visible or not (requested_row["label"] as Label).text.contains("Soft Cushion"):
+    if int(shop.get("desk_page")) != 2 or not bool(shop.get("desk_show_all")) or not (requested_row["card"] as Panel).visible or not (requested_row["name"] as Label).text.contains("Soft Cushion"):
         failures.append("Shortcut did not reveal exact hidden requested product")
     if find_button.text != "BACK TO HELP" or int(shop.get("cash")) != before_jump_cash or shop.get("stock") != before_jump_stock:
         failures.append("Catalogue navigation changed economy or lacked reversible return")

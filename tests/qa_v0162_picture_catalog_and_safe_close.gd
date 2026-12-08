@@ -53,6 +53,36 @@ func _run() -> void:
     _check(first_buy.tooltip_text.contains("0 units in stock") and first_buy.tooltip_text.contains("Shared shelf 1 of 6") and first_buy.tooltip_text.contains("Unlock after"), "accessible stock or supplier status missing", failures)
     shop.call("_change_catalog_page", -1)
     _check(first_label.text.contains("1 IN · SHELF 1/6"), "returning to SKU page lost individual inventory", failures)
+    # Measure all 27 actual catalogue labels under both typefaces and sizes.
+    var original_font: int = int(shop.get("font_mode"))
+    var original_large: bool = bool(shop.get("large_text"))
+    var original_all: bool = bool(shop.get("desk_show_all"))
+    shop.set("desk_show_all", true)
+    for font_index in range(2):
+        shop.set("font_mode", font_index)
+        for enlarged in [false, true]:
+            shop.set("large_text", enlarged)
+            shop.call("_apply_accessibility")
+            for page in range(3):
+                shop.set("desk_page", page)
+                shop.call("_refresh_ui")
+                for row in rows:
+                    var title_label: Label = row["name"]
+                    var info_label: Label = row["label"]
+                    var supplier: Label = row["supplier"]
+                    var buy_control: Button = row["buy"]
+                    for field in [title_label, info_label, supplier]:
+                        var font: Font = field.get_theme_font("font")
+                        var font_size: int = field.get_theme_font_size("font_size")
+                        for line in field.text.split("\n"):
+                            _check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= field.size.x + 0.5, "Catalogue text exceeds lane: " + line, failures)
+                    _check(title_label.position.y + title_label.size.y <= info_label.position.y + 0.5 and info_label.position.y + info_label.size.y <= supplier.position.y + 0.5 and supplier.position.y + supplier.size.y <= buy_control.position.y, "Catalogue text lanes overlap controls", failures)
+    shop.set("font_mode", original_font)
+    shop.set("large_text", original_large)
+    shop.set("desk_show_all", original_all)
+    shop.set("desk_page", 0)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
     shop.call("_toggle_desk")
     style_before = first_card.get_theme_stylebox("panel")
     for _frame in range(60):

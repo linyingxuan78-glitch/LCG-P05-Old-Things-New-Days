@@ -182,6 +182,49 @@ func _run() -> void:
     release.button_index = JOY_BUTTON_A
     release.pressed = false
     _check(not bool(shop.call("_handle_joypad_button", release)), "Controller release activated an action", problems)
+    # Independent panels must own controller input even if a background
+    # merchandise button is still focused. Never activate the delete action.
+    var privacy_probe: Control = shop.get("privacy_safety")
+    var privacy_panel: Control = privacy_probe.get("panel")
+    var erase_panel: Control = privacy_probe.get("confirm_panel")
+    privacy_panel.visible = false
+    erase_panel.visible = true
+    underlying.grab_focus()
+    _check(shop.call("_active_controller_menu") == erase_panel, "Privacy confirmation must own controller input", problems)
+    pad.button_index = JOY_BUTTON_A
+    _check(bool(shop.call("_handle_joypad_button", pad)), "Controller confirm ignored privacy modal", problems)
+    owner = root.gui_get_focus_owner()
+    _check(owner != null and erase_panel.is_ancestor_of(owner) and erase_panel.visible, "Controller confirm escaped privacy modal", problems)
+    pad.button_index = JOY_BUTTON_B
+    _check(bool(shop.call("_handle_joypad_button", pad)) and not erase_panel.visible and privacy_panel.visible, "Controller back must cancel save deletion", problems)
+    _check(shop.call("_active_controller_menu") == privacy_panel, "Privacy notice must retain controller ownership", problems)
+    var privacy_scroll: ScrollContainer
+    for child in privacy_panel.get_children():
+        if child is ScrollContainer:
+            privacy_scroll = child
+    _check(privacy_scroll != null and privacy_scroll.focus_mode == Control.FOCUS_ALL, "Privacy text must be keyboard/controller focusable", problems)
+    privacy_probe.call("hide_panel")
+    var health_probe: Control = shop.get("healthy_play")
+    var health_panel: Control = health_probe.get("panel")
+    health_panel.visible = true
+    _check(shop.call("_active_controller_menu") == health_panel, "Health panel must own controller input", problems)
+    underlying.grab_focus()
+    pad.button_index = JOY_BUTTON_DPAD_DOWN
+    shop.call("_handle_joypad_button", pad)
+    owner = root.gui_get_focus_owner()
+    _check(owner != null and health_panel.is_ancestor_of(owner), "Controller navigation escaped health panel", problems)
+    health_panel.visible = false
+    var events_probe: Control = shop.get("secondhand_events")
+    var events_panel: Control = events_probe.get("panel")
+    events_panel.visible = true
+    _check(shop.call("_active_controller_menu") == events_panel, "Story event must own controller input", problems)
+    underlying.grab_focus()
+    pad.button_index = JOY_BUTTON_A
+    shop.call("_handle_joypad_button", pad)
+    owner = root.gui_get_focus_owner()
+    _check(owner != null and events_panel.is_ancestor_of(owner) and events_panel.visible, "Controller activated an unfocused story choice", problems)
+    events_panel.visible = false
+    _check(int(shop.get("cash")) == 92, "Controller modal navigation changed cash", problems)
     # Reading time does not depend on completing an interaction quickly.
     shop.set("relaxed_mode", true)
     shop.set("day_clock", 139.0)

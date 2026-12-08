@@ -80,6 +80,10 @@ func _build_ui() -> void:
     var scroll := ScrollContainer.new()
     scroll.position = Vector2(29, 75)
     scroll.size = Vector2(745, 337)
+    scroll.focus_mode = Control.FOCUS_ALL
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.clip_contents = true
+    scroll.tooltip_text = "Read the privacy notice. D-pad left/right scrolls when focused."
     panel.add_child(scroll)
     var body := _make_label(scroll,
         "NO LOGIN     NO ONLINE CHAT     NO AD TRACKING\n\n" +

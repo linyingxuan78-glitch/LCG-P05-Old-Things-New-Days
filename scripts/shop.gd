@@ -3951,16 +3951,23 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         desk_assist_button.disabled = not pending_help
         var choices: Array[int] = []
         if pending_help:
-            choices = _customer_alternatives()
+            choices = _customer_help_choices()
         desk_next_alternative.visible = pending_help and not desk_show_all and choices.size() > 1
         if not pending_help:
             desk_alternative_index = -1
         if pending_help and not desk_show_all:
             if not desk_alternative_index in choices:
-                desk_alternative_index = _find_customer_alternative()
+                desk_alternative_index = customer_target if _requested_item_available() else _find_customer_alternative()
             var substitute: int = desk_alternative_index
-            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), ("Suggest: %s · $%d" % [str(PRODUCTS[substitute]["name"]), prices[substitute]]) if substitute >= 0 else "No suitable item in stock"]
-            desk_assist_button.tooltip_text = "Suggest %s without walking. The shopper decides whether to buy." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
+            if substitute >= 0:
+                desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[substitute]
+            var original_ready: bool = substitute >= 0 and substitute == customer_target
+            var choice_text: String = "No suitable item in stock"
+            if substitute >= 0:
+                choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), prices[substitute]]
+            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), choice_text]
+            desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else "HELP SHOPPER"
+            desk_assist_button.tooltip_text = "Offer %s without walking. The shopper pays only at checkout." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")
@@ -4513,8 +4520,19 @@ func _customer_alternatives() -> Array[int]:
             choices.append(i)
     return choices
 
-func _cycle_desk_alternative() -> void:
+func _requested_item_available() -> bool:
+    return customer_target >= 0 and customer_target < PRODUCTS.size() and stock[customer_target] > 0 and prices[customer_target] <= customer_budget
+
+# The original item is a valid help choice again after restocking or repricing.
+# Keep substitute discovery separate: it is also used when deciding to ask for help.
+func _customer_help_choices() -> Array[int]:
     var choices: Array[int] = _customer_alternatives()
+    if _requested_item_available():
+        choices.push_front(customer_target)
+    return choices
+
+func _cycle_desk_alternative() -> void:
+    var choices: Array[int] = _customer_help_choices()
     if choices.size() > 1:
         desk_alternative_index = choices[(choices.find(desk_alternative_index) + 1) % choices.size()]
         _refresh_ui()
@@ -4537,18 +4555,18 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     if not from_desk and not _player_can_assist_customer():
         return
     # Never silently substitute a different product after the player chooses.
-    if from_desk and selected >= 0 and selected not in _customer_alternatives():
+    if from_desk and selected >= 0 and selected not in _customer_help_choices():
         _message("That item is no longer available at this price. Choose again.")
         return
-    var alternative: int = selected if from_desk and selected >= 0 else _find_customer_alternative()
+    var alternative: int = selected if from_desk and selected >= 0 else (customer_target if _requested_item_available() else _find_customer_alternative())
+    if alternative == customer_target and _requested_item_available():
+        # Restored original still follows pickup and checkout, not instant sale.
+        customer_phase = "pickup"
+        customer_wait = 0.60
+        _play_customer_animation("pick-up")
+        _message("The requested item is available now.")
+        return
     if alternative < 0:
-        # A restocked original must still go through pickup and checkout.
-        if stock[customer_target] > 0 and prices[customer_target] <= customer_budget:
-            customer_phase = "pickup"
-            customer_wait = 0.60
-            _play_customer_animation("pick-up")
-            _message("The requested item is available now.")
-            return
         _message("No matching item. The visitor can leave without a purchase.")
         customer_phase = "decline"
         customer_wait = 0.50

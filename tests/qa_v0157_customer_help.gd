@@ -75,6 +75,44 @@ func _run() -> void:
         failures.append("Desk alternative did not route shopper without movement")
     if int(shop.get("total_assisted_shoppers")) != 2 or int(shop.get("cash")) != before_cash:
         failures.append("Desk alternative changed cash or duplicated assistance")
+    # Restocking or repricing the original gives the player a genuine choice.
+    shop.call("_new_game")
+    inventory = shop.get("stock")
+    inventory[1] = 1
+    inventory[2] = 1
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "needs_help")
+    shop.set("desk_alternative_index", -1)
+    var choices: Array = shop.call("_customer_help_choices")
+    if choices.size() < 2 or choices[0] != 1 or not choices.has(2):
+        failures.append("Restocked original and substitute were not both offered")
+    shop.call("_toggle_desk")
+    var caption: Label = shop.get("desk_feature_caption")
+    var picture: TextureRect = shop.get("desk_feature_picture")
+    var requested_picture: Texture2D = picture.texture
+    if int(shop.get("desk_alternative_index")) != 1 or not caption.text.contains("Available now"):
+        failures.append("Restocked original was not the default choice")
+    shop.call("_cycle_desk_alternative")
+    if int(shop.get("desk_alternative_index")) != 2 or picture.texture == requested_picture:
+        failures.append("Alternative choice did not update its image")
+    shop.call("_cycle_desk_alternative")
+    shop.call("_assist_from_desk")
+    if str(shop.get("customer_phase")) != "pickup" or int(shop.get("customer_target")) != 1 or int(shop.get("cash")) != 80 or int(shop.get("total_sales")) != 0:
+        failures.append("Original assistance did not preserve item and checkout rules")
+    shop.call("_toggle_desk")
+    shop.set("customer_phase", "needs_help")
+    shop.call("_assist_customer", true, 2)
+    if int(shop.get("customer_target")) != 2 or str(shop.get("customer_phase")) != "enter":
+        failures.append("Explicit substitute selection was overridden by original")
+    shop.set("customer_target", 1)
+    shop.set("customer_phase", "needs_help")
+    var current_prices: Array = shop.get("prices")
+    current_prices[1] = 999
+    shop.call("_assist_customer", true, 1)
+    if str(shop.get("customer_phase")) != "needs_help" or int(shop.get("cash")) != 80:
+        failures.append("Stale original selection was accepted")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

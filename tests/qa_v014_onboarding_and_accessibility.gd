@@ -30,7 +30,13 @@ func _run() -> void:
     shop.call("_buy_product", 0)
     _check(int(shop.get("tutorial_step")) == 2, "Buying should complete step 1", problems)
     _check(int(shop.get("cash")) == 73, "Cash mismatch after buying radio", problems)
+    var first_row: Dictionary = (shop.get("desk_rows") as Array)[0]
+    var stock_control: Button = first_row["stock"]
+    var buy_control: Button = first_row["buy"]
+    _check(root.gui_get_focus_owner() == stock_control, "Buying must focus the corresponding Stock button", problems)
     shop.call("_stock_from_desk", 0)
+    _check(not stock_control.visible, "Stock button should hide after placement", problems)
+    _check(root.gui_get_focus_owner() == buy_control, "Stocking must restore focus to the same product's Buy button", problems)
     _check(int(shop.get("tutorial_step")) == 3, "Stocking should complete step 2", problems)
     shop.call("_change_price", 0, 1)
     _check(int(shop.get("tutorial_step")) == 4, "Price change should complete step 3", problems)

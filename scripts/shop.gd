@@ -1009,7 +1009,7 @@ func _change_catalog_page(direction: int) -> void:
     _refresh_ui()
     _focus_menu_controls(desk_ui, "", true)
     if spoken_ui and desk_ui.visible:
-        _speak_short(desk_page_label.text)
+        _speak_short(desk_page_label.text + ". " + _desk_accessible_context())
 
 func _update_display_decor() -> void:
     for node in display_elements:
@@ -3345,6 +3345,10 @@ func _toggle_desk() -> void:
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
         if spoken_ui:
+            if customer_phase == "needs_help" and desk_assist_button.is_visible_in_tree() and not desk_assist_button.disabled:
+                desk_assist_button.grab_focus()
+            elif carrying >= 0:
+                _focus_desk_product(carrying, "stock")
             _speak_short(_desk_accessible_context(), false)
 
 func _show_credits() -> void:
@@ -3543,12 +3547,7 @@ func _buy_product(index: int) -> void:
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui, "", true)
-        for row_index in range(CATALOG_PAGE_SIZE):
-            if _catalog_index(row_index) == index:
-                var stock_button: Button = desk_rows[row_index]["stock"] as Button
-                if stock_button.is_visible_in_tree() and not stock_button.disabled:
-                    stock_button.grab_focus()
-                break
+        _focus_desk_product(index, "stock")
 
 func _set_carried_model(index: int) -> void:
     for item in held_item.get_children():
@@ -3557,6 +3556,22 @@ func _set_carried_model(index: int) -> void:
     if index >= 0:
         var held_scale: float = clampf(float(PRODUCTS[index]["scale"]) * 0.48, 0.44, 1.15)
         _model(held_item, str(PRODUCTS[index]["model"]), Vector3.ZERO, held_scale)
+
+# Keep focus near the product after a control becomes hidden or disabled.
+func _focus_desk_product(index: int, preferred_action: String) -> bool:
+    if desk_ui == null or not desk_ui.is_visible_in_tree():
+        return false
+    for row_index in range(CATALOG_PAGE_SIZE):
+        if _catalog_index(row_index) != index:
+            continue
+        var row: Dictionary = desk_rows[row_index]
+        for action in [preferred_action, "stock", "buy", "minus", "plus", "bulk"]:
+            var control: Button = row.get(action) as Button
+            if control != null and control.is_visible_in_tree() and not control.disabled:
+                control.grab_focus()
+                return true
+        break
+    return false
 
 func _stock_from_desk(index: int) -> void:
     if carrying != index:
@@ -3576,6 +3591,7 @@ func _stock_from_desk(index: int) -> void:
     _refresh_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui, "", true)
+        _focus_desk_product(index, "buy")
     if spoken_ui:
         _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
 

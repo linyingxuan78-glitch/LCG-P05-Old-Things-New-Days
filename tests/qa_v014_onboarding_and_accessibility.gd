@@ -25,21 +25,48 @@ func _run() -> void:
     var problems: Array[String] = []
     _check(bool(shop.get("tutorial_active")), "New Game should start the tutorial", problems)
     _check(int(shop.get("tutorial_step")) == 0, "Step 0 should teach the desk", problems)
+    var tutorial_key: Label = shop.get("tutorial_keycap")
+    var tutorial_read: Button = shop.get("tutorial_hear_button")
+    shop.set("tutorial_uses_controller", false)
+    shop.call("_refresh_tutorial_ui")
+    _check(tutorial_key.text == "TAB" and tutorial_read.text.contains("F2"), "Keyboard tutorial prompts missing", problems)
+    var drift := InputEventJoypadMotion.new()
+    drift.axis = JOY_AXIS_LEFT_X
+    drift.axis_value = 0.1
+    shop.call("_track_tutorial_input", drift)
+    _check(tutorial_key.text == "TAB", "Controller drift changed instructional device", problems)
+    var guide_pad := InputEventJoypadButton.new()
+    guide_pad.button_index = JOY_BUTTON_X
+    guide_pad.pressed = true
+    shop.call("_track_tutorial_input", guide_pad)
+    _check(tutorial_key.text == "X" and tutorial_read.text.contains("Y") and str(shop.call("_tutorial_instruction", true)).contains("Press X"), "Controller guide and speech disagree", problems)
+    guide_pad.pressed = false
+    shop.call("_track_tutorial_input", guide_pad)
+    _check(tutorial_key.text == "X", "Controller release changed prompts", problems)
+    var guide_keyboard := InputEventKey.new()
+    guide_keyboard.keycode = KEY_TAB
+    guide_keyboard.pressed = true
+    shop.call("_track_tutorial_input", guide_keyboard)
+    _check(tutorial_key.text == "TAB", "Keyboard did not restore its tutorial prompts", problems)
     shop.call("_toggle_desk")
     _check(int(shop.get("tutorial_step")) == 1, "Opening desk must complete step 0", problems)
+    var desk_instruction: Label = shop.get("desk_tutorial_label")
+    _check(desk_instruction.text.contains("Choose BUY") and str(shop.call("_desk_accessible_context")).contains("Choose Buy"), "Desk lost purchase instruction", problems)
     shop.call("_buy_product", 0)
     _check(int(shop.get("tutorial_step")) == 2, "Buying should complete step 1", problems)
     _check(int(shop.get("cash")) == 73, "Cash mismatch after buying radio", problems)
     var first_row: Dictionary = (shop.get("desk_rows") as Array)[0]
     var stock_control: Button = first_row["stock"]
-    var buy_control: Button = first_row["buy"]
+    var plus_control: Button = first_row["plus"]
     _check(root.gui_get_focus_owner() == stock_control, "Buying must focus the corresponding Stock button", problems)
     shop.call("_stock_from_desk", 0)
     _check(not stock_control.visible, "Stock button should hide after placement", problems)
-    _check(root.gui_get_focus_owner() == buy_control, "Stocking must restore focus to the same product's Buy button", problems)
+    _check(root.gui_get_focus_owner() == plus_control, "Tutorial stocking must focus the next step: price", problems)
+    _check(desk_instruction.text.contains("Choose + or -"), "Desk did not explain pricing step", problems)
     _check(int(shop.get("tutorial_step")) == 3, "Stocking should complete step 2", problems)
     shop.call("_change_price", 0, 1)
     _check(int(shop.get("tutorial_step")) == 4, "Price change should complete step 3", problems)
+    _check(desk_instruction.text.contains("Close the desk"), "Tutorial must explain why the customer is waiting", problems)
     shop.set("customer_target", 0)
     shop.set("customer_budget", 99)
     shop.call("_complete_sale")
@@ -48,8 +75,11 @@ func _run() -> void:
     _check(int(shop.get("cash")) == 92, "A completed tutorial sale should maintain economy", problems)
     shop.call("_start_tutorial")
     _check(int(shop.get("tutorial_step")) == 0, "Tutorial replay should return to first step", problems)
-    shop.call("_skip_tutorial")
-    _check(not bool(shop.get("tutorial_active")), "Skip must end tutorial", problems)
+    shop.call("_open_help")
+    var skip_control: Button = shop.get("help_skip_tutorial_button")
+    _check(skip_control.visible and skip_control.focus_mode != Control.FOCUS_NONE, "Skip tutorial must be accessible from help", problems)
+    skip_control.pressed.emit()
+    _check(not bool(shop.get("tutorial_active")) and not (shop.get("help_ui") as Control).visible, "Help skip must end tutorial and return to play", problems)
     _check(int(shop.get("tutorial_step")) == 5, "Skipped tutorial should remain complete", problems)
     # Help must not force a restart or overwrite the shop economy.
     shop.call("_open_help")

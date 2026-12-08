@@ -3390,6 +3390,7 @@ func _apply_accessibility() -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    _layout_tutorial_panel()
     # The transfer destinations remain distinct even when both surfaces are black.
     for slot in show_me_slots:
         var outline: StyleBoxFlat = (slot.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
@@ -3740,7 +3741,28 @@ func _create_tutorial_ui(parent: Node) -> void:
     tutorial_hear_button.set_meta("ui_original_font_size", 14)
     tutorial_hear_button.tooltip_text = "Read the current instruction using an installed system voice, if available."
     tutorial_skip_button = _button(tutorial_panel, "SKIP ✕", Vector2(242, 174), Vector2(113, 36), _skip_current_guide)
+    _layout_tutorial_panel()
     tutorial_panel.visible = false
+
+# Measure the actual themed controls, not only the nominal design rectangle.
+# Godot may enlarge a Button to fit its font and stylebox margins.
+func _layout_tutorial_panel() -> void:
+    if tutorial_panel == null or tutorial_body == null or tutorial_hear_button == null or tutorial_skip_button == null:
+        return
+    var body_height: float = maxf(77.0, tutorial_body.get_combined_minimum_size().y)
+    tutorial_body.set_size(Vector2(340, body_height))
+    var button_y: float = tutorial_body.position.y + tutorial_body.size.y + 9.0
+    var button_height: float = maxf(36.0, maxf(tutorial_hear_button.get_combined_minimum_size().y, tutorial_skip_button.get_combined_minimum_size().y))
+    for control in [tutorial_hear_button, tutorial_skip_button]:
+        var button: Button = control as Button
+        button.position.y = button_y
+        button.set_size(Vector2(button.custom_minimum_size.x, button_height))
+        button.pivot_offset = button.size * 0.5
+    var bottom: float = button_y + maxf(tutorial_hear_button.size.y, tutorial_skip_button.size.y) + 12.0
+    var required_height: float = maxf(218.0, ceilf(bottom))
+    tutorial_panel.custom_minimum_size = Vector2(375, required_height)
+    tutorial_panel.offset_bottom = tutorial_panel.offset_top + required_height
+    tutorial_panel.set_size(Vector2(375, required_height))
 
 # One source for the visible step, desk prompt and optional spoken help.
 # Keyboard and controller instructions follow actual input, not mere connection.
@@ -3916,6 +3938,7 @@ func _refresh_tutorial_ui() -> void:
             tutorial_keycap.text = "LEFT STICK" if tutorial_uses_controller else "WASD / ARROWS"
         else:
             tutorial_keycap.text = "RIGHT STICK" if tutorial_uses_controller else "MOUSE / IJKL"
+        _layout_tutorial_panel()
         return
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
         var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
@@ -3926,6 +3949,7 @@ func _refresh_tutorial_ui() -> void:
         tutorial_keycap.text = _tutorial_keycap_text()
         desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),"Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])]
         tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
+        _layout_tutorial_panel()
     else:
         if _community_finale_unlocked():
             desk_tutorial_label.text = "★ COMMUNITY DAY READY"

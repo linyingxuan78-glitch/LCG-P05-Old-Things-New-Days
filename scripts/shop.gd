@@ -5359,7 +5359,36 @@ func _show_checkout_basket() -> void:
     var fitted_scale: float = float(PRODUCTS[customer_target]["scale"]) * float(DISPLAY_FIT_FACTORS.get(customer_target, 1.0))
     var preview: Node3D = _model(basket, str(PRODUCTS[customer_target]["model"]), Vector3(0, -0.035, 0), fitted_scale)
     preview.name = "SelectedItemPreview"
-    preview.scale = Vector3.ONE * 0.40
+    # Fit the imported geometry, not just the catalogue scale. Tall lamps,
+    # furniture and off-centre model origins otherwise escape the basket.
+    var bounds: AABB = _preview_mesh_bounds(preview, Transform3D.IDENTITY)
+    if bounds.size.length_squared() > 0.000001:
+        var factor: float = minf(0.40, minf(0.29 / maxf(bounds.size.x, 0.001), minf(0.20 / maxf(bounds.size.z, 0.001), 0.30 / maxf(bounds.size.y, 0.001))))
+        preview.scale = Vector3.ONE * factor
+        var center: Vector3 = bounds.get_center()
+        preview.position = Vector3(-center.x * factor, -0.034 - bounds.position.y * factor, -center.z * factor)
+    else:
+        preview.scale = Vector3.ONE * 0.40
+
+# Merge each actual mesh AABB in the preview's local coordinate system.
+# Include nested import transforms; the root preview transform is applied
+# separately after measuring. This also handles procedural folded clothes.
+func _preview_mesh_bounds(node: Node, local_transform: Transform3D) -> AABB:
+    var result := AABB()
+    var found: bool = false
+    if node is MeshInstance3D and (node as MeshInstance3D).mesh != null:
+        result = local_transform * (node as MeshInstance3D).get_aabb()
+        found = true
+    for child in node.get_children():
+        var child_transform: Transform3D = local_transform
+        if child is Node3D:
+            child_transform = local_transform * (child as Node3D).transform
+        var child_bounds: AABB = _preview_mesh_bounds(child, child_transform)
+        if child_bounds.size.length_squared() <= 0.000001:
+            continue
+        result = result.merge(child_bounds) if found else child_bounds
+        found = true
+    return result
 
 func _clear_checkout_basket() -> void:
     if customer == null or not is_instance_valid(customer):

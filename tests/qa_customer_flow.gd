@@ -265,6 +265,33 @@ func _run() -> void:
     shop.call("_apply_audio")
     _assert_true(bool(shop.call("_sfx_enabled")), "Unmuting failed to restore sound permission", failures)
 
+    # Every actual catalogue model must fit inside the symbolic basket
+    # footprint, including tall furniture and procedural clothes.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    var all_stock: Array = shop.get("stock")
+    var fit_actor: Node3D = shop.get("customer")
+    var fit_cash: int = int(shop.get("cash"))
+    for sku in range(all_stock.size()):
+        all_stock[sku] = 1
+        shop.set("customer_target", sku)
+        shop.call("_show_checkout_basket")
+        var fit_basket: Node3D = fit_actor.get_node_or_null("CheckoutBasket")
+        if fit_basket == null:
+            failures.append("Missing basket for SKU %d" % sku)
+            continue
+        var fit_preview: Node3D = fit_basket.get_node_or_null("SelectedItemPreview")
+        if fit_preview == null:
+            failures.append("Missing preview for SKU %d" % sku)
+            continue
+        var box: AABB = shop.call("_preview_mesh_bounds", fit_preview, fit_preview.transform)
+        _assert_true(box.size.length_squared() > 0.000001, "Empty mesh bounds for SKU %d" % sku, failures)
+        _assert_true(box.position.x >= -0.146 and box.end.x <= 0.146 and box.position.z >= -0.101 and box.end.z <= 0.101, "Basket footprint exceeded for SKU %d" % sku, failures)
+        _assert_true(absf(box.position.y + 0.034) < 0.002 and box.end.y <= 0.267, "Basket vertical fit failed for SKU %d" % sku, failures)
+        _assert_true(int(all_stock[sku]) == 1 and int(shop.get("cash")) == fit_cash and int(shop.get("total_sales")) == 0, "Preview altered economy for SKU %d" % sku, failures)
+        all_stock[sku] = 0
+    shop.call("_dismiss_customer")
+
     # Closing while a visitor is browsing should safely clear their visual and state.
     shop.call("_new_game")
     _set_up_visitor(shop, 0, 100)

@@ -2832,7 +2832,7 @@ func _desk_accessible_context() -> String:
     var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
     if carrying >= 0:
         context += " Carrying %s. Choose Stock to place it." % str(PRODUCTS[carrying]["name"])
-    if customer_phase in ["enter", "browse", "needs_help", "pickup", "checkout", "pay"]:
+    if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "pay"]:
         context += " " + _customer_request_summary()
         if customer_phase == "needs_help":
             context += " Choose Help Shopper or Other Item in focus view."
@@ -3824,7 +3824,7 @@ func _refresh_ui() -> void:
                 break
         desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[featured_index]
         desk_feature_caption.text = ("★ TODAY'S FIND\n%s\n\nBUY  →  PLACE  →  SELL" if tutorial_active else "★ TODAY'S FIND\n%s\n\nA new home awaits.") % str(PRODUCTS[featured_index]["name"])
-        if not tutorial_active and customer_target >= 0 and customer_phase in ["enter", "browse", "needs_help", "pickup"] and last_customer_appearance >= 0:
+        if not tutorial_active and customer_target >= 0 and customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup"] and last_customer_appearance >= 0:
             desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[customer_target]
             desk_feature_caption.text = "%s · LOOKING FOR\n%s · Budget $%d\n%s" % [str(SHOPPER_NAMES[last_customer_appearance]), str(PRODUCTS[customer_target]["name"]), customer_budget, _shopper_story(last_customer_appearance)]
     if desk_assist_button != null:
@@ -4513,6 +4513,19 @@ func _route_customer_to_exit() -> void:
     # Do not overwrite it in the same frame with a generic farewell.
     _play_customer_animation("walk")
 
+# Face a physical interaction target before starting a stationary gesture.
+# The character's forward direction is -Z, matching the walking yaw.
+func _face_customer_toward(target: Vector3, delta: float) -> bool:
+    if customer == null or not is_instance_valid(customer):
+        return false
+    var direction: Vector3 = target - customer.position
+    direction.y = 0.0
+    if direction.length_squared() < 0.0001:
+        return true
+    var desired_yaw: float = atan2(-direction.x, -direction.z)
+    customer.rotation.y = rotate_toward(customer.rotation.y, desired_yaw, CUSTOMER_TURN_SPEED * maxf(0.0, delta))
+    return absf(angle_difference(customer.rotation.y, desired_yaw)) <= 0.01
+
 func _walk_customer(delta: float) -> bool:
     if customer_waypoint >= customer_route.size():
         return true
@@ -4702,6 +4715,11 @@ func _update_customer(delta: float) -> void:
     match customer_phase:
         "enter":
             if _walk_customer(delta):
+                customer_phase = "face_shelf"
+                _play_customer_animation("idle")
+        "face_shelf":
+            var shelf_target: Vector3 = shelves[_product_shelf(customer_target)].global_position
+            if _face_customer_toward(shelf_target, delta):
                 customer_phase = "browse"
                 customer_wait = 1.15
                 _play_customer_animation("interact-right")
@@ -4759,6 +4777,11 @@ func _update_customer(delta: float) -> void:
                 _route_customer_to_exit()
         "checkout":
             if _walk_customer(delta):
+                customer_phase = "face_checkout"
+                _play_customer_animation("idle")
+        "face_checkout":
+            # Actual counter position, not the previous direction of travel.
+            if _face_customer_toward(Vector3(4.0, 0.0, 5.3), delta):
                 customer_phase = "pay"
                 customer_wait = 0.65
                 _play_customer_animation("interact-left")

@@ -47,13 +47,42 @@ func _run() -> void:
     _set_up_visitor(shop, 0, 100)
     var phases: Array[String] = _drain_route(shop)
     _assert_true(phases.has("enter"), "Missing walk-in state", failures)
+    _assert_true(phases.has("face_shelf"), "Missing shelf-facing state", failures)
     _assert_true(phases.has("browse"), "Missing shelf browse state", failures)
     _assert_true(phases.has("checkout"), "Missing travel-to-checkout state", failures)
+    _assert_true(phases.has("face_checkout"), "Missing counter-facing state", failures)
     _assert_true(phases.has("pay"), "Missing checkout payment state", failures)
     _assert_true(phases.has("exit"), "Missing leave-shop state", failures)
     _assert_true(shop.get("customer_phase") == "idle", "Shopper did not leave", failures)
     _assert_true(int(shop.get("total_sales")) == 1, "Paid sale missing", failures)
     _assert_true(int(shop.get("cash")) == 91, "Expected $80-$7+$18=$91", failures)
+
+    # Validate real world orientation when each interaction starts.
+    shop.call("_new_game")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    var actor: Node3D = shop.get("customer")
+    var shelf_faced: bool = false
+    var counter_faced: bool = false
+    for _step in range(900):
+        var phase: String = str(shop.get("customer_phase"))
+        if phase == "browse" and not shelf_faced:
+            var shelf: Node3D = (shop.get("shelves") as Array)[int(shop.call("_product_shelf", 0))]
+            var direction: Vector3 = shelf.global_position - actor.global_position
+            direction.y = 0.0
+            shelf_faced = (-actor.global_transform.basis.z).dot(direction.normalized()) > 0.99
+        if phase == "pay":
+            var direction: Vector3 = Vector3(4.0, 0.0, 5.3) - actor.position
+            direction.y = 0.0
+            counter_faced = (-actor.transform.basis.z).dot(direction.normalized()) > 0.99
+            _assert_true(int(shop.get("total_sales")) == 0, "Facing register must not settle sale", failures)
+            break
+        shop.call("_update_customer", 0.10)
+    _assert_true(shelf_faced, "Browse gesture did not face the shelf", failures)
+    _assert_true(counter_faced, "Payment gesture did not face the counter", failures)
+    _drain_route(shop)
+    _assert_true(int(shop.get("total_sales")) == 1, "Facing transitions changed settlement", failures)
 
     # The real customer clock cannot spawn another visitor in the same frame
     # as departure, even if the original interval expired while browsing.

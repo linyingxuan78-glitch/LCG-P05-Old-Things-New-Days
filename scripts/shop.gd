@@ -387,6 +387,10 @@ var desk_upgrade_button: Button
 var report_text: Label
 var report_title: Label
 var report_tomorrow: Label
+var report_continue: Button
+# Transient retry state, not part of the saved game schema.
+var report_save_pending: bool = false
+var report_next_day_pending: bool = false
 var title_continue: Button
 var title_status: Label
 var title_primary_buttons: Array[Control] = []
@@ -448,6 +452,8 @@ func _notification(what: int) -> void:
         Input.set_custom_mouse_cursor(null)
 
 func _reset_model() -> void:
+    report_save_pending = false
+    report_next_day_pending = false
     last_status_message = ""
     notice_history.clear()
     notice_history_mode = false
@@ -2224,7 +2230,7 @@ func _create_report_ui(parent: Node) -> void:
         symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
         report_ui.add_child(symbol)
-    _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report)
+    report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report)
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:
@@ -3339,6 +3345,8 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    report_save_pending = false
+    report_next_day_pending = false
     memory_card_remaining = 0.0
     if memory_card != null:
         memory_card.visible = false
@@ -4872,9 +4880,11 @@ func _finish_day() -> void:
     daily_history.append(record)
     if daily_history.size() > LEDGER_MAX_DAYS:
         daily_history.pop_front()
-    # A completed business day is durably recorded before the summary is shown.
-    # On load, matching current day + last ledger day rolls forward once.
-    _save_game()
+    # Record the completed day before reopening trading. Retrying must never
+    # append another ledger record or grant the same goal reward again.
+    report_next_day_pending = false
+    report_save_pending = not _save_game()
+    report_continue.text = "CONTINUE SHOPPING"
     var conversion: float = 0.0
     if day_visitors > 0:
         conversion = 100.0 * float(day_sales) / float(day_visitors)
@@ -4894,6 +4904,15 @@ func _finish_day() -> void:
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(report_ui)
+    if report_save_pending:
+        _show_report_save_failure()
+
+func _show_report_save_failure() -> void:
+    report_continue.text = "RETRY SAVE"
+    report_tomorrow.text = "SAVE FAILED — CHECK STORAGE\nYour shop is paused. Retry before continuing."
+    _focus_menu_controls(report_ui, "RETRY SAVE")
+    if spoken_ui:
+        _speak_short(report_tomorrow.text)
 
 func _advance_day() -> void:
     day += 1
@@ -4925,9 +4944,22 @@ func _advance_day() -> void:
 func _close_report() -> void:
     if not report_ui.visible:
         return
+    # First make the closed-day record durable. If opening the next day
+    # fails, keep the report visible and retry that same day's state.
+    if report_save_pending:
+        if not _save_game():
+            _show_report_save_failure()
+            return
+        report_save_pending = false
+    if not report_next_day_pending:
+        _advance_day()
+        report_next_day_pending = true
+    if not _save_game():
+        _show_report_save_failure()
+        return
+    report_next_day_pending = false
+    report_continue.text = "CONTINUE SHOPPING"
     report_ui.visible = false
-    _advance_day()
-    _save_game()
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     _message("DAY %d  ·  ★ %s" % [day, str(CATEGORY_NAMES[_featured_category()])])
     _refresh_ui()

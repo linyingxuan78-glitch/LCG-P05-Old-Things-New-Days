@@ -1202,6 +1202,9 @@ func _create_audio() -> void:
     add_child(audio_wrap)
     _apply_audio()
 
+func _sfx_enabled() -> bool:
+    return master_volume > 0.001 and sfx_volume > 0.001
+
 func _apply_audio() -> void:
     if audio_brand != null:
         audio_brand.volume_db = linear_to_db(maxf(0.001, master_volume * sfx_volume * 0.35))
@@ -1231,6 +1234,17 @@ func _apply_audio() -> void:
         audio_outdoors.stream_paused = sfx_volume <= 0.001 or master_volume <= 0.001
     if audio_wrap != null:
         audio_wrap.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.23))
+    # Pause loops rather than restarting their tracks when unmuted.
+    if audio_music != null:
+        audio_music.stream_paused = master_volume <= 0.001 or music_volume <= 0.001
+    if audio_shop_room != null:
+        audio_shop_room.stream_paused = not _sfx_enabled()
+    if not _sfx_enabled():
+        for effect in [audio_click, audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
+            if effect != null:
+                effect.stop()
+    if audio_customer_voice != null and (master_volume <= 0.001 or recorded_voice_volume <= 0.001):
+        audio_customer_voice.stop()
 
 # Keep menu music alive and choose among the four already-licensed ambient cues.
 # No new third-party files and no audio playback during headless QA.
@@ -1249,6 +1263,7 @@ func _set_music_for_mode(is_shop: bool) -> void:
     # decoder can fail at process teardown despite clean gameplay.
     if not qa_mode and DisplayServer.get_name() != "headless" and audio_music.stream != null and not audio_music.playing:
         audio_music.play()
+        audio_music.stream_paused = master_volume <= 0.001 or music_volume <= 0.001
 
 func _recorded_shopper_line(kind: String, caption: String) -> void:
     # When the user opts into full OS read-aloud, prefer meaningful TTS over
@@ -1293,21 +1308,21 @@ func _recorded_shopper_line(kind: String, caption: String) -> void:
 func _play_click() -> void:
     # Native headless QA validates stream availability but cannot verify audible playback.
     # Do not leave live OGG playback objects behind when the test SceneTree exits.
-    if audio_click != null and not qa_mode:
+    if audio_click != null and not qa_mode and _sfx_enabled():
         audio_click.play()
 
 func _play_sale() -> void:
-    if audio_sale != null and not qa_mode:
+    if audio_sale != null and not qa_mode and _sfx_enabled():
         audio_sale.play()
     if audio_wrap != null and audio_wrap.stream != null and not qa_mode and sfx_volume > 0.001 and master_volume > 0.001:
         audio_wrap.play()
 
 func _play_stock_sound() -> void:
-    if audio_stock != null and audio_stock.stream != null and not qa_mode:
+    if audio_stock != null and audio_stock.stream != null and not qa_mode and _sfx_enabled():
         audio_stock.play()
 
 func _play_entry_bell() -> void:
-    if audio_entry_bell != null and audio_entry_bell.stream != null and not qa_mode:
+    if audio_entry_bell != null and audio_entry_bell.stream != null and not qa_mode and _sfx_enabled():
         audio_entry_bell.play()
 
 func _update_footsteps(delta: float, is_moving: bool) -> void:
@@ -1316,7 +1331,7 @@ func _update_footsteps(delta: float, is_moving: bool) -> void:
     if qa_mode:
         footstep_elapsed = 0.0
         return
-    if not is_moving or footstep_streams.is_empty():
+    if not is_moving or footstep_streams.is_empty() or not _sfx_enabled():
         footstep_elapsed = 0.0
         return
     footstep_elapsed -= delta
@@ -3384,8 +3399,10 @@ func _enter_game() -> void:
     _set_music_for_mode(true)
     if audio_shop_room != null and audio_shop_room.stream != null and not qa_mode and not audio_shop_room.playing:
         audio_shop_room.play()
+        audio_shop_room.stream_paused = not _sfx_enabled()
     if audio_outdoors != null and audio_outdoors.stream != null and not qa_mode and not audio_outdoors.playing:
         audio_outdoors.play()
+        audio_outdoors.stream_paused = not _sfx_enabled()
     _refresh_ui()
     _refresh_tutorial_ui()
 
@@ -4814,6 +4831,11 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         day_consignment_paid += supplier_settlement
         total_consignment_paid += supplier_settlement
     cash += actual_price - supplier_settlement
+    # Reuse the existing world-space reaction instead of adding another HUD
+    # panel. Show the real cash credit (net of any consignment settlement).
+    # No flashing, movement or extra visual effects are required.
+    if shopper_reaction != null:
+        shopper_reaction.text = "+$%d" % (actual_price - supplier_settlement)
     total_sales += 1
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target

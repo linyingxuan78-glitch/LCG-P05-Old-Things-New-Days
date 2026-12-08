@@ -69,6 +69,8 @@ func _run() -> void:
             break
     var shopper: Node = shop.get("customer") as Node
     _assert_true(shopper != null and shopper.has_node("PurchasedParcel"), "Successful checkout must show one parcel", failures)
+    var receipt: Label3D = shop.get("shopper_reaction")
+    _assert_true(receipt != null and receipt.text == "+$18", "World receipt must match actual cash credit", failures)
     _assert_true(int((shop.get("customer_purchase_counts") as Array)[buyer]) == count_before + 1, "Purchase count must increment once", failures)
     _assert_true((shop.get("discovered_keepsakes") as Array).size() == 1, "Repeat sale must not duplicate collection", failures)
     _drain_route(shop)
@@ -119,6 +121,8 @@ func _run() -> void:
     _assert_true(int(shop.get("total_sales")) == 0 and (shop.get("discovered_keepsakes") as Array).is_empty(), "Rejected bargain earned sale or keepsake", failures)
     var refused_shopper: Node = shop.get("customer")
     _assert_true(refused_shopper != null and not refused_shopper.has_node("PurchasedParcel"), "Rejected bargain created parcel", failures)
+    receipt = shop.get("shopper_reaction")
+    _assert_true(receipt != null and not receipt.text.contains("$"), "Refusal displayed a sale receipt", failures)
     _drain_route(shop)
     _assert_true(int(shop.get("total_sales")) == 0, "Rejected visitor settled on departure", failures)
 
@@ -131,9 +135,47 @@ func _run() -> void:
     shop.call("_open_customer_bargain")
     shop.call("_accept_customer_bargain")
     _assert_true(int(shop.get("cash")) == 73 and int(shop.get("total_sales")) == 0, "Accepted offer settled before checkout", failures)
-    var accepted_phases: Array[String] = _drain_route(shop)
+    var accepted_phases: Array[String] = []
+    for _step in range(900):
+        var phase: String = str(shop.get("customer_phase"))
+        if phase not in accepted_phases:
+            accepted_phases.append(phase)
+        if phase == "paid_reaction":
+            break
+        shop.call("_update_customer", 0.1)
+    receipt = shop.get("shopper_reaction")
+    _assert_true(receipt != null and receipt.text == "+$16", "Negotiated receipt must reflect actual accepted amount", failures)
+    _drain_route(shop)
     _assert_true(accepted_phases.has("checkout") and accepted_phases.has("pay"), "Accepted offer bypassed register", failures)
     _assert_true(int(shop.get("cash")) == 89 and int(shop.get("total_sales")) == 1, "Accepted offer must settle exactly $16 once", failures)
+
+    # Supplier-funded stock credits only the amount left after settlement.
+    shop.call("_new_game")
+    shop.set("cash", 0)
+    shop.call("_request_consignment")
+    _set_up_visitor(shop, 1, 100)
+    var expected_credit: int = int((shop.get("prices") as Array)[1]) - 5
+    for _step in range(900):
+        if str(shop.get("customer_phase")) == "paid_reaction":
+            break
+        shop.call("_update_customer", 0.1)
+    receipt = shop.get("shopper_reaction")
+    _assert_true(receipt != null and receipt.text == "+$%d" % expected_credit and int(shop.get("cash")) == expected_credit, "Consignment receipt must show net cash credit", failures)
+    _drain_route(shop)
+
+    # Exercise actual audio controls in silent QA, without opening a decoder.
+    shop.set("master_volume", 0.75)
+    shop.set("music_volume", 0.5)
+    shop.set("sfx_volume", 0.0)
+    shop.call("_apply_audio")
+    _assert_true(not bool(shop.call("_sfx_enabled")), "Zero sounds slider allowed effects", failures)
+    shop.set("sfx_volume", 0.7)
+    shop.set("master_volume", 0.0)
+    shop.call("_apply_audio")
+    _assert_true(not bool(shop.call("_sfx_enabled")), "Zero master slider allowed effects", failures)
+    shop.set("master_volume", 0.75)
+    shop.call("_apply_audio")
+    _assert_true(bool(shop.call("_sfx_enabled")), "Unmuting failed to restore sound permission", failures)
 
     # Closing while a visitor is browsing should safely clear their visual and state.
     shop.call("_new_game")

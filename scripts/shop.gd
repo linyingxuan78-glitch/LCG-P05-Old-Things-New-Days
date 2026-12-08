@@ -246,6 +246,13 @@ var tutorial_step: int = 0
 var tutorial_uses_controller: bool = false
 var tutorial_hear_button: Button
 var help_skip_tutorial_button: Button
+var help_practice_button: Button
+var tutorial_skip_button: Button
+# Optional session-only control lesson; saved commerce tutorial stays unchanged.
+var control_practice_stage: int = 0
+var practice_origin: Vector3 = Vector3.ZERO
+var practice_yaw: float = 0.0
+var practice_pitch: float = 0.0
 var large_text: bool = false
 var high_contrast: bool = false
 # Comfortable defaults: no unnecessary animated intro, slightly gentler look,
@@ -486,6 +493,7 @@ func _notification(what: int) -> void:
         Input.set_custom_mouse_cursor(null)
 
 func _reset_model() -> void:
+    control_practice_stage = 0
     report_save_pending = false
     report_next_day_pending = false
     last_status_message = ""
@@ -2577,6 +2585,8 @@ func _create_day_end_confirm_ui(parent: Node) -> void:
     close_day_confirm_ui.visible = false
 
 func _request_finish_day() -> void:
+    if control_practice_stage > 0:
+        return
     if not playing or report_ui.visible or paused or close_day_confirm_ui.visible or settings_ui.visible or community_finale_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or help_ui.visible or ledger_ui.visible:
         return
     close_day_return_to_desk = desk_ui.visible
@@ -2823,6 +2833,7 @@ func _refresh_ledger() -> void:
 func _open_pause() -> void:
     if not playing or report_ui.visible or settings_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible:
         return
+    control_practice_stage = 0
     paused = true
     desk_ui.visible = false
     ledger_ui.visible = false
@@ -3216,6 +3227,9 @@ func _desk_accessible_context() -> String:
     return context
 
 func _read_focused_control() -> void:
+    if control_practice_stage > 0 and _world_guides_available():
+        _speak_tutorial_step()
+        return
     var focused: Control = get_viewport().gui_get_focus_owner()
     # When entering the 3D world the hidden title menu may still own the
     # last keyboard focus. Never read a hidden button instead of the real
@@ -3474,11 +3488,14 @@ func _create_help_ui(parent: Node) -> void:
     heading.text = "HOW TO PLAY · CONTROLS  (F1)"
     var guide_scroll := ScrollContainer.new()
     guide_scroll.position = Vector2(26, 80)
-    guide_scroll.size = Vector2(780, 370)
+    guide_scroll.size = Vector2(780, 326)
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 550)
     guide.text = "QUICK START: BUY → STOCK → SELL → NEXT DAY\n\nTAB  Open the shop desk\nE  Place an item at the ▼ shelf\nWASD  Walk   •   MOUSE or I/J/K/L  Look\n+ / -  Set shelf price\nN  Close day   •   ESC  Pause\nF2  Read current information   F4  Stop reading\nF3  Show or close latest keepsake\nF5  Repeat latest shop notice\n\nChoose a product picture and BUY.\nUse STOCK at the desk, or follow the shelf arrow and press E.\nTab and Shift+Tab navigate menus. Enter selects.\nCustomers shop while you explore.\n\nMore help appears during play.\nThe tutorial is optional and can be replayed.\n\nSUPPLIER: Daily quantities can run out.\nCONSIGNMENT: Recovery help when broke.\nCOMMUNITY DAY: Optional story after Day 4."
+    help_practice_button = _button(help_ui, "PRACTISE CONTROLS", Vector2(29, 415), Vector2(380, 44), _start_control_practice)
+    help_practice_button.tooltip_text = "Practise walking and looking. Trading pauses. No money or tutorial progress changes."
+    help_practice_button.visible = false
     _button(help_ui, "REPLAY 5-STEP TUTORIAL", Vector2(29, 473), Vector2(380, 50), _restart_tutorial)
     help_skip_tutorial_button = _button(help_ui, "SKIP TUTORIAL", Vector2(420, 473), Vector2(180, 50), _skip_tutorial_from_help)
     help_skip_tutorial_button.visible = false
@@ -3508,7 +3525,7 @@ func _create_tutorial_ui(parent: Node) -> void:
     tutorial_hear_button.add_theme_font_size_override("font_size", 14)
     tutorial_hear_button.set_meta("ui_original_font_size", 14)
     tutorial_hear_button.tooltip_text = "Read the current instruction using an installed system voice, if available."
-    _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_tutorial)
+    tutorial_skip_button = _button(tutorial_panel, "SKIP ✕", Vector2(242, 139), Vector2(113, 30), _skip_current_guide)
     tutorial_panel.visible = false
 
 # One source for the visible step, desk prompt and optional spoken help.
@@ -3528,6 +3545,8 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
                 4: return "Close the desk with B or the Close button." if tutorial_uses_controller else "Choose Close. Wait for a customer to pay."
         return str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])
     if not for_speech:
+        if tutorial_step == 0:
+            return "Open the desk.\nStart > Help to practise." if tutorial_uses_controller else "Open the desk.\nF1: practise controls."
         return str(TUTORIAL_INSTRUCTIONS[tutorial_step])
     match tutorial_step:
         0: return "Press %s to open the shop desk." % desk_key
@@ -3560,22 +3579,81 @@ func _track_tutorial_input(event: InputEvent) -> void:
 # Explicitly requested reading respects the shared narration settings.
 # This is not a complete screen reader or narrated game mode.
 func _speak_tutorial_step() -> void:
-    if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
+    if control_practice_stage == 0 and (not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size()):
         return
     if qa_mode or DisplayServer.get_name() == "headless":
         return
     if not _system_english_voice_available():
         _message("No English system voice found. Follow the picture and key shown.")
         return
-    _speak_short(_tutorial_instruction(true))
+    _speak_short(_practice_instruction(true) if control_practice_stage > 0 else _tutorial_instruction(true))
+
+func _start_control_practice() -> void:
+    if not playing or not help_ui.visible:
+        return
+    control_practice_stage = 1
+    practice_origin = player.position
+    practice_yaw = player.rotation.y
+    practice_pitch = head.rotation.x
+    paused = false
+    help_source = "game"
+    _close_help()
+    _refresh_tutorial_ui()
+    if spoken_ui:
+        _speak_short(_practice_instruction(true))
+
+func _practice_instruction(for_speech: bool = false) -> String:
+    var exit_hint: String = " Press X to leave practice." if tutorial_uses_controller else " Press Tab to leave practice."
+    if control_practice_stage == 1:
+        if for_speech:
+            return ("Move a little using the left stick." if tutorial_uses_controller else "Press W, A, S, D, or an arrow key to move a little.") + exit_hint
+        return "Move a little. Take your time."
+    if control_practice_stage == 2:
+        if for_speech:
+            return ("Move the right stick to look around." if tutorial_uses_controller else "Move the mouse, or press I, J, K or L to look around.") + exit_hint
+        return "Look around. Any direction is fine."
+    return ""
+
+# Observe actual displacement and rotation; no timer or forced camera motion.
+func _advance_control_practice() -> void:
+    if control_practice_stage == 1:
+        var moved: Vector3 = player.position - practice_origin
+        moved.y = 0.0
+        if moved.length() < 0.40:
+            return
+        control_practice_stage = 2
+        practice_yaw = player.rotation.y
+        practice_pitch = head.rotation.x
+        _refresh_tutorial_ui()
+        if spoken_ui:
+            _speak_short(_practice_instruction(true))
+    elif control_practice_stage == 2:
+        var turned: float = absf(angle_difference(practice_yaw, player.rotation.y))
+        var tilted: float = absf(head.rotation.x - practice_pitch)
+        if maxf(turned, tilted) < 0.18:
+            return
+        control_practice_stage = 0
+        _message("Practice complete! Your shop is ready.")
+        _refresh_ui()
+        if spoken_ui:
+            _speak_short("Practice complete. Your shop is ready.")
+
+func _skip_current_guide() -> void:
+    if control_practice_stage > 0:
+        control_practice_stage = 0
+        _refresh_ui()
+    else:
+        _skip_tutorial()
 
 func _start_tutorial() -> void:
+    control_practice_stage = 0
     tutorial_active = true
     tutorial_step = 0
     _refresh_tutorial_ui()
     _save_game()
 
 func _skip_tutorial() -> void:
+    control_practice_stage = 0
     tutorial_active = false
     tutorial_step = TUTORIAL_ACTIONS.size()
     _save_game()
@@ -3601,15 +3679,27 @@ func _tutorial_event(action: String) -> void:
     _refresh_tutorial_ui()
 
 func _refresh_tutorial_ui() -> void:
-    if tutorial_panel == null:
+    if tutorial_panel == null or tutorial_skip_button == null:
         return
-    var show_tip: bool = _world_guides_available() and tutorial_active
+    var show_tip: bool = _world_guides_available() and (tutorial_active or control_practice_stage > 0)
     tutorial_panel.visible = show_tip
     if tutorial_world_arrow != null:
-        tutorial_world_arrow.visible = show_tip and tutorial_step == 0
+        tutorial_world_arrow.visible = show_tip and control_practice_stage == 0 and tutorial_step == 0
+        tutorial_world_arrow.text = "▼  X" if tutorial_uses_controller else "▼  TAB"
     # Onboarding uses one action at a time, not four competing HUD boxes.
     if pictogram_panel != null:
-        pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active
+        pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active and control_practice_stage == 0
+    tutorial_skip_button.text = "EXIT" if control_practice_stage > 0 else "SKIP ✕"
+    tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
+    if control_practice_stage > 0:
+        tutorial_heading.text = "PRACTICE   %d / 2" % control_practice_stage
+        tutorial_body.text = _practice_instruction() + ("\nX: leave practice" if tutorial_uses_controller else "\nTab: leave practice")
+        tutorial_icon.texture = load("res://assets/ui_accessibility/keys.svg" if control_practice_stage == 1 else "res://assets/ui_accessibility/motion.svg")
+        if control_practice_stage == 1:
+            tutorial_keycap.text = "LEFT STICK" if tutorial_uses_controller else "WASD / ARROWS"
+        else:
+            tutorial_keycap.text = "RIGHT STICK" if tutorial_uses_controller else "MOUSE / IJKL"
+        return
     if tutorial_active and tutorial_step < TUTORIAL_ACTIONS.size():
         var heading: String = "YOUR FIRST SALE   %d / %d" % [tutorial_step + 1,TUTORIAL_ACTIONS.size()]
         var text_line: String = _tutorial_instruction()
@@ -3628,9 +3718,11 @@ func _refresh_tutorial_ui() -> void:
 func _open_help() -> void:
     if help_ui.visible:
         return
+    control_practice_stage = 0
     help_source = "pause" if paused else ("desk" if playing and desk_ui.visible else ("game" if playing else "title"))
     help_ui.visible = true
     help_skip_tutorial_button.visible = playing and tutorial_active
+    help_practice_button.visible = playing
     title_ui.visible = false
     desk_ui.visible = false
     pause_ui.visible = false
@@ -3728,6 +3820,7 @@ func _skip_splash() -> void:
     _show_title()
 
 func _show_title() -> void:
+    control_practice_stage = 0
     if privacy_safety != null:
         privacy_safety.call("hide_panel")
     if healthy_play != null:
@@ -3804,6 +3897,7 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    control_practice_stage = 0
     report_save_pending = false
     report_next_day_pending = false
     memory_card_remaining = 0.0
@@ -3853,6 +3947,9 @@ func _enter_game() -> void:
 
 func _toggle_desk() -> void:
     if not playing or _world_ui_blocks_gameplay():
+        return
+    if control_practice_stage > 0:
+        _skip_current_guide()
         return
     desk_ui.visible = not desk_ui.visible
     if desk_ui.visible:
@@ -4127,6 +4224,8 @@ func _stock_from_desk(index: int) -> void:
         _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
 
 func _change_price(index: int, delta: int) -> void:
+    if control_practice_stage > 0:
+        return
     if index < 0 or index >= PRODUCTS.size():
         return
     var proposed_price: int = clampi(prices[index] + delta, 1, 999)
@@ -4401,6 +4500,8 @@ func _looking_at_counter() -> bool:
     return obj is StaticBody3D and (obj as StaticBody3D).get_meta("kind", "") == "desk"
 
 func _interact_shelf() -> void:
+    if control_practice_stage > 0:
+        return
     # Stocking takes priority over a nearby shopper, unless the owner
     # deliberately points at the checkout counter.
     if _near_matching_shelf() and not _looking_at_counter():
@@ -4818,6 +4919,9 @@ func _physics_process(delta: float) -> void:
     if player.position.y < -2.0:
         player.position = Vector3(0,0.12,5.2)
         player.velocity = Vector3.ZERO
+        if control_practice_stage == 1:
+            practice_origin = player.position
+    _advance_control_practice()
 
 func _advance_splash(delta: float) -> void:
     # Deterministic function so the actual alpha envelope can be checked in
@@ -4839,7 +4943,7 @@ func _advance_splash(delta: float) -> void:
 # Pure clock progression makes the optional relaxed mode testable even in
 # headless Godot runs without a focused Windows display.
 func _advance_day_clock(delta: float) -> bool:
-    if relaxed_mode or (spoken_ui and customer_phase == "needs_help"):
+    if control_practice_stage > 0 or relaxed_mode or (spoken_ui and customer_phase == "needs_help"):
         return false
     day_clock += maxf(delta, 0.0)
     return day_clock >= DAY_SECONDS
@@ -4850,10 +4954,14 @@ func _process(delta: float) -> void:
     # The world simulation pauses behind menus; keep the skeletal animation
     # on the same clock so shoppers do not walk in place while the day is frozen.
     if customer_animation_player != null and is_instance_valid(customer_animation_player):
-        var freeze_customer: bool = not DisplayServer.window_is_focused() or not playing or desk_ui.visible or _world_ui_blocks_gameplay()
+        var freeze_customer: bool = control_practice_stage > 0 or not DisplayServer.window_is_focused() or not playing or desk_ui.visible or _world_ui_blocks_gameplay()
         customer_animation_player.speed_scale = 0.0 if freeze_customer else 1.0
     if not playing or not DisplayServer.window_is_focused() or _world_ui_blocks_gameplay():
         _hide_world_guides()
+        return
+    if control_practice_stage > 0:
+        _hide_world_guides()
+        _refresh_tutorial_ui()
         return
     if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)
@@ -4881,6 +4989,8 @@ func _process(delta: float) -> void:
 # The arrival clock runs during shopping, but a departure always leaves
 # a short breathing space. Never enqueue a second simultaneous visitor.
 func _advance_customer_flow(delta: float) -> void:
+    if control_practice_stage > 0:
+        return
     customer_timer = maxf(0.0, customer_timer - maxf(0.0, delta))
     if customer_phase == "idle":
         if customer_timer <= 0.0:
@@ -5665,6 +5775,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     _refresh_ui()
 
 func _finish_day() -> void:
+    if control_practice_stage > 0:
+        return
     if not playing or report_ui.visible or customer_bargain_ui.visible:
         return
     if customer_phase != "idle":

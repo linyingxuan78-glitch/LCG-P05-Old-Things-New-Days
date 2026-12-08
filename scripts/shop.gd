@@ -1987,9 +1987,10 @@ func _create_desk_ui(parent: Node) -> void:
         # Two independent columns below the title. Keep supplier status
         # under the picture, not underneath the two large inventory lines.
         var product_name := _text(desk_ui, Vector2(card_x + 8, card_y + 4), Vector2(248, 25), 15, COZY_PALETTE[8])
-        var information := _text(desk_ui, Vector2(card_x + 88, card_y + 31), Vector2(190, 58), 15, COZY_PALETTE[8])
+        var price_line := _text(desk_ui, Vector2(card_x + 88, card_y + 31), Vector2(190, 27), 15, COZY_PALETTE[8])
+        var information := _text(desk_ui, Vector2(card_x + 88, card_y + 61), Vector2(190, 27), 15, COZY_PALETTE[8])
         var supplier_label := _text(desk_ui, Vector2(card_x + 8, card_y + 72), Vector2(76, 20), 11, COZY_PALETTE[8])
-        for field in [product_name, information, supplier_label]:
+        for field in [product_name, price_line, information, supplier_label]:
             field.autowrap_mode = TextServer.AUTOWRAP_OFF
             field.clip_text = true
         supplier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -2009,7 +2010,7 @@ func _create_desk_ui(parent: Node) -> void:
         buy.tooltip_text = "Buy this item from a supplier"
         stock_btn.tooltip_text = "Place the carried item on a shelf"
         bulk_btn.tooltip_text = "Three-unit bundle · unlocked after your third sale"
-        desk_rows.append({"card":card,"name":product_name,"label":information,"supplier":supplier_label,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
+        desk_rows.append({"card":card,"name":product_name,"price":price_line,"label":information,"supplier":supplier_label,"picture":product_picture,"icon":category_icon,"buy":buy,"stock":stock_btn,"minus":minus_btn,"plus":plus_btn,"bulk":bulk_btn})
     # A spacious illustrated feature replaces six tiny cards in focus mode.
     # The pictured product comes from the current catalogue page.
     desk_feature_panel = _panel(desk_ui, Vector2(24, 305), Vector2(890, 256), COZY_PALETTE[11])
@@ -3905,14 +3906,17 @@ func _recreate_shelf_views() -> void:
 func _layout_catalogue_card(row: Dictionary) -> void:
     var origin: Vector2 = (row["card"] as Panel).position
     var heading: Label = row["name"]
+    var price_line: Label = row["price"]
     var info: Label = row["label"]
     var supplier: Label = row["supplier"]
     var picture: TextureRect = row["picture"]
     heading.position = origin + Vector2(8, 4)
     heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
     var body_top: float = maxf(31.0, 4.0 + heading.size.y + 1.0)
-    info.position = origin + Vector2(88, body_top)
-    info.size = Vector2(190, maxf(0.0, 96.0 - body_top))
+    price_line.position = origin + Vector2(88, body_top)
+    price_line.size = Vector2(190, maxf(25.0, price_line.get_minimum_size().y))
+    info.position = origin + Vector2(88, body_top + price_line.size.y + 2.0)
+    info.size = Vector2(190, maxf(25.0, info.get_minimum_size().y))
     supplier.size = Vector2(76, maxf(20.0, supplier.get_minimum_size().y))
     supplier.position = origin + Vector2(8, 96.0 - supplier.size.y)
     picture.position = origin + Vector2(8, body_top)
@@ -3976,9 +3980,9 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var shared_count: int = _shelf_inventory_count(_product_shelf(i))
         var product_title: String = str(PRODUCTS[i]["name"])
         (row["name"] as Label).text = product_title + hot_tag
-        (row["label"] as Label).text = "$%d ➜ $%d\n%d IN · SHELF %d/6" % [_supplier_cost(i), prices[i], stock[i], shared_count]
+        (row["price"] as Label).text = "$%d ➜ $%d" % [_supplier_cost(i), prices[i]]
+        (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
         (row["supplier"] as Label).text = "LOCKED" if not available else ("SUPPLY OUT" if not in_supplier_stock else "SUPPLY %d" % supplier_remaining[i])
-        _layout_catalogue_card(row)
         var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
         (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " Buy one item."
@@ -3998,8 +4002,9 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             (row["name"] as Label).text = "★ " + product_title
         card_panel.add_theme_stylebox_override("panel", card_style)
         card_panel.set_meta("ui_original_background", tint)
-        for field in ["name", "label", "supplier"]:
+        for field in ["name", "price", "label", "supplier"]:
             (row[field] as Label).add_theme_color_override("font_color", Color.WHITE if high_contrast else COZY_PALETTE[8])
+        _layout_catalogue_card(row)
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
         (row["buy"] as Button).disabled = not available or not in_supplier_stock or carrying != -1 or cash < _supplier_cost(i) or _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY
@@ -4016,7 +4021,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display. %d free places after reserving carried goods." % [spoken_item, _bulk_price(i), _delivery_space(i)]
         (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status
         var show_this_card: bool = desk_show_all or row_index < 3
-        for field in ["card", "name", "label", "supplier", "picture", "icon", "buy"]:
+        for field in ["card", "name", "price", "label", "supplier", "picture", "icon", "buy"]:
             (row[field] as Control).visible = show_this_card
         (row["stock"] as Button).visible = show_this_card and carrying == i
         for field in ["minus", "plus", "bulk"]:

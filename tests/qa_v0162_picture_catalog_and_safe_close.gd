@@ -68,21 +68,25 @@ func _run() -> void:
                 shop.call("_refresh_ui")
                 for row in rows:
                     var title_label: Label = row["name"]
+                    var price_label: Label = row["price"]
                     var info_label: Label = row["label"]
                     var supplier: Label = row["supplier"]
                     var buy_control: Button = row["buy"]
-                    for field in [title_label, info_label, supplier]:
+                    for field in [title_label, price_label, info_label, supplier]:
                         var font: Font = field.get_theme_font("font")
                         var font_size: int = field.get_theme_font_size("font_size")
                         for line in field.text.split("\n"):
                             _check(font.get_string_size(line, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= field.size.x + 0.5, "Catalogue text exceeds lane: " + line, failures)
                     var picture: TextureRect = row["picture"]
                     var bounds: Rect2 = (row["card"] as Panel).get_rect()
-                    for field in [title_label, info_label, supplier]:
+                    for field in [title_label, price_label, info_label, supplier]:
                         _check(bounds.encloses(field.get_rect()), "Catalogue label outside card: " + field.text, failures)
-                        _check(field.get_rect().end.y <= buy_control.position.y, "Catalogue label overlaps action buttons: " + field.text, failures)
+                        _check(field.get_rect().end.y <= buy_control.position.y, "Catalogue label overlaps action buttons: %s (rect %s, button y %.1f, font %d, large %s)" % [field.text, str(field.get_rect()), buy_control.position.y, font_index, str(enlarged)], failures)
                         _check(field.get_minimum_size().y <= field.size.y + 0.5, "Catalogue label height exceeds lane: " + field.text, failures)
-                    _check(not title_label.get_rect().intersects(info_label.get_rect()) and not title_label.get_rect().intersects(picture.get_rect()) and not info_label.get_rect().intersects(supplier.get_rect()) and not info_label.get_rect().intersects(picture.get_rect()) and not supplier.get_rect().intersects(picture.get_rect()), "Catalogue independent lanes overlap: " + title_label.text, failures)
+                    var visual_fields: Array[Control] = [title_label, price_label, info_label, supplier, picture, row["icon"] as TextureRect]
+                    for left in range(visual_fields.size()):
+                        for right in range(left + 1, visual_fields.size()):
+                            _check(not visual_fields[left].get_rect().intersects(visual_fields[right].get_rect()), "Catalogue independent lanes overlap: %s, fields %d and %d, rects %s and %s" % [title_label.text, left, right, str(visual_fields[left].get_rect()), str(visual_fields[right].get_rect())], failures)
     shop.set("font_mode", original_font)
     shop.set("large_text", original_large)
     shop.set("desk_show_all", original_all)

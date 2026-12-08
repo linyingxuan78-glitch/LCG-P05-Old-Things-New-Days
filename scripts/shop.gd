@@ -2593,8 +2593,10 @@ func _create_keyboard_ui(parent: Node) -> void:
         new_key.set_meta("ui_original_font_size", 16)
         new_key.set_meta("key_display", key_text)
         keyboard_buttons[key_name] = new_key
-    _button(keyboard_ui, "RESET", Vector2(24, 572), Vector2(270, 51), _reset_keyboard_keys)
-    _button(keyboard_ui, "BACK", Vector2(317, 572), Vector2(270, 51), _close_keyboard_ui)
+    _button(keyboard_ui, "LEFT HAND", Vector2(24, 546), Vector2(272, 42), _apply_keyboard_preset.bind("left"))
+    _button(keyboard_ui, "RIGHT HAND", Vector2(317, 546), Vector2(270, 42), _apply_keyboard_preset.bind("right"))
+    _button(keyboard_ui, "RESET", Vector2(24, 599), Vector2(270, 42), _reset_keyboard_keys)
+    _button(keyboard_ui, "BACK", Vector2(317, 599), Vector2(270, 42), _close_keyboard_ui)
     _refresh_keyboard_keys()
     keyboard_ui.visible = false
 
@@ -2625,6 +2627,30 @@ func _choose_keyboard_key(action_name: String) -> void:
     keyboard_status.text = "LETTER / NUMBER · DEL CLEAR · ESC CANCEL"
     if spoken_ui:
         _speak_short("Choose an unused letter or number for " + str(keyboard_buttons[action_name].get_meta("key_display")) + ". Delete removes the extra key. Escape cancels.")
+
+# Presets change only optional shortcuts, never mandatory menu navigation.
+func _apply_keyboard_preset(side: String) -> bool:
+    var preset: Dictionary
+    if side == "left":
+        # Movement keeps the existing WASD keys; all additional actions are nearby.
+        preset = {"interact": KEY_R, "desk": KEY_F, "end_day": KEY_V, "turn_left": KEY_Q, "turn_right": KEY_T, "look_up": KEY_3, "look_down": KEY_C, "read": KEY_G}
+    elif side == "right":
+        preset = {"forward": KEY_KP_8, "backward": KEY_KP_2, "left": KEY_KP_4, "right": KEY_KP_6, "interact": KEY_KP_5, "desk": KEY_KP_0, "end_day": KEY_KP_1, "turn_left": KEY_KP_7, "turn_right": KEY_KP_9, "look_up": KEY_U, "look_down": KEY_KP_3, "read": KEY_O}
+    else:
+        return false
+    var old_keys: Dictionary = alternate_keys.duplicate()
+    alternate_keys.clear()
+    for action_name in preset:
+        if not _assign_keyboard_key(str(action_name), int(preset[action_name])):
+            alternate_keys = old_keys
+            return false
+    keyboard_pending = ""
+    _refresh_keyboard_keys()
+    keyboard_status.text = ("Left-hand" if side == "left" else "Right-hand keypad") + " shortcuts applied. Reset restores defaults."
+    _save_audio_settings()
+    if spoken_ui:
+        _speak_short(keyboard_status.text)
+    return true
 
 func _reset_keyboard_keys() -> void:
     alternate_keys.clear()
@@ -3375,7 +3401,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:

@@ -384,6 +384,7 @@ var desk_feature_picture: TextureRect
 var desk_assist_button: Button
 var desk_alternative_index: int = -1
 var desk_next_alternative: Button
+var desk_find_request: Button
 var desk_feature_caption: Label
 var resident_offer_ui: Panel
 var customer_bargain_ui: Panel
@@ -1928,6 +1929,10 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
     desk_stats = _text(desk_ui, Vector2(24, 63), Vector2(880, 43), 19, COZY_PALETTE[0])
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
+    desk_find_request = _button(desk_ui, "FIND ITEM", Vector2(430, 110), Vector2(164, 30), _jump_to_customer_request)
+    desk_find_request.add_theme_font_size_override("font_size", 14)
+    desk_find_request.set_meta("ui_original_font_size", 14)
+    desk_find_request.visible = false
     desk_page_label = _text(desk_ui, Vector2(605, 114), Vector2(113, 25), 16, Color("eedab5"))
     _button(desk_ui, "PREV", Vector2(715, 110), Vector2(100, 30), func(): _change_catalog_page(-1))
     _button(desk_ui, "NEXT", Vector2(818, 110), Vector2(100, 30), func(): _change_catalog_page(1))
@@ -2003,6 +2008,30 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
     _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
     desk_ui.visible = false
+
+func _jump_to_customer_request() -> void:
+    if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or customer_phase != "needs_help" or customer_target < 0 or customer_target >= PRODUCTS.size():
+        return
+    var target_page: int = floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
+    if desk_show_all and desk_page == target_page:
+        # A reversible shortcut back to the illustrated service choices.
+        desk_show_all = false
+        _refresh_ui()
+        _focus_menu_controls(desk_ui)
+        if desk_assist_button.visible and not desk_assist_button.disabled:
+            desk_assist_button.grab_focus()
+        return
+    desk_page = target_page
+    desk_show_all = true
+    if stock[customer_target] > 0 and prices[customer_target] > customer_budget:
+        desk_advanced = true
+    _refresh_ui()
+    _focus_menu_controls(desk_ui)
+    var action: String = "stock" if carrying == customer_target else ("minus" if stock[customer_target] > 0 and prices[customer_target] > customer_budget else "buy")
+    if not _focus_desk_product(customer_target, action):
+        desk_find_request.grab_focus()
+    if spoken_ui:
+        _speak_short(_customer_request_summary(), false)
 
 func _toggle_desk_advanced() -> void:
     desk_advanced = not desk_advanced
@@ -2929,7 +2958,7 @@ func _desk_accessible_context() -> String:
     if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "pay"]:
         context += " " + _customer_request_summary()
         if customer_phase == "needs_help":
-            context += " Choose Help Shopper or Other Item in focus view."
+            context += " Choose Find Item to locate the requested product, or return to Help to select a recommendation."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         context += " " + str(TUTORIAL_INSTRUCTIONS[tutorial_step])
     return context
@@ -3878,6 +3907,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
     if desk_page_label != null:
         desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
+    if desk_find_request != null:
+        var has_request: bool = customer_phase == "needs_help" and customer_target >= 0 and customer_target < PRODUCTS.size()
+        desk_find_request.visible = has_request
+        desk_tutorial_label.size.x = 395.0 if has_request else 565.0
+        var on_request_page: bool = has_request and desk_page == floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
+        desk_find_request.text = "BACK TO HELP" if desk_show_all and on_request_page else "FIND ITEM"
+        desk_find_request.tooltip_text = "Return to the illustrated shopper choices." if desk_show_all and on_request_page else "Show the requested product in the catalogue."
     for row_index in range(CATALOG_PAGE_SIZE):
         var i: int = _catalog_index(row_index)
         var row: Dictionary = desk_rows[row_index]
@@ -3904,8 +3940,11 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
         card_style.bg_color = Color(0.014,0.018,0.020,0.99) if high_contrast else tint
         var guided_item: bool = tutorial_active and i == 0 and tutorial_step in [1,3]
-        card_style.set_border_width_all(4 if guided_item else (2 if _is_featured_product(i) else 1))
-        card_style.border_color = COZY_PALETTE[13] if guided_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5])
+        var requested_item: bool = customer_phase == "needs_help" and i == customer_target
+        card_style.set_border_width_all(4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1))
+        card_style.border_color = Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
+        if requested_item:
+            (row["label"] as Label).text = "★ " + description
         card_panel.add_theme_stylebox_override("panel", card_style)
         card_panel.set_meta("ui_original_background", tint)
         (row["label"] as Label).add_theme_color_override("font_color", COZY_PALETTE[0] if high_contrast else COZY_PALETTE[8])

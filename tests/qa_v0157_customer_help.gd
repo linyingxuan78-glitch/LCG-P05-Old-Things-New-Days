@@ -155,6 +155,46 @@ func _run() -> void:
     shop.set("carrying", 1)
     if not bool(shop.call("_can_recover_customer_request")):
         failures.append("Already carried requested item should be recoverable")
+    # The requested SKU may be hidden on the third catalogue page.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("day", 2)
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 22)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "needs_help")
+    shop.set("desk_page", 0)
+    shop.call("_toggle_desk")
+    var find_button: Button = shop.get("desk_find_request")
+    var before_jump_cash: int = int(shop.get("cash"))
+    var before_jump_stock: Array = (shop.get("stock") as Array).duplicate()
+    if not find_button.visible or find_button.text != "FIND ITEM":
+        failures.append("Find Item shortcut not exposed during customer help")
+    find_button.pressed.emit()
+    var rows: Array = shop.get("desk_rows")
+    var requested_row: Dictionary = rows[4]
+    if int(shop.get("desk_page")) != 2 or not bool(shop.get("desk_show_all")) or not (requested_row["card"] as Panel).visible or not (requested_row["label"] as Label).text.contains("Soft Cushion"):
+        failures.append("Shortcut did not reveal exact hidden requested product")
+    if find_button.text != "BACK TO HELP" or int(shop.get("cash")) != before_jump_cash or shop.get("stock") != before_jump_stock:
+        failures.append("Catalogue navigation changed economy or lacked reversible return")
+    find_button.pressed.emit()
+    if bool(shop.get("desk_show_all")) or not (shop.get("desk_assist_button") as Button).visible:
+        failures.append("Return shortcut failed to restore help choices")
+    # Price recovery exposes the existing price controls, without changing price.
+    inventory = shop.get("stock")
+    inventory[22] = 1
+    var price_list: Array = shop.get("prices")
+    price_list[22] = 50
+    shop.set("customer_budget", 20)
+    shop.set("desk_advanced", false)
+    shop.call("_refresh_ui")
+    find_button.pressed.emit()
+    if not (requested_row["minus"] as Button).visible or int(price_list[22]) != 50:
+        failures.append("Price shortcut did not reveal adjustment or changed price automatically")
+    shop.set("customer_phase", "pickup")
+    shop.call("_refresh_ui")
+    if find_button.visible:
+        failures.append("Find Item remained visible after help ended")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

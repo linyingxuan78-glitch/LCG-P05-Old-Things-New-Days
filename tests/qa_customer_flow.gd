@@ -74,9 +74,20 @@ func _run() -> void:
     _assert_true(fallback_player.current_animation == "walk", "Fallback fixture did not start walking", failures)
     shop.call("_play_customer_animation", "interact-left")
     _assert_true(fallback_player.current_animation == "idle" and str(shop.get("customer_animation_state")) == "idle", "Missing gesture left stale walking animation", failures)
-    fallback_library.remove_animation("idle")
+    # Use a separate player with no idle clip. Removing a clip from a live
+    # blend would itself cause engine errors, unrelated to missing imports.
+    fallback_player.stop()
+    var walk_only_player := AnimationPlayer.new()
+    fallback_actor.add_child(walk_only_player)
+    var walk_only_library := AnimationLibrary.new()
+    walk_only_library.add_animation("walk", Animation.new())
+    walk_only_player.add_animation_library("", walk_only_library)
+    shop.set("customer_animation_player", walk_only_player)
+    shop.set("customer_animation_state", "")
+    shop.call("_play_customer_animation", "walk")
+    _assert_true(walk_only_player.is_playing(), "Walk-only fixture did not start walking", failures)
     shop.call("_play_customer_animation", "interact-left")
-    _assert_true(not fallback_player.is_playing() and str(shop.get("customer_animation_state")).is_empty(), "Missing idle fallback did not stop stale clip", failures)
+    _assert_true(not walk_only_player.is_playing() and str(shop.get("customer_animation_state")).is_empty(), "Missing idle fallback did not stop stale clip", failures)
 
     # Validate real world orientation when each interaction starts.
     shop.call("_new_game")

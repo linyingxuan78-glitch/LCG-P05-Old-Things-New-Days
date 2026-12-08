@@ -3401,7 +3401,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. Escape still returns from supported menus. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. The alternate look-left key returns from supported menus (Q in the left-hand preset, Num 7 in the right-hand preset). Escape remains available. Offers and end-of-day reports require their explicit choices. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:
@@ -3852,6 +3852,38 @@ func _interact_shelf() -> void:
 
 # Optional alternate movement keys become menu focus controls while a GUI
 # owns focus. The physical defaults and ordinary GUI navigation remain intact.
+# Back is a context-dependent use of the optional turn-left shortcut.
+# Only reversible menu transitions are handled here. Do not implicitly buy,
+# decline a customer's offer, overwrite a save, or advance a business day.
+func _alternate_menu_back() -> bool:
+    if keyboard_ui.visible:
+        if not keyboard_pending.is_empty():
+            return false
+        _close_keyboard_ui()
+    elif close_day_confirm_ui.visible:
+        _cancel_finish_day()
+    elif new_game_confirm_ui.visible:
+        _cancel_new_game()
+    elif help_ui.visible:
+        _close_help()
+    elif credits_ui.visible:
+        _close_credits()
+    elif settings_ui.visible:
+        _close_settings()
+    elif resident_offer_ui.visible:
+        _close_resident_offer()
+    elif customer_bargain_ui.visible or report_ui.visible or community_finale_ui.visible:
+        return false
+    elif ledger_ui.visible:
+        _close_ledger()
+    elif paused and pause_ui.visible:
+        _resume_pause()
+    elif desk_ui.visible and not _world_ui_blocks_gameplay():
+        _toggle_desk()
+    else:
+        return false
+    return true
+
 func _handle_alternate_menu_input(event: InputEvent) -> bool:
     if not event is InputEventKey or not event.pressed or event.echo:
         return false
@@ -3865,6 +3897,8 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
     if focused is LineEdit or focused is TextEdit:
         return false
     var key: int = event.keycode
+    if _alternate_pressed("turn_left", key) and _alternate_menu_back():
+        return true
     if _alternate_pressed("forward", key) or _alternate_pressed("backward", key):
         var target: Control = focused.find_prev_valid_focus() if _alternate_pressed("forward", key) else focused.find_next_valid_focus()
         if target != null and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):

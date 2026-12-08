@@ -118,7 +118,7 @@ func _run() -> void:
     _check((shop.get("alternate_keys") as Dictionary).is_empty(), "Preset reset failed", problems)
     # Test the actual menu input handler on a controlled focus chain.
     var menu_probe := Control.new()
-    root.add_child(menu_probe)
+    shop.add_child(menu_probe)
     var first := Button.new()
     var second := Button.new()
     menu_probe.add_child(first)
@@ -141,6 +141,10 @@ func _run() -> void:
     second.pressed.connect(func(): activation[0] += 1)
     _check(bool(shop.call("_handle_alternate_menu_input", nav)) and activation[0] == 1, "Alternate confirm did not activate exactly once", problems)
     menu_probe.free()
+    shop.call("_open_help")
+    _check(bool(shop.call("_alternate_menu_back")), "Alternate back did not handle Help", problems)
+    _check(not (shop.get("help_ui") as Control).visible, "Alternate back failed to close Help", problems)
+    _check(int(shop.get("cash")) == 92, "Alternate back changed cash", problems)
     shop.call("_reset_keyboard_keys")
     # Reading time does not depend on completing an interaction quickly.
     shop.set("relaxed_mode", true)

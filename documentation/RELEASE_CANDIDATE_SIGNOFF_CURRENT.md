@@ -1,4 +1,12 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-08 当前发行证据（优先于下方历史记录）
+- **当前技术基线：** `4de6c1533b9cca0b1120112241f60228c2eb045b`。 [Native Godot QA run 48018662186](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48018662186) 已成功；[Windows run 48018662415](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48018662415) 本次复核时仍在执行，不能视为已通过。该提交尚无本次确认的视觉验收记录。
+- 之前 `2a76734` 的原生与 Windows QA 均失败（22/23 清洁通过）。原生日志 `qa_customer_flow.log` 有两条 `!has_animation(p_name)` 引擎错误，但顾客业务断言通过。测试中删除仍被混合器引用的动画是已识别的触发条件；`4de6c15` 将缺失 idle 的场景改为独立动画播放器，未放宽错误检测。
+- `dee5208` 的原生、Windows 和视觉工作流均已成功；`a2c0e6b` 的结账金额和无障碍提示回归原生及 Windows 工作流成功。这些旧提交证据不能自动覆盖最新提交。
+- **素材静态审查：** 从 [原生 QA run 48017775764](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48017775764) 下载的日志归档（artifact 16148386348）中，`CURRENT_RIGHTS_AUDIT.json` 报告 media_files=155、ledger_rows=155、errors=[]、credits_synced=true。该静态子检查通过，独立于当次整体 QA 失败。当前仓库 `licenses/USED_ASSET_PROVENANCE.csv` 也实际含 155 条素材记录（146 REFERENCED_BY_GAME、7 BUNDLED_ONLY_NOT_REFERENCED、2 RUNTIME_OPTIONAL）。旧版 115/142 项数字仅为历史记录。
+- 155 条来源追踪：69 原 ZIP 成员 SHA256 匹配、26 已验证父素材衍生、14 项目制作/来源复核、10 固定 CC0 镜像（未与原 ZIP 字节比对）、7 已验证 FBX 内嵌 PNG、4 原站音乐 SHA256 匹配、21 项目生成、2 官方 Git blob 字体来源、2 用户确认 AI 辅助品牌（商标未清查）。该记录并非法律权属证明。仅剩的两条静态警告对应 `assets/branding/lcg_icon.png` 与 `assets/branding/lcg_logo.png`；最终名称/Logo、素材再分发条件及实际出包内容仍需终审。
+- **发行状态 HOLD。** 不新增版本号，不扩大玩法范围。待最新 Windows 构建及画面证据核实后，才覆盖原 Google Drive 内测包；实际 Windows 试玩、声音、存档、可访问性体验及权利/发行资格仍须单独签收。未对外发布，未新增付费支出。
+  
 ## 2026-12-03 最后实机试玩前复核：当前技术证据（优先于下文历史日期）
 - **Windows 目标平台：23/23 原生 Godot 4.4.1 QA PASS，严格导入、主场景、Export Templates 打包及源码之外的独立 EXE 启动全部通过。** [Windows run 47069518911](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/47069518911)，游戏代码提交 `ddda5d375a502df9aad56c76d88d5ffdd9129f9c`。导出的 `LCG-P05_INTERNAL_TEST_ONLY.exe` 大小 108,024,048 bytes，SHA-256 为 `f2ede65540d13b637b9e6b8b0eeeb23f57f95b427f5541c27eaf711571e0c4b5`；人工提取后复算与 CI 一致。仅为内部实机测试，尚未宣称公开出售。
 - **实际游戏缺陷修复：** [提交 b5e18ea](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/commit/b5e18ea4e249d38958d4064c05198e617eb5e943) 修复 F1 帮助页面遮挡世界时，角色移动停止但营业时间继续增加的流程不一致；统一世界暂停与 NPC 动画的 UI 遮挡判断。[提交 ddda5d3](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/commit/ddda5d375a502df9aad56c76d88d5ffdd9129f9c) 为 F1、健康、隐私和日结页面增加原生 QA 回归测试；新版 Windows 运行中该 suite PASS。

@@ -135,6 +135,39 @@ func _run() -> void:
             shown += int(box.visible)
         if shown != 2 or display_sign == null or display_sign.text != "SORT · 2/8":
             issues.append("Day 3 storage state not reflected in the world")
+        # The physical entrance must reject distance and wrong-facing attempts.
+        var owner: CharacterBody3D = shop.get("player")
+        var head_node: Node3D = shop.get("head")
+        var old_position: Vector3 = owner.position
+        var old_rotation: Vector3 = owner.rotation
+        var old_head: Vector3 = head_node.rotation
+        sorter.call("open", true)
+        if bool(sorter.call("is_open")):
+            issues.append("Remote world sorting entry was accepted")
+            sorter.call("_close")
+        owner.position = Vector3(6.7, 0.12, 6.5)
+        owner.rotation = Vector3.ZERO
+        head_node.rotation = Vector3.ZERO
+        if bool(shop.call("_can_use_sorting_display")):
+            issues.append("Sorting entry accepted a player facing away")
+        owner.rotation.y = PI
+        if not bool(shop.call("_can_use_sorting_display")):
+            issues.append("Nearby facing player could not use sorting display")
+        shop.set("carrying", 0)
+        if bool(shop.call("_can_use_sorting_display")):
+            issues.append("Sorting entry interrupted carried stock")
+        shop.set("carrying", -1)
+        shop.call("_interact_shelf")
+        if not bool(sorter.call("is_open")) or not bool(shop.call("_world_ui_blocks_gameplay")):
+            issues.append("World interaction did not open and pause sorting")
+        sorter.call("_close")
+        if (shop.get("desk_ui") as Panel).visible or Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+            issues.append("World sorting did not return to 3D gameplay")
+        if (sorter.call("export_state") as Dictionary) != event_state:
+            issues.append("Opening or cancelling sorting changed the stored decision")
+        owner.position = old_position
+        owner.rotation = old_rotation
+        head_node.rotation = old_head
         shop.call("_toggle_desk")
         sorter.call("open")
         if not bool(sorter.call("is_open")):

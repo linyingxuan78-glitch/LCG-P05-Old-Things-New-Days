@@ -54,6 +54,7 @@ var second: Button
 var done_button: Button
 var speech_button: Button
 var speech_used: bool = false
+var return_to_desk: bool = true
 var entry_button: Button
 
 func configure(owner: Node3D) -> void:
@@ -207,12 +208,18 @@ func refresh_entry() -> void:
 func is_open() -> bool:
     return panel != null and panel.visible
 
-func open() -> void:
-    if shop == null or not bool(shop.get("playing")) or bool(shop.get("paused")) or _current_case().is_empty():
+func open(from_world: bool = false) -> void:
+    if shop == null or not bool(shop.get("playing")) or bool(shop.get("paused")) or is_open() or _current_case().is_empty():
         return
     var desk: Panel = shop.get("desk_ui") as Panel
-    if desk == null or not desk.visible:
+    if desk == null:
         return
+    if from_world:
+        if not bool(shop.call("_can_use_sorting_display")):
+            return
+    elif not desk.visible:
+        return
+    return_to_desk = not from_world
     desk.visible = false
     panel.visible = true
     panel_choice_consumed = false
@@ -412,11 +419,12 @@ func _close() -> void:
         DisplayServer.tts_stop()
     speech_used = false
     if shop != null and bool(shop.get("playing")) and not bool(shop.get("paused")):
-        (shop.get("desk_ui") as Panel).visible = true
+        (shop.get("desk_ui") as Panel).visible = return_to_desk
         shop.call("_refresh_ui")
         shop.call("_refresh_tutorial_ui")
-        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-        shop.call("_focus_menu_controls", shop.get("desk_ui"), "SORT")
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if return_to_desk else Input.MOUSE_MODE_CAPTURED
+        if return_to_desk:
+            shop.call("_focus_menu_controls", shop.get("desk_ui"), "SORT")
 
 func _speak_event() -> void:
     # Device-native speech helps players with limited reading. Do not claim

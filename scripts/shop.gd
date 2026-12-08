@@ -252,6 +252,7 @@ var weather_sidewalk_material: StandardMaterial3D
 var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
 var sorting_display_sign: Label3D
+var sorting_display_pending: bool = false
 
 
 var healthy_play: Control
@@ -857,11 +858,30 @@ func _create_sorting_display() -> void:
     _refresh_sorting_display(0, false)
 
 func _refresh_sorting_display(count: int, pending: bool) -> void:
+    sorting_display_pending = pending
     var visible_count: int = clampi(count, 0, sorting_display_boxes.size())
     for i in range(sorting_display_boxes.size()):
         sorting_display_boxes[i].visible = i < visible_count
     if sorting_display_sign != null:
         sorting_display_sign.text = ("SORT · " if pending else "STORED · ") + "%d/8" % visible_count
+
+# A broad, camera-facing proximity target; no new physics obstacle.
+# Do not interrupt stocking, another modal, or interaction from outside.
+func _can_use_sorting_display() -> bool:
+    if not playing or not sorting_display_pending or carrying >= 0 or secondhand_events == null or sorting_display_sign == null or player == null or camera == null:
+        return false
+    if desk_ui.visible or _world_ui_blocks_gameplay():
+        return false
+    var target: Vector3 = sorting_display_sign.global_position
+    var direction: Vector3 = target - player.global_position
+    if direction.z <= 0.0:
+        return false
+    direction.y = 0.0
+    if direction.length_squared() > 2.3 * 2.3 or direction.length_squared() < 0.01:
+        return false
+    var facing: Vector3 = -camera.global_transform.basis.z
+    facing.y = 0.0
+    return facing.normalized().dot(direction.normalized()) >= 0.65
 
 # Original static geometry, no particles, physics bodies or reflected cameras.
 func _create_weather_puddles() -> void:
@@ -1580,6 +1600,10 @@ func _refresh_context_action_hint() -> void:
         icon_number = 2
         key_line = "E   HELP"
         detail = "Offer a stocked alternative"
+    elif _can_use_sorting_display():
+        icon_number = 2
+        key_line = "E   SORT"
+        detail = "Review community donations"
     elif _looking_at_counter():
         icon_number = 0
         key_line = "E   SHOP DESK"
@@ -3822,7 +3846,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     # Only three readable figures by default. Long statistics belong in LEDGER.
     hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     # Keep one contextual instruction only when the player needs it.
-    hud_help_panel.visible = not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")
+    var near_sorting: bool = _can_use_sorting_display()
+    hud_help_panel.visible = (not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or (near_sorting and not picture_guides)
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
@@ -3830,6 +3855,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var hit: int = _looked_shelf()
     if customer_phase == "needs_help" and _player_can_assist_customer():
         hud_hint.text = "[E] Choose a suggestion for this shopper"
+    elif near_sorting:
+        hud_hint.text = "[E] SORT COMMUNITY DONATIONS"
     elif _looking_at_counter():
         hud_hint.text = "[E] SHOP DESK  ·  TAB also opens"
     elif carrying >= 0 and _near_matching_shelf():
@@ -3972,6 +3999,9 @@ func _interact_shelf() -> void:
         _toggle_desk()
         if desk_assist_button != null and desk_assist_button.visible:
             desk_assist_button.grab_focus()
+        return
+    if _can_use_sorting_display():
+        secondhand_events.call("open", true)
         return
     if _looking_at_counter():
         _toggle_desk()

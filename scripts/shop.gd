@@ -5215,7 +5215,14 @@ func _customer_request_summary() -> String:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return "No current customer request."
     var shopper_name: String = str(SHOPPER_NAMES[last_customer_appearance]) if last_customer_appearance >= 0 and last_customer_appearance < SHOPPER_NAMES.size() else "A shopper"
-    return "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], prices[customer_target]]
+    var summary: String = "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], prices[customer_target]]
+    if customer_agreed_price >= 0:
+        summary += " Checkout price %d dollars." % _customer_checkout_price()
+    return summary
+
+# Keep checkout quotes and the actual settlement on the same pricing rule.
+func _customer_checkout_price() -> int:
+    return prices[customer_target] if customer_agreed_price < 0 else mini(prices[customer_target], customer_agreed_price)
 
 func _customer_help_has_deadline() -> bool:
     return not relaxed_mode and not spoken_ui
@@ -5319,6 +5326,7 @@ func _update_customer(delta: float) -> void:
         "place_basket":
             _advance_checkout_placement(delta)
         "pay":
+            _refresh_checkout_caption()
             customer_wait -= delta
             if customer_wait <= 0.18 and customer_wait > 0.0:
                 _play_customer_animation("idle")
@@ -5436,6 +5444,7 @@ func _begin_checkout_payment() -> void:
     customer_phase = "pay"
     customer_wait = 0.65
     _place_checkout_basket_on_counter()
+    _refresh_checkout_caption()
     _play_customer_animation("interact-left")
 
 func _place_checkout_basket_on_counter() -> void:
@@ -5449,8 +5458,16 @@ func _place_checkout_basket_on_counter() -> void:
     if basket.has_meta("placement_start"):
         basket.remove_meta("placement_start")
     basket.set_meta("on_counter", true)
-    if shopper_speech != null:
-        shopper_speech.text = "Ready to pay."
+
+func _refresh_checkout_caption() -> void:
+    if shopper_speech == null or customer_target < 0 or customer_target >= PRODUCTS.size():
+        return
+    if stock[customer_target] <= 0:
+        shopper_speech.text = "Checking item."
+    elif _customer_checkout_price() > customer_budget:
+        shopper_speech.text = "Checking price."
+    else:
+        shopper_speech.text = "Ready to pay: $%d." % _customer_checkout_price()
 
 func _clear_checkout_basket() -> void:
     if customer == null or not is_instance_valid(customer):
@@ -5486,7 +5503,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s is out of stock." % product_name)
         return
-    var actual_price: int = prices[customer_target] if customer_agreed_price < 0 else mini(prices[customer_target],customer_agreed_price)
+    var actual_price: int = _customer_checkout_price()
     if actual_price > customer_budget:
         if shopper_reaction != null:
             shopper_reaction.text = "!"

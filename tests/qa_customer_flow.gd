@@ -65,6 +65,7 @@ func _run() -> void:
     var actor: Node3D = shop.get("customer")
     var shelf_faced: bool = false
     var counter_faced: bool = false
+    var saw_checkout_basket: bool = false
     for _step in range(900):
         var phase: String = str(shop.get("customer_phase"))
         if phase == "browse" and not shelf_faced:
@@ -72,6 +73,16 @@ func _run() -> void:
             var direction: Vector3 = shelf.global_position - actor.global_position
             direction.y = 0.0
             shelf_faced = (-actor.global_transform.basis.z).dot(direction.normalized()) > 0.99
+        if phase == "checkout" and not saw_checkout_basket:
+            var basket: Node3D = actor.get_node_or_null("CheckoutBasket")
+            saw_checkout_basket = basket != null and int(basket.get_meta("preview_product", -1)) == 0 and basket.has_node("SelectedItemPreview")
+            _assert_true(not actor.has_node("PurchasedParcel") and int(shop.get("cash")) == 73 and int((shop.get("stock") as Array)[0]) == 1, "Unpaid basket changed inventory or cash", failures)
+            shop.call("_show_checkout_basket")
+            var basket_count: int = 0
+            for child in actor.get_children():
+                if child.name == "CheckoutBasket":
+                    basket_count += 1
+            _assert_true(basket_count == 1, "Checkout preview duplicated", failures)
         if phase == "pay":
             var direction: Vector3 = Vector3(4.0, 0.0, 5.3) - actor.position
             direction.y = 0.0
@@ -81,6 +92,9 @@ func _run() -> void:
         shop.call("_update_customer", 0.10)
     _assert_true(shelf_faced, "Browse gesture did not face the shelf", failures)
     _assert_true(counter_faced, "Payment gesture did not face the counter", failures)
+    _assert_true(saw_checkout_basket, "Checkout did not show selected merchandise", failures)
+    shop.call("_update_customer", 1.0)
+    _assert_true(not actor.has_node("CheckoutBasket") and actor.has_node("PurchasedParcel"), "Successful payment did not exchange preview for parcel", failures)
     _drain_route(shop)
     _assert_true(int(shop.get("total_sales")) == 1, "Facing transitions changed settlement", failures)
 
@@ -144,6 +158,27 @@ func _run() -> void:
     _assert_true(int(shop.get("day_no_stock")) == 1, "Missing out-of-stock feedback", failures)
     _assert_true(int(shop.get("cash")) == 80, "Empty shelf incorrectly paid", failures)
     _assert_true((shop.get("discovered_keepsakes") as Array).is_empty(), "Refusal must not discover a keepsake", failures)
+
+    # A price change while walking to the register can prevent a sale.
+    # The unpaid preview disappears, without creating a paid parcel.
+    shop.call("_new_game")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    _set_up_visitor(shop, 0, 100)
+    for _step in range(900):
+        if str(shop.get("customer_phase")) == "checkout":
+            break
+        shop.call("_update_customer", 0.10)
+    var unpaid_actor: Node3D = shop.get("customer")
+    _assert_true(unpaid_actor.has_node("CheckoutBasket"), "Refusal fixture missing unpaid preview", failures)
+    shop.call("_change_price", 0, 200)
+    for _step in range(900):
+        if str(shop.get("customer_phase")) == "paid_reaction":
+            break
+        shop.call("_update_customer", 0.10)
+    _assert_true(not unpaid_actor.has_node("CheckoutBasket") and not unpaid_actor.has_node("PurchasedParcel"), "Failed checkout retained merchandise preview or paid parcel", failures)
+    _assert_true(int(shop.get("cash")) == 73 and int((shop.get("stock") as Array)[0]) == 1 and int(shop.get("total_sales")) == 0, "Rejected checkout transferred unpaid goods", failures)
+    _drain_route(shop)
 
     # Too expensive: visitor must not enter checkout.
     shop.call("_new_game")

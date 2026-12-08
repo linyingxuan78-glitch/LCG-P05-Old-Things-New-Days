@@ -5001,12 +5001,14 @@ func _route_customer_to_checkout() -> void:
     customer_route.append(Vector3(0.0, 0.0, customer_checkout.z))
     customer_route.append(customer_checkout)
     customer_phase = "checkout"
+    _show_checkout_basket()
     if shopper_speech != null:
         shopper_speech.text = "Found it! Thank you."
     _play_customer_animation("walk")
     _message("Shopper is heading to the checkout counter.")
 
 func _route_customer_to_exit() -> void:
+    _clear_checkout_basket()
     customer_route.clear()
     customer_waypoint = 0
     if customer_target >= 0 and _product_shelf(customer_target) == 5 and customer_phase == "decline":
@@ -5337,6 +5339,36 @@ func _update_customer(delta: float) -> void:
         _:
             _dismiss_customer()
 
+# A small visual preview of the selected merchandise, not an inventory
+# transfer. Only actual payment may deduct stock and create a paid parcel.
+func _show_checkout_basket() -> void:
+    if customer == null or not is_instance_valid(customer) or customer_target < 0 or customer_target >= PRODUCTS.size():
+        return
+    _clear_checkout_basket()
+    if stock[customer_target] <= 0:
+        return
+    var basket := Node3D.new()
+    basket.name = "CheckoutBasket"
+    basket.position = Vector3(0.37, 0.92, -0.32)
+    basket.set_meta("preview_product", customer_target)
+    customer.add_child(basket)
+    _box(basket, Vector3(0, -0.07, 0), Vector3(0.37, 0.07, 0.28), Color("a27c53"), "BasketBase")
+    for side in [-1, 1]:
+        _box(basket, Vector3(float(side) * 0.17, 0.005, 0), Vector3(0.028, 0.13, 0.28), Color("b89467"), "BasketSide")
+        _box(basket, Vector3(0, 0.005, float(side) * 0.125), Vector3(0.34, 0.13, 0.028), Color("b89467"), "BasketEnd")
+    var fitted_scale: float = float(PRODUCTS[customer_target]["scale"]) * float(DISPLAY_FIT_FACTORS.get(customer_target, 1.0))
+    var preview: Node3D = _model(basket, str(PRODUCTS[customer_target]["model"]), Vector3(0, -0.035, 0), fitted_scale)
+    preview.name = "SelectedItemPreview"
+    preview.scale = Vector3.ONE * 0.40
+
+func _clear_checkout_basket() -> void:
+    if customer == null or not is_instance_valid(customer):
+        return
+    var basket: Node = customer.get_node_or_null("CheckoutBasket")
+    if basket != null:
+        customer.remove_child(basket)
+        basket.queue_free()
+
 func _show_purchased_parcel() -> void:
     if customer == null or not is_instance_valid(customer) or customer.has_node("PurchasedParcel"):
         return
@@ -5348,6 +5380,7 @@ func _show_purchased_parcel() -> void:
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
 
 func _complete_sale(allow_purchase: bool = true) -> void:
+    _clear_checkout_basket()
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
     var product_name: String = str(PRODUCTS[customer_target]["name"])

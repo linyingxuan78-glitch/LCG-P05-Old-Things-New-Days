@@ -440,6 +440,70 @@ func _run() -> void:
     shop.call("_close_report")
     _assert_true(int(shop.get("day_unserved_at_close")) == 0, "Closing stats not reset", failures)
 
+    # Accelerated multi-day soak through the real purchase, shelf, shopper,
+    # settlement, closing and report code. No real player save is touched.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("tutorial_step", 5)
+    var expected_cash: int = 80
+    var expected_sales: int = 0
+    var expected_revenue: int = 0
+    var expected_outlay: int = 0
+    var expected_bonus: int = 0
+    var soak_world: Node3D = shop.get("world")
+    for trading_day in range(1, 17):
+        for trade in range(2):
+            var cost: int = int(shop.call("_supplier_cost", 0))
+            var asking: int = int((shop.get("prices") as Array)[0])
+            shop.call("_buy_product", 0)
+            shop.call("_stock_from_desk", 0)
+            var display: Node3D = (shop.get("product_visuals") as Array)[0]
+            _assert_true(display.get_child_count() == 1, "Soak: stock visual count before sale", failures)
+            _set_up_visitor(shop, 0, 100)
+            var live_actor: Node3D = shop.get("customer")
+            _assert_true(live_actor != null and soak_world.get_node_or_null("VisitingShopper") == live_actor, "Soak: new visitor not uniquely attached", failures)
+            _drain_route(shop)
+            expected_sales += 1
+            expected_revenue += asking
+            expected_outlay += cost
+            expected_cash += asking - cost
+            _assert_true(str(shop.get("customer_phase")) == "idle" and shop.get("customer") == null and soak_world.get_node_or_null("VisitingShopper") == null, "Soak: departed visitor remained in scene", failures)
+            _assert_true(int(shop.get("total_sales")) == expected_sales and int(shop.get("cash")) == expected_cash, "Soak: incorrect sale or cash balance", failures)
+            _assert_true(int((shop.get("stock") as Array)[0]) == 0 and display.get_child_count() == 0, "Soak: stock or visual survived sale", failures)
+            await process_frame
+            _assert_true(not is_instance_valid(live_actor), "Soak: departed visitor was not freed", failures)
+        var bonus: int = 8 + mini(trading_day, 10) * 2 if 2 >= int(shop.call("_daily_sales_target")) else 0
+        expected_bonus += bonus
+        expected_cash += bonus
+        shop.call("_finish_day")
+        shop.call("_finish_day")
+        _assert_true(int(shop.get("cash")) == expected_cash and int(shop.get("total_goal_rewards")) == expected_bonus, "Soak: duplicate or incorrect daily bonus", failures)
+        var history: Array = shop.get("daily_history")
+        _assert_true(history.size() == mini(trading_day, 14), "Soak: ledger bound or duplicate day", failures)
+        if not history.is_empty():
+            _assert_true(int(history.back().get("day", 0)) == trading_day and int(history.back().get("sales", 0)) == 2, "Soak: incorrect closed-day ledger", failures)
+        shop.call("_close_report")
+        shop.call("_close_report")
+        _assert_true(int(shop.get("day")) == trading_day + 1 and int(shop.get("day_sales")) == 0, "Soak: next day advanced incorrectly", failures)
+        # Exercise the real staged write/read code in an isolated QA file.
+        var path: String = "user://qa_customer_session_soak.json"
+        var snapshot: Dictionary = shop.call("_build_save_payload")
+        _assert_true(bool(shop.call("_write_save_safely", path, snapshot)), "Soak: staged save failed", failures)
+        var restored: Dictionary = shop.call("_select_valid_save_data", path)
+        _assert_true(not restored.is_empty() and int(restored.get("cash", -1)) == expected_cash and int(restored.get("total_sales", -1)) == expected_sales, "Soak: save round-trip mismatch", failures)
+        if trading_day % 4 == 0 and not restored.is_empty():
+            _assert_true(bool(shop.call("_apply_save_payload", restored)), "Soak: saved state failed to load", failures)
+            shop.call("_recreate_shelf_views")
+            _assert_true(int(shop.get("cash")) == expected_cash and int(shop.get("day")) == trading_day + 1, "Soak: reload changed cash or day", failures)
+    _assert_true(expected_sales == 32 and int(shop.get("total_sales")) == 32 and int(shop.get("total_visitors")) == 32, "Soak: final sale/visitor count mismatch", failures)
+    _assert_true(int(shop.get("total_revenue")) == expected_revenue and int(shop.get("total_wholesale")) == expected_outlay and int(shop.get("cash")) == 80 + expected_revenue - expected_outlay + expected_bonus, "Soak: final accounting identity failed", failures)
+    var soak_history: Array = shop.get("daily_history")
+    _assert_true(soak_history.size() == 14 and int(soak_history.front().get("day", 0)) == 3 and int(soak_history.back().get("day", 0)) == 16, "Soak: retained ledger window incorrect", failures)
+    for suffix in ["", ".bak", ".pending"]:
+        var cleanup_path: String = "user://qa_customer_session_soak.json" + suffix
+        if FileAccess.file_exists(cleanup_path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(cleanup_path))
+
     if failures.size() > 0:
         for failure in failures:
             push_error("QA CUSTOMER FAILED: " + failure)

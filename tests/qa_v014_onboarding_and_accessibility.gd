@@ -124,9 +124,36 @@ func _run() -> void:
     _check(int(shop.get("tutorial_step")) == 1, "Opening desk must complete step 0", problems)
     var desk_instruction: Label = shop.get("desk_tutorial_label")
     _check(desk_instruction.text.contains("Choose BUY") and str(shop.call("_desk_accessible_context")).contains("Choose Buy"), "Desk lost purchase instruction", problems)
+    var initial_buy: Button = (shop.get("desk_rows") as Array)[0]["buy"]
+    _check(root.gui_get_focus_owner() == initial_buy, "Opening desk should guide the first affordable purchase", problems)
+    # Skip a depleted supplier without purchasing anything or changing progress.
+    var supply: Array = shop.get("supplier_remaining")
+    var original_supply: int = supply[0]
+    supply[0] = 0
+    shop.call("_refresh_ui")
+    var next_target: int = int(shop.call("_tutorial_desk_target"))
+    _check(next_target > 0, "Tutorial suggested an unavailable supplier", problems)
+    shop.call("_open_help")
+    demo_button.pressed.emit()
+    var try_button: Button = shop.get("show_me_try_button")
+    var live_before: Dictionary = shop.call("_build_save_payload")
+    _check(try_button.visible and try_button.focus_mode != Control.FOCUS_NONE, "Let Me Try must be accessible from Show Me", problems)
+    try_button.pressed.emit()
+    var next_buy: Button = (shop.get("desk_rows") as Array)[next_target % 9]["buy"]
+    _check(not demo_help.visible and (shop.get("desk_ui") as Control).visible and root.gui_get_focus_owner() == next_buy and not next_buy.disabled, "Let Me Try failed to focus an available live action", problems)
+    _check((shop.call("_build_save_payload") as Dictionary) == live_before, "Let Me Try changed business data or tutorial progress", problems)
+    supply[0] = original_supply
+    shop.call("_refresh_ui")
     shop.call("_buy_product", 0)
     _check(int(shop.get("tutorial_step")) == 2, "Buying should complete step 1", problems)
     _check(int(shop.get("cash")) == 73, "Cash mismatch after buying radio", problems)
+    # Returning to a different catalogue page must reveal the carried item.
+    shop.set("desk_page", 1)
+    shop.call("_refresh_ui")
+    shop.call("_open_help")
+    demo_button.pressed.emit()
+    try_button.pressed.emit()
+    _check(int(shop.get("desk_page")) == 0, "Guided return did not reveal carried item", problems)
     var first_row: Dictionary = (shop.get("desk_rows") as Array)[0]
     var stock_control: Button = first_row["stock"]
     var plus_control: Button = first_row["plus"]
@@ -138,6 +165,7 @@ func _run() -> void:
     _check(int(shop.get("tutorial_step")) == 3, "Stocking should complete step 2", problems)
     shop.call("_change_price", 0, 1)
     _check(int(shop.get("tutorial_step")) == 4, "Price change should complete step 3", problems)
+    _check(root.gui_get_focus_owner() == shop.get("desk_close_button"), "Pricing should guide Close so customers can shop", problems)
     _check(desk_instruction.text.contains("Close the desk"), "Tutorial must explain why the customer is waiting", problems)
     shop.set("customer_target", 0)
     shop.set("customer_budget", 99)

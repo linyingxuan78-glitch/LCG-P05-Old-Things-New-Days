@@ -57,18 +57,40 @@ func _run() -> void:
     shop.call("_new_game")
     shop.set("cash", 300)
     var upgrade_spending: int = int(shop.get("day_cost"))
+    var upgrade_button: Button = shop.get("desk_upgrade_button")
+    shop.set("cash", 34)
+    shop.call("_refresh_ui")
+    if not upgrade_button.disabled or not upgrade_button.tooltip_text.contains("Need 1 more dollars"):
+        problems.append("Upgrade preview failed to explain missing funds")
+    shop.call("_buy_display_upgrade")
+    if int(shop.get("cash")) != 34 or int(shop.get("display_level")) != 0 or not (shop.get("display_elements") as Array).is_empty():
+        problems.append("Unaffordable upgrade changed decorations or funds")
+    shop.set("cash", 300)
     for level in range(1, 4):
+        shop.call("_refresh_ui")
+        if upgrade_button.disabled or not upgrade_button.tooltip_text.contains("level %d" % level) or not upgrade_button.tooltip_text.contains("budget"):
+            problems.append("Upgrade button omitted the next level or its benefit")
         shop.call("_buy_display_upgrade")
         var art_count: int = 0
+        var badge_count: int = 0
         for element in (shop.get("display_elements") as Array):
+            if element.has_meta("counter_upgrade_badge"):
+                badge_count += 1
+                if element is CollisionObject3D or element.get_child_count() != 3:
+                    problems.append("Counter badge is not decorative")
             if element.has_meta("upgrade_picture"):
                 art_count += 1
                 if element is CollisionObject3D or not element.is_inside_tree() or element.get_child_count() < 4:
                     problems.append("Upgrade art must be visible decorative geometry")
-        if art_count != level or int(shop.get("display_level")) != level:
+        if art_count != level or badge_count != level or int(shop.get("display_level")) != level:
             problems.append("Display upgrade did not add its cumulative artwork")
     if int(shop.get("cash")) != 90 or int(shop.get("day_cost")) != upgrade_spending + 210:
         problems.append("Display art changed the existing upgrade prices")
+    if not upgrade_button.disabled or not upgrade_button.tooltip_text.contains("All three"):
+        problems.append("Completed shop still offered upgrades")
+    shop.call("_buy_display_upgrade")
+    if int(shop.get("cash")) != 90 or int(shop.get("display_level")) != 3:
+        problems.append("Maximum-level upgrade charged again")
     var saved_upgrade: Dictionary = shop.call("_build_save_payload")
     shop.call("_new_game")
     if not (shop.get("display_elements") as Array).is_empty():
@@ -79,13 +101,16 @@ func _run() -> void:
     shop.call("_update_display_decor")
     var restored_art: int = 0
     var world_art: int = 0
+    var world_badges: int = 0
     for element in (shop.get("display_elements") as Array):
         if element.has_meta("upgrade_picture"):
             restored_art += 1
     for element in (shop.get("world") as Node3D).get_children():
         if element.has_meta("upgrade_picture"):
             world_art += 1
-    if restored_art != 3 or world_art != 3:
+        if element.has_meta("counter_upgrade_badge"):
+            world_badges += 1
+    if restored_art != 3 or world_art != 3 or world_badges != 3:
         problems.append("Reload or repeated refresh duplicated or lost upgrade art")
     # Import-level animation verification on actual GLB character scenes.
     for path in [

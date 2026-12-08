@@ -1162,6 +1162,27 @@ func _create_upgrade_picture(level: int) -> Node3D:
                 leaf.rotation.z = side * PI / 6.0
     return picture
 
+# A small cumulative shopfront badge on the aisle-facing counter.
+# Built entirely from existing primitives, without lights or collision.
+func _create_counter_upgrade_badge(level: int) -> Node3D:
+    var badge := Node3D.new()
+    badge.name = "CounterUpgradeBadge%d" % (level + 1)
+    badge.position = Vector3(3.37 + float(level) * 0.63, 0.89, 4.63)
+    badge.rotation.y = PI
+    world.add_child(badge)
+    badge.set_meta("counter_upgrade_badge", level + 1)
+    _box(badge, Vector3.ZERO, Vector3(0.50, 0.37, 0.06), Color("d1b17b"), "BrassBorder", false, 0.15)
+    _box(badge, Vector3(0, 0, 0.04), Vector3(0.43, 0.30, 0.035), [Color("537968"), Color("af7458"), Color("729487")][level], "Enamel")
+    var numeral := Label3D.new()
+    numeral.text = ["I", "II", "III"][level]
+    numeral.position = Vector3(0, 0, 0.068)
+    numeral.font_size = 32
+    numeral.pixel_size = 0.006
+    numeral.modulate = Color("fff1ce")
+    numeral.outline_size = 0
+    badge.add_child(numeral)
+    return badge
+
 func _update_display_decor() -> void:
     for node in display_elements:
         if is_instance_valid(node):
@@ -1172,6 +1193,7 @@ func _update_display_decor() -> void:
     display_elements.clear()
     for lvl in range(display_level):
         display_elements.append(_create_upgrade_picture(lvl))
+        display_elements.append(_create_counter_upgrade_badge(lvl))
         var position_3d := Vector3(-4.5 + float(lvl) * 4.5, 2.8, -7.7)
         var node := _box(world, position_3d, Vector3(2.1, 0.11, 0.25), Color("bea16e"), "UpgradeLamp")
         display_elements.append(node)
@@ -4167,10 +4189,15 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if desk_upgrade_button != null:
         if display_level < DISPLAY_LEVEL_PRICES.size():
             var cost: int = DISPLAY_LEVEL_PRICES[display_level]
-            desk_upgrade_button.text = "DISPLAY LV%d -> LV%d   $%d" % [display_level,display_level+1,cost]
+            desk_upgrade_button.text = "LV%d  $%d" % [display_level + 1, cost]
+            var art_name: String = ["Book collection", "Neighbourhood homes", "Growing plant"][display_level]
+            desk_upgrade_button.tooltip_text = "Upgrade display to level %d for %d dollars. Adds %s wall art and a counter badge. Future shopper budgets gain 4 dollars before individual budget modifiers." % [display_level + 1, cost, art_name]
+            if cash < cost:
+                desk_upgrade_button.tooltip_text += " Need %d more dollars." % (cost - cash)
             desk_upgrade_button.disabled = cash < cost
         else:
-            desk_upgrade_button.text = "DISPLAY LEVEL MAX"
+            desk_upgrade_button.text = "DISPLAY MAX"
+            desk_upgrade_button.tooltip_text = "All three display upgrades installed. No further upgrade charge."
             desk_upgrade_button.disabled = true
 
 func _looked_shelf() -> int:

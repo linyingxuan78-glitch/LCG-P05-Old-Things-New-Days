@@ -247,6 +247,19 @@ var tutorial_uses_controller: bool = false
 var tutorial_hear_button: Button
 var help_skip_tutorial_button: Button
 var help_practice_button: Button
+var help_show_me_button: Button
+var help_normal_controls: Array[Control] = []
+var show_me_controls: Array[Control] = []
+var show_me_active: bool = false
+var show_me_frame: int = 0
+var show_me_heading: Label
+var show_me_action: Label
+var show_me_state: Label
+var show_me_explanation: Label
+var show_me_picture: TextureRect
+var show_me_symbol: TextureRect
+var show_me_previous: Button
+var show_me_next: Button
 var tutorial_skip_button: Button
 # Optional session-only control lesson; saved commerce tutorial stays unchanged.
 var control_practice_stage: int = 0
@@ -3227,6 +3240,9 @@ func _desk_accessible_context() -> String:
     return context
 
 func _read_focused_control() -> void:
+    if show_me_active and help_ui.visible:
+        _read_show_me()
+        return
     if control_practice_stage > 0 and _world_guides_available():
         _speak_tutorial_step()
         return
@@ -3500,7 +3516,111 @@ func _create_help_ui(parent: Node) -> void:
     help_skip_tutorial_button = _button(help_ui, "SKIP TUTORIAL", Vector2(420, 473), Vector2(180, 50), _skip_tutorial_from_help)
     help_skip_tutorial_button.visible = false
     _button(help_ui, "BACK", Vector2(611, 473), Vector2(188, 50), _close_help)
+    help_show_me_button = _button(help_ui, "SHOW ME", Vector2(420, 415), Vector2(379, 44), _open_show_me)
+    help_show_me_button.tooltip_text = "Watch a step-by-step example of the first sale. No real purchase or save changes."
+    for child in help_ui.get_children():
+        if child is Control:
+            help_normal_controls.append(child as Control)
+    _create_show_me_ui()
     help_ui.visible = false
+
+# A manually paced, illustrated demonstration inside the existing Help modal.
+# The sample numbers are fictional; no live shop functions are called here.
+func _create_show_me_ui() -> void:
+    show_me_heading = _text(help_ui, Vector2(29, 15), Vector2(770, 43), 24, COZY_PALETTE[0])
+    var sample := _text(help_ui, Vector2(29, 63), Vector2(770, 30), 17, COZY_PALETTE[13])
+    sample.text = "EXAMPLE ONLY · YOUR SHOP DOES NOT CHANGE"
+    var picture_card := _panel(help_ui, Vector2(29, 108), Vector2(300, 280), Color("50422f"))
+    picture_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    show_me_picture = TextureRect.new()
+    show_me_picture.position = Vector2(20, 20)
+    show_me_picture.size = Vector2(260, 180)
+    show_me_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    show_me_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    show_me_picture.texture = PRODUCT_PICTURE_TEXTURES[0]
+    show_me_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    picture_card.add_child(show_me_picture)
+    show_me_symbol = TextureRect.new()
+    show_me_symbol.position = Vector2(20, 207)
+    show_me_symbol.size = Vector2(62, 58)
+    show_me_symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    show_me_symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    show_me_symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    picture_card.add_child(show_me_symbol)
+    var product_name := _text(picture_card, Vector2(94, 214), Vector2(190, 48), 18, COZY_PALETTE[0])
+    product_name.text = str(PRODUCTS[0]["name"])
+    var state_card := _panel(help_ui, Vector2(347, 108), Vector2(452, 280), Color("50422f"))
+    state_card.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    show_me_action = _text(state_card, Vector2(20, 14), Vector2(412, 51), 27, COZY_PALETTE[13])
+    show_me_state = _text(state_card, Vector2(20, 82), Vector2(412, 84), 21, COZY_PALETTE[0])
+    show_me_explanation = _text(state_card, Vector2(20, 178), Vector2(412, 92), 20, COZY_PALETTE[0])
+    show_me_previous = _button(help_ui, "PREVIOUS", Vector2(29, 415), Vector2(180, 46), func(): _turn_show_me(-1))
+    show_me_next = _button(help_ui, "SHOW RESULT", Vector2(225, 415), Vector2(275, 46), func(): _turn_show_me(1))
+    var read_button := _button(help_ui, "HEAR", Vector2(517, 415), Vector2(282, 46), _read_show_me)
+    var back_button := _button(help_ui, "BACK TO HELP", Vector2(29, 473), Vector2(770, 50), _close_show_me)
+    for control in [show_me_heading, sample, picture_card, state_card, show_me_previous, show_me_next, read_button, back_button]:
+        show_me_controls.append(control as Control)
+        control.visible = false
+
+func _open_show_me() -> void:
+    if not help_ui.visible:
+        return
+    show_me_active = true
+    show_me_frame = 0
+    for control in help_normal_controls:
+        control.visible = false
+    for control in show_me_controls:
+        control.visible = true
+    _refresh_show_me()
+    _focus_menu_controls(help_ui, "SHOW RESULT")
+
+func _close_show_me() -> void:
+    show_me_active = false
+    for control in show_me_controls:
+        control.visible = false
+    for control in help_normal_controls:
+        control.visible = true
+    help_practice_button.visible = playing
+    help_skip_tutorial_button.visible = playing and tutorial_active
+    if help_ui.visible:
+        _focus_menu_controls(help_ui, "SHOW ME")
+
+func _turn_show_me(direction: int) -> void:
+    if not show_me_active:
+        return
+    show_me_frame = clampi(show_me_frame + direction, 0, 9)
+    _refresh_show_me()
+    _focus_menu_controls(help_ui, "", true)
+    if spoken_ui:
+        _read_show_me()
+
+func _refresh_show_me() -> void:
+    if not show_me_active:
+        return
+    var stage: int = floori(float(show_me_frame) / 2.0)
+    var after: bool = show_me_frame % 2 == 1
+    var open_key: String = "X" if tutorial_uses_controller else "TAB"
+    var actions: Array[String] = [open_key, "BUY", "STOCK", "+", "CHECKOUT"]
+    var results: Array[String] = ["SHOP DESK OPEN", "ITEM IN HAND", "ITEM ON SHELF", "PRICE SET", "SALE COMPLETE"]
+    var before_states: Array[String] = ["Cash $80", "Cash $80 · Cost $7", "Cash $73 · Carrying 1", "Cash $73 · Stock 1\nSelling price $18", "Cash $73 · Stock 1\nSelling price $19"]
+    var after_states: Array[String] = ["Cash $80\nChoose an item", "Cash $73 · Carrying 1", "Cash $73 · Stock 1", "Cash $73 · Stock 1\nSelling price $19", "Cash $92 · Stock 0\nCustomer paid $19"]
+    var before_hints: Array[String] = ["Open the shop desk.", "Choose BUY. Pay the supplier $7.", "Choose STOCK. Put the item on its shelf.", "Choose + once. Raise the selling price by $1.", "Close the desk. Wait for a customer to pay."]
+    var after_hints: Array[String] = ["The catalogue is ready.", "You have one item to place.", "The customer can now find your item.", "Cost and selling price are different. Changing a price costs nothing.", "The item has a new home. This example earned $12."]
+    show_me_heading.text = "SHOW ME   %d / 5  ·  %s" % [stage + 1, "RESULT" if after else "ACTION"]
+    show_me_action.text = results[stage] if after else actions[stage]
+    show_me_state.text = after_states[stage] if after else before_states[stage]
+    show_me_explanation.text = after_hints[stage] if after else before_hints[stage]
+    show_me_symbol.texture = load("res://assets/ui_guides/guide_%d.png" % TUTORIAL_PICTURE_IDS[stage])
+    show_me_picture.visible = stage > 0 and not (stage == 4 and after)
+    show_me_previous.disabled = show_me_frame == 0
+    show_me_next.disabled = show_me_frame == 9
+    show_me_next.text = "NEXT STEP" if after else "SHOW RESULT"
+    if show_me_frame == 9:
+        show_me_next.text = "COMPLETE"
+
+func _read_show_me() -> void:
+    if show_me_active:
+        _speak_short(show_me_heading.text + ". " + show_me_action.text + ". " + show_me_explanation.text + " Example: " + show_me_state.text)
 
 func _create_tutorial_ui(parent: Node) -> void:
     # Picture guide is anchored at y=14..146; do not overlap it.
@@ -3575,6 +3695,7 @@ func _track_tutorial_input(event: InputEvent) -> void:
     if tutorial_uses_controller != controller:
         tutorial_uses_controller = controller
         _refresh_tutorial_ui()
+        _refresh_show_me()
 
 # Explicitly requested reading respects the shared narration settings.
 # This is not a complete screen reader or narrated game mode.
@@ -3721,6 +3842,7 @@ func _open_help() -> void:
     control_practice_stage = 0
     help_source = "pause" if paused else ("desk" if playing and desk_ui.visible else ("game" if playing else "title"))
     help_ui.visible = true
+    _close_show_me()
     help_skip_tutorial_button.visible = playing and tutorial_active
     help_practice_button.visible = playing
     title_ui.visible = false
@@ -3731,6 +3853,9 @@ func _open_help() -> void:
     _focus_menu_controls(help_ui)
 
 func _close_help() -> void:
+    if show_me_active:
+        _close_show_me()
+        return
     help_ui.visible = false
     if help_source == "pause":
         pause_ui.visible = true
@@ -3821,6 +3946,8 @@ func _skip_splash() -> void:
 
 func _show_title() -> void:
     control_practice_stage = 0
+    if show_me_active:
+        _close_show_me()
     if privacy_safety != null:
         privacy_safety.call("hide_panel")
     if healthy_play != null:
@@ -3898,6 +4025,8 @@ func _continue_game() -> void:
 
 func _enter_game() -> void:
     control_practice_stage = 0
+    if show_me_active:
+        _close_show_me()
     report_save_pending = false
     report_next_day_pending = false
     memory_card_remaining = 0.0

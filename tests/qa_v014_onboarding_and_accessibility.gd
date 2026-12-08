@@ -113,6 +113,30 @@ func _run() -> void:
     shop.set("day_clock", 139.0)
     _check(bool(shop.call("_advance_day_clock", 2.0)), "Standard clock no longer ends day", problems)
     _check(int(shop.get("cash")) == 92, "New accessibility preferences changed cash", problems)
+    # Notice history: bound, deduplicate, review without overwriting the report,
+    # restore through the actual save payload, and isolate new shops.
+    for i in range(55):
+        shop.call("_message", "Notice %d" % i)
+    shop.call("_message", "Notice 54")
+    var notices: Array = shop.get("notice_history")
+    _check(notices.size() == 50 and notices[0] == "Notice 5" and notices.back() == "Notice 54", "Notice history limit or deduplication failed", problems)
+    shop.call("_open_ledger")
+    shop.call("_toggle_notice_history")
+    var ledger: Label = shop.get("ledger_text")
+    _check(ledger.text.contains("Notice 54"), "Latest notice not displayed", problems)
+    shop.call("_turn_keepsake_page", -1)
+    _check(ledger.text.contains("Notice 53"), "Previous notice missing", problems)
+    shop.call("_refresh_ledger")
+    _check(ledger.text.contains("Notice 53"), "Ledger refresh overwrote notice", problems)
+    shop.call("_toggle_keepsake_album")
+    _check(not bool(shop.get("notice_history_mode")) and ledger.text.contains("Cash"), "Return to business ledger failed", problems)
+    var payload: Dictionary = shop.call("_build_save_payload")
+    shop.call("_reset_model")
+    _check((shop.get("notice_history") as Array).is_empty(), "New game retained prior notices", problems)
+    _check(bool(shop.call("_apply_save_payload", payload)), "Notice save restore failed", problems)
+    _check((shop.get("notice_history") as Array).size() == 50 and str(shop.get("last_status_message")) == "Notice 54", "Notice save lost history", problems)
+    payload.erase("notice_history")
+    _check(bool(shop.call("_apply_save_payload", payload)) and (shop.get("notice_history") as Array).is_empty(), "Legacy save retained unrelated notices", problems)
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")

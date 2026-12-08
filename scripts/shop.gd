@@ -450,6 +450,8 @@ func _notification(what: int) -> void:
 func _reset_model() -> void:
     last_status_message = ""
     notice_history.clear()
+    notice_history_mode = false
+    notice_history_index = 0
     cash = 80
     total_sales = 0
     total_revenue = 0
@@ -2371,7 +2373,10 @@ func _refresh_keepsake_album() -> void:
     if notice_history_tab != null:
         notice_history_tab.visible = not keepsake_album_mode and not notice_history_mode
     if notice_history_mode:
+        keepsake_album_picture.visible = false
         keepsake_album_tab.text = "BUSINESS LEDGER"
+        keepsake_album_prev.tooltip_text = "Previous notice"
+        keepsake_album_next.tooltip_text = "Next notice"
         return
     keepsake_album_tab.text = "BUSINESS LEDGER" if keepsake_album_mode else "OLD THINGS ALBUM"
     var index: int = clampi(keepsake_album_index, 0, PRODUCTS.size() - 1)
@@ -2386,7 +2391,7 @@ func _refresh_keepsake_album() -> void:
     keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
 
 func _refresh_ledger() -> void:
-    if ledger_text == null:
+    if ledger_text == null or notice_history_mode:
         return
     var goods_value := 0
     for i in range(PRODUCTS.size()):
@@ -3337,7 +3342,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:
@@ -4612,6 +4617,7 @@ func _build_save_payload() -> Dictionary:
         "tutorial_active":tutorial_active,"tutorial_step":tutorial_step,
         "last_keepsake_index":last_keepsake_index,"last_keepsake_featured":last_keepsake_featured,
         "discovered_keepsakes":discovered_keepsakes.duplicate(),
+        "notice_history":notice_history.duplicate(),
         "total_consignment_paid":total_consignment_paid,"daily_history":daily_history.duplicate(true),
         "secondhand_events":secondhand_events.call("export_state") if secondhand_events != null else {}
     }
@@ -4728,6 +4734,17 @@ func _apply_save_payload(data: Dictionary) -> bool:
     var stored_count: int = (data["stock"] as Array).size()
     if stored_count != (data["prices"] as Array).size() or not (stored_count == SHELF_POINTS.size() or stored_count == PRODUCTS.size()):
         return false
+    notice_history.clear()
+    notice_history_mode = false
+    notice_history_index = 0
+    last_status_message = ""
+    var saved_notices: Variant = data.get("notice_history", [])
+    if saved_notices is Array:
+        for i in range(maxi(0, saved_notices.size() - 50), saved_notices.size()):
+            if saved_notices[i] is String and not str(saved_notices[i]).is_empty():
+                notice_history.append(str(saved_notices[i]).left(2000))
+    if not notice_history.is_empty():
+        last_status_message = notice_history.back()
     cash = maxi(0, int(data.get("cash",80)))
     total_sales = maxi(0,int(data.get("total_sales",0)))
     total_revenue = maxi(0,int(data.get("total_revenue",0)))

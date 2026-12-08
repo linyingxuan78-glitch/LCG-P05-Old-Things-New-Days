@@ -5439,6 +5439,11 @@ func _dismiss_customer() -> void:
     # One active visitor at a time. Dismiss at closing and between saved sessions.
     if customer != null and is_instance_valid(customer):
         _clear_checkout_basket()
+        # Detach now: a new visitor or a reopened shop can be created in the
+        # same frame, before the deferred deletion queue is flushed.
+        var visitor_parent: Node = customer.get_parent()
+        if visitor_parent != null:
+            visitor_parent.remove_child(customer)
         customer.queue_free()
     customer = null
     shopper_reaction = null

@@ -259,6 +259,14 @@ var sorting_display_sign: Label3D
 var sorting_display_pending: bool = false
 const COMMUNITY_NOTE_THRESHOLDS = [1, 3, 5]
 var community_note_cards: Array[Node3D] = []
+var community_note_board: Node3D
+var community_note_cursor: int = 0
+const COMMUNITY_NOTE_TITLES = ["THANK YOU", "A KIND SHOP", "GOOD NEIGHBOUR"]
+const COMMUNITY_NOTE_MESSAGES = [
+    "Thank you for helping me find something I could take home.",
+    "It is lovely to have a shop that makes room for old things and new beginnings.",
+    "A little kindness makes this neighbourhood feel more like home."
+]
 
 
 var healthy_play: Control
@@ -527,6 +535,7 @@ func _reset_model() -> void:
     total_assisted_shoppers = 0
     day_helped_sales = 0
     total_helped_sales = 0
+    community_note_cursor = 0
     tutorial_active = false
     tutorial_step = TUTORIAL_ACTIONS.size()
     _dismiss_customer()
@@ -876,6 +885,7 @@ func _create_sorting_display() -> void:
 func _create_community_note_board() -> void:
     var board := Node3D.new()
     board.name = "CommunityThankYouBoard"
+    community_note_board = board
     board.position = Vector3(-6.7, 2.25, 8.38)
     board.rotation.y = PI
     world.add_child(board)
@@ -898,7 +908,7 @@ func _create_community_note_board() -> void:
         _box(card, Vector3.ZERO, Vector3(0.67, 0.47, 0.018), [Color("f4e6ca"), Color("d9e2ce"), Color("e9c8b3")][i], "NotePaper")
         _box(card, Vector3(0, 0.19, 0.018), Vector3(0.085, 0.065, 0.025), Color("a17b48"), "Pin")
         var note := Label3D.new()
-        note.text = ["THANK YOU", "A KIND SHOP", "GOOD NEIGHBOUR"][i]
+        note.text = COMMUNITY_NOTE_TITLES[i]
         note.position = Vector3(0, -0.035, 0.023)
         note.font_size = 25
         note.pixel_size = 0.002
@@ -911,6 +921,41 @@ func _create_community_note_board() -> void:
 func _refresh_community_notes() -> void:
     for i in range(community_note_cards.size()):
         community_note_cards[i].visible = total_helped_sales >= int(COMMUNITY_NOTE_THRESHOLDS[i])
+    if community_note_cursor >= _earned_community_note_count():
+        community_note_cursor = 0
+
+func _earned_community_note_count() -> int:
+    var earned: int = 0
+    for threshold in COMMUNITY_NOTE_THRESHOLDS:
+        if total_helped_sales >= int(threshold):
+            earned += 1
+    return earned
+
+func _can_read_community_notes() -> bool:
+    if not _world_guides_available() or carrying >= 0 or community_note_board == null or player == null or camera == null:
+        return false
+    var direction: Vector3 = community_note_board.global_position - player.global_position
+    if direction.z <= 0.0:
+        return false
+    direction.y = 0.0
+    if direction.length_squared() > 2.5 * 2.5 or direction.length_squared() < 0.01:
+        return false
+    var facing: Vector3 = -camera.global_transform.basis.z
+    facing.y = 0.0
+    return facing.normalized().dot(direction.normalized()) >= 0.65
+
+func _read_next_community_note() -> void:
+    if not _can_read_community_notes():
+        return
+    var earned: int = _earned_community_note_count()
+    if earned == 0:
+        _message("Neighbour notes: a place for thanks from your community.")
+    else:
+        community_note_cursor = posmod(community_note_cursor, earned)
+        _message("%s (%d/%d)\n%s" % [COMMUNITY_NOTE_TITLES[community_note_cursor], community_note_cursor + 1, earned, COMMUNITY_NOTE_MESSAGES[community_note_cursor]])
+        community_note_cursor = (community_note_cursor + 1) % earned
+    if spoken_ui:
+        _speak_short(last_status_message, false)
 
 func _refresh_sorting_display(count: int, pending: bool) -> void:
     sorting_display_pending = pending
@@ -1761,6 +1806,10 @@ func _refresh_context_action_hint() -> void:
         icon_number = 2
         key_line = "E   SORT"
         detail = "Review community donations"
+    elif _can_read_community_notes():
+        icon_number = 2
+        key_line = "E   READ NOTES"
+        detail = "Read your community cards"
     elif _looking_at_counter():
         icon_number = 0
         key_line = "E   SHOP DESK"
@@ -4095,7 +4144,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
-    hud_help_panel.visible = _world_guides_available() and ((not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or (near_sorting and not picture_guides))
+    var near_notes: bool = _can_read_community_notes()
+    hud_help_panel.visible = _world_guides_available() and ((not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or ((near_sorting or near_notes) and not picture_guides))
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
@@ -4107,6 +4157,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         hud_hint.text = "[E] Offer requested item · TAB for choices" if _requested_item_available() else "[E] Help shopper · restock or price"
     elif near_sorting:
         hud_hint.text = "[E] SORT COMMUNITY DONATIONS"
+    elif near_notes:
+        hud_hint.text = "[E] READ NEIGHBOUR NOTES"
     elif _looking_at_counter():
         hud_hint.text = "[E] SHOP DESK  ·  TAB also opens"
     elif carrying >= 0 and _near_matching_shelf():
@@ -4299,6 +4351,9 @@ func _interact_shelf() -> void:
         return
     if _can_use_sorting_display():
         secondhand_events.call("open", true)
+        return
+    if _can_read_community_notes():
+        _read_next_community_note()
         return
     if _looking_at_counter():
         _toggle_desk()
@@ -5737,6 +5792,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_helped_sales = clampi(int(data.get("day_helped_sales",0)),0,day_sales)
     total_helped_sales = clampi(int(data.get("total_helped_sales",0)),0,total_sales)
     customer_helped_this_visit = false
+    community_note_cursor = 0
     _refresh_community_notes()
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
     var saved_feedback: Variant = data.get("day_feedback", {})

@@ -414,6 +414,47 @@ func _run() -> void:
     for card in note_cards:
         if card.visible:
             failures.append("New game retained a previously earned note")
+    # Reading is an optional, non-modal, repeatable world interaction.
+    shop.set("tutorial_active", false)
+    shop.set("picture_guides", true)
+    shop.set("total_helped_sales", 3)
+    shop.set("total_sales", 5)
+    shop.call("_refresh_community_notes")
+    player.position = Vector3(-6.7, 0.12, 6.65)
+    player.rotation.y = PI
+    if not bool(shop.call("_can_read_community_notes")):
+        failures.append("Nearby player facing note board cannot read")
+    shop.call("_refresh_ui")
+    if not (shop.get("context_action_key") as Label).text.contains("READ NOTES"):
+        failures.append("Note board lacks contextual prompt")
+    initial_cash = int(shop.get("cash"))
+    shop.call("_interact_shelf")
+    if not str(shop.get("last_status_message")).contains("THANK YOU (1/2)"):
+        failures.append("First earned note was not read")
+    shop.call("_interact_shelf")
+    if not str(shop.get("last_status_message")).contains("A KIND SHOP (2/2)"):
+        failures.append("Second earned note was not read")
+    shop.call("_interact_shelf")
+    if not str(shop.get("last_status_message")).contains("THANK YOU (1/2)"):
+        failures.append("Note reader did not wrap or exposed locked card")
+    if int(shop.get("cash")) != initial_cash or int(shop.get("total_helped_sales")) != 3 or (shop.get("desk_ui") as Panel).visible:
+        failures.append("Reading notes changed economy or opened a menu")
+    player.rotation.y = 0.0
+    if bool(shop.call("_can_read_community_notes")):
+        failures.append("Note interaction allowed facing away")
+    player.rotation.y = PI
+    shop.set("carrying", 0)
+    if bool(shop.call("_can_read_community_notes")):
+        failures.append("Note reader interrupted carrying goods")
+    shop.set("carrying", -1)
+    shop.call("_toggle_desk")
+    if bool(shop.call("_can_read_community_notes")):
+        failures.append("Note reader available behind desk")
+    shop.call("_toggle_desk")
+    shop.set("picture_guides", false)
+    shop.call("_refresh_ui")
+    if not (shop.get("hud_help_panel") as Panel).visible or not (shop.get("hud_hint") as Label).text.contains("READ NEIGHBOUR NOTES"):
+        failures.append("Text-only note interaction hint missing")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

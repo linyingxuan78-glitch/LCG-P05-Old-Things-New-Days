@@ -1804,7 +1804,9 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
 func _button_hover(button: Button, is_highlighted: bool) -> void:
     if not is_instance_valid(button):
         return
-    button.scale = Vector2.ONE if reduced_motion or button.disabled else (Vector2(1.025, 1.025) if is_highlighted else Vector2.ONE)
+    # Dense catalogue controls retain their fixed footprint. Focus borders
+    # and hover colours still provide feedback without crossing card edges.
+    button.scale = Vector2.ONE if reduced_motion or button.disabled or button.has_meta("catalogue_action") else (Vector2(1.025, 1.025) if is_highlighted else Vector2.ONE)
 
 func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_focus: bool = false) -> void:
     # Explicit Godot keyboard focus avoids relying on unstable automatic guessing.
@@ -2006,6 +2008,23 @@ func _create_desk_ui(parent: Node) -> void:
         for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
             action_button.add_theme_font_size_override("font_size", 13)
             action_button.set_meta("ui_original_font_size", 13)
+            # Generic buttons are initialized at 18px. Catalogue actions use
+            # their own smaller font and must discard that initial larger rect.
+            action_button.set_meta("catalogue_action_size", action_button.custom_minimum_size)
+            action_button.set_meta("catalogue_action", true)
+            action_button.add_theme_constant_override("outline_size", 0)
+            action_button.add_theme_constant_override("h_separation", 2)
+            for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+                var action_style: StyleBoxFlat = (action_button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+                action_style.content_margin_top = 0.0
+                action_style.content_margin_bottom = 0.0
+                action_style.content_margin_left = 2.0
+                action_style.content_margin_right = 2.0
+                action_button.add_theme_stylebox_override(state, action_style)
+            var originals: Dictionary = action_button.get_meta("ui_original_button_styles")
+            for state in ["normal", "hover", "pressed", "disabled"]:
+                originals[state] = action_button.get_theme_stylebox(state).duplicate()
+            action_button.set_meta("ui_original_button_styles", originals)
         buy.icon = preload("res://assets/ui_symbols_v0162/buy.png")
         stock_btn.icon = preload("res://assets/ui_symbols_v0162/shelf.png")
         for icon_button in [buy, stock_btn]:
@@ -3927,6 +3946,14 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     supplier.position = origin + Vector2(8, 105.0 - supplier.size.y)
     picture.position = origin + Vector2(8, body_top)
     picture.size = Vector2(76, maxf(0.0, supplier.position.y - picture.position.y - 1.0))
+    for action in ["buy", "stock", "minus", "plus", "bulk"]:
+        var action_button: Button = row[action]
+        var desired: Vector2 = action_button.get_meta("catalogue_action_size")
+        # set_size re-evaluates the current combined minimum instead of
+        # retaining the old generic button size after a font change.
+        action_button.size = desired
+        action_button.pivot_offset = action_button.size * 0.5
+        action_button.scale = Vector2.ONE
 
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:

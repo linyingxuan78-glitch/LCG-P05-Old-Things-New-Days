@@ -88,7 +88,12 @@ func _run() -> void:
                     _check(bounds.end.y <= 585.0, "Catalogue card overlaps footer", failures)
                     for action in ["buy", "stock", "minus", "plus", "bulk"]:
                         var action_button: Button = row[action]
-                        _check(action_button.get_rect().end.y <= bounds.end.y + 0.5, "Action button below card: " + action, failures)
+                        _check(bounds.encloses(action_button.get_rect()), "Action button outside card: %s rect %s card %s minimum %s font %d large %s" % [action, str(action_button.get_rect()), str(bounds), str(action_button.get_combined_minimum_size()), font_index, str(enlarged)], failures)
+                        _check(action_button.scale == Vector2.ONE, "Catalogue button scaling may cross adjacent controls: " + action, failures)
+                    var action_fields: Array[Control] = [row["buy"] as Button, row["stock"] as Button, row["minus"] as Button, row["plus"] as Button, row["bulk"] as Button]
+                    for left in range(action_fields.size()):
+                        for right in range(left + 1, action_fields.size()):
+                            _check(not action_fields[left].get_rect().intersects(action_fields[right].get_rect()), "Catalogue actions overlap: %s %s" % [str(action_fields[left].get_rect()), str(action_fields[right].get_rect())], failures)
                     var visual_fields: Array[Control] = [title_label, price_label, info_label, supplier, picture, row["icon"] as TextureRect]
                     for left in range(visual_fields.size()):
                         for right in range(left + 1, visual_fields.size()):

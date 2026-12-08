@@ -113,6 +113,48 @@ func _run() -> void:
     shop.call("_assist_customer", true, 1)
     if str(shop.get("customer_phase")) != "needs_help" or int(shop.get("cash")) != 80:
         failures.append("Stale original selection was accepted")
+    # Exercise the actual browse branch without substitutes. Day one remains
+    # unchanged, and deterministic QA picks a random seed that offers help.
+    shop.call("_new_game")
+    shop.set("day", 2)
+    shop.set("tutorial_active", false)
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.set("customer_phase", "browse")
+    shop.set("customer_wait", 0.0)
+    if not bool(shop.call("_can_recover_customer_request")) or int(shop.call("_find_customer_alternative")) != -1:
+        failures.append("Empty restockable request not recognized")
+    var generator: RandomNumberGenerator = shop.get("rng")
+    for seed_value in range(100):
+        generator.seed = seed_value
+        if generator.randf() < 0.28:
+            generator.seed = seed_value
+            break
+    shop.call("_update_customer", 0.1)
+    if str(shop.get("customer_phase")) != "needs_help":
+        failures.append("Restockable request did not enter actual help state")
+    shop.call("_toggle_desk")
+    var help_button: Button = shop.get("desk_assist_button")
+    if help_button.text != "LET SHOPPER GO":
+        failures.append("No-stock request did not offer explicit release")
+    shop.call("_buy_product", 1)
+    shop.call("_stock_from_desk", 1)
+    if help_button.text != "USE REQUESTED ITEM":
+        failures.append("Actual restock did not restore requested item option")
+    var restock_cash: int = int(shop.get("cash"))
+    shop.call("_assist_from_desk")
+    if str(shop.get("customer_phase")) != "pickup" or int(shop.get("cash")) != restock_cash or int(shop.get("total_sales")) != 0:
+        failures.append("Restocking help bypassed checkout")
+    shop.call("_new_game")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    shop.set("cash", 0)
+    if bool(shop.call("_can_recover_customer_request")):
+        failures.append("Unfunded restock was presented as recoverable")
+    shop.set("carrying", 1)
+    if not bool(shop.call("_can_recover_customer_request")):
+        failures.append("Already carried requested item should be recoverable")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

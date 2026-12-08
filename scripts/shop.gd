@@ -3963,10 +3963,12 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
                 desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[substitute]
             var original_ready: bool = substitute >= 0 and substitute == customer_target
             var choice_text: String = "No suitable item in stock"
+            if substitute < 0 and _can_recover_customer_request():
+                choice_text = "Restock or adjust price" if stock[customer_target] <= 0 else "Adjust the shelf price"
             if substitute >= 0:
                 choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), prices[substitute]]
             desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), choice_text]
-            desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else "HELP SHOPPER"
+            desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else ("HELP SHOPPER" if substitute >= 0 else "LET SHOPPER GO")
             desk_assist_button.tooltip_text = "Offer %s without walking. The shopper pays only at checkout." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
     _refresh_tutorial_ui()
     if secondhand_events != null:
@@ -4525,6 +4527,19 @@ func _requested_item_available() -> bool:
 
 # The original item is a valid help choice again after restocking or repricing.
 # Keep substitute discovery separate: it is also used when deciding to ask for help.
+func _can_recover_customer_request() -> bool:
+    if customer_target < 0 or customer_target >= PRODUCTS.size() or _requested_item_available():
+        return false
+    var i: int = customer_target
+    if stock[i] > 0:
+        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else 1
+        return customer_budget >= minimum
+    if _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY:
+        return false
+    if carrying == i:
+        return customer_budget >= 1
+    return carrying == -1 and total_sales >= int(PRODUCTS[i]["unlock"]) and _supplier_available(i) and cash >= _supplier_cost(i) and customer_budget >= 1
+
 func _customer_help_choices() -> Array[int]:
     var choices: Array[int] = _customer_alternatives()
     if _requested_item_available():
@@ -4847,6 +4862,19 @@ func _advance_customer_help_wait(delta: float) -> bool:
     customer_wait = maxf(0.0, customer_wait - maxf(0.0, delta))
     return customer_wait <= 0.0
 
+func _start_customer_help() -> void:
+    customer_phase = "needs_help"
+    customer_wait = 20.0
+    if shopper_reaction != null:
+        shopper_reaction.text = "E ?"
+    if shopper_speech != null:
+        shopper_speech.text = "Could you help me?"
+    _play_customer_animation("idle")
+    var help_notice: String = _customer_request_summary() + " Shopper needs help. Press TAB to restock, adjust price or suggest an item."
+    _message(help_notice)
+    if spoken_ui:
+        _speak_short(help_notice, false)
+
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
         _dismiss_customer()
@@ -4870,19 +4898,12 @@ func _update_customer(delta: float) -> void:
                 # Unavailable or overpriced products are rejected at the shelf.
                 if stock[customer_target] <= 0 or prices[customer_target] > customer_budget:
                     if _find_customer_alternative() >= 0 and rng.randf() < 0.28:
-                        customer_phase = "needs_help"
-                        customer_wait = 20.0 # Allow time to approach and understand the request.
-                        if shopper_reaction != null:
-                            shopper_reaction.text = "E ?"
-                        if shopper_speech != null:
-                            shopper_speech.text = "Could you help me?"
-                        _play_customer_animation("idle")
-                        var help_notice: String = _customer_request_summary() + " Shopper needs help. Press TAB to open the desk and choose a suggestion."
-                        _message(help_notice)
-                        if spoken_ui:
-                            _speak_short(help_notice, false)
+                        _start_customer_help()
                     elif _can_offer_bargain() and rng.randf() < 0.45:
                         _open_customer_bargain()
+                    elif day >= 2 and not tutorial_active and _find_customer_alternative() < 0 and _can_recover_customer_request() and rng.randf() < 0.28:
+                        # A restockable request can be helped even without substitutes.
+                        _start_customer_help()
                     else:
                         _complete_sale()
                         customer_phase = "decline"

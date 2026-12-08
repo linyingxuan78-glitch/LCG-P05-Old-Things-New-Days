@@ -1627,8 +1627,12 @@ func _refresh_context_action_hint() -> void:
         detail = "Put the item on this shelf"
     elif customer_phase == "needs_help" and _player_can_assist_customer():
         icon_number = 2
-        key_line = "E   HELP"
-        detail = "Restock, price or suggest"
+        if _requested_item_available():
+            key_line = "E   FOUND IT"
+            detail = "TAB for other choices"
+        else:
+            key_line = "E   HELP"
+            detail = "Restock, price or suggest"
     elif _can_use_sorting_display():
         icon_number = 2
         key_line = "E   SORT"
@@ -3975,7 +3979,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if _near_matching_shelf() and not _looking_at_counter():
         hud_hint.text = "[E] PLACE  %s  ▼" % str(PRODUCTS[carrying]["name"])
     elif customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[E] Help shopper · restock or price"
+        hud_hint.text = "[E] Offer requested item · TAB for choices" if _requested_item_available() else "[E] Help shopper · restock or price"
     elif near_sorting:
         hud_hint.text = "[E] SORT COMMUNITY DONATIONS"
     elif _looking_at_counter():
@@ -4149,7 +4153,13 @@ func _interact_shelf() -> void:
         _stock_from_desk(carrying)
         return
     if customer_phase == "needs_help" and _player_can_assist_customer():
-        # Use the same actual merchandise choices for both interaction paths.
+        # The requested item is an unambiguous in-world interaction.
+        # Keep all alternatives available through TAB; never choose one
+        # automatically merely because the player pressed interact.
+        if _requested_item_available() and not _looking_at_counter():
+            _assist_customer()
+            _refresh_ui()
+            return
         _toggle_desk()
         if desk_assist_button != null and desk_assist_button.visible:
             desk_assist_button.grab_focus()
@@ -4724,7 +4734,9 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     if alternative == customer_target and _requested_item_available():
         # Restored original still follows pickup and checkout, not instant sale.
         _resolve_customer_help_with_original()
-        _message("The requested item is available now.")
+        _message("The requested item is available now. The shopper will take it to checkout.")
+        if spoken_ui:
+            _speak_short(last_status_message)
         return
     if alternative < 0:
         _message("No matching item. The visitor can leave without a purchase.")

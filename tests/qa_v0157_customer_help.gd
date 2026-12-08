@@ -282,6 +282,38 @@ func _run() -> void:
         failures.append("Same-display substitute triggered an unnecessary walk")
     if int(shop.get("cash")) != initial_cash or int(inventory[10]) != 1:
         failures.append("Same-display selection bypassed checkout")
+    # A player who has restocked the exact requested item can now answer
+    # the shopper in-world without opening the catalogue.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("picture_guides", true)
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 1)
+    shop.set("customer_budget", 100)
+    inventory = shop.get("stock")
+    inventory[1] = 1
+    inventory[10] = 1
+    waiting_actor = shop.get("customer")
+    waiting_actor.position = shop.call("_customer_shelf_arrival", 1)
+    player.position = waiting_actor.position + Vector3(0.0, 0.12, 0.0)
+    player.rotation = Vector3.ZERO
+    shop.call("_start_customer_help")
+    shop.call("_refresh_ui")
+    if not (shop.get("context_action_key") as Label).text.contains("FOUND IT"):
+        failures.append("Direct requested-item action did not explain itself")
+    initial_cash = int(shop.get("cash"))
+    shop.call("_interact_shelf")
+    if (shop.get("desk_ui") as Panel).visible or str(shop.get("customer_phase")) != "pickup" or int(shop.get("customer_target")) != 1:
+        failures.append("Direct assistance opened menu or changed the requested item")
+    if int(shop.get("cash")) != initial_cash or int(inventory[1]) != 1 or int(inventory[10]) != 1:
+        failures.append("Direct assistance settled an unpaid transaction")
+    # If the exact request is unavailable, E must still open the menu
+    # rather than silently selecting the alternative or rejecting the shopper.
+    inventory[1] = 0
+    shop.call("_start_customer_help")
+    shop.call("_interact_shelf")
+    if not (shop.get("desk_ui") as Panel).visible or str(shop.get("customer_phase")) != "needs_help":
+        failures.append("Unavailable request did not retain explicit choice menu")
     if failures.is_empty():
         print("QA CUSTOMER HELP 0157 PASSED: in-person optional assistance, in-stock substitutions, no duplicate offers or unwanted charges")
         quit(0)

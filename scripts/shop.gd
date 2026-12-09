@@ -462,6 +462,8 @@ var desk_page: int = 0
 var desk_advanced: bool = false
 var desk_advanced_button: Button
 var desk_page_label: Label
+var desk_prev_button: Button
+var desk_next_button: Button
 var desk_show_all: bool = false
 var desk_show_all_button: Button
 var desk_feature_panel: Panel
@@ -1366,13 +1368,37 @@ func _catalog_index(row: int) -> int:
 
 func _change_catalog_page(direction: int) -> void:
     var previous_page: int = desk_page
+    var previous_focus: Control = get_viewport().gui_get_focus_owner()
     desk_page = clampi(desk_page + direction, 0, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE)) - 1)
-    if desk_page != previous_page:
-        _request_ui_cue("transition")
+    if desk_page == previous_page:
+        return
+    _request_ui_cue("transition")
     _refresh_ui()
-    _focus_menu_controls(desk_ui, "", true)
+    # At a boundary, keep keyboard/controller focus on an available page
+    # control rather than dropping it onto an unrelated header action.
+    if previous_focus == desk_prev_button and desk_prev_button.disabled:
+        _focus_menu_controls(desk_ui, "NEXT")
+    elif previous_focus == desk_next_button and desk_next_button.disabled:
+        _focus_menu_controls(desk_ui, "PREV")
+    else:
+        _focus_menu_controls(desk_ui, "", true)
     if spoken_ui and desk_ui.visible:
         _speak_short(desk_page_label.text + ". " + _desk_accessible_context())
+
+func _handle_desk_page_shortcut(event: InputEvent) -> bool:
+    if not event is InputEventKey or not event.pressed or event.echo:
+        return false
+    if not playing or desk_ui == null or not desk_ui.is_visible_in_tree() or _world_ui_blocks_gameplay():
+        return false
+    if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
+    if event.keycode == KEY_PAGEUP:
+        _change_catalog_page(-1)
+        return true
+    if event.keycode == KEY_PAGEDOWN:
+        _change_catalog_page(1)
+        return true
+    return false
 
 # Three original low-poly wall pictures are earned with the existing
 # display upgrades. They are decorative, never stock or collision objects.
@@ -2539,8 +2565,11 @@ func _create_desk_ui(parent: Node) -> void:
     desk_find_request.set_meta("ui_original_font_size", 14)
     desk_find_request.visible = false
     desk_page_label = _text(desk_ui, Vector2(605, 114), Vector2(113, 25), 16, Color("eedab5"))
-    _button(desk_ui, "PREV", Vector2(715, 110), Vector2(100, 30), func(): _change_catalog_page(-1))
-    _button(desk_ui, "NEXT", Vector2(818, 110), Vector2(100, 30), func(): _change_catalog_page(1))
+    desk_prev_button = _button(desk_ui, "PREV", Vector2(715, 108), Vector2(100, 36), func(): _change_catalog_page(-1))
+    desk_next_button = _button(desk_ui, "NEXT", Vector2(818, 108), Vector2(100, 36), func(): _change_catalog_page(1))
+    desk_prev_button.tooltip_text = "Previous catalogue page (Page Up)."
+    desk_next_button.tooltip_text = "Next catalogue page (Page Down)."
+    desk_prev_button.disabled = true
     # Nine illustrated product cards, not spreadsheet-style rows.
     # 3 x 3 preserves the old nine-items-per-page save/index logic.
     for i in range(CATALOG_PAGE_SIZE):
@@ -4696,17 +4725,24 @@ func _toggle_desk() -> void:
         if customer_phase == "needs_help":
             desk_show_all = false
         _tutorial_event("open_desk")
+        # Reopening with a carried item should make STOCK immediately
+        # discoverable, without changing the selected page while browsing.
+        # Customer assistance and the existing guided lesson retain priority.
+        if customer_phase != "needs_help" and not tutorial_active and carrying >= 0 and carrying < PRODUCTS.size():
+            desk_page = floori(float(carrying) / float(CATALOG_PAGE_SIZE))
+            if carrying % CATALOG_PAGE_SIZE >= 3:
+                desk_show_all = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if desk_ui.visible else Input.MOUSE_MODE_CAPTURED
     _refresh_ui()
     _refresh_tutorial_ui()
     if desk_ui.visible:
         _focus_menu_controls(desk_ui)
         var guided: bool = _focus_tutorial_desk_action()
+        if customer_phase == "needs_help" and desk_assist_button.is_visible_in_tree() and not desk_assist_button.disabled:
+            desk_assist_button.grab_focus()
+        elif carrying >= 0 and not guided:
+            _focus_desk_product(carrying, "stock")
         if spoken_ui:
-            if customer_phase == "needs_help" and desk_assist_button.is_visible_in_tree() and not desk_assist_button.disabled:
-                desk_assist_button.grab_focus()
-            elif carrying >= 0 and not guided:
-                _focus_desk_product(carrying, "stock")
             _speak_short(_desk_accessible_context(), false)
 
 func _show_credits() -> void:
@@ -5219,7 +5255,11 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
     if desk_page_label != null:
-        desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
+        var page_count: int = ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))
+        desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, page_count]
+        desk_page_label.tooltip_text = "Page Up / Page Down also turns catalogue pages."
+        desk_prev_button.disabled = desk_page <= 0
+        desk_next_button.disabled = desk_page >= page_count - 1
     if desk_find_request != null:
         var has_request: bool = customer_phase == "needs_help" and customer_target >= 0 and customer_target < PRODUCTS.size()
         desk_find_request.visible = has_request
@@ -5613,7 +5653,7 @@ func _handle_joypad_button(event: InputEvent) -> bool:
 
 func _input(event: InputEvent) -> void:
     _track_tutorial_input(event)
-    if _handle_joypad_button(event) or _handle_alternate_menu_input(event):
+    if _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:

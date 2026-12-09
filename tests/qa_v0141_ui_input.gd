@@ -425,6 +425,57 @@ func _run() -> void:
     shop.set("high_contrast", previous_contrast)
     shop.call("_apply_accessibility")
     shop.call("_refresh_ui")
+    # Page controls and the carried-product shortcut use the real desk.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("control_practice_stage", 0)
+    shop.set("desk_page", 0)
+    shop.call("_toggle_desk")
+    var prev_page: Button = shop.get("desk_prev_button") as Button
+    var next_page: Button = shop.get("desk_next_button") as Button
+    var page_up := InputEventKey.new()
+    page_up.keycode = KEY_PAGEUP
+    page_up.pressed = true
+    var page_down := InputEventKey.new()
+    page_down.keycode = KEY_PAGEDOWN
+    page_down.pressed = true
+    if not prev_page.disabled or next_page.disabled:
+        problems.append("First catalogue page must disable PREV only")
+    next_page.grab_focus()
+    next_page.pressed.emit()
+    if int(shop.get("desk_page")) != 1 or prev_page.disabled or next_page.disabled:
+        problems.append("Middle catalogue page must offer both directions")
+    if not bool(shop.call("_handle_desk_page_shortcut", page_down)) or int(shop.get("desk_page")) != 2:
+        problems.append("Page Down did not reach final catalogue page")
+    if not next_page.disabled or prev_page.disabled or root.gui_get_focus_owner() != prev_page:
+        problems.append("Final catalogue page must disable NEXT and retain valid navigation focus")
+    shop.call("_handle_desk_page_shortcut", page_down)
+    if int(shop.get("desk_page")) != 2:
+        problems.append("Catalogue shortcut wrapped unexpectedly")
+    page_up.echo = true
+    if bool(shop.call("_handle_desk_page_shortcut", page_up)):
+        problems.append("Held page shortcut must not auto-repeat")
+    page_up.echo = false
+    var blocker: Panel = shop.get("help_ui") as Panel
+    blocker.show()
+    if bool(shop.call("_handle_desk_page_shortcut", page_up)) or int(shop.get("desk_page")) != 2:
+        problems.append("Catalogue shortcut leaked through help modal")
+    blocker.hide()
+    shop.call("_handle_desk_page_shortcut", page_up)
+    if int(shop.get("desk_page")) != 1:
+        problems.append("Page Up failed to return to previous page")
+    shop.call("_toggle_desk")
+    if bool(shop.call("_handle_desk_page_shortcut", page_up)):
+        problems.append("Catalogue shortcut must not act in world mode")
+    shop.set("desk_page", 0)
+    shop.set("desk_show_all", false)
+    shop.set("carrying", 12)
+    shop.call("_toggle_desk")
+    var carried_stock: Button = card_rows[3]["stock"] as Button
+    if int(shop.get("desk_page")) != 1 or not bool(shop.get("desk_show_all")) or not carried_stock.is_visible_in_tree() or root.gui_get_focus_owner() != carried_stock:
+        problems.append("Reopening desk must reveal and focus the carried product's STOCK action")
+    shop.set("carrying", -1)
+    shop.call("_new_game")
     # Read-aloud must work from ALL panels, not only normal gameplay.
     # A prior regression swallowed F2 via the modal/shortcut early returns.
     var accessible_button: Button = Button.new()

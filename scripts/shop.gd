@@ -77,6 +77,8 @@ const SUPPLIER_ROTATION: int = 4
 const BASE_SUPPLIER_QUOTA: int = 8 # Common donated goods; allows two 3-packs after two normal orders.
 const CUSTOMER_TURN_SPEED: float = 9.0
 const CHECKOUT_PLACEMENT_SECONDS: float = 0.36
+const PARCEL_HANDOFF_SECONDS: float = 0.42
+const PARCEL_CARRY_POSITION := Vector3(0.38, 0.90, -0.30)
 const CHECKOUT_BASKET_POSITION := Vector3(3.65, 1.55, 4.83)
 const CUSTOMER_WALK_SPEED: float = 1.65 # A casual walk, not a sprint across the shop.
 const CUSTOMER_GAP_FRACTION: float = 0.25 # Preserve a small weather-sensitive gap after departure.
@@ -5722,6 +5724,7 @@ func _route_customer_to_checkout() -> void:
     _message("Shopper is heading to the checkout counter.")
 
 func _route_customer_to_exit() -> void:
+    _advance_paid_parcel(PARCEL_HANDOFF_SECONDS)
     _clear_checkout_basket()
     customer_route.clear()
     customer_waypoint = 0
@@ -6061,6 +6064,7 @@ func _update_customer(delta: float) -> void:
                 customer_wait = 0.72
                 _play_customer_animation("emote-yes" if total_sales > sales_before else "emote-no")
         "paid_reaction":
+            _advance_paid_parcel(delta)
             customer_wait -= delta
             if customer_wait <= 0.0:
                 _route_customer_to_exit()
@@ -6200,17 +6204,54 @@ func _clear_checkout_basket() -> void:
         customer.remove_child(basket)
         basket.queue_free()
 
-func _show_purchased_parcel() -> void:
+func _show_purchased_parcel(from_counter: bool = false) -> void:
     if customer == null or not is_instance_valid(customer) or customer.has_node("PurchasedParcel"):
         return
     # A symbolic paper-wrapped purchase, not a replacement for the actual stock model.
     # Attached to the shopper, so it leaves with them and never blocks an aisle.
-    var parcel: Node3D = _box(customer, Vector3(0.38, 0.90, -0.30), Vector3(0.34, 0.29, 0.25), Color("c6a47c"), "PurchasedParcel")
+    var parcel: Node3D = _box(customer, PARCEL_CARRY_POSITION, Vector3(0.34, 0.29, 0.25), Color("c6a47c"), "PurchasedParcel")
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.055, 0.008, 0.25), Color("698571"), "PaperRibbonTop")
     _box(parcel, Vector3(0, 0, -0.128), Vector3(0.055, 0.29, 0.008), Color("698571"), "PaperRibbonFront")
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
+    if from_counter and not reduced_motion:
+        # A paid parcel starts on the counter, not floating at the customer's side.
+        parcel.top_level = true
+        parcel.global_transform = Transform3D(Basis.IDENTITY, Vector3(CHECKOUT_BASKET_POSITION.x, 1.590, CHECKOUT_BASKET_POSITION.z))
+        parcel.set_meta("handoff_start", parcel.global_transform)
+        parcel.set_meta("handoff_elapsed", 0.0)
+
+func _advance_paid_parcel(delta: float) -> void:
+    if customer == null or not is_instance_valid(customer):
+        return
+    var parcel: Node3D = customer.get_node_or_null("PurchasedParcel") as Node3D
+    if parcel == null or not parcel.has_meta("handoff_start"):
+        return
+    var elapsed: float = minf(PARCEL_HANDOFF_SECONDS, float(parcel.get_meta("handoff_elapsed", 0.0)) + maxf(0.0, delta))
+    if reduced_motion or elapsed >= PARCEL_HANDOFF_SECONDS:
+        parcel.top_level = false
+        parcel.transform = Transform3D(Basis.IDENTITY, PARCEL_CARRY_POSITION)
+        parcel.remove_meta("handoff_start")
+        parcel.remove_meta("handoff_elapsed")
+        return
+    parcel.set_meta("handoff_elapsed", elapsed)
+    var progress: float = elapsed / PARCEL_HANDOFF_SECONDS
+    var start: Transform3D = parcel.get_meta("handoff_start")
+    var destination: Transform3D = customer.global_transform * Transform3D(Basis.IDENTITY, PARCEL_CARRY_POSITION)
+    var lift_y: float = maxf(start.origin.y, destination.origin.y) + 0.10
+    var raised_start := Vector3(start.origin.x, lift_y, start.origin.z)
+    var raised_end := Vector3(destination.origin.x, lift_y, destination.origin.z)
+    var pose: Transform3D = start.interpolate_with(destination, smoothstep(0.0, 1.0, progress))
+    if progress < 0.22:
+        pose.origin = start.origin.lerp(raised_start, smoothstep(0.0, 0.22, progress))
+    elif progress < 0.72:
+        pose.origin = raised_start.lerp(raised_end, smoothstep(0.22, 0.72, progress))
+    else:
+        pose.origin = raised_end.lerp(destination.origin, smoothstep(0.72, 1.0, progress))
+    parcel.global_transform = pose
 
 func _complete_sale(allow_purchase: bool = true) -> void:
+    var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
+    var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
     _clear_checkout_basket()
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
@@ -6305,7 +6346,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     day_revenue += actual_price
     total_revenue += actual_price
     _refresh_shelf(customer_target)
-    _show_purchased_parcel()
+    _show_purchased_parcel(handoff_from_counter)
     _play_sale()
     _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]

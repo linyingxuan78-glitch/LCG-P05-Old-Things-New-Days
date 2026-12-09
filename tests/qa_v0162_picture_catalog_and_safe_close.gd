@@ -103,7 +103,10 @@ func _run() -> void:
             var legend_size: int = price_legend.get_theme_font_size("font_size")
             var stats: Label = shop.get("desk_stats")
             _check(legend_font.get_string_size(price_legend.text, HORIZONTAL_ALIGNMENT_LEFT, -1, legend_size).x <= price_legend.size.x, "Visible price legend is clipped", failures)
-            _check(stats.get_rect().end.y <= price_legend.position.y and price_legend.get_rect().end.y <= (shop.get("desk_tutorial_label") as Label).position.y, "Price legend overlaps neighboring header information", failures)
+            var tutorial_header: Label = shop.get("desk_tutorial_label")
+            _check(not stats.get_rect().intersects(price_legend.get_rect()) and not tutorial_header.get_rect().intersects(price_legend.get_rect()) and not tutorial_header.get_rect().intersects(stats.get_rect()), "Catalogue header overlaps: stats %s legend %s tutorial %s" % [stats.get_rect(), price_legend.get_rect(), tutorial_header.get_rect()], failures)
+            _check(stats.get_rect().end.y <= 110.0 and price_legend.get_rect().end.y <= 110.0, "Catalogue header extends into navigation controls: %s / %s" % [stats.get_rect(), price_legend.get_rect()], failures)
+            _check(stats.get_minimum_size().y <= stats.size.y and price_legend.get_minimum_size().y <= price_legend.size.y, "Catalogue header text exceeds allocated height", failures)
             for page in range(3):
                 shop.set("desk_page", page)
                 shop.call("_refresh_ui")

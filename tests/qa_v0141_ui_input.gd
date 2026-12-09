@@ -41,6 +41,32 @@ func _run() -> void:
                 found_button = true
         if not found_button:
             problems.append("Title menu lacks mouse-enabled buttons")
+    # A successful UI activation emits one click, not a second click from
+    # its transaction callback. A cancelled press emits none. The same
+    # pressed signal is used by keyboard, mouse and mapped controllers.
+    var original_master: float = float(shop.get("master_volume"))
+    var original_sfx: float = float(shop.get("sfx_volume"))
+    shop.set("master_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    var probe: Button = shop.call("_button", title, "QA CLICK", Vector2.ZERO, Vector2(100, 40), func(): shop.call("_play_click"))
+    var initial_clicks: int = int(shop.get("qa_click_count"))
+    probe.button_down.emit()
+    probe.button_up.emit()
+    if int(shop.get("qa_click_count")) != initial_clicks:
+        problems.append("Cancelled UI press must not emit click feedback")
+    probe.pressed.emit()
+    if int(shop.get("qa_click_count")) != initial_clicks + 1 or bool(shop.get("ui_action_active")):
+        problems.append("UI activation must emit exactly one click and restore action state")
+    shop.call("_play_click")
+    if int(shop.get("qa_click_count")) != initial_clicks + 2:
+        problems.append("Direct world action must retain click feedback")
+    shop.set("sfx_volume", 0.0)
+    probe.pressed.emit()
+    if int(shop.get("qa_click_count")) != initial_clicks + 2:
+        problems.append("Muted sound effects must suppress button audio")
+    shop.set("master_volume", original_master)
+    shop.set("sfx_volume", original_sfx)
+    probe.free()
     # Regression for an actual UI/gameplay integration fault:
     # F1 Help used to stop walking while the store day kept advancing.
     var help: Control = shop.get("help_ui") as Control

@@ -107,6 +107,8 @@ func _draw() -> void:
         _draw_golden_particles(gold)
     elif kind == "dust":
         _draw_stock_dust()
+    elif kind == "paper":
+        _draw_album_paper()
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -186,3 +188,19 @@ func _draw_collection_stars(gold: Color) -> void:
         var y: float = 3.0 if i < 3 else size.y - 3.0
         var center := Vector2(x, y)
         draw_colored_polygon(PackedVector2Array([center + Vector2(0, -radius), center + Vector2(radius, 0), center + Vector2(0, radius), center + Vector2(-radius, 0)]), tint)
+
+const ALBUM_PAPER_COUNT: int = 4
+
+func _draw_album_paper() -> void:
+    # Four small parchment fragments drift in the empty space below the
+    # illustration. Do not animate the illustration, story, or navigation.
+    var t: float = 0.0 if static_mode else progress
+    var tint := Color.WHITE if static_mode else Color("ddc9a4")
+    for i in range(ALBUM_PAPER_COUNT):
+        var center := Vector2(36.0 + float(i) * 44.0 + (float(i % 2) * 2.0 - 1.0) * t * 8.0, 19.0 + float(i % 2) * 8.0 + t * 12.0)
+        var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.2 + t * 0.25)
+        var opacity: float = 1.0 if static_mode else lerpf(0.72, 0.12, t)
+        var corners := PackedVector2Array()
+        for offset in [Vector2(-3, -4), Vector2(3, -4), Vector2(3, 4), Vector2(-3, 4)]:
+            corners.append(center + offset.rotated(angle))
+        draw_colored_polygon(corners, Color(tint.r, tint.g, tint.b, opacity))

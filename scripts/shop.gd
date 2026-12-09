@@ -3245,6 +3245,7 @@ func _create_ledger_ui(parent: Node) -> void:
     keepsake_album_prev = _button(ledger_ui, "PREVIOUS", Vector2(302, 507), Vector2(207, 42), _turn_keepsake_page.bind(-1))
     keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
     notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
+    ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     _refresh_keepsake_album()
     ledger_ui.visible = false
 
@@ -3296,8 +3297,13 @@ func _turn_keepsake_page(direction: int) -> void:
         if spoken_ui:
             _speak_short(ledger_text.text)
         return
+    var previous_index: int = keepsake_album_index
     keepsake_album_index = posmod(keepsake_album_index + direction, PRODUCTS.size())
     _refresh_keepsake_album()
+    # Only an intentional page change to an already discovered story.
+    # Ordinary refresh, locked pages and reopening the ledger are quiet.
+    if ui_vfx != null and ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
+        ui_vfx.call("play_accent", "paper")
     if spoken_ui:
         _speak_short(keepsake_album_caption.text)
 
@@ -3343,6 +3349,8 @@ func _keepsake_recipient_line(index: int) -> String:
     return line
 
 func _refresh_keepsake_album() -> void:
+    if ui_vfx != null:
+        ui_vfx.call("cancel_paper")
     if keepsake_album_caption == null:
         return
     ledger_heading.text = "RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")

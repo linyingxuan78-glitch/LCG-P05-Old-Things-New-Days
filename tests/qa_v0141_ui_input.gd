@@ -774,6 +774,72 @@ func _check_collection_stars(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_album_paper(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var paper: Control = vfx.get("paper_accent") as Control
+    if paper == null:
+        problems.append("Album paper requires reusable control")
+        return
+    var discovered: Array = shop.get("discovered_keepsakes")
+    discovered.clear()
+    discovered.append(0)
+    discovered.append(1)
+    shop.set("last_keepsake_index", 0)
+    var count: int = int(paper.get("trigger_count"))
+    var cash_before: int = int(shop.get("cash"))
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var children: int = ledger.get_child_count()
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    shop.call("_toggle_keepsake_album")
+    if paper.visible or int(paper.get("trigger_count")) != count:
+        problems.append("Opening album must not play paper")
+    shop.call("_turn_keepsake_page", 1)
+    if int(paper.get("trigger_count")) != count + 1 or not paper.is_visible_in_tree() or bool(paper.get("static_mode")):
+        problems.append("Intentional turn to discovered story must play paper once")
+    var picture: Control = shop.get("keepsake_album_picture") as Control
+    var scroll: Control = shop.get("keepsake_album_scroll") as Control
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, ledger.size).encloses(paper.get_rect()) or paper.get_rect().intersects(picture.get_rect()) or paper.get_rect().intersects(scroll.get_rect()):
+            problems.append("Paper must stay outside illustration and story reading lane")
+        for child in ledger.get_children():
+            if child is Button and child.visible and paper.get_rect().intersects(child.get_rect()):
+                problems.append("Paper must not overlap album navigation")
+    if not bool(paper.get("static_mode")) or float(paper.get("progress")) != 0.0 or paper.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+        problems.append("Album paper comfort fallback must be static and noninteractive")
+    shop.call("_turn_keepsake_page", 1)
+    if paper.visible or int(paper.get("trigger_count")) != count + 1:
+        problems.append("Locked story must not play paper")
+    shop.call("_turn_keepsake_page", -1)
+    if not paper.visible or int(paper.get("trigger_count")) != count + 2:
+        problems.append("Returning deliberately to discovered story may play once")
+    shop.call("_refresh_keepsake_album")
+    if paper.visible or int(paper.get("trigger_count")) != count + 2:
+        problems.append("Refresh must clear paper without replay")
+    shop.call("_turn_keepsake_page", -1)
+    shop.call("_close_ledger")
+    if paper.visible or bool(paper.get("active")) or paper.get("effect_tween") != null:
+        problems.append("Closing ledger must cancel paper")
+    if int(shop.get("cash")) != cash_before or discovered.size() != 2 or ledger.get_child_count() != children:
+        problems.append("Album animation must not mutate economy, discovery or allocate nodes")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1327,6 +1393,7 @@ func _run() -> void:
     _check_recommendation_border(shop, problems)
     _check_stock_dust(shop, problems)
     _check_collection_stars(shop, problems)
+    _check_album_paper(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

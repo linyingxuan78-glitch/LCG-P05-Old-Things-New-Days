@@ -2794,6 +2794,7 @@ func _create_desk_ui(parent: Node) -> void:
     # beyond their nominal 48px height due to font minimum sizes.
     # The notice ends at y=682; the accent occupies y=684..688 within 690.
     ui_vfx.call("configure_accent", desk_ui, "sweep", Vector2(24, 684), Vector2(890, 4))
+    ui_vfx.call("configure_accent", desk_ui, "confetti", Vector2(6, 155), Vector2(14, 240))
     ui_vfx.call("configure_accent", desk_rows[0]["card"], "border", Vector2.ZERO, Vector2(286, 144))
     desk_ui.visible = false
 
@@ -3077,10 +3078,15 @@ func _advance_community_finale() -> void:
         community_finale_page += 1
         _refresh_community_finale_page()
         return
+    var first_completion: bool = not community_finale_seen
     community_finale_seen = true
     _save_game()
     _close_community_finale()
     _message("Community Day complete. Your shop stays open; carry on whenever you like.")
+    # The existing saved completion flag prevents rewards or decorations on
+    # replays. Celebration is cosmetic and never delays returning to trading.
+    if first_completion and ui_vfx != null and playing and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
+        ui_vfx.call("play_accent", "confetti")
 
 func _close_community_finale() -> void:
     community_finale_ui.visible = false
@@ -4649,6 +4655,7 @@ func _sync_desk_hud() -> void:
     if desk_notice_label == null:
         return
     if ui_vfx != null and (not desk_open or _world_ui_blocks_gameplay()):
+        ui_vfx.call("cancel_confetti")
         var recommendation: Control = ui_vfx.get("recommendation_accent") as Control
         if is_instance_valid(recommendation) and bool(recommendation.get("active")):
             ui_vfx.call("cancel_recommendation")
@@ -5116,6 +5123,7 @@ func _save_button() -> void:
 func _message(message_text: String) -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel_stock_dust")
+        ui_vfx.call("cancel_confetti")
     last_status_message = message_text
     if notice_history.is_empty() or notice_history.back() != message_text:
         notice_history.append(message_text)

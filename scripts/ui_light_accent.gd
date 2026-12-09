@@ -109,6 +109,8 @@ func _draw() -> void:
         _draw_stock_dust()
     elif kind == "paper":
         _draw_album_paper()
+    elif kind == "confetti":
+        _draw_community_confetti()
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -204,3 +206,20 @@ func _draw_album_paper() -> void:
         for offset in [Vector2(-3, -4), Vector2(3, -4), Vector2(3, 4), Vector2(-3, 4)]:
             corners.append(center + offset.rotated(angle))
         draw_colored_polygon(corners, Color(tint.r, tint.g, tint.b, opacity))
+
+const COMMUNITY_CONFETTI_COUNT: int = 8
+
+func _draw_community_confetti() -> void:
+    # A quiet, deterministic celebration in the desk's left-side margin.
+    # No full-screen overlay, gameplay RNG, emission loop or per-piece node.
+    var colors: Array[Color] = [Color("e7c993"), Color("a9c6a5"), Color("e2b7a7"), Color("e8dfca")]
+    var t: float = 0.0 if static_mode else progress
+    for i in range(COMMUNITY_CONFETTI_COUNT):
+        var center := Vector2(4.0 + float(i % 2) * 6.0, 15.0 + float(i) * 25.0 + t * (17.0 + float(i % 3) * 3.0))
+        var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.15 + t * 0.45)
+        var tint: Color = Color.WHITE if static_mode else colors[i % colors.size()]
+        tint.a = 1.0 if static_mode else lerpf(0.85, 0.08, t)
+        var corners := PackedVector2Array()
+        for offset in [Vector2(-1.5, -2.5), Vector2(1.5, -2.5), Vector2(1.5, 2.5), Vector2(-1.5, 2.5)]:
+            corners.append(center + offset.rotated(angle))
+        draw_colored_polygon(corners, tint)

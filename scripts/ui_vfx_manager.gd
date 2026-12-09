@@ -21,6 +21,7 @@ var keepsake_accent: Control
 var goal_accent: Control
 var recommendation_accent: Control
 var gold_accent: Control
+var dust_accent: Control
 var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
@@ -42,6 +43,8 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         recommendation_accent = accent
     elif kind == "gold":
         gold_accent = accent
+    elif kind == "dust":
+        dust_accent = accent
 
 func play_accent(kind: String, featured_discovery: bool = false) -> void:
     var accent: Control = null
@@ -56,6 +59,21 @@ func play_accent(kind: String, featured_discovery: bool = false) -> void:
             accent = gold_accent
     if is_instance_valid(accent):
         accent.call("play", static_only, featured_discovery and kind == "halo")
+
+# Reuse one slot across world and desk feedback; no node per stock action.
+func play_stock_dust(surface: Control, at: Vector2) -> void:
+    if not is_instance_valid(dust_accent) or not is_instance_valid(surface) or not surface.is_visible_in_tree():
+        return
+    cancel_stock_dust()
+    if dust_accent.get_parent() != surface:
+        dust_accent.reparent(surface, false)
+    dust_accent.position = at
+    dust_accent.size = Vector2(10, 40)
+    dust_accent.call("play", static_only)
+
+func cancel_stock_dust() -> void:
+    if is_instance_valid(dust_accent) and bool(dust_accent.get("active")):
+        dust_accent.call("cancel")
 
 func layout_goal_accent(at: Vector2, dimensions: Vector2) -> void:
     if is_instance_valid(goal_accent):
@@ -98,7 +116,7 @@ func cancel_accents() -> void:
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent]:
         if is_instance_valid(accent):
             accent.call("cancel")
 
@@ -181,7 +199,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

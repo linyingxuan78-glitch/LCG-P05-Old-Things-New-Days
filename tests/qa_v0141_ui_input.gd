@@ -650,6 +650,65 @@ func _check_recommendation_border(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_stock_dust(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var dust: Control = vfx.get("dust_accent") as Control
+    if dust == null:
+        problems.append("Stock dust must use a reusable slot")
+        return
+    var count: int = int(dust.get("trigger_count"))
+    shop.call("_stock_from_desk", 0)
+    if int(dust.get("trigger_count")) != count:
+        problems.append("Invalid stock action must not emit dust")
+    shop.set("cash", 9999)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    var world: Control = shop.get("hud_bottom_panel") as Control
+    var message: Label = shop.get("hud_message") as Label
+    if int(dust.get("trigger_count")) != count + 1 or not dust.is_visible_in_tree() or dust.get_parent() != world or dust.get_rect().intersects(message.get_rect()):
+        problems.append("Successful world placement must show dust outside notice text")
+    shop.call("_toggle_desk")
+    if dust.visible or bool(dust.get("active")):
+        problems.append("Opening desk must cancel world dust")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    var desk: Control = shop.get("desk_ui") as Control
+    var notice: Label = shop.get("desk_notice_label") as Label
+    if int(dust.get("trigger_count")) != count + 2 or dust.get_parent() != desk or not dust.is_visible_in_tree() or dust.get_rect().intersects(notice.get_rect()):
+        problems.append("Desk placement must reuse dust slot outside notice text")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, desk.size).encloses(dust.get_rect()) or dust.get_rect().intersects(notice.get_rect()):
+            problems.append("Stock dust must remain in desk margin")
+        for child in desk.get_children():
+            if child is Button and child.visible and dust.get_rect().intersects(child.get_rect()):
+                problems.append("Stock dust must not overlap a desk button")
+    if not bool(dust.get("static_mode")) or float(dust.get("progress")) != 0.0 or dust.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+        problems.append("Dust comfort mode must be static and noninteractive")
+    shop.call("_message", "Another notice")
+    if dust.visible or dust.get("effect_tween") != null:
+        problems.append("New notice must clear previous stock dust")
+    shop.call("_toggle_desk")
+    shop.call("_refresh_ui")
+    if int(dust.get("trigger_count")) != count + 2 or dust.visible:
+        problems.append("Desk closing or refresh must not replay dust")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1201,6 +1260,7 @@ func _run() -> void:
     _check_daily_goal_light(shop, problems)
     _check_featured_sparkle(shop, problems)
     _check_recommendation_border(shop, problems)
+    _check_stock_dust(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

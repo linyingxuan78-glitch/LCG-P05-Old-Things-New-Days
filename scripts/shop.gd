@@ -2053,6 +2053,7 @@ func _create_ui() -> void:
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_message = _text(bottom, Vector2(13, 6), Vector2(636, 38), 16, COZY_PALETTE[13])
+    ui_vfx.call("configure_accent", bottom, "dust", Vector2(1, 5), Vector2(10, 40))
     _create_first_sale_feedback(hud_ui)
     _create_memory_card(hud_ui)
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
@@ -4631,6 +4632,12 @@ func _sync_desk_hud() -> void:
         for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent"), ui_vfx.get("gold_accent")]:
             if is_instance_valid(accent) and bool(accent.get("active")):
                 accent.call("cancel")
+    if ui_vfx != null:
+        var dust: Control = ui_vfx.get("dust_accent") as Control
+        if is_instance_valid(dust) and bool(dust.get("active")):
+            var expected_surface: Control = desk_ui if desk_open else hud_bottom_panel
+            if dust.get_parent() != expected_surface or _world_ui_blocks_gameplay() or not playing:
+                ui_vfx.call("cancel_stock_dust")
     if desk_notice_label == null:
         return
     if ui_vfx != null and (not desk_open or _world_ui_blocks_gameplay()):
@@ -5099,6 +5106,8 @@ func _save_button() -> void:
         _request_ui_cue("error")
 
 func _message(message_text: String) -> void:
+    if ui_vfx != null:
+        ui_vfx.call("cancel_stock_dust")
     last_status_message = message_text
     if notice_history.is_empty() or notice_history.back() != message_text:
         notice_history.append(message_text)
@@ -5306,6 +5315,11 @@ func _stock_from_desk(index: int) -> void:
     _save_game()
     _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
+    if ui_vfx != null and playing and not _world_ui_blocks_gameplay():
+        if desk_ui.visible:
+            ui_vfx.call("play_stock_dust", desk_ui, Vector2(8, 642))
+        elif _world_guides_available():
+            ui_vfx.call("play_stock_dust", hud_bottom_panel, Vector2(1, 5))
     if desk_ui.visible:
         _focus_menu_controls(desk_ui, "", true)
         if not _focus_tutorial_desk_action():

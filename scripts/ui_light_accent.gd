@@ -98,6 +98,8 @@ func _draw() -> void:
         draw_rect(Rect2(center - reach, 0.0, reach * 2.0, size.y), Color(gold.r, gold.g, gold.b, opacity))
     elif kind == "gold":
         _draw_golden_particles(gold)
+    elif kind == "dust":
+        _draw_stock_dust()
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -145,3 +147,17 @@ func _draw_golden_particles(gold: Color) -> void:
         var radius: float = 1.5 if static_mode else lerpf(1.8, 0.7, t)
         var alpha: float = 1.0 if static_mode else lerpf(0.75, 0.05, t)
         draw_circle(Vector2(lane, y), radius, Color(gold.r, gold.g, gold.b, alpha))
+
+const DUST_PARTICLE_COUNT: int = 5
+
+func _draw_stock_dust() -> void:
+    # Dust motes rise within a reserved ten-pixel notice margin, never over
+    # text or the 3D view. No RNG, continuous emitter, or external texture.
+    var tint := Color.WHITE if static_mode else Color("d5c1a1")
+    for i in range(DUST_PARTICLE_COUNT):
+        var t: float = 0.0 if static_mode else progress
+        var x: float = 4.0 + float(i % 2) * 2.0
+        var y: float = 12.0 + float(i) * 6.0 - t * (3.0 + float(i % 3))
+        var radius: float = 1.0 if static_mode else lerpf(1.4, 0.6, t)
+        var opacity: float = 1.0 if static_mode else lerpf(0.65, 0.0, t)
+        draw_circle(Vector2(x, y), radius, Color(tint.r, tint.g, tint.b, opacity))

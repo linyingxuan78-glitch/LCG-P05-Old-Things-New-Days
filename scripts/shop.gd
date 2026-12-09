@@ -354,6 +354,13 @@ var audio_music: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
 var ui_action_active: bool = false
 var qa_click_count: int = 0 # Count accepted click requests without playing audio in QA.
+var audio_ui_cue: AudioStreamPlayer
+var ui_cues: Dictionary = {}
+var ui_pending_cue: String = ""
+var ui_last_cue: String = ""
+var ui_last_cue_ms: int = -1000
+var qa_cue_history: Array[String] = []
+const UI_CUE_PRIORITIES = {"click":0,"transition":1,"cancel":1,"confirm":2,"notification":2,"error":3,"achievement":3}
 var audio_sale: AudioStreamPlayer
 var audio_footstep: AudioStreamPlayer
 var audio_entry_bell: AudioStreamPlayer
@@ -1339,8 +1346,10 @@ func _catalog_index(row: int) -> int:
     return desk_page * CATALOG_PAGE_SIZE + row
 
 func _change_catalog_page(direction: int) -> void:
+    var previous_page: int = desk_page
     desk_page = clampi(desk_page + direction, 0, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE)) - 1)
-    _play_click()
+    if desk_page != previous_page:
+        _request_ui_cue("transition")
     _refresh_ui()
     _focus_menu_controls(desk_ui, "", true)
     if spoken_ui and desk_ui.visible:
@@ -1542,6 +1551,27 @@ func _make_brand_chime() -> AudioStreamWAV:
     stream.data = pcm
     return stream
 
+func _make_ui_cue(notes: Array, note_seconds: float = 0.12) -> AudioStreamWAV:
+    # Original quiet wooden-bell timbre; short attack and release.
+    var rate: int = 22050
+    var frames: int = int(rate * note_seconds * notes.size())
+    var pcm := PackedByteArray()
+    pcm.resize(frames * 2)
+    for i in range(frames):
+        var t: float = float(i) / rate
+        var note: int = mini(int(t / note_seconds), notes.size() - 1)
+        var age: float = t - float(note) * note_seconds
+        var envelope: float = minf(age / 0.012, 1.0) * minf((note_seconds - age) / 0.035, 1.0) * exp(-age * 7.0)
+        var phase: float = TAU * float(notes[note]) * age
+        var sample: float = envelope * (sin(phase) + 0.12 * sin(phase * 2.0)) * 0.20
+        pcm.encode_s16(i * 2, roundi(clampf(sample, -1.0, 1.0) * 32767.0))
+    var stream := AudioStreamWAV.new()
+    stream.format = AudioStreamWAV.FORMAT_16_BITS
+    stream.mix_rate = rate
+    stream.stereo = false
+    stream.data = pcm
+    return stream
+
 func _create_audio() -> void:
     audio_brand = AudioStreamPlayer.new()
     audio_brand.name = "OriginalLCGIdent"
@@ -1556,6 +1586,17 @@ func _create_audio() -> void:
     audio_click = AudioStreamPlayer.new()
     audio_click.stream = load("res://assets/selected_v015/audio/click_001.ogg")
     add_child(audio_click)
+    audio_ui_cue = AudioStreamPlayer.new()
+    audio_ui_cue.name = "OriginalQuietUICues"
+    add_child(audio_ui_cue)
+    ui_cues = {
+        "confirm": _make_ui_cue([440.0, 587.33]),
+        "cancel": _make_ui_cue([440.0, 349.23]),
+        "transition": _make_ui_cue([392.0], 0.09),
+        "notification": _make_ui_cue([523.25, 659.25]),
+        "error": _make_ui_cue([293.66, 261.63], 0.11),
+        "achievement": _make_ui_cue([392.0, 523.25, 659.25], 0.14)
+    }
     audio_sale = AudioStreamPlayer.new()
     audio_sale.stream = load("res://assets/audio/ui_3.ogg")
     add_child(audio_sale)
@@ -1629,6 +1670,8 @@ func _apply_audio() -> void:
         audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * (0.50 if playing else 0.43)))
     if audio_click != null:
         audio_click.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.42))
+    if audio_ui_cue != null:
+        audio_ui_cue.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.36))
     if audio_sale != null:
         audio_sale.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.46))
     if audio_footstep != null:
@@ -1651,7 +1694,7 @@ func _apply_audio() -> void:
     if audio_music != null:
         audio_music.stream_paused = master_volume <= 0.001 or music_volume <= 0.001
     if not _sfx_enabled():
-        for effect in [audio_click, audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
+        for effect in [audio_click, audio_ui_cue, audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
             if effect != null:
                 effect.stop()
     if audio_customer_voice != null and (master_volume <= 0.001 or recorded_voice_volume <= 0.001):
@@ -1717,23 +1760,51 @@ func _recorded_shopper_line(kind: String, caption: String) -> void:
         audio_customer_voice.play()
 
 func _play_click() -> void:
-    # A menu activation already has its own click; nested transaction calls
-    # must not restart the same sound. Direct world actions retain feedback.
-    if ui_action_active or audio_click == null or not _sfx_enabled():
+    _request_ui_cue("click")
+
+func _request_ui_cue(kind: String) -> void:
+    if not UI_CUE_PRIORITIES.has(kind):
+        return
+    if ui_action_active:
+        if ui_pending_cue.is_empty() or int(UI_CUE_PRIORITIES[kind]) >= int(UI_CUE_PRIORITIES[ui_pending_cue]):
+            ui_pending_cue = kind
+        return
+    _emit_ui_cue(kind)
+
+func _emit_ui_cue(kind: String) -> void:
+    if audio_click == null or audio_ui_cue == null or not _sfx_enabled():
         return
     if qa_mode:
-        qa_click_count += 1
+        qa_cue_history.append(kind)
+        if kind == "click":
+            qa_click_count += 1
         return
-    audio_click.play()
+    var now: int = Time.get_ticks_msec()
+    if kind == ui_last_cue and now - ui_last_cue_ms < 85:
+        return
+    if audio_ui_cue.playing and int(UI_CUE_PRIORITIES[kind]) < int(UI_CUE_PRIORITIES.get(ui_last_cue, 0)):
+        return
+    ui_last_cue = kind
+    ui_last_cue_ms = now
+    audio_click.stop()
+    audio_ui_cue.stop()
+    if kind == "click":
+        audio_click.play()
+    elif ui_cues.has(kind):
+        audio_ui_cue.stream = ui_cues[kind]
+        audio_ui_cue.play()
 
 func _activate_ui_button(action: Callable) -> void:
-    # All input methods use the pressed signal, including mapped controllers
-    # and alternate keyboard keys. A cancelled mouse press stays silent.
-    var was_active: bool = ui_action_active
-    _play_click()
+    # Resolve the outcome first; play only its highest-priority cue.
+    if ui_action_active:
+        action.call()
+        return
+    ui_pending_cue = "click"
     ui_action_active = true
     action.call()
-    ui_action_active = was_active
+    ui_action_active = false
+    _emit_ui_cue(ui_pending_cue)
+    ui_pending_cue = ""
 
 func _play_sale() -> void:
     if audio_sale != null and not qa_mode and _sfx_enabled():
@@ -2763,6 +2834,7 @@ func _cancel_finish_day() -> void:
     if close_day_confirm_ui == null or not close_day_confirm_ui.visible:
         return
     close_day_confirm_ui.visible = false
+    _request_ui_cue("cancel")
     desk_ui.visible = close_day_return_to_desk
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if close_day_return_to_desk else Input.MOUSE_MODE_CAPTURED
     _refresh_tutorial_ui()
@@ -2888,6 +2960,7 @@ func _open_ledger() -> void:
         return
     desk_ui.visible = false
     ledger_ui.visible = true
+    _request_ui_cue("transition")
     keepsake_album_mode = false
     notice_history_mode = false
     _refresh_keepsake_album()
@@ -2898,6 +2971,7 @@ func _open_ledger() -> void:
 
 func _close_ledger() -> void:
     ledger_ui.visible = false
+    _request_ui_cue("cancel")
     if playing and not paused:
         desk_ui.visible = true
         _refresh_ui()
@@ -3072,6 +3146,7 @@ func _pause_save() -> void:
     if pause_status_label != null:
         pause_status_label.text = "Progress saved locally." if ok else "Save failed. Stay here, check disk space and try again."
     _message("Progress saved locally." if ok else "Save failed. Your shop is still open in pause mode.")
+    _request_ui_cue("confirm" if ok else "error")
 
 func _pause_to_menu() -> void:
     if not _save_game():
@@ -4457,6 +4532,7 @@ func _toggle_desk() -> void:
         _skip_current_guide()
         return
     desk_ui.visible = not desk_ui.visible
+    _request_ui_cue("transition" if desk_ui.visible else "cancel")
     if desk_ui.visible:
         if customer_phase == "needs_help":
             desk_show_all = false
@@ -4592,6 +4668,7 @@ func _buy_bulk(index: int) -> void:
         return
     var cost: int = _bulk_price(index)
     if cash < cost:
+        _request_ui_cue("error")
         _message("Not enough cash for the $%d supplier 3-pack." % cost)
         return
     cash -= cost
@@ -4601,15 +4678,17 @@ func _buy_bulk(index: int) -> void:
     supplier_remaining[index] -= 3
     _refresh_shelf(index)
     _save_game()
-    _play_click()
+    _request_ui_cue("confirm")
     _message("Supplier delivery: three %s items for $%d, 10%% discount." % [str(PRODUCTS[index]["name"]), cost])
     _refresh_ui()
 
 func _save_button() -> void:
     if _save_game():
         _message("Shop saved locally.")
+        _request_ui_cue("confirm")
     else:
         _message("SAVE FAILED. Your current session is still active; check disk space or permissions.")
+        _request_ui_cue("error")
 
 func _message(message_text: String) -> void:
     last_status_message = message_text
@@ -4696,6 +4775,7 @@ func _buy_product(index: int) -> void:
     if block == "invalid":
         return
     if not block.is_empty():
+        _request_ui_cue("error" if block == "cash" else "notification")
         _message(_catalogue_buy_explanation(index, block))
         return
     var cost: int = _supplier_cost(index)
@@ -4706,7 +4786,7 @@ func _buy_product(index: int) -> void:
     carrying = index
     _tutorial_event("buy")
     _set_carried_model(index)
-    _play_click()
+    _request_ui_cue("confirm")
     _save_game()
     _message("✓ %s  ·  FOLLOW ▼  ·  E / STOCK" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
@@ -4834,6 +4914,7 @@ func _change_price(index: int, delta: int) -> void:
         _message("Consignment must be priced above its supplier settlement cost.")
         return
     if proposed_price == prices[index]:
+        _request_ui_cue("notification")
         _message("Price is already at its limit.")
         return
     prices[index] = proposed_price
@@ -4853,6 +4934,7 @@ func _buy_display_upgrade() -> void:
         return
     var cost: int = DISPLAY_LEVEL_PRICES[display_level]
     if cash < cost:
+        _request_ui_cue("error")
         _message("Upgrade costs $%d. Not enough cash." % cost)
         return
     cash -= cost
@@ -4860,7 +4942,7 @@ func _buy_display_upgrade() -> void:
     display_level += 1
     _update_display_decor()
     _save_game()
-    _play_click()
+    _request_ui_cue("achievement")
     var improvement: String = str(["Curated finds display", "Neighbourhood favourites display", "Old things, new homes display"][display_level - 1])
     _message("Display level %d: %s. New wall art installed; customer budgets increased." % [display_level, improvement])
     if spoken_ui:
@@ -6526,8 +6608,11 @@ func _finish_day() -> void:
     _focus_menu_controls(report_ui)
     if report_save_pending:
         _show_report_save_failure()
+    else:
+        _request_ui_cue("achievement" if goal_bonus > 0 else "confirm")
 
 func _show_report_save_failure() -> void:
+    _request_ui_cue("error")
     report_continue.text = "RETRY SAVE"
     report_tomorrow.text = "SAVE FAILED — CHECK STORAGE\nYour shop is paused. Retry before continuing."
     _focus_menu_controls(report_ui, "RETRY SAVE")

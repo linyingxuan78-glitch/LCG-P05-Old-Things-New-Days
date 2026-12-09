@@ -294,6 +294,7 @@ var gentle_camera: bool = true
 var soft_lighting: bool = true
 var mouse_speed_mode: int = 1  # 0 slow, 1 standard (old saved-game default), 2 fast.
 var sunlight_light: DirectionalLight3D
+var shop_lamps: Array[OmniLight3D] = []
 var shop_environment: Environment
 var weather_window_materials: Array[StandardMaterial3D] = []
 var weather_sidewalk_material: StandardMaterial3D
@@ -756,7 +757,14 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     light.light_energy = energy_value
     light.omni_range = range_value
     light.shadow_enabled = false
+    light.name = "WarmShopLamp"
+    light.set_meta("normal_energy", energy_value)
     world.add_child(light)
+    shop_lamps.append(light)
+    # A small visible ceiling fitting explains the existing light source.
+    # No extra light, shadow caster, texture or collision body is introduced.
+    var fitting: Node3D = _box(world, position_3d + Vector3(0, 0.20, 0), Vector3(0.66, 0.11, 0.46), Color("8b634b"), "CeilingLampFitting")
+    _box(fitting, Vector3(0, -0.067, 0), Vector3(0.54, 0.05, 0.34), Color("f1dfba"), "WarmLampShade")
 
 func _create_world() -> void:
     world = Node3D.new()
@@ -3460,6 +3468,11 @@ func _apply_day_atmosphere() -> void:
     if sunlight_light != null:
         sunlight_light.light_energy = (0.72 if soft_lighting else 0.95) * (0.88 if rainy else 1.0)
         sunlight_light.light_color = Color("e2e8ed") if rainy else Color("fff3dc")
+    # The comfort switch must affect the indoor lamps as well as sunlight.
+    # Preserve their original relative brightness and keep rain changes outside.
+    for lamp in shop_lamps:
+        if is_instance_valid(lamp):
+            lamp.light_energy = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82
         shop_environment.background_color = Color("a3b5bb") if rainy else COZY_PALETTE[7]

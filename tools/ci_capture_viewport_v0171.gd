@@ -147,10 +147,27 @@ func _run_capture() -> void:
     await create_timer(0.4).timeout
     var album_large_ok: bool = await _capture("album_large_top_1280x720", Vector2i(1280, 720))
     var reading: ScrollContainer = shop.get("keepsake_album_scroll")
+    # Force actual overflow in the QA-only view rather than treating two
+    # identical frames as evidence that scrolling works.
+    var caption: Label = shop.get("keepsake_album_caption")
+    var actual_caption: String = caption.text
+    caption.text += "\n\nQA SCROLL SAMPLE (not player content)"
+    for i in range(14):
+        caption.text += "\nSample paragraph %02d: Check that the reading area remains separate from navigation." % (i + 1)
+    caption.text += "\nEND OF QA SCROLL SAMPLE"
+    reading.scroll_vertical = 0
+    await create_timer(0.4).timeout
+    var album_stress_top_ok: bool = await _capture("album_scroll_sample_top_1280x720", Vector2i(1280, 720))
     var bar: VScrollBar = reading.get_v_scroll_bar()
-    reading.scroll_vertical = ceili(maxf(0.0, bar.max_value - bar.page))
+    var overflow: float = bar.max_value - bar.page
+    reading.scroll_vertical = ceili(maxf(0.0, overflow))
     await create_timer(0.3).timeout
+    var scroll_reached: bool = overflow > 0.0 and reading.scroll_vertical > 0 and reading.scroll_vertical + bar.page >= bar.max_value - 2.0
+    print("ALBUM QA SCROLL: overflow=%s position=%s reached_bottom=%s" % [overflow, reading.scroll_vertical, scroll_reached])
     var album_bottom_ok: bool = await _capture("album_large_bottom_1280x720", Vector2i(1280, 720))
+    album_bottom_ok = album_bottom_ok and scroll_reached
+    caption.text = actual_caption
+    reading.scroll_vertical = 0
     discovered.clear()
     discovered.append_array(saved_discovered)
     for i in range(buyers.size()):
@@ -195,8 +212,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_bottom_ok:
-        print("VISUAL QA CAPTURE PASSED: 18 actual Godot PNGs including shop walls and normal/large/scroll-end album (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok:
+        print("VISUAL QA CAPTURE PASSED: 19 actual Godot PNGs including normal/large album and explicit overflow QA sample (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

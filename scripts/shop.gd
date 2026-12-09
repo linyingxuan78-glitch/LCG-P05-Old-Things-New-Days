@@ -514,6 +514,9 @@ var tutorial_heading: Label
 var tutorial_body: Label
 var tutorial_layout_key: Array = []
 var tutorial_layout_passes: int = 0
+# QA-only work counters; not timing claims and not persisted.
+var qa_world_hud_refreshes: int = 0
+var qa_desk_idle_skips: int = 0
 var tutorial_icon: TextureRect
 var tutorial_keycap: Label
 var desk_tutorial_label: Label
@@ -2300,17 +2303,23 @@ func _refresh_picture_guides() -> void:
     # The four-icon overview is optional, not a permanent wall of information.
     # Show it when an item is being carried; F1 still explains every control.
     pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active
-    if not picture_guides:
+    if not pictogram_panel.visible:
         return
     var enabled: Array[bool] = [carrying < 0, carrying >= 0, customer_phase != "idle", true]
     for index in range(pictogram_icons.size()):
-        pictogram_icons[index].modulate = Color.WHITE if enabled[index] else Color(0.60,0.65,0.61,0.65)
+        var tint: Color = Color.WHITE if enabled[index] else Color(0.60,0.65,0.61,0.65)
+        if pictogram_icons[index].modulate != tint:
+            pictogram_icons[index].modulate = tint
         # Ready/WAIT words accompany icon opacity; no gameplay cue relies on
         # green-versus-red or a color-only change.
         var action: String = ["BUY", "PLACE", "SELL", "DAY"][index]
-        pictogram_labels[index].text = action + ("\nOK" if enabled[index] else "\nWAIT")
+        var next_label: String = action + ("\nOK" if enabled[index] else "\nWAIT")
+        if pictogram_labels[index].text != next_label:
+            pictogram_labels[index].text = next_label
     var small_labels: Dictionary = {"none":"CALM DAY", "rain":"RAIN · SLOWER VISITS", "delivery_delay":"DELIVERY LATE", "neighbour_tip":"LOCAL RECOMMENDATION", "donation_day":"DONATIONS TODAY"}
-    pictogram_event.text = str(small_labels.get(day_event_id, "CALM DAY"))
+    var next_event: String = str(small_labels.get(day_event_id, "CALM DAY"))
+    if pictogram_event.text != next_event:
+        pictogram_event.text = next_event
 
 # Shared design tokens. Dense catalogue and tutorial labels retain their
 # measured sizes rather than forcing a desktop heading into a small card.
@@ -5337,9 +5346,21 @@ func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
-    var carry_string := "empty hands" if carrying < 0 else str(PRODUCTS[carrying]["name"])
+    # The desk freezes the shop simulation. Explicit transactions, settings,
+    # catalogue actions and input-mode changes already refresh their UI.
+    # A frame-only refresh must not recalculate hidden world raycasts,
+    # tutorial layouts or catalogue data while that modal is open.
+    if not refresh_catalogue and desk_ui != null and desk_ui.visible:
+        _sync_desk_hud()
+        if qa_mode:
+            qa_desk_idle_skips += 1
+        return
+    if qa_mode:
+        qa_world_hud_refreshes += 1
     # Only three readable figures by default. Long statistics belong in LEDGER.
-    hud_status.text = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
+    var next_status: String = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
+    if hud_status.text != next_status:
+        hud_status.text = next_status
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
     var near_notes: bool = _can_read_community_notes()

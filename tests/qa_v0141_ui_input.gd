@@ -190,6 +190,47 @@ func _check_visual_feedback(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast", old_contrast)
     shop.call("_apply_accessibility")
 
+# Exercise the real frame refresh entry point without introducing a delay
+# or depending on runner speed. Keep game state and direct refresh behavior.
+func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("control_practice_stage", 0)
+    shop.call("_toggle_desk")
+    var desk: Panel = shop.get("desk_ui") as Panel
+    var status: Label = shop.get("desk_stats") as Label
+    var notice: Label = shop.get("desk_notice_label") as Label
+    if not desk.visible:
+        problems.append("Idle desk performance fixture failed to open the desk")
+        return
+    var before: int = int(shop.get("qa_world_hud_refreshes"))
+    var skips: int = int(shop.get("qa_desk_idle_skips"))
+    var layout_before: int = int(shop.get("tutorial_layout_passes"))
+    var stats_before: String = status.text
+    for i in range(120):
+        shop.call("_refresh_ui", false)
+    if int(shop.get("qa_world_hud_refreshes")) != before or int(shop.get("qa_desk_idle_skips")) - skips != 120:
+        problems.append("Idle desk must skip all 120 hidden world HUD refreshes")
+    if int(shop.get("tutorial_layout_passes")) != layout_before or status.text != stats_before:
+        problems.append("Idle desk must not invalidate layout or change financial state")
+    shop.call("_message", "QA idle desk notice")
+    shop.call("_refresh_ui", false)
+    if not notice.is_visible_in_tree() or not notice.text.contains("QA idle desk notice"):
+        problems.append("Idle optimization must preserve timely desk notices")
+    var old_cash: int = int(shop.get("cash"))
+    shop.set("cash", old_cash + 1)
+    shop.call("_refresh_ui")
+    if not status.text.contains("CASH $%d" % (old_cash + 1)):
+        problems.append("Explicit financial refresh must still update the desk immediately")
+    shop.set("cash", old_cash)
+    shop.call("_toggle_desk")
+    var resume_before: int = int(shop.get("qa_world_hud_refreshes"))
+    shop.call("_refresh_ui", false)
+    if int(shop.get("qa_world_hud_refreshes")) != resume_before + 1 or not (shop.get("hud_ui") as Control).is_visible_in_tree():
+        problems.append("World HUD frame updates must resume after closing the desk")
+    print("UI WORK QA: 120 idle desk refreshes skipped; explicit notices, financial updates and world resume checked")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -734,6 +775,7 @@ func _run() -> void:
         shop.call("_stock_from_desk", 0)
         if not (price_tags[0] as Label3D).visible or (price_tags[0] as Label3D).text.is_empty():
             problems.append("Stocked shelf must visibly show its price")
+    _check_idle_desk_work(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

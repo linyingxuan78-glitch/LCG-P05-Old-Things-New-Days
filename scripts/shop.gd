@@ -3850,7 +3850,7 @@ func _tutorial_recovery_action() -> String:
     return ""
 
 func _tutorial_can_buy(index: int) -> bool:
-    return index >= 0 and index < PRODUCTS.size() and carrying == -1 and total_sales >= int(PRODUCTS[index]["unlock"]) and _supplier_available(index) and cash >= _supplier_cost(index) and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
+    return _catalogue_buy_block(index).is_empty()
 
 func _tutorial_instruction(for_speech: bool = false) -> String:
     if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
@@ -4499,25 +4499,53 @@ func _request_consignment() -> void:
         _focus_menu_controls(desk_ui, "", true)
         _focus_tutorial_desk_action()
 
-func _buy_product(index: int) -> void:
+# One eligibility decision drives the action, visible label and spoken
+# explanation. A disabled BUY must say why, not merely look unavailable.
+func _catalogue_buy_block(index: int) -> String:
     if index < 0 or index >= PRODUCTS.size():
-        return
+        return "invalid"
     if total_sales < int(PRODUCTS[index]["unlock"]):
-        _message("This item unlocks after %d successful sales." % int(PRODUCTS[index]["unlock"]))
-        return
+        return "locked"
     if not _supplier_available(index):
-        _message("Today's local suppliers have no more of this item. Try again tomorrow.")
-        return
+        return "supply"
     if _shelf_inventory_count(_product_shelf(index)) >= SHELF_CAPACITY:
-        _message("This display is full (6/6). Sell an item before ordering more.")
-        return
+        return "full"
     if carrying != -1:
-        _message("Stock the item you already carry before buying another.")
+        return "carrying"
+    if cash < _supplier_cost(index):
+        return "cash"
+    return ""
+
+func _catalogue_buy_explanation(index: int, block: String) -> String:
+    match block:
+        "locked": return "Unlock after %d completed sales." % int(PRODUCTS[index]["unlock"])
+        "supply": return "Supplier unavailable today. Try again tomorrow."
+        "full": return "Shared shelf is full. Sell an item to make room."
+        "carrying": return "Stock your carried item before buying another."
+        "cash": return "Need %d more dollars to buy this item." % maxi(0, _supplier_cost(index) - cash)
+        "invalid": return "Item unavailable."
+    return "Buy one item."
+
+func _catalogue_card_status(index: int, block: String) -> String:
+    # The item in hand is the immediate action, regardless of supplier quota.
+    if carrying == index:
+        return "SHELF FULL" if _shelf_inventory_count(_product_shelf(index)) >= SHELF_CAPACITY else "PLACE ITEM"
+    match block:
+        "locked": return "LOCKED"
+        "supply": return "SUPPLY OUT"
+        "full": return "SHELF FULL"
+        "carrying": return "STOCK FIRST"
+        "cash": return "NEED $%d" % maxi(0, _supplier_cost(index) - cash)
+    return "SUPPLY %d" % supplier_remaining[index]
+
+func _buy_product(index: int) -> void:
+    var block: String = _catalogue_buy_block(index)
+    if block == "invalid":
+        return
+    if not block.is_empty():
+        _message(_catalogue_buy_explanation(index, block))
         return
     var cost: int = _supplier_cost(index)
-    if cash < cost:
-        _message("Not enough cash to order %s." % str(PRODUCTS[index]["name"]))
-        return
     cash -= cost
     day_cost += cost
     total_wholesale += cost
@@ -4797,11 +4825,16 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["name"] as Label).text = product_title + hot_tag
         (row["price"] as Label).text = "$%d > $%d" % [_supplier_cost(i), prices[i]]
         (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
-        (row["supplier"] as Label).text = "LOCKED" if not available else ("SUPPLY OUT" if not in_supplier_stock else "SUPPLY %d" % supplier_remaining[i])
+        var buy_block: String = _catalogue_buy_block(i)
+        var buy_explanation: String = _catalogue_buy_explanation(i, buy_block)
+        (row["supplier"] as Label).text = _catalogue_card_status(i, buy_block)
         var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
-        (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " Buy one item."
-        (row["stock"] as Button).tooltip_text = spoken_item + " Place carried item on shelf."
+        (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " " + buy_explanation
+        var stock_explanation: String = "Shared shelf is full. Sell an item to make room." if shared_count >= SHELF_CAPACITY else "Place carried item on shelf."
+        (row["stock"] as Button).tooltip_text = spoken_item + " " + stock_explanation
+        (row["supplier"] as Label).tooltip_text = supplier_status + " " + (stock_explanation if carrying == i else buy_explanation)
+        (row["price"] as Label).tooltip_text = "Buy cost: %d dollars. Shelf asking price: %d dollars. A sale is not guaranteed." % [_supplier_cost(i), prices[i]]
         (row["minus"] as Button).tooltip_text = spoken_item + " Decrease selling price by one dollar."
         (row["plus"] as Button).tooltip_text = spoken_item + " Increase selling price by one dollar."
         # Soft category tint, contrast-preserving ink and highlighted finds.
@@ -4822,8 +4855,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         _layout_catalogue_card(row)
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
-        (row["buy"] as Button).disabled = not available or not in_supplier_stock or carrying != -1 or cash < _supplier_cost(i) or _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY
-        (row["stock"] as Button).disabled = carrying != i
+        (row["buy"] as Button).disabled = not buy_block.is_empty()
+        (row["stock"] as Button).disabled = carrying != i or shared_count >= SHELF_CAPACITY
         (row["stock"] as Button).visible = carrying == i
         var show_advanced: bool = desk_advanced or (tutorial_active and tutorial_step == 3)
         (row["minus"] as Button).visible = show_advanced
@@ -4834,7 +4867,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _delivery_space(i) >= 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display. %d free places after reserving carried goods." % [spoken_item, _bulk_price(i), _delivery_space(i)]
-        (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status
+        (row["label"] as Label).tooltip_text = spoken_item + " " + supplier_status + " " + buy_explanation
         (row["name"] as Label).tooltip_text = spoken_item + (" Requested by the current shopper." if requested_item else (" Today's featured find." if _is_featured_product(i) else ""))
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "name", "price", "label", "supplier", "picture", "icon", "buy"]:

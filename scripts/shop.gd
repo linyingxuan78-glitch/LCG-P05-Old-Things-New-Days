@@ -385,6 +385,7 @@ var settings_source: String = "title"
 var pause_ui: Panel
 var ledger_ui: Panel
 var ledger_text: Label
+var ledger_heading: Label
 var notice_history: Array[String] = []
 var notice_history_mode: bool = false
 var notice_history_index: int = 0
@@ -1942,7 +1943,7 @@ func _refresh_context_action_hint() -> void:
         detail = "Put the item on this shelf"
     elif customer_phase == "needs_help" and _player_can_assist_customer():
         icon_number = 2
-        if _requested_item_available():
+        if _requested_item_available() and not _looking_at_counter():
             key_line = use_key + "   FOUND IT"
             detail = desk_key + " for other choices"
         else:
@@ -2814,8 +2815,8 @@ func _open_privacy_safety() -> void:
 func _create_ledger_ui(parent: Node) -> void:
     ledger_ui = _panel(parent, Vector2(255, 76), Vector2(770, 565), Color(0.05, 0.12, 0.115, 0.98))
     _center_panel(ledger_ui)
-    var title := _text(ledger_ui, Vector2(30, 18), Vector2(530, 53), 30, Color("f4eee1"))
-    title.text = "BUSINESS LEDGER"
+    ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), 30, Color("f4eee1"))
+    ledger_heading.text = "BUSINESS LEDGER"
     _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger)
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
     keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
@@ -2837,7 +2838,9 @@ func _create_ledger_ui(parent: Node) -> void:
     keepsake_album_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
     keepsake_album_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
     keepsake_album_scroll.clip_contents = true
-    keepsake_album_scroll.tooltip_text = "Read the story. Left/right scroll; Tab or up/down changes focus."
+    # Story text is already visible and available through explicit read-aloud.
+    # Do not place a hover popup over this reading surface.
+    keepsake_album_scroll.tooltip_text = ""
     ledger_ui.add_child(keepsake_album_scroll)
     keepsake_album_caption = _text(keepsake_album_scroll, Vector2.ZERO, Vector2(450, 0), 23, Color("eee8d8"))
     keepsake_album_caption.custom_minimum_size.x = 450.0
@@ -2943,6 +2946,7 @@ func _keepsake_recipient_line(index: int) -> String:
 func _refresh_keepsake_album() -> void:
     if keepsake_album_caption == null:
         return
+    ledger_heading.text = "RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")
     ledger_text.visible = not keepsake_album_mode
     keepsake_album_scroll.visible = keepsake_album_mode
     keepsake_album_caption.visible = keepsake_album_mode
@@ -2971,8 +2975,11 @@ func _refresh_keepsake_album() -> void:
     # Reset to the beginning of each story; the scroll container, rather
     # than a fixed Label rectangle, manages text growth and clipping.
     keepsake_album_scroll.scroll_vertical = 0
-    keepsake_album_prev.tooltip_text = "Previous album item. " + keepsake_album_caption.text
-    keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
+    # The navigation labels already describe the action. Duplicating the
+    # complete current story in a hover tooltip obscures the reading area.
+    # F2 / Y still reads the current story and focused button explicitly.
+    keepsake_album_prev.tooltip_text = ""
+    keepsake_album_next.tooltip_text = ""
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
@@ -3433,7 +3440,7 @@ func _read_focused_control() -> void:
     elif focused == help_guide_scroll and help_guide_text != null:
         _speak_short(help_guide_text.text)
     elif focused == keepsake_album_scroll and keepsake_album_caption != null:
-        _speak_short(keepsake_album_caption.text)
+        _speak_short(keepsake_album_caption.text + ". Left or right scrolls the story. Tab or up and down changes focus.")
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
     elif memory_card != null and memory_card.visible and playing:
@@ -4903,7 +4910,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         hud_hint.text = "%s   %d IN STOCK   $%d\n%s" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit], "A USE    X PRICE" if tutorial_uses_controller else "E PLACE    −/+ PRICE"]
     else:
         var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
-        hud_hint.text = "X  SHOP      A  USE      START  HELP" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
+        hud_hint.text = "X  SHOP      A  USE      START  PAUSE" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"

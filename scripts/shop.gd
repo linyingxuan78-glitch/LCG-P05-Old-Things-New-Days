@@ -2294,9 +2294,12 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
     desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
-    desk_stats = _text(desk_ui, Vector2(24, 57), Vector2(880, 27), 19, COZY_PALETTE[0])
-    desk_stats.autowrap_mode = TextServer.AUTOWRAP_OFF
-    desk_price_legend = _text(desk_ui, Vector2(24, 90), Vector2(390, 22), 15, COZY_PALETTE[0])
+    desk_stats = _text(desk_ui, Vector2(24, 65), Vector2(490, 40), 19, COZY_PALETTE[0])
+    desk_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    desk_price_legend = _text(desk_ui, Vector2(530, 65), Vector2(390, 40), 15, COZY_PALETTE[0])
+    desk_price_legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+    desk_price_legend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    desk_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     desk_price_legend.text = "CARD PRICES: COST > ASKING PRICE"
     desk_price_legend.autowrap_mode = TextServer.AUTOWRAP_OFF
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
@@ -4864,12 +4867,12 @@ func _recreate_shelf_views() -> void:
 func _layout_desk_header() -> void:
     if desk_stats == null or desk_price_legend == null:
         return
-    # The header has two independent, single-line labels. Reset their actual
-    # heights after a font change rather than retaining the previous rect.
-    desk_stats.position = Vector2(24, 57)
-    desk_stats.size = Vector2(880, desk_stats.get_minimum_size().y)
-    desk_price_legend.position = Vector2(24, desk_stats.get_rect().end.y + 2.0)
-    desk_price_legend.size = Vector2(390, desk_price_legend.get_minimum_size().y)
+    # Separate financial status and the price key horizontally so font
+    # metrics cannot push the price key into the tutorial/navigation row.
+    desk_stats.position = Vector2(24, 60)
+    desk_stats.size = Vector2(490, 48)
+    desk_price_legend.position = Vector2(530, 60)
+    desk_price_legend.size = Vector2(390, 48)
 
 func _layout_catalogue_card(row: Dictionary) -> void:
     var origin: Vector2 = (row["card"] as Panel).position
@@ -4944,7 +4947,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         _refresh_tutorial_ui()
         return
     if desk_stats != null:
-        desk_stats.text = "$%d CASH     %d/%d SALES     %d VISITORS     DISPLAY LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
+        desk_stats.text = "CASH $%d  |  SALES %d/%d  |  VISITORS %d  |  LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
         _layout_desk_header()
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"

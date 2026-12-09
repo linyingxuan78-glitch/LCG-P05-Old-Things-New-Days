@@ -82,6 +82,13 @@ func _draw() -> void:
                 if right > left:
                     var strength: float = (1.0 - absf(float(i) - 6.0) / 7.0) * 0.68
                     draw_rect(Rect2(left, 0.0, right - left, size.y), Color(gold.r, gold.g, gold.b, strength))
+    elif kind == "burst":
+        # A single outward light bloom confined to the reserved HUD strip.
+        # No fullscreen flash, text fade, moving hitbox or continuous loop.
+        var center: float = size.x * 0.5
+        var reach: float = center if static_mode else lerpf(center * 0.12, center, progress)
+        var opacity: float = 1.0 if static_mode else lerpf(0.72, 0.46, progress)
+        draw_rect(Rect2(center - reach, 0.0, reach * 2.0, size.y), Color(gold.r, gold.g, gold.b, opacity))
     else:
         # Picture-frame halo restricted to the existing image margin.
         draw_rect(Rect2(Vector2(4, 4), size - Vector2(8, 8)), gold, false, 2.0)

@@ -18,6 +18,7 @@ var milestone_active: bool = false
 var milestone_count: int = 0
 var upgrade_accent: Control
 var keepsake_accent: Control
+var goal_accent: Control
 
 func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Vector2) -> void:
     var accent: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
@@ -27,16 +28,31 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
     accent.call("configure", kind)
     if kind == "sweep":
         upgrade_accent = accent
-    else:
+    elif kind == "halo":
         keepsake_accent = accent
+    elif kind == "burst":
+        goal_accent = accent
 
 func play_accent(kind: String) -> void:
-    var accent: Control = upgrade_accent if kind == "sweep" else keepsake_accent
+    var accent: Control = null
+    match kind:
+        "sweep":
+            accent = upgrade_accent
+        "halo":
+            accent = keepsake_accent
+        "burst":
+            accent = goal_accent
     if is_instance_valid(accent):
         accent.call("play", static_only)
 
+func layout_goal_accent(at: Vector2, dimensions: Vector2) -> void:
+    if is_instance_valid(goal_accent):
+        goal_accent.position = at
+        goal_accent.size = dimensions
+        goal_accent.queue_redraw()
+
 func cancel_accents() -> void:
-    for accent in [upgrade_accent, keepsake_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent]:
         if is_instance_valid(accent):
             accent.call("cancel")
 
@@ -119,7 +135,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

@@ -438,6 +438,68 @@ func _check_light_accent_events(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_daily_goal_light(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var burst: Control = vfx.get("goal_accent") as Control
+    if burst == null:
+        problems.append("Daily goal light slot missing")
+        return
+    var initial: int = int(burst.get("trigger_count"))
+    var target: int = int(shop.call("_daily_sales_target"))
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    var stock: Array = shop.get("stock")
+    stock[0] = 1
+    shop.call("_complete_sale")
+    if int(burst.get("trigger_count")) != initial:
+        problems.append("Below-goal sale must not trigger burst")
+    stock[0] = 1
+    shop.call("_complete_sale", false)
+    if int(burst.get("trigger_count")) != initial:
+        problems.append("Declined sale must not trigger daily goal burst")
+    shop.call("_complete_sale")
+    if int(shop.get("day_sales")) != target or int(burst.get("trigger_count")) != initial + 1 or not burst.is_visible_in_tree() or bool(burst.get("static_mode")):
+        problems.append("Paid sale reaching day-one target must trigger one animated burst")
+    if not str(shop.get("last_status_message")).contains("DAILY GOAL"):
+        problems.append("Daily goal needs text feedback independent of animation")
+    stock[0] = 1
+    shop.call("_complete_sale")
+    shop.call("_refresh_ui")
+    if int(burst.get("trigger_count")) != initial + 1:
+        problems.append("Extra sale or refresh must not replay daily goal burst")
+    var credit: Label = shop.get("hud_credit") as Label
+    var status: Label = shop.get("hud_status") as Label
+    var panel: Control = credit.get_parent() as Control
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if burst.get_rect().intersects(credit.get_rect()) or burst.get_rect().intersects(status.get_rect()) or not Rect2(Vector2.ZERO, panel.size).encloses(burst.get_rect()):
+            problems.append("Goal burst must stay in HUD margin at both text sizes")
+    if not bool(burst.get("static_mode")) or float(burst.get("progress")) != 0.0:
+        problems.append("Goal burst must become static with comfort settings")
+    shop.call("_toggle_desk")
+    if burst.visible or bool(burst.get("active")) or burst.get("effect_tween") != null:
+        problems.append("Opening desk must cancel goal burst")
+    shop.call("_toggle_desk")
+    if burst.visible:
+        problems.append("Closing desk must not replay daily goal burst")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -986,6 +1048,7 @@ func _run() -> void:
     _check_reading_modal_isolation(shop, problems)
     _check_paid_sale_vfx(shop, problems)
     _check_light_accent_events(shop, problems)
+    _check_daily_goal_light(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

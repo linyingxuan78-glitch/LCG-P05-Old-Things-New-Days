@@ -2043,6 +2043,7 @@ func _create_ui() -> void:
     ui_vfx = preload("res://scripts/ui_vfx_manager.gd").new()
     add_child(ui_vfx)
     ui_vfx.call("configure", hud_credit)
+    ui_vfx.call("configure_accent", top, "burst", Vector2(14, 96), Vector2(400, 4))
     var help := _panel(hud_ui, Vector2(16, 136), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4596,6 +4597,9 @@ func _layout_cash_hud() -> void:
     var panel_size: Vector2 = Vector2(width + 34, credit_home.y + credit_height + 11)
     top.custom_minimum_size = panel_size
     top.size = panel_size
+    # The credit row ends 11px above the panel edge. Keep a four-pixel
+    # light strip in this measured margin, even after a font change.
+    ui_vfx.call("layout_goal_accent", Vector2(14, credit_home.y + credit_height + 4), Vector2(width, 4))
     if hud_help_panel != null:
         hud_help_panel.position.y = top.position.y + top.size.y + 8
 
@@ -4617,9 +4621,9 @@ func _sync_desk_hud() -> void:
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
     if ui_vfx != null and (not world_visible or _world_ui_blocks_gameplay()):
-        var halo: Control = ui_vfx.get("keepsake_accent") as Control
-        if is_instance_valid(halo) and bool(halo.get("active")):
-            halo.call("cancel")
+        for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent")]:
+            if is_instance_valid(accent) and bool(accent.get("active")):
+                accent.call("cancel")
     if desk_notice_label == null:
         return
     var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
@@ -6974,6 +6978,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     # Counts above have been committed by the successful checkout; never
     # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
+    var reached_daily_goal: bool = _daily_sales_target() > 0 and day_sales == _daily_sales_target()
     _play_sale(_sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note))
     _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
@@ -6985,6 +6990,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _save_game()
     if new_neighbour_note:
         sale_notice += "\nNew neighbour note on the shop wall!"
+    if reached_daily_goal:
+        sale_notice = "✓ DAILY GOAL  ·  " + sale_notice
     _message(sale_notice)
     if spoken_ui:
         _speak_short(sale_notice, false)
@@ -6998,6 +7005,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
             ui_vfx.call("play_milestone", high_contrast)
         if new_keepsake:
             ui_vfx.call("play_accent", "halo")
+        if reached_daily_goal:
+            ui_vfx.call("play_accent", "burst")
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

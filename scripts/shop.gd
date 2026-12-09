@@ -2782,8 +2782,10 @@ func _create_desk_ui(parent: Node) -> void:
     desk_notice_label.grow_vertical = Control.GROW_DIRECTION_END
     _layout_desk_notice()
     desk_notice_label.visible = false
-    # Dedicated 4px strip between footer actions and notice.
-    ui_vfx.call("configure_accent", desk_ui, "sweep", Vector2(24, 636), Vector2(890, 4))
+    # Reserve the bottom margin BELOW the notice. Footer buttons may grow
+    # beyond their nominal 48px height due to font minimum sizes.
+    # The notice ends at y=682; the accent occupies y=684..688 within 690.
+    ui_vfx.call("configure_accent", desk_ui, "sweep", Vector2(24, 684), Vector2(890, 4))
     desk_ui.visible = false
 
 func _jump_to_customer_request() -> void:

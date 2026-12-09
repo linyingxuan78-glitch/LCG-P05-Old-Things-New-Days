@@ -7,6 +7,8 @@ var active: bool = false
 var static_mode: bool = false
 var sparkle_active: bool = false
 var sparkle_count: int = 0
+var star_active: bool = false
+var star_count: int = 0
 var progress: float = 0.0:
     set(value):
         progress = value
@@ -33,15 +35,17 @@ func cancel() -> void:
     _stop_tween()
     active = false
     sparkle_active = false
+    star_active = false
     hide()
 
 func _finish() -> void:
     effect_tween = null
     active = false
     sparkle_active = false
+    star_active = false
     hide()
 
-func play(use_static: bool, featured_discovery: bool = false) -> void:
+func play(use_static: bool, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var surface: Control = get_parent() as Control
     if surface == null or not surface.is_visible_in_tree():
         return
@@ -52,6 +56,9 @@ func play(use_static: bool, featured_discovery: bool = false) -> void:
     sparkle_active = kind == "halo" and featured_discovery
     if sparkle_active:
         sparkle_count += 1
+    star_active = kind == "halo" and collection_milestone
+    if star_active:
+        star_count += 1
     progress = 0.0
     show()
     effect_tween = create_tween()
@@ -123,6 +130,8 @@ func _draw() -> void:
             draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), Color(gold.r, gold.g, gold.b, strength * 0.5), false, 1.0)
         if sparkle_active:
             _draw_featured_sparkles(gold)
+        if star_active:
+            _draw_collection_stars(gold)
 
 func _draw_featured_sparkles(gold: Color) -> void:
     # Four fixed, tiny stars sit on the frame edge, not on the story text.
@@ -161,3 +170,19 @@ func _draw_stock_dust() -> void:
         var radius: float = 1.0 if static_mode else lerpf(1.4, 0.6, t)
         var opacity: float = 1.0 if static_mode else lerpf(0.65, 0.0, t)
         draw_circle(Vector2(x, y), radius, Color(tint.r, tint.g, tint.b, opacity))
+
+const COLLECTION_STAR_COUNT: int = 6
+
+func _draw_collection_stars(gold: Color) -> void:
+    # Six small diamonds drift along the top/bottom frame margins.
+    # Keep all vertices outside the image rectangle and away from corner stars.
+    var t: float = 0.0 if static_mode else progress
+    var radius: float = 2.0 if static_mode else lerpf(2.4, 1.1, t)
+    var opacity: float = 1.0 if static_mode else lerpf(0.85, 0.08, t)
+    var tint := Color(gold.r, gold.g, gold.b, opacity)
+    for i in range(COLLECTION_STAR_COUNT):
+        var x: float = size.x * (0.25 + float(i % 3) * 0.25)
+        x += (-1.0 if i < 3 else 1.0) * t * 8.0
+        var y: float = 3.0 if i < 3 else size.y - 3.0
+        var center := Vector2(x, y)
+        draw_colored_polygon(PackedVector2Array([center + Vector2(0, -radius), center + Vector2(radius, 0), center + Vector2(0, radius), center + Vector2(-radius, 0)]), tint)

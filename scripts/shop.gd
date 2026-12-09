@@ -6996,6 +6996,9 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     var new_keepsake: bool = not customer_target in discovered_keepsakes
     if new_keepsake:
         discovered_keepsakes.append(customer_target)
+    # Presentation-only milestone; existing catalogue size and save state
+    # already determine progress. No new reward or stored counter.
+    var collection_milestone: bool = new_keepsake and discovered_keepsakes.size() in [9, 18, PRODUCTS.size()]
     if new_keepsake or total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
         _show_memory_card(customer_target, first_featured_sale)
     var farewell: String = "Thank you! A lovely find."
@@ -7047,7 +7050,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
             ui_vfx.call("play_milestone", high_contrast)
             ui_vfx.call("play_accent", "gold")
         if new_keepsake:
-            ui_vfx.call("play_accent", "halo", first_featured_sale)
+            ui_vfx.call("play_accent", "halo", first_featured_sale, collection_milestone)
         if reached_daily_goal:
             ui_vfx.call("play_accent", "burst")
 

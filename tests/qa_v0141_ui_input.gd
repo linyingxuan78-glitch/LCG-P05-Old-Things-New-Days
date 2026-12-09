@@ -709,6 +709,71 @@ func _check_stock_dust(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_collection_stars(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var halo: Control = vfx.get("keepsake_accent") as Control
+    if halo == null:
+        problems.append("Collection stars require reusable halo slot")
+        return
+    var count: int = int(halo.get("star_count"))
+    var children: int = halo.get_parent().get_child_count()
+    var discovered: Array = shop.get("discovered_keepsakes")
+    var stock: Array = shop.get("stock")
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    for threshold in [9, 18, 27]:
+        discovered.clear()
+        for i in range(threshold - 1):
+            discovered.append(i)
+        var item: int = threshold - 1
+        shop.set("customer_target", item)
+        stock[item] = 1
+        shop.call("_complete_sale", false)
+        if int(halo.get("star_count")) != count:
+            problems.append("Declined sale must not emit collection milestone stars")
+        shop.call("_complete_sale")
+        count += 1
+        if discovered.size() != threshold or int(halo.get("star_count")) != count or not bool(halo.get("star_active")) or not halo.is_visible_in_tree():
+            problems.append("New paid discovery at %d must emit collection stars once" % threshold)
+        stock[item] = 1
+        shop.call("_complete_sale")
+        if int(halo.get("star_count")) != count:
+            problems.append("Repeat sale must not replay collection stars")
+    var caption: Label = shop.get("memory_card_caption") as Label
+    if halo.get_rect().intersects(caption.get_rect()) or halo.get_parent().get_child_count() != children:
+        problems.append("Collection stars must remain in reusable frame outside story text")
+    # Trigger a clean milestone again, then change settings mid-effect.
+    discovered.clear()
+    for i in range(8):
+        discovered.append(i)
+    shop.set("customer_target", 8)
+    stock[8] = 1
+    shop.call("_complete_sale")
+    count += 1
+    shop.set("high_contrast", true)
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    if not bool(halo.get("static_mode")) or not bool(halo.get("star_active")) or float(halo.get("progress")) != 0.0:
+        problems.append("Collection stars must retain static equivalent in comfort mode")
+    shop.call("_show_memory_card", 0, false)
+    if bool(halo.get("star_active")) or halo.visible or halo.get("effect_tween") != null:
+        problems.append("Replacing collection card must cancel stars")
+    shop.call("_toggle_desk")
+    shop.call("_toggle_desk")
+    if halo.visible or int(halo.get("star_count")) != count:
+        problems.append("Reopening desk must not replay collection stars")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1261,6 +1326,7 @@ func _run() -> void:
     _check_featured_sparkle(shop, problems)
     _check_recommendation_border(shop, problems)
     _check_stock_dust(shop, problems)
+    _check_collection_stars(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -46,7 +46,7 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
     elif kind == "dust":
         dust_accent = accent
 
-func play_accent(kind: String, featured_discovery: bool = false) -> void:
+func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var accent: Control = null
     match kind:
         "sweep":
@@ -58,7 +58,7 @@ func play_accent(kind: String, featured_discovery: bool = false) -> void:
         "gold":
             accent = gold_accent
     if is_instance_valid(accent):
-        accent.call("play", static_only, featured_discovery and kind == "halo")
+        accent.call("play", static_only, featured_discovery and kind == "halo", collection_milestone and kind == "halo")
 
 # Reuse one slot across world and desk feedback; no node per stock action.
 func play_stock_dust(surface: Control, at: Vector2) -> void:

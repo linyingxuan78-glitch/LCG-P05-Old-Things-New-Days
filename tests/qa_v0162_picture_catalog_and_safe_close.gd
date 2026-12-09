@@ -160,6 +160,8 @@ func _run() -> void:
         shop.call("_refresh_ui", false)
     _check(first_card.get_theme_stylebox("panel") == style_before, "hidden catalogue rebuilt on HUD ticks", failures)
     shop.set("high_contrast", true)
+    # Apply theme changes as the production accessibility settings handler does.
+    shop.call("_apply_accessibility")
     shop.call("_toggle_desk")
     var contrast_style: StyleBoxFlat = first_card.get_theme_stylebox("panel") as StyleBoxFlat
     _check(contrast_style != null and contrast_style.bg_color.r < 0.05, "catalogue refresh overwrote high contrast background", failures)

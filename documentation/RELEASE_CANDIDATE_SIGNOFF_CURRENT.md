@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 11:06 MYT 成交动作验收、原包同步与环境精修（当前）
+- 技术基线 `94bc049dc62855e7c171269bcafa2afaa748f927`：Native QA 48217359043、Windows QA 48217359197 均 SUCCESS；付款后包裹交接、暂停冻结、低动态模式及无重复结算专项回归通过。
+- Windows artifact 16242823904：ZIP 38,758,121 bytes，CRC 检查通过，内含 EXE 108,685,664 bytes；本地 SHA-256 `4dee31daa3bb2b6e17202f451d1f6ddeb5c69272d17411c6a7f710dcd51ddfb2` 与 artifact digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读回大小及 SHA-256 一致，名称和目录不变。
+- UX 第七轮：`3be10a9` 为原有三处室内光源增加静态灯具几何，新增六个简单盒状视觉对象，不增加光源、阴影、碰撞体或外部素材；柔光模式同步降低室内灯光能量至原值的78%，正常模式恢复原值，雨天不改变室内灯具亮度。`08b95aa` 新增灯具数量、碰撞、灯光能量恢复、重复应用及天气独立性回归。当前 CI：LCG P05 Windows 4.4.1 verification and gated internal EXE 48218374732: in_progress/pending; LCG P05 native Godot QA 48218374729: in_progress/pending。若 Windows 工作流尚未出现，不得认定已运行；新提交未覆盖 Drive。
+- 此次仅为环境及舒适性精修的第一步；尚未完成灯具、包裹动画、声音的实际画面/音频验收、实体设备性能及真人试玩。未新增付费素材或服务，不更改经济玩法。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 11:00 MYT 相册验收、原包同步与成交动作精修（当前）
 - 技术基线 `010a98983d04542c90e2650fe86371fcc49293b4`：Native 48216964083、Windows 48216964142 均 SUCCESS；相册滚动阅读、完整顾客记忆、字体字号组合及固定导航通过自动化回归。
 - Windows artifact 16243911269：ZIP 38,756,036 bytes，CRC 检查通过，内含 EXE 108,683,872 bytes；本地 SHA-256 `9f63b2b6b44ba2b390c8ddd0f39a43aef1bd5c944978ffa8db8cc1a52c838090` 与 artifact digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读取元数据确认相同大小及 SHA-256，保留名称及目录。

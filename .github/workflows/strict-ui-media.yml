@@ -1,0 +1,49 @@
+name: LCG P05 strict CC0 UI media QA
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tools/prepare_ui_audio.py'
+      - 'tests/qa_v0141_ui_input.gd'
+      - 'scripts/shop.gd'
+      - '.github/workflows/strict-ui-media.yml'
+permissions:
+  contents: read
+jobs:
+  strict_media:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare verified original CC0 audio
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y ffmpeg xvfb
+          python3 tools/prepare_ui_audio.py --download
+      - name: Install Godot 4.4.1
+        run: |
+          curl --fail --location --retry 2 --output /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip
+          unzip -q /tmp/godot.zip -d /tmp/lcg-godot
+          chmod +x /tmp/lcg-godot/Godot_v4.4.1-stable_linux.x86_64
+          /tmp/lcg-godot/Godot_v4.4.1-stable_linux.x86_64 --version
+      - name: Import and run strict all-ten-media test
+        env:
+          LCG_REQUIRE_UI_MEDIA: '1'
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/lcg-media-qa
+          GODOT=/tmp/lcg-godot/Godot_v4.4.1-stable_linux.x86_64
+          xvfb-run -a "$GODOT" --path . --headless --editor --import --quit 2>&1 | tee /tmp/lcg-media-qa/import.log
+          xvfb-run -a "$GODOT" --path . --headless --script res://tests/qa_v0141_ui_input.gd 2>&1 | tee /tmp/lcg-media-qa/strict.log
+          if grep -E 'SCRIPT ERROR|ERROR:' /tmp/lcg-media-qa/*.log; then exit 1; fi
+          grep -F 'QA UI INPUT PASSED' /tmp/lcg-media-qa/strict.log
+      - name: Preserve verification evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCG-P05-strict-ui-media-evidence
+          path: |
+            /tmp/lcg-media-qa/
+            game_media/licenses/ui_cc0_manifest.csv
+          if-no-files-found: warn

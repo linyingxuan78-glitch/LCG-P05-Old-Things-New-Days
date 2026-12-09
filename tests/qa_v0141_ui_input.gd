@@ -4,6 +4,33 @@ extends SceneTree
 func _initialize() -> void:
     call_deferred("_run")
 
+# Check real Control rectangles, not just the requested minimum dimensions.
+# All card fields are siblings in the desk panel's coordinate space.
+func _check_catalogue_targets(rows: Array, mode: String, problems: Array[String]) -> void:
+    for row in rows:
+        var card: Panel = row["card"] as Panel
+        if not card.visible:
+            continue
+        var card_rect: Rect2 = card.get_rect()
+        var action_rects: Array[Rect2] = []
+        for key in ["buy", "stock", "minus", "plus", "bulk"]:
+            var button: Button = row[key] as Button
+            if not button.visible:
+                continue
+            var rect: Rect2 = button.get_rect()
+            if rect.size.x < 39.99 or rect.size.y < 39.99:
+                problems.append(mode + ": " + key + " target below 40px")
+            if not card_rect.encloses(rect):
+                problems.append(mode + ": " + key + " extends outside its card")
+            for other in action_rects:
+                if rect.grow(1.99).intersects(other):
+                    problems.append(mode + ": catalogue actions overlap or lack spacing")
+            for field in ["name", "price", "label", "supplier", "picture", "icon"]:
+                var content: Control = row[field] as Control
+                if content.visible and rect.intersects(content.get_rect()):
+                    problems.append(mode + ": " + key + " overlaps " + field)
+            action_rects.append(rect)
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -339,7 +366,12 @@ func _run() -> void:
         problems.append("Default supplier cards should hide advanced pricing clutter")
     if (first["stock"] as Button).visible:
         problems.append("Stock should appear only for a carried item")
+    _check_catalogue_targets(card_rows, "focus normal", problems)
+    var normal_buy_rect: Rect2 = (first["buy"] as Button).get_rect()
+    if normal_buy_rect.size.x < 134.99:
+        problems.append("Primary BUY target should use the generous normal-mode slot")
     shop.call("_toggle_desk_advanced")
+    _check_catalogue_targets(card_rows, "focus advanced", problems)
     if not (first["minus"] as Button).visible or not (first["bulk"] as Button).visible:
         problems.append("MORE must reveal the full unchanged economy actions")
     shop.call("_toggle_desk_advanced")
@@ -356,6 +388,10 @@ func _run() -> void:
         problems.append("ALL 9 must hide the focus showcase")
     if not (card_rows[8]["card"] as Panel).visible:
         problems.append("ALL 9 must reveal all remaining products")
+    _check_catalogue_targets(card_rows, "all nine normal", problems)
+    shop.call("_toggle_desk_advanced")
+    _check_catalogue_targets(card_rows, "all nine advanced", problems)
+    shop.call("_toggle_desk_advanced")
     shop.call("_toggle_desk_show_all")
     if not (card_rows[0]["card"] as Panel).visible or (card_rows[5]["card"] as Panel).visible:
         problems.append("FOCUS must restore three illustrated cards")
@@ -363,11 +399,32 @@ func _run() -> void:
     shop.call("_refresh_ui")
     if not (first["stock"] as Button).visible:
         problems.append("Carrying the first product must reveal its STOCK action")
+    if not (first["buy"] as Button).get_rect().is_equal_approx(normal_buy_rect):
+        problems.append("BUY target must stay in place when STOCK appears")
+    if (first["stock"] as Button).size.x < 134.99:
+        problems.append("Primary STOCK target should use the generous normal-mode slot")
+    _check_catalogue_targets(card_rows, "focus carrying", problems)
     shop.set("carrying", -1)
     shop.set("tutorial_step", 3)
     shop.call("_refresh_ui")
     if not (first["plus"] as Button).visible:
         problems.append("Price tutorial must automatically show adjustment controls")
+    _check_catalogue_targets(card_rows, "price tutorial", problems)
+    var previous_large: bool = bool(shop.get("large_text"))
+    var previous_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("large_text", true)
+    shop.set("high_contrast", true)
+    shop.set("carrying", 0)
+    shop.call("_toggle_desk_show_all")
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
+    _check_catalogue_targets(card_rows, "large text high contrast all nine", problems)
+    shop.set("carrying", -1)
+    shop.call("_toggle_desk_show_all")
+    shop.set("large_text", previous_large)
+    shop.set("high_contrast", previous_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
     # Read-aloud must work from ALL panels, not only normal gameplay.
     # A prior regression swallowed F2 via the modal/shortcut early returns.
     var accessible_button: Button = Button.new()

@@ -2575,17 +2575,21 @@ func _create_desk_ui(parent: Node) -> void:
             field.autowrap_mode = TextServer.AUTOWRAP_OFF
             field.clip_text = true
         supplier_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-        var buy := _button(desk_ui, "BUY", Vector2(card_x + 6, card_y + 108), Vector2(58, 34), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 68, card_y + 108), Vector2(78, 34), func(): _stock_from_desk(_catalog_index(n)))
-        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 150, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),-1))
-        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 187, card_y + 108), Vector2(33, 34), func(): _change_price(_catalog_index(n),1))
-        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 224, card_y + 108), Vector2(57, 34), func(): _buy_bulk(_catalog_index(n)))
+        # Keep the dense five-action layout inside the same illustrated card.
+        # A 40px minimum in the 1280x720 design viewport is a project target,
+        # not a claim of universal touch accessibility.
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 6, card_y + 102), Vector2(58, 40), func(): _buy_product(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 68, card_y + 102), Vector2(78, 40), func(): _stock_from_desk(_catalog_index(n)))
+        var minus_btn := _button(desk_ui, "−", Vector2(card_x + 150, card_y + 102), Vector2(40, 40), func(): _change_price(_catalog_index(n),-1))
+        var plus_btn := _button(desk_ui, "+", Vector2(card_x + 194, card_y + 102), Vector2(40, 40), func(): _change_price(_catalog_index(n),1))
+        var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 238, card_y + 102), Vector2(42, 40), func(): _buy_bulk(_catalog_index(n)))
         for action_button in [buy, stock_btn, minus_btn, plus_btn, bulk_btn]:
             action_button.add_theme_font_size_override("font_size", 13)
             action_button.set_meta("ui_original_font_size", 13)
             # Generic buttons are initialized at 18px. Catalogue actions use
             # their own smaller font and must discard that initial larger rect.
             action_button.set_meta("catalogue_action_size", action_button.custom_minimum_size)
+            action_button.set_meta("catalogue_action_offset", action_button.position - Vector2(card_x, card_y))
             action_button.set_meta("catalogue_action", true)
             action_button.add_theme_constant_override("outline_size", 0)
             action_button.add_theme_constant_override("h_separation", 2)
@@ -5125,7 +5129,7 @@ func _layout_desk_header() -> void:
     desk_price_legend.position = Vector2(530, 60)
     desk_price_legend.size = Vector2(390, 48)
 
-func _layout_catalogue_card(row: Dictionary) -> void:
+func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
     var origin: Vector2 = (row["card"] as Panel).position
     var heading: Label = row["name"]
     var price_line: Label = row["price"]
@@ -5138,7 +5142,7 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     heading.size = Vector2(248, maxf(25.0, heading.get_minimum_size().y))
     var body_top: float = 2.0 + heading.size.y
     var money_height: float = maxf(30.0, maxf(price_line.get_minimum_size().y, info.get_minimum_size().y))
-    var money_top: float = 106.0 - money_height
+    var money_top: float = 100.0 - money_height
     price_line.position = origin + Vector2(8, money_top)
     price_line.size = Vector2(104, money_height)
     info.position = origin + Vector2(115, money_top)
@@ -5150,8 +5154,20 @@ func _layout_catalogue_card(row: Dictionary) -> void:
     for action in ["buy", "stock", "minus", "plus", "bulk"]:
         var action_button: Button = row[action]
         var desired: Vector2 = action_button.get_meta("catalogue_action_size")
+        var offset: Vector2 = action_button.get_meta("catalogue_action_offset")
+        # In the normal mode, use two generous, fixed slots. BUY does not
+        # move or shrink when STOCK appears after a purchase, so a repeated
+        # click cannot suddenly land on a different action.
+        if not show_advanced:
+            if action == "buy":
+                desired = Vector2(135, 40)
+                offset = Vector2(6, 102)
+            elif action == "stock":
+                desired = Vector2(135, 40)
+                offset = Vector2(145, 102)
         # set_size re-evaluates the current combined minimum instead of
         # retaining the old generic button size after a font change.
+        action_button.position = origin + offset
         action_button.custom_minimum_size = desired
         action_button.size = desired
         action_button.pivot_offset = action_button.size * 0.5
@@ -5253,13 +5269,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         card_panel.set_meta("ui_original_background", tint)
         for field in ["name", "price", "label", "supplier"]:
             (row[field] as Label).add_theme_color_override("font_color", Color.WHITE if high_contrast else COZY_PALETTE[8])
-        _layout_catalogue_card(row)
+        var show_advanced: bool = desk_advanced or (tutorial_active and tutorial_step == 3)
+        _layout_catalogue_card(row, show_advanced)
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
         (row["buy"] as Button).disabled = not buy_block.is_empty()
         (row["stock"] as Button).disabled = carrying != i or shared_count >= SHELF_CAPACITY
         (row["stock"] as Button).visible = carrying == i
-        var show_advanced: bool = desk_advanced or (tutorial_active and tutorial_step == 3)
         (row["minus"] as Button).visible = show_advanced
         (row["plus"] as Button).visible = show_advanced
         (row["bulk"] as Button).visible = show_advanced

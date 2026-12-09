@@ -273,6 +273,10 @@ func _run_capture() -> void:
     # Real checkout path in a QA-only new shop, not a mock VFX preview.
     shop.call("_new_game")
     shop.set("tutorial_active", false)
+    shop.set("large_text", false)
+    shop.set("high_contrast", false)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
     shop.call("_buy_product", 0)
     shop.call("_stock_from_desk", 0)
     shop.set("customer_target", 0)
@@ -282,6 +286,9 @@ func _run_capture() -> void:
     await create_timer(0.3).timeout
     var credit: Label = shop.get("hud_credit") as Label
     var credit_ok: bool = credit != null and credit.is_visible_in_tree()
+    var milestone: Panel = shop.get("first_sale_panel") as Panel
+    var vfx: Node = shop.get("ui_vfx") as Node
+    credit_ok = credit_ok and milestone.is_visible_in_tree() and bool(vfx.get("milestone_active")) and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size > 0
     credit_ok = (await _capture("paid_sale_credit_1280x720", Vector2i(1280, 720))) and credit_ok
     shop.set("large_text", true)
     shop.set("high_contrast", true)
@@ -289,6 +296,7 @@ func _run_capture() -> void:
     shop.call("_apply_accessibility")
     await create_timer(0.2).timeout
     var credit_large_ok: bool = credit != null and credit.is_visible_in_tree()
+    credit_large_ok = credit_large_ok and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size == 0 and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).border_color == Color.WHITE
     credit_large_ok = (await _capture("paid_sale_credit_large_contrast_1280x720", Vector2i(1280, 720))) and credit_large_ok
 
     root.remove_child(shop)

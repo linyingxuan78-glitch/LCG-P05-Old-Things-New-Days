@@ -2098,6 +2098,7 @@ func _create_first_sale_feedback(parent: Node) -> void:
     first_sale_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     first_sale_text.text = "★ YOUR FIRST SALE!\nAn old find gets a new home."
     first_sale_panel.visible = false
+    ui_vfx.call("configure_milestone", first_sale_panel)
 
 func _reset_first_sale_motion() -> void:
     if first_sale_intro != null and first_sale_intro.is_valid():
@@ -3943,6 +3944,8 @@ func _apply_accessibility() -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    if ui_vfx != null:
+        ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
     _layout_desk_header()
     _layout_desk_notice()
@@ -4603,8 +4606,9 @@ func _sync_desk_hud() -> void:
     var world_visible: bool = playing and not desk_open and not reading_modal
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
-    if ui_vfx != null and bool(ui_vfx.get("active")) and (not world_visible or _world_ui_blocks_gameplay()):
+    if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or _world_ui_blocks_gameplay()):
         ui_vfx.call("cancel")
+        ui_vfx.call("cancel_milestone")
     if desk_notice_label == null:
         return
     var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
@@ -6976,6 +6980,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if ui_vfx != null and _world_guides_available():
         ui_vfx.call("play_cash_credit", actual_price - supplier_settlement, relaxed_mode or spoken_ui)
         _layout_cash_hud()
+        if total_sales == 1:
+            ui_vfx.call("play_milestone", high_contrast)
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

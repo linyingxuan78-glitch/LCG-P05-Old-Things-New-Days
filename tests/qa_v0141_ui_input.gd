@@ -307,14 +307,24 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
         problems.append("Actual paid sale must show one exact credit after balance mutation")
     if vfx.get("intro") == null:
         problems.append("Normal paid-sale credit should use a short non-flashing entrance")
-    var home: Vector2 = vfx.get("credit_home")
+    var milestone: Panel = shop.get("first_sale_panel") as Panel
+    var glow: StyleBoxFlat = milestone.get_theme_stylebox("panel") as StyleBoxFlat
+    var milestone_count: int = int(vfx.get("milestone_count"))
+    if not bool(vfx.get("milestone_active")) or glow.shadow_size != 10 or vfx.get("milestone_tween") == null:
+        problems.append("Actual first paid sale must trigger the local one-shot glow")
     var slot_count: int = credit.get_parent().get_child_count()
     shop.set("reduced_motion", true)
     shop.set("large_text", true)
     shop.set("high_contrast", true)
     shop.call("_apply_accessibility")
+    # Accessibility may change both line height and the reserved row's home.
+    # Validate the updated target, not the pre-font-change coordinates.
+    var home: Vector2 = vfx.get("credit_home")
     if vfx.get("intro") != null or not credit.position.is_equal_approx(home) or not credit.visible:
         problems.append("Comfort settings must stop motion without removing credit information")
+    glow = milestone.get_theme_stylebox("panel") as StyleBoxFlat
+    if vfx.get("milestone_tween") != null or glow.shadow_size != 0 or glow.border_color != Color.WHITE or not bool(vfx.get("milestone_active")):
+        problems.append("Comfort mode must keep static milestone border and cancel glow")
     var stock: Array = shop.get("stock")
     var consignment: Array = shop.get("consignment_stock")
     stock[0] = 1
@@ -325,6 +335,8 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     shop.call("_complete_sale")
     if int(vfx.get("trigger_count")) != initial_count + 2 or int(vfx.get("last_credit")) != net or int(shop.get("cash")) != before_consignment + net or vfx.get("intro") != null:
         problems.append("Consignment must display actual net credit with static fallback")
+    if int(vfx.get("milestone_count")) != milestone_count:
+        problems.append("Second sale must not replay first-sale glow")
     if credit.get_parent().get_child_count() != slot_count:
         problems.append("Credit must reuse its single slot")
     var cash_panel: Control = credit.get_parent() as Control
@@ -344,6 +356,8 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     shop.call("_toggle_desk")
     if bool(vfx.get("active")) or credit.visible or vfx.is_processing():
         problems.append("Opening the desk must cancel and recycle the credit")
+    if bool(vfx.get("milestone_active")) or vfx.get("milestone_tween") != null or (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size != 0:
+        problems.append("Opening the desk must cancel milestone light and restore base style")
     shop.call("_toggle_desk")
     if credit.visible:
         problems.append("Closing the desk must not replay a sale")

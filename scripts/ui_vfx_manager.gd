@@ -9,6 +9,75 @@ var active: bool = false
 var static_only: bool = false
 var trigger_count: int = 0
 var last_credit: int = 0
+# Independent milestone channel: reuse the existing card, never touch text
+# alpha, hitboxes, renderer settings, transaction state or audio.
+var milestone_panel: Panel
+var milestone_base: StyleBoxFlat
+var milestone_tween: Tween
+var milestone_active: bool = false
+var milestone_count: int = 0
+
+func configure_milestone(panel: Panel) -> void:
+    milestone_panel = panel
+    milestone_base = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
+    panel.visibility_changed.connect(_milestone_visibility_changed)
+
+func _milestone_visibility_changed() -> void:
+    if not milestone_panel.is_visible_in_tree():
+        cancel_milestone()
+
+func _stop_milestone_tween() -> void:
+    if milestone_tween != null and milestone_tween.is_valid():
+        milestone_tween.kill()
+    milestone_tween = null
+
+func _milestone_style() -> StyleBoxFlat:
+    var style: StyleBoxFlat = milestone_base.duplicate() as StyleBoxFlat
+    # The accessibility pass owns the background; never restore an old one.
+    style.bg_color = (milestone_panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color
+    return style
+
+func refresh_milestone_contrast(high_contrast: bool) -> void:
+    if not milestone_active or not is_instance_valid(milestone_panel):
+        return
+    _stop_milestone_tween()
+    var style: StyleBoxFlat = _milestone_style()
+    style.set_border_width_all(2)
+    style.border_color = Color.WHITE if high_contrast else Color("e7c993")
+    style.shadow_size = 0
+    milestone_panel.add_theme_stylebox_override("panel", style)
+
+func play_milestone(high_contrast: bool = false) -> void:
+    if not is_instance_valid(milestone_panel) or not milestone_panel.is_visible_in_tree():
+        return
+    cancel_milestone()
+    milestone_active = true
+    milestone_count += 1
+    var style: StyleBoxFlat = _milestone_style()
+    style.set_border_width_all(2)
+    style.border_color = Color.WHITE if high_contrast else Color("e7c993")
+    if not static_only and not high_contrast:
+        # Local colored shadow, not global HDR bloom. One decay, no loop.
+        style.shadow_size = 10
+        style.shadow_offset = Vector2.ZERO
+        style.shadow_color = Color(0.91, 0.70, 0.34, 0.42)
+    milestone_panel.add_theme_stylebox_override("panel", style)
+    if style.shadow_size > 0:
+        milestone_tween = create_tween()
+        milestone_tween.tween_property(style, "shadow_color", Color(0.91, 0.70, 0.34, 0.0), 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+        milestone_tween.tween_callback(_finish_milestone_glow)
+
+func _finish_milestone_glow() -> void:
+    milestone_tween = null
+    if milestone_active and is_instance_valid(milestone_panel):
+        var style: StyleBoxFlat = milestone_panel.get_theme_stylebox("panel") as StyleBoxFlat
+        style.shadow_size = 0
+
+func cancel_milestone() -> void:
+    _stop_milestone_tween()
+    if milestone_active and is_instance_valid(milestone_panel) and milestone_base != null:
+        milestone_panel.add_theme_stylebox_override("panel", _milestone_style())
+    milestone_active = false
 
 func configure(label: Label) -> void:
     credit_label = label

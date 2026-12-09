@@ -31,6 +31,69 @@ func _check_catalogue_targets(rows: Array, mode: String, problems: Array[String]
                     problems.append(mode + ": " + key + " overlaps " + field)
             action_rects.append(rect)
 
+func _relative_luminance(color: Color) -> float:
+    var linear: Array[float] = []
+    for channel in [color.r, color.g, color.b]:
+        var value: float = float(channel)
+        linear.append(value / 12.92 if value <= 0.04045 else pow((value + 0.055) / 1.055, 2.4))
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+func _text_contrast(foreground: Color, background: Color) -> float:
+    var a: float = _relative_luminance(foreground)
+    var b: float = _relative_luminance(background)
+    return (maxf(a, b) + 0.05) / (minf(a, b) + 0.05)
+
+func _check_button_roles(shop: Node, problems: Array[String]) -> void:
+    var fixtures: Array = [
+        ["title_ui", "NEW GAME", "primary"],
+        ["title_ui", "CONTINUE", "primary"],
+        ["title_ui", "OPTIONS  ⚙", "secondary"],
+        ["title_ui", "QUIT GAME", "navigation"],
+        ["desk_ui", "CLOSE DAY", "caution"],
+        ["desk_ui", "MAIN MENU", "navigation"],
+        ["report_ui", "CONTINUE SHOPPING", "primary"],
+        ["pause_ui", "RESUME", "primary"],
+        ["new_game_confirm_ui", "CANCEL", "primary"],
+        ["new_game_confirm_ui", "OVERWRITE & START", "destructive"]
+    ]
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var checked: Array[Button] = []
+    for fixture in fixtures:
+        var panel: Control = shop.get(str(fixture[0])) as Control
+        var found: Button = null
+        for child in panel.get_children():
+            if child is Button and child.text == str(fixture[1]):
+                found = child as Button
+                break
+        if found == null:
+            problems.append("Missing semantic button: " + str(fixture[1]))
+            continue
+        if str(found.get_meta("ui_button_role", "")) != str(fixture[2]):
+            problems.append("Incorrect semantic role: " + found.text)
+        checked.append(found)
+    var normal_colors: Array[Color] = []
+    for button in checked:
+        normal_colors.append((button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color)
+        for state in ["normal", "hover", "pressed"]:
+            var background: Color = (button.get_theme_stylebox(state) as StyleBoxFlat).bg_color
+            var color_name: String = "font_color" if state == "normal" else "font_" + state + "_color"
+            if _text_contrast(button.get_theme_color(color_name), background) < 4.5:
+                problems.append("Button text contrast below 4.5:1: " + button.text + " " + state)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    for button in checked:
+        if _text_contrast(button.get_theme_color("font_color"), (button.get_theme_stylebox("normal") as StyleBoxFlat).bg_color) < 7.0:
+            problems.append("High contrast regression: " + button.text)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    for i in range(checked.size()):
+        if (checked[i].get_theme_stylebox("normal") as StyleBoxFlat).bg_color != normal_colors[i]:
+            problems.append("Semantic palette not restored: " + checked[i].text)
+    shop.set("high_contrast", original_contrast)
+    shop.call("_apply_accessibility")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -68,6 +131,7 @@ func _run() -> void:
                 found_button = true
         if not found_button:
             problems.append("Title menu lacks mouse-enabled buttons")
+    _check_button_roles(shop, problems)
     # A successful UI activation emits one click, not a second click from
     # its transaction callback. A cancelled press emits none. The same
     # pressed signal is used by keyboard, mouse and mapped controllers.

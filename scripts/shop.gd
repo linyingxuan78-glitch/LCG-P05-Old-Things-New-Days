@@ -2312,7 +2312,17 @@ func _text(parent: Node, at: Vector2, size_2d: Vector2, font_size: int, tint: Co
     parent.add_child(lab)
     return lab
 
-func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on_press: Callable) -> Button:
+# Centralized semantic button palette. Roles are assigned by intent, not
+# by matching the displayed text; translations can change labels safely.
+const UI_BUTTON_COLORS: Dictionary = {
+    "primary": ["46634a", "55745a", "304834"],
+    "secondary": ["92503d", "a15b43", "653729"],
+    "navigation": ["544a40", "62564a", "3d352e"],
+    "caution": ["775022", "865a28", "503619"],
+    "destructive": ["783b3c", "914747", "58292a"]
+}
+
+func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on_press: Callable, role: String = "secondary") -> Button:
     var b := Button.new()
     b.text = label_text
     b.position = at
@@ -2324,17 +2334,20 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.add_theme_color_override("font_pressed_color", Color("ffffff"))
     b.tooltip_text = label_text
     b.set_meta("ui_original_font_size", 18)
+    var resolved_role: String = role if UI_BUTTON_COLORS.has(role) else "secondary"
+    var role_colors: Array = UI_BUTTON_COLORS[resolved_role]
+    b.set_meta("ui_button_role", resolved_role)
     var normal_style := StyleBoxFlat.new()
-    normal_style.bg_color = Color("92503d")
+    normal_style.bg_color = Color(str(role_colors[0]))
     normal_style.set_corner_radius_all(8)
     normal_style.set_border_width_all(1)
     normal_style.border_color = Color("edbe86")
     b.add_theme_stylebox_override("normal", normal_style)
     var hover_style := normal_style.duplicate() as StyleBoxFlat
-    hover_style.bg_color = Color("b86d49")
+    hover_style.bg_color = Color(str(role_colors[1]))
     b.add_theme_stylebox_override("hover", hover_style)
     var pressed_style := normal_style.duplicate() as StyleBoxFlat
-    pressed_style.bg_color = Color("653729")
+    pressed_style.bg_color = Color(str(role_colors[2]))
     b.add_theme_stylebox_override("pressed", pressed_style)
     # Disabled and keyboard-focused controls must be visually distinct,
     # especially for first-time and older players.
@@ -2502,7 +2515,7 @@ func _create_title_ui(parent: Node) -> void:
     start_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
     title_ui.add_child(start_icon)
     title_primary_buttons.append(start_icon)
-    title_primary_buttons.append(_button(title_ui, "NEW GAME", Vector2(144, 325), Vector2(283, 48), _request_new_game))
+    title_primary_buttons.append(_button(title_ui, "NEW GAME", Vector2(144, 325), Vector2(283, 48), _request_new_game, "primary"))
 
     var continue_icon := TextureRect.new()
     continue_icon.texture = load("res://assets/selected_v015/ui/icon_circle.png")
@@ -2511,7 +2524,7 @@ func _create_title_ui(parent: Node) -> void:
     continue_icon.mouse_filter = Control.MOUSE_FILTER_IGNORE
     title_ui.add_child(continue_icon)
     title_primary_buttons.append(continue_icon)
-    title_continue = _button(title_ui, "CONTINUE", Vector2(144, 381), Vector2(283, 48), _continue_game)
+    title_continue = _button(title_ui, "CONTINUE", Vector2(144, 381), Vector2(283, 48), _continue_game, "primary")
     title_primary_buttons.append(title_continue)
     title_primary_buttons.append(_button(title_ui, "OPTIONS  ⚙", Vector2(144, 438), Vector2(283, 48), _open_settings_menu))
 
@@ -2521,10 +2534,10 @@ func _create_title_ui(parent: Node) -> void:
     var safety_entry: Button = _button(title_ui, "SAFETY", Vector2(291, 433), Vector2(136, 45), _open_privacy_safety)
     safety_entry.tooltip_text = "Privacy, family safety and local save controls"
     title_extra_buttons.append(safety_entry)
-    var exit_button: Button = _button(title_ui, "QUIT GAME", Vector2(144, 488), Vector2(283, 45), _quit_desktop)
+    var exit_button: Button = _button(title_ui, "QUIT GAME", Vector2(144, 488), Vector2(283, 45), _quit_desktop, "navigation")
     exit_button.tooltip_text = "Save and quit to desktop"
     title_extra_buttons.append(exit_button)
-    title_more_button = _button(title_ui, "MORE  ···", Vector2(144, 538), Vector2(283, 42), _toggle_title_extras)
+    title_more_button = _button(title_ui, "MORE  ···", Vector2(144, 538), Vector2(283, 42), _toggle_title_extras, "navigation")
     _set_title_extras(false)
 
 func _create_desk_ui(parent: Node) -> void:
@@ -2553,7 +2566,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
-    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
+    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk, "navigation")
     desk_stats = _text(desk_ui, Vector2(24, 65), Vector2(490, 40), 19, COZY_PALETTE[0])
     desk_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     desk_price_legend = _text(desk_ui, Vector2(530, 65), Vector2(390, 40), 15, COZY_PALETTE[0])
@@ -2568,8 +2581,8 @@ func _create_desk_ui(parent: Node) -> void:
     desk_find_request.set_meta("ui_original_font_size", 14)
     desk_find_request.visible = false
     desk_page_label = _text(desk_ui, Vector2(605, 114), Vector2(113, 25), 16, Color("eedab5"))
-    desk_prev_button = _button(desk_ui, "PREV", Vector2(715, 108), Vector2(100, 36), func(): _change_catalog_page(-1))
-    desk_next_button = _button(desk_ui, "NEXT", Vector2(818, 108), Vector2(100, 36), func(): _change_catalog_page(1))
+    desk_prev_button = _button(desk_ui, "PREV", Vector2(715, 108), Vector2(100, 36), func(): _change_catalog_page(-1), "navigation")
+    desk_next_button = _button(desk_ui, "NEXT", Vector2(818, 108), Vector2(100, 36), func(): _change_catalog_page(1), "navigation")
     desk_prev_button.tooltip_text = "Previous catalogue page (Page Up)."
     desk_next_button.tooltip_text = "Next catalogue page (Page Down)."
     desk_prev_button.disabled = true
@@ -2682,8 +2695,8 @@ func _create_desk_ui(parent: Node) -> void:
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
     desk_consignment_button = _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
-    _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
-    _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
+    _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day, "caution")
+    _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu, "navigation")
     # Desk-local status keeps transaction feedback clear of the world HUD.
     desk_notice_label = _text(desk_ui, Vector2(24, 642), Vector2(890, 40), 15, COZY_PALETTE[13])
     desk_notice_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -3008,8 +3021,8 @@ func _create_day_end_confirm_ui(parent: Node) -> void:
     close_day_confirm_ui.add_child(picture)
     var hint := _text(close_day_confirm_ui, Vector2(130, 104), Vector2(396, 94), 18, Color("f3e7d0"))
     hint.text = "Finish today's trading and view your day report.\nYou can return now without losing progress."
-    _button(close_day_confirm_ui, "KEEP SHOPPING / ESC", Vector2(26, 230), Vector2(242, 52), _cancel_finish_day)
-    _button(close_day_confirm_ui, "YES, CLOSE DAY", Vector2(285, 230), Vector2(248, 52), _confirm_finish_day)
+    _button(close_day_confirm_ui, "KEEP SHOPPING / ESC", Vector2(26, 230), Vector2(242, 52), _cancel_finish_day, "primary")
+    _button(close_day_confirm_ui, "YES, CLOSE DAY", Vector2(285, 230), Vector2(248, 52), _confirm_finish_day, "caution")
     close_day_confirm_ui.visible = false
 
 func _request_finish_day() -> void:
@@ -3063,7 +3076,7 @@ func _create_report_ui(parent: Node) -> void:
         symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
         report_ui.add_child(symbol)
-    report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report)
+    report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report, "primary")
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:
@@ -3081,13 +3094,13 @@ func _create_pause_ui(parent: Node) -> void:
     relaxed_button.set_meta("ui_original_font_size", 15)
     relaxed_button.tooltip_text = "No automatic closing timer; manually end the day with N or CLOSE DAY. Existing save and economy remain."
     _update_relaxed_button()
-    _button(pause_ui, "RESUME", Vector2(120, 145), Vector2(274, 43), _resume_pause)
+    _button(pause_ui, "RESUME", Vector2(120, 145), Vector2(274, 43), _resume_pause, "primary")
     _button(pause_ui, "SAVE PROGRESS", Vector2(120, 191), Vector2(274, 43), _pause_save)
     _button(pause_ui, "AUDIO + ACCESSIBILITY", Vector2(120, 237), Vector2(274, 43), _open_settings_menu)
     _button(pause_ui, "CONTROLS / TUTORIAL", Vector2(120, 283), Vector2(274, 43), _open_help)
     _button(pause_ui, "HEALTHY PLAY / FAMILY", Vector2(120, 329), Vector2(274, 43), _open_healthy_play)
     _button(pause_ui, "PRIVACY / SAFETY", Vector2(120, 375), Vector2(274, 43), _open_privacy_safety)
-    _button(pause_ui, "SAVE & MAIN MENU", Vector2(120, 421), Vector2(274, 43), _pause_to_menu)
+    _button(pause_ui, "SAVE & MAIN MENU", Vector2(120, 421), Vector2(274, 43), _pause_to_menu, "navigation")
     pause_ui.visible = false
 
 func _update_relaxed_button() -> void:
@@ -3114,7 +3127,7 @@ func _create_ledger_ui(parent: Node) -> void:
     _center_panel(ledger_ui)
     ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), 30, Color("f4eee1"))
     ledger_heading.text = "BUSINESS LEDGER"
-    _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger)
+    _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger, "navigation")
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
     keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
     keepsake_album_picture = TextureRect.new()
@@ -3971,8 +3984,8 @@ func _create_new_game_confirm_ui(parent: Node) -> void:
     title.text = "START A NEW GAME?"
     var warning := _text(new_game_confirm_ui, Vector2(35, 95), Vector2(500, 102), 20, Color("f9e6bc"))
     warning.text = "Your existing local shop save will be replaced.\nThis cannot be undone from the main menu."
-    _button(new_game_confirm_ui, "CANCEL", Vector2(33, 207), Vector2(236, 46), _cancel_new_game)
-    _button(new_game_confirm_ui, "OVERWRITE & START", Vector2(284, 207), Vector2(256, 46), _confirm_new_game)
+    _button(new_game_confirm_ui, "CANCEL", Vector2(33, 207), Vector2(236, 46), _cancel_new_game, "primary")
+    _button(new_game_confirm_ui, "OVERWRITE & START", Vector2(284, 207), Vector2(256, 46), _confirm_new_game, "destructive")
     new_game_confirm_ui.visible = false
 
 func _has_any_saved_file(path: String) -> bool:

@@ -1,4 +1,9 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 旧物相册 UX 回归与布局修复（2026-12-09，优先于历史状态）
+- `d9f60da` 的 Native 48214994157、Windows 48214994184 均 FAILURE。Native 日志 artifact 16243375459：启动与导入无错误，23 组中 22 组通过；qa_customer_flow 唯一失败，四种字体/字号组合均报告 Album caption overlaps navigation at accessible font size。不得使用失败构建覆盖 Drive。
+- `8138e13` 修复相册布局：图片宽度 270→208，阅读区域宽度 393→482、高度 345→398，位置调整至 (256,92)，保留原字号 23 及原大字设置；每次更新文字后重设阅读区域。保留完整故事、顾客姓名、原有无副作用及布局验收断言，不降低测试标准。
+- 当前 CI：LCG P05 native Godot QA 48215743327: in_progress/pending; W3 Windows visual capture 720p and 1080p (internal) 48215743931: in_progress/pending; LCG P05 Windows 4.4.1 verification and gated internal EXE 48215743332: in_progress/pending。未完成验收前保留 Drive 已验证的 `e2d8784` 包；本轮优先修复真实布局缺陷，未修改交易动画或扩大玩法。W3 实机截图工作流如完成需检查实际产物，不可仅凭启动认定视觉验收通过。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 10:38 MYT 顾客互动验收与旧物情感体验精修（当前）
 - 技术基线 `e2d8784b08d65ce960535cfe4910a6392ef98af4`：Native QA 48214184916、Windows QA 48214184892 均 SUCCESS。顾客预算、恢复步骤及输入提示通过专项回归。
 - Windows artifact 16240969841，38,754,857 bytes，本地 ZIP CRC 检查通过，内含 108,682,800 bytes EXE；Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读回 SHA-256 `6ad8df094d86a516659f2b7839ea5c32451b8105d61f14f796661a2588f3ed3d` 与本地计算及 artifact digest 一致，未新建文件。

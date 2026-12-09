@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 10:38 MYT 顾客互动验收与旧物情感体验精修（当前）
+- 技术基线 `e2d8784b08d65ce960535cfe4910a6392ef98af4`：Native QA 48214184916、Windows QA 48214184892 均 SUCCESS。顾客预算、恢复步骤及输入提示通过专项回归。
+- Windows artifact 16240969841，38,754,857 bytes，本地 ZIP CRC 检查通过，内含 108,682,800 bytes EXE；Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读回 SHA-256 `6ad8df094d86a516659f2b7839ea5c32451b8105d61f14f796661a2588f3ed3d` 与本地计算及 artifact digest 一致，未新建文件。
+- UX 精修第三轮：`649d950` 旧物相册根据每位顾客最近完成的购买及帮助记录展示 Latest find for / You helped，不宣称拥有完整交易历史，不泄露未解锁故事，不改存档格式或经营规则。`d9f60da` 新增真实买家、旧记录更新、未解锁内容保护、无副作用阅读以及六位顾客在两种字体和字号下的布局回归。当前 CI：LCG P05 native Godot QA 48214994157: in_progress/pending; LCG P05 Windows 4.4.1 verification and gated internal EXE 48214994184: in_progress/pending。新提交尚未同步 Drive。
+- 仍需实机视觉、声音、性能及真实玩家体验测试；以上属于公开 UX 指导衍生的设计假设，不是专家认证。RELEASE HOLD / INTERNAL TEST ONLY，未新增付费支出或玩法规模。
+
 ## 2026-12-09 10:33 MYT 商品卡片 UX 验收与顾客求助精修（当前）
 - 技术基线 `ce44e7357dc4cf30d0a48260425dfc4e1f0a3ddb`：Native QA 48213230261、Windows QA 48213230270 均 SUCCESS。商品状态、受限原因、采购和挂牌价格说明与既有 27 商品布局回归通过。
 - Windows artifact 16240104541，38,754,215 bytes；Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读回 SHA-256 `e427740ebd631942d5370f50d4846fa87463e9ddf29a1f63fb8c581fcf528adb` 与 artifact digest 一致，未新建文件。

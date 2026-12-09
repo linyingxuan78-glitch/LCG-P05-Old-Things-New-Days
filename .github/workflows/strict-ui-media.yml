@@ -5,6 +5,8 @@ on:
     branches: [main]
     paths:
       - 'tools/prepare_ui_audio.py'
+      - 'tools/vendor/ui_cc0_overlay.zip'
+      - 'tools/install_verified_ui_audio.py'
       - 'tests/qa_v0141_ui_input.gd'
       - 'scripts/shop.gd'
       - '.github/workflows/strict-ui-media.yml'
@@ -20,7 +22,7 @@ jobs:
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y ffmpeg xvfb
-          python3 tools/prepare_ui_audio.py --download
+          python3 tools/install_verified_ui_audio.py
       - name: Install Godot 4.4.1
         run: |
           curl --fail --location --retry 2 --output /tmp/godot.zip https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_linux.x86_64.zip

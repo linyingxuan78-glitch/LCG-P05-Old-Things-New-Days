@@ -87,7 +87,11 @@ func _run() -> void:
     shop.set("master_volume", 1.0)
     shop.set("sfx_volume", 1.0)
     shop.set("ui_volume", 1.0)
+    # Exercise hover with the real menu visible, not behind the intro splash.
+    shop.call("_skip_splash")
     var probe: Button = shop.call("_button", title, "QA CLICK", Vector2.ZERO, Vector2(100, 40), func(): shop.call("_play_click"))
+    if not probe.is_visible_in_tree():
+        problems.append("Hover QA setup: title menu must be visible after skipping splash")
     # Optional mouse-only hover feedback is quiet, separately rate-limited,
     # and suppressed by mute, hidden/disabled buttons, or primary audio.
     var hover_button: Button = shop.get("hover_sound_button") as Button
@@ -115,6 +119,12 @@ func _run() -> void:
     if bool(shop.call("_hover_allowed", probe, 1300, false)):
         problems.append("Hidden button emitted hover feedback")
     probe.show()
+    if not bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Hover must recover when the button becomes visible again")
+    title.hide()
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Hidden ancestor must suppress hover")
+    title.show()
     shop.set("ui_volume", 0.0)
     if bool(shop.call("_hover_allowed", probe, 1300, false)):
         problems.append("UI mute did not suppress hover")

@@ -390,6 +390,7 @@ var keepsake_album_mode: bool = false
 var keepsake_album_index: int = 0
 var keepsake_album_picture: TextureRect
 var keepsake_album_caption: Label
+var keepsake_album_scroll: ScrollContainer
 var keepsake_album_tab: Button
 var keepsake_album_prev: Button
 var keepsake_album_next: Button
@@ -2762,7 +2763,20 @@ func _create_ledger_ui(parent: Node) -> void:
     keepsake_album_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     keepsake_album_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     ledger_ui.add_child(keepsake_album_picture)
-    keepsake_album_caption = _text(ledger_ui, Vector2(256, 92), Vector2(482, 398), 23, Color("eee8d8"))
+    # The story can grow as all six visitors acquire the same item. Keep
+    # the navigation outside a clipped, independently scrollable reading area.
+    keepsake_album_scroll = ScrollContainer.new()
+    keepsake_album_scroll.position = Vector2(256, 92)
+    keepsake_album_scroll.size = Vector2(482, 398)
+    keepsake_album_scroll.focus_mode = Control.FOCUS_ALL
+    keepsake_album_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    keepsake_album_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    keepsake_album_scroll.clip_contents = true
+    keepsake_album_scroll.tooltip_text = "Read the story. Left/right scroll; Tab or up/down changes focus."
+    ledger_ui.add_child(keepsake_album_scroll)
+    keepsake_album_caption = _text(keepsake_album_scroll, Vector2.ZERO, Vector2(450, 0), 23, Color("eee8d8"))
+    keepsake_album_caption.custom_minimum_size.x = 450.0
+    keepsake_album_caption.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     keepsake_album_prev = _button(ledger_ui, "PREVIOUS", Vector2(302, 507), Vector2(207, 42), _turn_keepsake_page.bind(-1))
     keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
     notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
@@ -2865,6 +2879,7 @@ func _refresh_keepsake_album() -> void:
     if keepsake_album_caption == null:
         return
     ledger_text.visible = not keepsake_album_mode
+    keepsake_album_scroll.visible = keepsake_album_mode
     keepsake_album_caption.visible = keepsake_album_mode
     keepsake_album_prev.visible = keepsake_album_mode or notice_history_mode
     keepsake_album_next.visible = keepsake_album_mode or notice_history_mode
@@ -2888,9 +2903,9 @@ func _refresh_keepsake_album() -> void:
     var recipients: String = _keepsake_recipient_line(index)
     if not recipients.is_empty():
         keepsake_album_caption.text += "\n" + recipients
-    # Label minimum sizes can grow with wrapped text. Reapply the available
-    # reading area so a previously long story does not leave stale geometry.
-    keepsake_album_caption.size = Vector2(482, 398)
+    # Reset to the beginning of each story; the scroll container, rather
+    # than a fixed Label rectangle, manages text growth and clipping.
+    keepsake_album_scroll.scroll_vertical = 0
     keepsake_album_prev.tooltip_text = "Previous album item. " + keepsake_album_caption.text
     keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
 
@@ -3352,6 +3367,8 @@ func _read_focused_control() -> void:
         _speak_short(context + _accessible_button_description(focused as Button))
     elif focused == help_guide_scroll and help_guide_text != null:
         _speak_short(help_guide_text.text)
+    elif focused == keepsake_album_scroll and keepsake_album_caption != null:
+        _speak_short(keepsake_album_caption.text)
     elif focused is Range:
         _speak_short(_accessible_range_description(focused as Range))
     elif memory_card != null and memory_card.visible and playing:
@@ -5105,12 +5122,12 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
         if target != null and active.is_ancestor_of(target) and target.is_visible_in_tree() and not (target is BaseButton and target.disabled):
             target.grab_focus()
         return true
-    if focused == help_guide_scroll:
+    if focused is ScrollContainer:
         if _alternate_pressed("left", key):
-            help_guide_scroll.scroll_vertical = maxi(0, help_guide_scroll.scroll_vertical - 80)
+            focused.scroll_vertical = maxi(0, focused.scroll_vertical - 80)
             return true
         if _alternate_pressed("right", key):
-            help_guide_scroll.scroll_vertical += 80
+            focused.scroll_vertical += 80
             return true
     if focused is Slider:
         if _alternate_pressed("left", key):

@@ -94,6 +94,48 @@ func _check_button_roles(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast", original_contrast)
     shop.call("_apply_accessibility")
 
+func _check_type_and_focus_tokens(shop: Node, problems: Array[String]) -> void:
+    var original_large: bool = bool(shop.get("large_text"))
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var headings: Array[Label] = [
+        shop.get("report_title") as Label,
+        shop.get("ledger_heading") as Label
+    ]
+    var action: Button = shop.get("title_continue") as Button
+    if action == null:
+        problems.append("Continue button unavailable for typography QA")
+        return
+    for large in [false, true]:
+        shop.set("large_text", large)
+        shop.set("high_contrast", large)
+        shop.call("_apply_accessibility")
+        var expected_page: int = 34 if large else 30
+        var expected_button: int = 20 if large else 18
+        for heading in headings:
+            if heading == null or heading.get_theme_font_size("font_size") != expected_page:
+                problems.append("Page typography token or large-text scale inconsistent")
+        if action.get_theme_font_size("font_size") != expected_button:
+            problems.append("Standard action font size inconsistent")
+        var focus: StyleBoxFlat = action.get_theme_stylebox("focus") as StyleBoxFlat
+        if focus == null or focus.border_width_left != 3 or focus.bg_color.a != 0.0:
+            problems.append("Focus ring must remain a visible outline")
+        else:
+            var expected_color: Color = Color("fff19a") if large else Color("f4d186")
+            if focus.border_color != expected_color:
+                problems.append("Focus ring did not switch or restore contrast color")
+            for state in ["normal", "hover", "pressed"]:
+                var bg: Color = (action.get_theme_stylebox(state) as StyleBoxFlat).bg_color
+                if _text_contrast(focus.border_color, bg) < 3.0:
+                    problems.append("Focus ring contrast below 3:1")
+    shop.set("large_text", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    if (action.get_theme_stylebox("focus") as StyleBoxFlat).border_color != Color("f4d186"):
+        problems.append("Original focus color not restored")
+    shop.set("large_text", original_large)
+    shop.set("high_contrast", original_contrast)
+    shop.call("_apply_accessibility")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -132,6 +174,7 @@ func _run() -> void:
         if not found_button:
             problems.append("Title menu lacks mouse-enabled buttons")
     _check_button_roles(shop, problems)
+    _check_type_and_focus_tokens(shop, problems)
     # A successful UI activation emits one click, not a second click from
     # its transaction callback. A cancelled press emits none. The same
     # pressed signal is used by keyboard, mouse and mapped controllers.

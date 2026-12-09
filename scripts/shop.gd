@@ -2276,6 +2276,21 @@ func _refresh_picture_guides() -> void:
     var small_labels: Dictionary = {"none":"CALM DAY", "rain":"RAIN · SLOWER VISITS", "delivery_delay":"DELIVERY LATE", "neighbour_tip":"LOCAL RECOMMENDATION", "donation_day":"DONATIONS TODAY"}
     pictogram_event.text = str(small_labels.get(day_event_id, "CALM DAY"))
 
+# Shared design tokens. Dense catalogue and tutorial labels retain their
+# measured sizes rather than forcing a desktop heading into a small card.
+const UI_FONT_BRAND: int = 34
+const UI_FONT_PAGE: int = 30
+const UI_FONT_SECTION: int = 22
+const UI_FONT_BODY: int = 18
+const UI_FONT_CAPTION: int = 16
+const UI_FONT_SMALL: int = 14
+const UI_LARGE_TEXT_FACTOR: float = 1.12
+const UI_PANEL_RADIUS: int = 10
+const UI_BUTTON_RADIUS: int = 8
+const UI_FOCUS_WIDTH: int = 3
+const UI_FOCUS_COLOR: Color = Color("f4d186")
+const UI_FOCUS_CONTRAST_COLOR: Color = Color("fff19a")
+
 func _panel(parent: Node, at: Vector2, size_2d: Vector2, color: Color) -> Panel:
     var panel := Panel.new()
     panel.position = at
@@ -2286,10 +2301,7 @@ func _panel(parent: Node, at: Vector2, size_2d: Vector2, color: Color) -> Panel:
     # Preserve the exact chosen color as metadata for reversible contrast mode.
     var warm_color := Color(color.r * 1.35 + 0.018, color.g * 0.78 + 0.004, color.b * 0.55 + 0.003, color.a)
     box.bg_color = warm_color
-    box.corner_radius_top_left = 10
-    box.corner_radius_top_right = 10
-    box.corner_radius_bottom_left = 10
-    box.corner_radius_bottom_right = 10
+    box.set_corner_radius_all(UI_PANEL_RADIUS)
     box.content_margin_left = 0
     box.content_margin_right = 0
     box.content_margin_top = 0
@@ -2328,18 +2340,18 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.position = at
     b.custom_minimum_size = size_2d
     b.size = size_2d
-    b.add_theme_font_size_override("font_size", 18)
+    b.add_theme_font_size_override("font_size", UI_FONT_BODY)
     b.add_theme_color_override("font_color", Color("ffffff"))
     b.add_theme_color_override("font_hover_color", Color("ffffff"))
     b.add_theme_color_override("font_pressed_color", Color("ffffff"))
     b.tooltip_text = label_text
-    b.set_meta("ui_original_font_size", 18)
+    b.set_meta("ui_original_font_size", UI_FONT_BODY)
     var resolved_role: String = role if UI_BUTTON_COLORS.has(role) else "secondary"
     var role_colors: Array = UI_BUTTON_COLORS[resolved_role]
     b.set_meta("ui_button_role", resolved_role)
     var normal_style := StyleBoxFlat.new()
     normal_style.bg_color = Color(str(role_colors[0]))
-    normal_style.set_corner_radius_all(8)
+    normal_style.set_corner_radius_all(UI_BUTTON_RADIUS)
     normal_style.set_border_width_all(1)
     normal_style.border_color = Color("edbe86")
     b.add_theme_stylebox_override("normal", normal_style)
@@ -2358,10 +2370,16 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.add_theme_color_override("font_disabled_color", Color("b3b7ae"))
     var focus_style := StyleBoxFlat.new()
     focus_style.bg_color = Color(0, 0, 0, 0)
-    focus_style.set_border_width_all(3)
-    focus_style.border_color = Color("f4d186")
-    focus_style.set_corner_radius_all(10)
+    focus_style.set_border_width_all(UI_FOCUS_WIDTH)
+    focus_style.border_color = UI_FOCUS_COLOR
+    focus_style.set_corner_radius_all(UI_BUTTON_RADIUS)
+    # Keep the focus ring from changing the control's layout minimum.
+    focus_style.content_margin_left = 0.0
+    focus_style.content_margin_right = 0.0
+    focus_style.content_margin_top = 0.0
+    focus_style.content_margin_bottom = 0.0
     b.add_theme_stylebox_override("focus", focus_style)
+    b.set_meta("ui_original_focus_style", focus_style.duplicate())
     # Preserve original soft green styles so the high-contrast toggle is reversible.
     b.set_meta("ui_original_button_styles", {
         "normal": normal_style.duplicate(),
@@ -2493,17 +2511,17 @@ func _create_title_ui(parent: Node) -> void:
     title_ui = _panel(parent, Vector2(355, 65), Vector2(570, 590), Color(0.055,0.12,0.11,0.97))
     _center_panel(title_ui)
     # Visual title and short subtitle; no competing instructions on the front page.
-    var internal_mark := _text(title_ui, Vector2(96, 27), Vector2(378, 150), 33, Color("e7c993"))
+    var internal_mark := _text(title_ui, Vector2(96, 27), Vector2(378, 150), UI_FONT_BRAND, Color("e7c993"))
     internal_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     internal_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     internal_mark.text = "OLD THINGS,\nNEW DAYS"
     var headline := _text(title_ui, Vector2(56, 204), Vector2(468, 70), 27, Color("f4eee1"))
     headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     headline.text = "A COZY SECONDHAND SHOP"
-    var subtitle := _text(title_ui, Vector2(80, 268), Vector2(420, 32), 16, Color("d1be8e"))
+    var subtitle := _text(title_ui, Vector2(80, 268), Vector2(420, 32), UI_FONT_CAPTION, Color("d1be8e"))
     subtitle.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     subtitle.text = "Little Cozy Games"
-    title_status = _text(title_ui, Vector2(46, 301), Vector2(477, 23), 14, Color("f7d1a2"))
+    title_status = _text(title_ui, Vector2(46, 301), Vector2(477, 23), UI_FONT_SMALL, Color("f7d1a2"))
     title_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title_status.text = ""
 
@@ -2747,7 +2765,7 @@ func _toggle_desk_show_all() -> void:
 func _create_resident_offer_ui(parent: Node) -> void:
     resident_offer_ui = _panel(parent, Vector2(294, 163), Vector2(692, 394), Color(0.055, 0.125, 0.105, 0.99))
     _center_panel(resident_offer_ui)
-    var heading := _text(resident_offer_ui, Vector2(30, 22), Vector2(630, 52), 29, Color("f4e8d3"))
+    var heading := _text(resident_offer_ui, Vector2(30, 22), Vector2(630, 52), UI_FONT_PAGE, Color("f4e8d3"))
     heading.text = "LOCAL SECOND-HAND OFFER"
     resident_offer_description = _text(resident_offer_ui, Vector2(35, 91), Vector2(620, 186), 20, Color("eadfcd"))
     resident_offer_accept_button = _button(resident_offer_ui, "BUY FROM RESIDENT", Vector2(34, 288), Vector2(296, 55), _accept_resident_offer)
@@ -2758,9 +2776,9 @@ func _create_resident_offer_ui(parent: Node) -> void:
 func _create_customer_bargain_ui(parent: Node) -> void:
     customer_bargain_ui = _panel(parent, Vector2(295, 188), Vector2(690, 345), Color(0.055,0.13,0.12,0.99))
     _center_panel(customer_bargain_ui)
-    var heading: Label = _text(customer_bargain_ui, Vector2(28, 26), Vector2(628, 56), 29, Color("f3e2c1"))
+    var heading: Label = _text(customer_bargain_ui, Vector2(28, 26), Vector2(628, 56), UI_FONT_PAGE, Color("f3e2c1"))
     heading.text = "A CUSTOMER MAKES AN OFFER"
-    customer_bargain_description = _text(customer_bargain_ui, Vector2(33, 95), Vector2(624, 133), 22, Color("f6efe3"))
+    customer_bargain_description = _text(customer_bargain_ui, Vector2(33, 95), Vector2(624, 133), UI_FONT_SECTION, Color("f6efe3"))
     customer_bargain_accept = _button(customer_bargain_ui, "ACCEPT OFFER", Vector2(39, 252), Vector2(294, 53), _accept_customer_bargain)
     _button(customer_bargain_ui, "KEEP ORIGINAL PRICE", Vector2(353, 252), Vector2(294, 53), _decline_customer_bargain)
     customer_bargain_ui.visible = false
@@ -3019,7 +3037,7 @@ func _create_day_end_confirm_ui(parent: Node) -> void:
     picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     close_day_confirm_ui.add_child(picture)
-    var hint := _text(close_day_confirm_ui, Vector2(130, 104), Vector2(396, 94), 18, Color("f3e7d0"))
+    var hint := _text(close_day_confirm_ui, Vector2(130, 104), Vector2(396, 94), UI_FONT_BODY, Color("f3e7d0"))
     hint.text = "Finish today's trading and view your day report.\nYou can return now without losing progress."
     _button(close_day_confirm_ui, "KEEP SHOPPING / ESC", Vector2(26, 230), Vector2(242, 52), _cancel_finish_day, "primary")
     _button(close_day_confirm_ui, "YES, CLOSE DAY", Vector2(285, 230), Vector2(248, 52), _confirm_finish_day, "caution")
@@ -3056,7 +3074,7 @@ func _confirm_finish_day() -> void:
 func _create_report_ui(parent: Node) -> void:
     report_ui = _panel(parent, Vector2(315, 130), Vector2(650, 460), Color(0.06,0.13,0.11,0.99))
     _center_panel(report_ui)
-    report_title = _text(report_ui, Vector2(28, 20), Vector2(600, 64), 29, Color("f4e6cf"))
+    report_title = _text(report_ui, Vector2(28, 20), Vector2(600, 64), UI_FONT_PAGE, Color("f4e6cf"))
     # Screenshot QA revealed the three report pictograms overlapped the first
     # line at y=105. Reserve the full 81-120px icon row, then begin readable
     # summary below it. Keep the next-day promise in its own region.
@@ -3082,10 +3100,10 @@ func _create_report_ui(parent: Node) -> void:
 func _create_pause_ui(parent: Node) -> void:
     pause_ui = _panel(parent, Vector2(383, 145), Vector2(514, 480), Color(0.055, 0.12, 0.11, 0.98))
     _center_panel(pause_ui)
-    var title := _text(pause_ui, Vector2(30, 12), Vector2(460, 49), 30, Color("f4eee1"))
+    var title := _text(pause_ui, Vector2(30, 12), Vector2(460, 49), UI_FONT_PAGE, Color("f4eee1"))
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     title.text = "PAUSED"
-    var info := _text(pause_ui, Vector2(34, 64), Vector2(446, 39), 14, Color("d9d6c9"))
+    var info := _text(pause_ui, Vector2(34, 64), Vector2(446, 39), UI_FONT_SMALL, Color("d9d6c9"))
     info.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     info.text = "Trading stops while paused."
     pause_status_label = info
@@ -3125,7 +3143,7 @@ func _open_privacy_safety() -> void:
 func _create_ledger_ui(parent: Node) -> void:
     ledger_ui = _panel(parent, Vector2(255, 76), Vector2(770, 565), Color(0.05, 0.12, 0.115, 0.98))
     _center_panel(ledger_ui)
-    ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), 30, Color("f4eee1"))
+    ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), UI_FONT_PAGE, Color("f4eee1"))
     ledger_heading.text = "BUSINESS LEDGER"
     _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger, "navigation")
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
@@ -3891,12 +3909,12 @@ func _apply_accessibility_node(node: Node) -> void:
     if node is Label and node.has_meta("ui_original_font_size"):
         var lab: Label = node as Label
         var base_size: int = int(node.get_meta("ui_original_font_size"))
-        lab.add_theme_font_size_override("font_size", roundi(float(base_size) * (1.12 if large_text else 1.0)))
+        lab.add_theme_font_size_override("font_size", roundi(float(base_size) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
         var normal_color: Color = node.get_meta("ui_original_color")
         lab.add_theme_color_override("font_color", Color.WHITE if high_contrast else normal_color)
     elif node is Button and node.has_meta("ui_original_font_size"):
         var btn: Button = node as Button
-        btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * (1.12 if large_text else 1.0)))
+        btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
         # XAG 102 recommends at least 7:1 in high-contrast mode. White text
         # over the old green hover style was only about 4:1; use black surfaces
         # while the mode is enabled and restore exact originals on exit.
@@ -3910,6 +3928,11 @@ func _apply_accessibility_node(node: Node) -> void:
                     current_style.bg_color = Color("0d0d0d") if state != "disabled" else Color("212121")
                     current_style.border_color = Color.WHITE if state != "disabled" else Color("b6b6b6")
                 btn.add_theme_stylebox_override(state, current_style)
+        if node.has_meta("ui_original_focus_style"):
+            var focus_style: StyleBoxFlat = (node.get_meta("ui_original_focus_style") as StyleBoxFlat).duplicate() as StyleBoxFlat
+            if high_contrast:
+                focus_style.border_color = UI_FOCUS_CONTRAST_COLOR
+            btn.add_theme_stylebox_override("focus", focus_style)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
         var flat: StyleBoxFlat = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
@@ -4011,7 +4034,7 @@ func _confirm_new_game() -> void:
 func _create_help_ui(parent: Node) -> void:
     help_ui = _panel(parent, Vector2(225, 82), Vector2(830, 555), Color(0.045,0.115,0.105,0.99))
     _center_panel(help_ui)
-    var heading := _text(help_ui, Vector2(29, 19), Vector2(760, 57), 29, Color("faf4e5"))
+    var heading := _text(help_ui, Vector2(29, 19), Vector2(760, 57), UI_FONT_PAGE, Color("faf4e5"))
     heading.text = "HOW TO PLAY · CONTROLS  (F1)"
     var guide_scroll := ScrollContainer.new()
     guide_scroll.position = Vector2(26, 80)

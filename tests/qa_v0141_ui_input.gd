@@ -324,10 +324,14 @@ func _run() -> void:
         if local_notice != null:
             var notice_rect: Rect2 = local_notice.get_rect()
             if not Rect2(Vector2.ZERO, desk.size).encloses(notice_rect):
-                problems.append("Desk notice extends outside the panel")
+                problems.append("Desk notice extends outside the panel: large=%s notice=%s panel=%s minimum=%s" % [enlarged, notice_rect, desk.size, local_notice.get_combined_minimum_size()])
             for control in desk.get_children():
                 if control is Button and control.visible and notice_rect.intersects(control.get_rect()):
-                    problems.append("Desk notice overlaps an interactive control")
+                    problems.append("Desk notice overlaps an interactive control: large=%s notice=%s button=%s rect=%s" % [enlarged, notice_rect, control.text, control.get_rect()])
+            if notice_rect.size.y + 0.01 < local_notice.get_combined_minimum_size().y:
+                problems.append("Desk notice clips the font's actual line height")
+            if notice_rect.size.y < 39.99:
+                problems.append("Desk notice must retain the reserved 40px row")
     shop.set("large_text", previous_desk_text)
     shop.set("high_contrast", previous_desk_contrast)
     shop.call("_apply_accessibility")

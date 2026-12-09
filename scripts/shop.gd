@@ -2528,7 +2528,9 @@ func _create_title_ui(parent: Node) -> void:
     _set_title_extras(false)
 
 func _create_desk_ui(parent: Node) -> void:
-    desk_ui = _panel(parent, Vector2(168, 28), Vector2(942, 662), Color(0.06,0.125,0.115,0.98))
+    # Reserve a separate, generously sized status row below the desk actions.
+    # The 690px panel remains within the 720px design viewport.
+    desk_ui = _panel(parent, Vector2(168, 15), Vector2(942, 690), Color(0.06,0.125,0.115,0.98))
     _center_panel(desk_ui)
     var title := _text(desk_ui, Vector2(24, 16), Vector2(730, 38), 29, COZY_PALETTE[0])
     title.text = "THE SHOP"
@@ -2683,12 +2685,15 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
     _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
     # Desk-local status keeps transaction feedback clear of the world HUD.
-    desk_notice_label = _text(desk_ui, Vector2(24, 636), Vector2(890, 24), 15, COZY_PALETTE[13])
+    desk_notice_label = _text(desk_ui, Vector2(24, 642), Vector2(890, 40), 15, COZY_PALETTE[13])
     desk_notice_label.autowrap_mode = TextServer.AUTOWRAP_OFF
     desk_notice_label.clip_text = true
     desk_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
     desk_notice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     desk_notice_label.mouse_filter = Control.MOUSE_FILTER_PASS
+    desk_notice_label.grow_horizontal = Control.GROW_DIRECTION_END
+    desk_notice_label.grow_vertical = Control.GROW_DIRECTION_END
+    _layout_desk_notice()
     desk_notice_label.visible = false
     desk_ui.visible = false
 
@@ -3852,6 +3857,7 @@ func _apply_accessibility() -> void:
         return
     _apply_accessibility_node(ui_layer)
     _layout_desk_header()
+    _layout_desk_notice()
     tutorial_layout_key.clear()
     _layout_tutorial_panel()
     # The transfer destinations remain distinct even when both surfaces are black.
@@ -4447,6 +4453,15 @@ func _tutorial_event(action: String) -> void:
     _save_game()
     _refresh_tutorial_ui()
 
+func _layout_desk_notice() -> void:
+    if desk_notice_label == null:
+        return
+    # Labels can retain their previous rectangle after a text/font change.
+    # Re-apply geometry AFTER clipping, font and content have been configured.
+    # The 9px gap after the 48px action row also leaves room for focus scaling.
+    desk_notice_label.position = Vector2(24, 642)
+    desk_notice_label.size = Vector2(890, 40)
+
 func _sync_desk_hud() -> void:
     # The desk already presents the business status. Hide the entire world
     # HUD here (including its crosshair) instead of stacking duplicate figures
@@ -4467,6 +4482,7 @@ func _sync_desk_hud() -> void:
         if desk_notice_label.text != one_line:
             desk_notice_label.text = one_line
             desk_notice_label.tooltip_text = last_status_message + "\n\nFull history: LEDGER > NOTICES."
+            _layout_desk_notice()
 
 func _refresh_tutorial_ui() -> void:
     _sync_desk_hud()

@@ -136,6 +136,60 @@ func _check_type_and_focus_tokens(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast", original_contrast)
     shop.call("_apply_accessibility")
 
+func _check_visual_feedback(shop: Node, problems: Array[String]) -> void:
+    var old_reduced: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var button: Button = shop.get("title_continue") as Button
+    var milestone: Panel = shop.get("first_sale_panel") as Panel
+    if button == null or milestone == null:
+        problems.append("Visual feedback controls missing")
+        return
+    var home: Vector2 = shop.get("first_sale_home")
+    var previous_visible: bool = milestone.visible
+    var previous_remaining: float = float(shop.get("first_sale_remaining"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    var state_colors: Array[Color] = []
+    for state in ["normal", "hover", "pressed"]:
+        var style: StyleBoxFlat = button.get_theme_stylebox(state) as StyleBoxFlat
+        state_colors.append(style.bg_color)
+        var color_name: String = "font_color" if state == "normal" else "font_" + state + "_color"
+        if _text_contrast(button.get_theme_color(color_name), style.bg_color) < 7.0:
+            problems.append("High contrast feedback text below 7:1: " + state)
+    if state_colors[0] == state_colors[1] or state_colors[0] == state_colors[2] or state_colors[1] == state_colors[2]:
+        problems.append("High contrast hover/pressed/normal must be visually distinct")
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var initial_rect: Rect2 = button.get_rect()
+    button.mouse_entered.emit()
+    button.mouse_exited.emit()
+    if button.scale != Vector2.ONE or not button.get_rect().is_equal_approx(initial_rect):
+        problems.append("Pointer feedback must never resize interactive targets")
+    shop.call("_show_first_sale_feedback")
+    var intro: Tween = shop.get("first_sale_intro") as Tween
+    if intro == null or not intro.is_running() or not milestone.position.is_equal_approx(home + Vector2(0, 6)):
+        problems.append("Normal first-sale entrance must start once at the six-pixel offset")
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    if shop.get("first_sale_intro") != null or not milestone.position.is_equal_approx(home):
+        problems.append("Reduced motion must stop an in-flight entrance immediately")
+    shop.call("_show_first_sale_feedback")
+    if shop.get("first_sale_intro") != null or not milestone.position.is_equal_approx(home):
+        problems.append("Reduced motion first-sale card must appear statically")
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    shop.call("_show_first_sale_feedback")
+    if shop.get("first_sale_intro") != null or not milestone.position.is_equal_approx(home):
+        problems.append("High contrast milestone must stay static")
+    shop.call("_reset_first_sale_motion")
+    milestone.visible = previous_visible
+    shop.set("first_sale_remaining", previous_remaining)
+    shop.set("reduced_motion", old_reduced)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -175,6 +229,7 @@ func _run() -> void:
             problems.append("Title menu lacks mouse-enabled buttons")
     _check_button_roles(shop, problems)
     _check_type_and_focus_tokens(shop, problems)
+    _check_visual_feedback(shop, problems)
     # A successful UI activation emits one click, not a second click from
     # its transaction callback. A cancelled press emits none. The same
     # pressed signal is used by keyboard, mouse and mapped controllers.

@@ -446,6 +446,8 @@ var context_action_text: Label
 var hud_hint: Label
 var hud_message: Label
 var first_sale_panel: Panel
+var first_sale_home: Vector2
+var first_sale_intro: Tween
 var first_sale_text: Label
 var first_sale_remaining: float = 0.0
 var memory_card: Panel
@@ -2068,17 +2070,38 @@ func _create_ui() -> void:
 func _create_first_sale_feedback(parent: Node) -> void:
     first_sale_panel = _panel(parent, Vector2(410, 228), Vector2(460, 112), Color("6c402d"))
     first_sale_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    first_sale_home = first_sale_panel.position
+    first_sale_panel.visibility_changed.connect(_first_sale_visibility_changed)
     first_sale_text = _text(first_sale_panel, Vector2(18, 11), Vector2(424, 90), 25, COZY_PALETTE[13])
     first_sale_text.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     first_sale_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     first_sale_text.text = "★ YOUR FIRST SALE!\nAn old find gets a new home."
     first_sale_panel.visible = false
 
+func _reset_first_sale_motion() -> void:
+    if first_sale_intro != null and first_sale_intro.is_valid():
+        first_sale_intro.kill()
+    first_sale_intro = null
+    if is_instance_valid(first_sale_panel):
+        first_sale_panel.position = first_sale_home
+
+func _first_sale_visibility_changed() -> void:
+    if not first_sale_panel.is_visible_in_tree():
+        _reset_first_sale_motion()
+
 func _show_first_sale_feedback() -> void:
     if first_sale_panel == null:
         return
+    _reset_first_sale_motion()
     first_sale_remaining = 50.0 if relaxed_mode or spoken_ui else 5.0
     first_sale_panel.visible = true
+    # One small, non-flashing entrance for the existing paid-sale milestone.
+    # No fading of readable text, no moving interactive hitboxes, no replay
+    # on reopening a menu. Comfort settings retain the exact static card.
+    if not reduced_motion and not high_contrast:
+        first_sale_panel.position = first_sale_home + Vector2(0, 6)
+        first_sale_intro = create_tween()
+        first_sale_intro.tween_property(first_sale_panel, "position", first_sale_home, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
 
 # Optional, visual-first micro-story after a sale.
 # Uses the exact product render already shipped in the game; no extra licensed media.
@@ -2402,15 +2425,11 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     })
     b.focus_mode = Control.FOCUS_ALL
     parent.add_child(b)
-    # Micro-interaction: responsive, subtle physical lift and audible keypress.
-    # Reduced-motion setting disables scaling; focus borders remain visible.
+    # Normal, hover, pressed and focus styles supply immediate feedback.
+    # Keep every interactive hitbox stable across pointer and focus changes.
     b.pivot_offset = size_2d * 0.5
-    b.mouse_entered.connect(_button_hover.bind(b, true))
     b.mouse_entered.connect(_play_button_hover.bind(b))
-    b.mouse_exited.connect(_button_hover.bind(b, false))
-    b.focus_entered.connect(_button_hover.bind(b, true))
     b.focus_entered.connect(_speak_button_focus.bind(b))
-    b.focus_exited.connect(_button_hover.bind(b, false))
     b.pressed.connect(_activate_ui_button.bind(on_press))
     return b
 
@@ -2439,13 +2458,6 @@ func _toggle_hover_sounds() -> void:
     _refresh_hover_sound_button()
     _apply_audio()
     _save_audio_settings()
-
-func _button_hover(button: Button, is_highlighted: bool) -> void:
-    if not is_instance_valid(button):
-        return
-    # Dense catalogue controls retain their fixed footprint. Focus borders
-    # and hover colours still provide feedback without crossing card edges.
-    button.scale = Vector2.ONE if reduced_motion or button.disabled or button.has_meta("catalogue_action") else (Vector2(1.025, 1.025) if is_highlighted else Vector2.ONE)
 
 func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_focus: bool = false) -> void:
     # Explicit Godot keyboard focus avoids relying on unstable automatic guessing.
@@ -3895,6 +3907,8 @@ func _apply_day_atmosphere() -> void:
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()
+    if reduced_motion or high_contrast:
+        _reset_first_sale_motion()
     if show_me_active and reduced_motion:
         _refresh_show_me()
     if ui_layer == null:
@@ -3927,6 +3941,7 @@ func _apply_accessibility_node(node: Node) -> void:
         lab.add_theme_color_override("font_color", Color.WHITE if high_contrast else normal_color)
     elif node is Button and node.has_meta("ui_original_font_size"):
         var btn: Button = node as Button
+        btn.scale = Vector2.ONE
         btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
         # XAG 102 recommends at least 7:1 in high-contrast mode. White text
         # over the old green hover style was only about 4:1; use black surfaces
@@ -3938,8 +3953,21 @@ func _apply_accessibility_node(node: Node) -> void:
                     continue
                 var current_style: StyleBoxFlat = (originals[state] as StyleBoxFlat).duplicate() as StyleBoxFlat
                 if high_contrast:
-                    current_style.bg_color = Color("0d0d0d") if state != "disabled" else Color("212121")
-                    current_style.border_color = Color.WHITE if state != "disabled" else Color("b6b6b6")
+                    # Distinct states remain readable even without motion.
+                    # Keep identical border widths and padding to avoid shifts.
+                    match state:
+                        "normal":
+                            current_style.bg_color = Color("0d0d0d")
+                            current_style.border_color = Color.WHITE
+                        "hover":
+                            current_style.bg_color = Color("292929")
+                            current_style.border_color = Color.WHITE
+                        "pressed":
+                            current_style.bg_color = Color("414141")
+                            current_style.border_color = UI_FOCUS_CONTRAST_COLOR
+                        "disabled":
+                            current_style.bg_color = Color("212121")
+                            current_style.border_color = Color("b6b6b6")
                 btn.add_theme_stylebox_override(state, current_style)
         if node.has_meta("ui_original_focus_style"):
             var focus_style: StyleBoxFlat = (node.get_meta("ui_original_focus_style") as StyleBoxFlat).duplicate() as StyleBoxFlat

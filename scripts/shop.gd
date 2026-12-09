@@ -433,6 +433,7 @@ var last_keepsake_index: int = -1
 var last_keepsake_featured: bool = false
 var discovered_keepsakes: Array[int] = []
 var desk_stats: Label
+var desk_price_legend: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
 var desk_advanced: bool = false
@@ -2293,7 +2294,10 @@ func _create_desk_ui(parent: Node) -> void:
     _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
     desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk)
-    desk_stats = _text(desk_ui, Vector2(24, 63), Vector2(880, 43), 19, COZY_PALETTE[0])
+    desk_stats = _text(desk_ui, Vector2(24, 60), Vector2(880, 27), 19, COZY_PALETTE[0])
+    desk_price_legend = _text(desk_ui, Vector2(24, 90), Vector2(390, 22), 15, COZY_PALETTE[0])
+    desk_price_legend.text = "CARD PRICES: COST > ASKING PRICE"
+    desk_price_legend.autowrap_mode = TextServer.AUTOWRAP_OFF
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
     desk_find_request = _button(desk_ui, "FIND ITEM", Vector2(430, 110), Vector2(164, 30), _jump_to_customer_request)
     desk_find_request.add_theme_font_size_override("font_size", 14)
@@ -2361,6 +2365,16 @@ func _create_desk_ui(parent: Node) -> void:
             for state in ["normal", "hover", "pressed", "disabled"]:
                 originals[state] = action_button.get_theme_stylebox(state).duplicate()
             action_button.set_meta("ui_original_button_styles", originals)
+        # Primary catalogue actions use a distinct, restrained sage tone.
+        # Persist role styles so switching high contrast off restores them.
+        for primary in [buy, stock_btn]:
+            var primary_originals: Dictionary = primary.get_meta("ui_original_button_styles")
+            for state in ["normal", "hover", "pressed"]:
+                var role_style: StyleBoxFlat = (primary.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+                role_style.bg_color = Color("46634a") if state == "normal" else (Color("55745a") if state == "hover" else Color("304834"))
+                primary.add_theme_stylebox_override(state, role_style)
+                primary_originals[state] = role_style.duplicate()
+            primary.set_meta("ui_original_button_styles", primary_originals)
         buy.icon = preload("res://assets/ui_symbols_v0162/buy.png")
         stock_btn.icon = preload("res://assets/ui_symbols_v0162/shelf.png")
         for icon_button in [buy, stock_btn]:
@@ -4897,7 +4911,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if _near_matching_shelf() and not _looking_at_counter():
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() else "[%s] Help shopper · restock or price" % use_key
+        hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() and not _looking_at_counter() else "[%s] Help shopper · restock or price" % use_key
     elif near_sorting:
         hud_hint.text = "[%s] SORT COMMUNITY DONATIONS" % use_key
     elif near_notes:
@@ -4997,6 +5011,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             (row[field] as Button).visible = show_this_card and show_advanced
     if desk_show_all_button != null:
         desk_show_all_button.text = "FOCUS" if desk_show_all else "ALL 9"
+        desk_show_all_button.tooltip_text = "Show three items and the illustrated feature." if desk_show_all else "Show all nine items on this page."
     if desk_feature_panel != null:
         desk_feature_panel.visible = not desk_show_all
         var featured_index: int = _catalog_index(0)

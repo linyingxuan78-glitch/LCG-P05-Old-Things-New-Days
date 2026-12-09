@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 11:33 MYT 店铺装饰验收、原包同步与视觉审查（当前）
+- 稳定基线 `6b7564bd4dda0b512c233df52de100e977d1d2eb`：Native 48221216210、Windows 48221216162 均 SUCCESS；Windows artifact 16245434322，38,760,409 bytes，ZIP CRC 通过，SHA-256 `27cf4489ac200cba20cc9a08944c0017d8abff82de1ebc30cb31e3af53fd47eb` 与本地计算及 Drive 读回一致。原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位覆盖，名称及目录不变。
+- `819334d` 扩展开发专用 W3 渲染脚本，保留原13张并增加店铺前后视角、普通字体相册、大字体相册及滚动底部共5张。相册六位顾客数据仅为隔离 QA 样本，非玩家历史。CI：W3 Windows visual capture 720p and 1080p (internal) 48221648550: completed/success; LCG P05 native Godot QA 48221648430: completed/success。
+- W3 48221648550 SUCCESS，artifact 16245494539；本地 CRC、SHA-256 `919124bd06ebded188ebe8341a8712a7f5591193e0099d077d5cc557c341f9ac` 一致，核查共18张 PNG，五张新图均1280×720。已实际查看新增画面：木窗框与灯具可见；后墙挂画在远景较小且右侧受教学面板遮挡；普通及大字相册正文未覆盖导航，但大字体截图中的悬停提示覆盖正文；顶部与底部画面没有明显滚动差异，此次样本不能作为实际滚动视觉验证。下一步应针对悬停遮挡与有实际溢出的滚动样本复验，不得将捕捉成功误作全部视觉通过。
+- 本轮未新增经营功能，未新增付费素材或服务。实际设备性能、声音试听、真人试玩及视觉问题仍需验收。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 11:27 MYT 环境声音验收、原包同步与店铺装饰（当前）
 - 稳定基线 `7f8ada4f6f7f4b3e1bab19258adcaa9684f1b30d`：Native 48220235651、Windows 48220235684 均 SUCCESS，环境声音播放资格、音量控制及经营数据保护通过自动化测试，非实际音质验收。
 - Windows artifact 16245316630，38,759,400 bytes，SHA-256 `89797bcdb4c2887c11c3aaf36b664f90b3fa2736263dc6ef2c62215c8215c9e7`；Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位更新，读回大小及 SHA-256 一致，名称及目录未变。

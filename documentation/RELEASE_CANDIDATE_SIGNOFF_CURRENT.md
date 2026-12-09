@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 11:27 MYT 环境声音验收、原包同步与店铺装饰（当前）
+- 稳定基线 `7f8ada4f6f7f4b3e1bab19258adcaa9684f1b30d`：Native 48220235651、Windows 48220235684 均 SUCCESS，环境声音播放资格、音量控制及经营数据保护通过自动化测试，非实际音质验收。
+- Windows artifact 16245316630，38,759,400 bytes，SHA-256 `89797bcdb4c2887c11c3aaf36b664f90b3fa2736263dc6ef2c62215c8215c9e7`；Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位更新，读回大小及 SHA-256 一致，名称及目录未变。
+- UX 第十轮：`b8593c1` 在现有窗户位置添加两组木质窗框，并在后墙两侧添加两幅独立于升级装饰的店铺主题挂画；原创几何与文字，不增加外部素材、碰撞体、光源或可售商品，不改存档格式。`6b7564b` 增加数量、位置、无碰撞、无新灯光、重复创建保护、升级刷新独立性及存档无副作用专项断言。当前 CI：LCG P05 Windows 4.4.1 verification and gated internal EXE 48221216162: in_progress/pending; LCG P05 native Godot QA 48221216210: in_progress/pending；新版本未经双平台验收前不覆盖 Drive。
+- 尚未实际验证新增装饰的渲染观感及硬件性能，实际音频与真人体验也未验收。未新增付费素材或服务，RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## UX 第八至九轮：环境声音状态及专项验收（2026-12-09）
 - 已验收并同步的稳定基线 `08b95aab4547d636ce5d06f36f50a02120482e05`：Native 48218374729、Windows 48218374732 均 SUCCESS；三处灯具及柔光设置回归通过。Windows artifact 16242844786，ZIP 38,758,462 bytes，SHA-256 `12fa7e43abba68aaf19f2e52e44be3f10598f581844d7ce8dc13e8196e8a1245`；2026-12-09 11:18 MYT 原位更新 Drive 文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8`，读回大小、SHA-256 一致，名称及目录不变。
 - `9c27dd7` 将环境声播放资格与营业、窗口焦点、经营桌、暂停及其他阻止世界模拟的面板、控制练习、Master/SFX 静音统一关联。恢复时优先解除暂停而非重新开始音轨；主菜单仍停止环境声，背景音乐仍独立管理。缺少可选录音时不启动替代解码器。该提交 Native 48219971049 SUCCESS；W3 48219971052 SUCCESS（尚未检查该次截图，不代表声音验收）；Windows 48219970974 上次查询仍执行中。

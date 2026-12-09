@@ -908,6 +908,66 @@ func _check_community_confetti(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_window_ambient_motes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_soft: bool = bool(shop.get("soft_lighting"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("soft_lighting", false)
+    shop.call("_apply_accessibility")
+    var motes: MultiMeshInstance3D = shop.get("ambient_motes") as MultiMeshInstance3D
+    if motes == null or motes.multimesh == null:
+        problems.append("Ambient motes require a reusable world batch")
+        return
+    var world: Node3D = shop.get("world") as Node3D
+    var count: int = world.get_child_count()
+    var cash_before: int = int(shop.get("cash"))
+    shop.call("_sync_ambient_particles", true)
+    if not motes.visible or not motes.is_processing() or motes.multimesh.instance_count != 12:
+        problems.append("Ambient motes must activate as exactly twelve instances during normal world play")
+    var initial: Transform3D = motes.multimesh.get_instance_transform(0)
+    var steps: int = int(motes.get("step_count"))
+    motes.call("_process", 0.1)
+    if int(motes.get("step_count")) != steps + 1 or motes.multimesh.get_instance_transform(0).origin.is_equal_approx(initial.origin):
+        problems.append("Active ambient motes must move at bounded update intervals")
+    for i in range(motes.multimesh.instance_count):
+        var pos: Vector3 = motes.multimesh.get_instance_transform(i).origin
+        if absf(pos.x) < 3.8 or absf(pos.x) > 5.0 or pos.y < 1.5 or pos.y > 2.7 or pos.z < 6.8 or pos.z > 8.1:
+            problems.append("Ambient mote escaped storefront window bounds")
+    shop.call("_sync_ambient_particles", false)
+    steps = int(motes.get("step_count"))
+    motes.call("_process", 1.0)
+    if motes.visible or motes.is_processing() or int(motes.get("step_count")) != steps:
+        problems.append("Unfocused ambient motes must be hidden and idle")
+    shop.call("_sync_ambient_particles", true)
+    shop.call("_toggle_desk")
+    shop.call("_sync_ambient_particles", true)
+    if motes.visible or motes.is_processing():
+        problems.append("Desk must stop ambient motes")
+    shop.call("_toggle_desk")
+    for setting in ["reduced_motion", "high_contrast", "soft_lighting"]:
+        shop.set(setting, true)
+        shop.call("_apply_accessibility")
+        shop.call("_sync_ambient_particles", true)
+        if motes.visible or motes.is_processing():
+            problems.append("Comfort option must disable decorative ambient motes: %s" % setting)
+        shop.set(setting, false)
+    shop.call("_sync_ambient_particles", true)
+    if not motes.visible or not motes.is_processing() or world.get_child_count() != count or int(shop.get("cash")) != cash_before:
+        problems.append("Ambient motes must resume without allocating nodes or changing economy")
+    shop.set("tutorial_active", true)
+    shop.call("_sync_ambient_particles", true)
+    if motes.visible or motes.is_processing():
+        problems.append("Tutorial must suppress ambient decorations")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("soft_lighting", old_soft)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1463,6 +1523,7 @@ func _run() -> void:
     _check_collection_stars(shop, problems)
     _check_album_paper(shop, problems)
     _check_community_confetti(shop, problems)
+    _check_window_ambient_motes(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

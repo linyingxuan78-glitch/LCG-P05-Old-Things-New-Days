@@ -358,6 +358,7 @@ var shopper_speech: Label3D
 var tutorial_world_arrow: Label3D
 var customer_checkout: Vector3 = Vector3(3.1, 0.0, 4.1)
 var world: Node3D
+var ambient_motes: MultiMeshInstance3D
 var audio_brand: AudioStreamPlayer
 var audio_music: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
@@ -826,6 +827,9 @@ func _create_world() -> void:
     world = Node3D.new()
     world.name = "ShopEnvironment"
     add_child(world)
+    ambient_motes = preload("res://scripts/shop_ambient_motes.gd").new()
+    ambient_motes.name = "WindowAmbientMotes"
+    world.add_child(ambient_motes)
     var environment := WorldEnvironment.new()
     var env := Environment.new()
     env.background_mode = Environment.BG_COLOR
@@ -3965,6 +3969,7 @@ func _apply_day_atmosphere() -> void:
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()
+    _sync_ambient_particles(DisplayServer.window_is_focused())
     if ui_vfx != null:
         ui_vfx.call("set_comfort", reduced_motion or high_contrast)
     if reduced_motion or high_contrast:
@@ -4625,12 +4630,19 @@ func _layout_cash_hud() -> void:
     if hud_help_panel != null:
         hud_help_panel.position.y = top.position.y + top.size.y + 8
 
+func _sync_ambient_particles(window_focused: bool) -> void:
+    if not is_instance_valid(ambient_motes) or desk_ui == null:
+        return
+    var allowed: bool = window_focused and _world_guides_available() and control_practice_stage == 0 and not tutorial_active and not reduced_motion and not high_contrast and not soft_lighting
+    ambient_motes.call("sync_enabled", allowed)
+
 func _sync_desk_hud() -> void:
     # The desk already presents the business status. Hide the entire world
     # HUD here (including its crosshair) instead of stacking duplicate figures
     # and partly obscured notices beneath the desk. Keep world state intact.
     if hud_ui == null or desk_ui == null:
         return
+    _sync_ambient_particles(DisplayServer.window_is_focused())
     var desk_open: bool = playing and desk_ui.visible
     # Settings and the daily report are self-contained reading surfaces.
     # Do not obscure them with old world notices or the crosshair. Other
@@ -4900,6 +4912,8 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    if is_instance_valid(ambient_motes):
+        ambient_motes.call("reset_motion")
     if ui_vfx != null:
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_accents")

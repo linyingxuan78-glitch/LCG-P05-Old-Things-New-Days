@@ -240,6 +240,7 @@ var audio_wrap: AudioStreamPlayer
 var sidecar_audio_cache: Dictionary = {}
 var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
 var sfx_volume: float = 0.70
+var ui_volume: float = 0.70
 var master_volume: float = 0.75
 # Optional first-session, event-driven tutorial. Existing v0.9-v0.13 saves default to complete.
 var tutorial_active: bool = false
@@ -356,11 +357,14 @@ var ui_action_active: bool = false
 var qa_click_count: int = 0 # Count accepted click requests without playing audio in QA.
 var audio_ui_cue: AudioStreamPlayer
 var ui_cues: Dictionary = {}
+var ui_media_loaded: Dictionary = {}
+var ui_click_streams: Array[AudioStream] = []
+var ui_click_index: int = 0
 var ui_pending_cue: String = ""
 var ui_last_cue: String = ""
 var ui_last_cue_ms: int = -1000
 var qa_cue_history: Array[String] = []
-const UI_CUE_PRIORITIES = {"click":0,"transition":1,"cancel":1,"confirm":2,"notification":2,"error":3,"achievement":3}
+const UI_CUE_PRIORITIES = {"click":0,"transition":1,"panel_open":1,"panel_close":1,"cancel":1,"confirm":2,"notification":2,"error":3,"achievement":3}
 var audio_sale: AudioStreamPlayer
 var audio_footstep: AudioStreamPlayer
 var audio_entry_bell: AudioStreamPlayer
@@ -1587,7 +1591,7 @@ func _create_audio() -> void:
     audio_click.stream = load("res://assets/selected_v015/audio/click_001.ogg")
     add_child(audio_click)
     audio_ui_cue = AudioStreamPlayer.new()
-    audio_ui_cue.name = "OriginalQuietUICues"
+    audio_ui_cue.name = "QuietUICues"
     add_child(audio_ui_cue)
     ui_cues = {
         "confirm": _make_ui_cue([440.0, 587.33]),
@@ -1600,6 +1604,7 @@ func _create_audio() -> void:
     audio_sale = AudioStreamPlayer.new()
     audio_sale.stream = load("res://assets/audio/ui_3.ogg")
     add_child(audio_sale)
+    _load_ui_media()
     # Four new short, CC0 environmental effects. Loaded only into the same Godot runtime.
     for footstep_path in ["res://assets/curated_v0147/audio/footstep_wood_000.ogg", "res://assets/curated_v0147/audio/footstep_wood_001.ogg"]:
         var footstep_resource: Resource = load(footstep_path)
@@ -1636,6 +1641,32 @@ func _create_audio() -> void:
     add_child(audio_wrap)
     _apply_audio()
 
+func _load_ui_media() -> void:
+    # Prefer supplied CC0 media, retaining original streams for old installs.
+    ui_media_loaded.clear()
+    ui_click_streams.clear()
+    if audio_click.stream != null:
+        ui_click_streams.append(audio_click.stream)
+    for role in ["confirm", "cancel", "transition", "notification", "error", "achievement", "panel_open", "panel_close", "click_alt", "sale"]:
+        var stream: AudioStreamOggVorbis = _sidecar_audio("ui_cc0_%s.ogg" % role)
+        if stream == null or stream.get_length() <= 0.0:
+            continue
+        stream.loop = false
+        ui_media_loaded[role] = true
+        if role == "click_alt":
+            ui_click_streams.append(stream)
+        elif role == "sale":
+            audio_sale.stream = stream
+        else:
+            ui_cues[role] = stream
+    if not ui_cues.has("panel_open"):
+        ui_cues["panel_open"] = ui_cues["transition"]
+    if not ui_cues.has("panel_close"):
+        ui_cues["panel_close"] = ui_cues["cancel"]
+
+func _ui_sfx_enabled() -> bool:
+    return master_volume > 0.001 and ui_volume > 0.001
+
 func _sfx_enabled() -> bool:
     return master_volume > 0.001 and sfx_volume > 0.001
 
@@ -1669,11 +1700,11 @@ func _apply_audio() -> void:
         # Welcoming but not overpowering; remain under player Master/Music sliders.
         audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * (0.50 if playing else 0.43)))
     if audio_click != null:
-        audio_click.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.42))
+        audio_click.volume_db = linear_to_db(maxf(0.001, ui_volume * master_volume * 0.42))
     if audio_ui_cue != null:
-        audio_ui_cue.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.36))
+        audio_ui_cue.volume_db = linear_to_db(maxf(0.001, ui_volume * master_volume * 0.30))
     if audio_sale != null:
-        audio_sale.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.46))
+        audio_sale.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * (0.32 if ui_media_loaded.has("sale") else 0.46)))
     if audio_footstep != null:
         audio_footstep.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.16))
     if audio_entry_bell != null:
@@ -1693,8 +1724,12 @@ func _apply_audio() -> void:
     # Pause loops rather than restarting their tracks when unmuted.
     if audio_music != null:
         audio_music.stream_paused = master_volume <= 0.001 or music_volume <= 0.001
+    if not _ui_sfx_enabled():
+        for effect in [audio_click, audio_ui_cue]:
+            if effect != null:
+                effect.stop()
     if not _sfx_enabled():
-        for effect in [audio_click, audio_ui_cue, audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
+        for effect in [audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
             if effect != null:
                 effect.stop()
     if audio_customer_voice != null and (master_volume <= 0.001 or recorded_voice_volume <= 0.001):
@@ -1772,7 +1807,7 @@ func _request_ui_cue(kind: String) -> void:
     _emit_ui_cue(kind)
 
 func _emit_ui_cue(kind: String) -> void:
-    if audio_click == null or audio_ui_cue == null or not _sfx_enabled():
+    if audio_click == null or audio_ui_cue == null or not _ui_sfx_enabled():
         return
     if qa_mode:
         qa_cue_history.append(kind)
@@ -1789,6 +1824,9 @@ func _emit_ui_cue(kind: String) -> void:
     audio_click.stop()
     audio_ui_cue.stop()
     if kind == "click":
+        if not ui_click_streams.is_empty():
+            audio_click.stream = ui_click_streams[ui_click_index % ui_click_streams.size()]
+            ui_click_index += 1
         audio_click.play()
     elif ui_cues.has(kind):
         audio_ui_cue.stream = ui_cues[kind]
@@ -3210,16 +3248,16 @@ func _create_settings_ui(parent: Node) -> void:
     _center_panel(settings_ui)
     var title := _text(settings_ui, Vector2(30, 16), Vector2(500, 47), 29, Color("f4e6cf"))
     title.text = "AUDIO & ACCESSIBILITY"
-    var descriptions := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
-    var values := [master_volume, music_volume, sfx_volume, recorded_voice_volume]
-    for i in range(4):
+    var descriptions := ["MASTER", "MUSIC", "SOUNDS", "VOICES", "UI SOUNDS"]
+    var values := [master_volume, music_volume, sfx_volume, recorded_voice_volume, ui_volume]
+    for i in range(5):
         var index: int = i
-        var lab := _text(settings_ui, Vector2(35, 65 + i*54), Vector2(460, 27), 17, Color("f4efe6"))
+        var lab := _text(settings_ui, Vector2(35, 64 + i*43), Vector2(460, 22), 17, Color("f4efe6"))
         lab.text = "%s  ·  %d%%" % [descriptions[i], roundi(values[i]*100.0)]
         volume_labels.append(lab)
         var slider := HSlider.new()
-        slider.position = Vector2(35, 94 + i*54)
-        slider.size = Vector2(475, 20)
+        slider.position = Vector2(35, 87 + i*43)
+        slider.size = Vector2(475, 18)
         slider.min_value = 0.0
         slider.max_value = 1.0
         slider.step = 0.05
@@ -3714,9 +3752,13 @@ func _change_volume(index: int, value: float) -> void:
         music_volume = value
     elif index == 2:
         sfx_volume = value
-    else:
+    elif index == 3:
         recorded_voice_volume = value
-    var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
+    elif index == 4:
+        ui_volume = value
+    else:
+        return
+    var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES", "UI SOUNDS"]
     volume_labels[index].text = "%s  ·  %d%%" % [labels[index], roundi(value*100.0)]
     _apply_audio()
     _save_audio_settings()
@@ -3732,10 +3774,10 @@ func _open_settings_menu() -> void:
     title_ui.visible = false
     desk_ui.visible = false
     pause_ui.visible = false
-    for i in range(4):
-        var volume: float = [master_volume, music_volume, sfx_volume, recorded_voice_volume][i]
+    for i in range(5):
+        var volume: float = [master_volume, music_volume, sfx_volume, recorded_voice_volume, ui_volume][i]
         volume_sliders[i].set_value_no_signal(volume)
-        var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES"]
+        var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES", "UI SOUNDS"]
         volume_labels[i].text = "%s  ·  %d%%" % [labels[i], roundi(volume*100.0)]
     _refresh_tutorial_ui()
     _refresh_voice_button()
@@ -4532,7 +4574,7 @@ func _toggle_desk() -> void:
         _skip_current_guide()
         return
     desk_ui.visible = not desk_ui.visible
-    _request_ui_cue("transition" if desk_ui.visible else "cancel")
+    _request_ui_cue("panel_open" if desk_ui.visible else "panel_close")
     if desk_ui.visible:
         if customer_phase == "needs_help":
             desk_show_all = false
@@ -7007,7 +7049,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -7033,6 +7075,8 @@ func _load_audio_settings() -> void:
         for action_name in stored_keys.keys():
             _assign_keyboard_key(str(action_name), int(stored_keys[action_name]))
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
+    # Existing saves retain their previous effects loudness/mute preference.
+    ui_volume = clampf(float(prefs.get("ui",sfx_volume)),0.0,1.0)
     large_text = bool(prefs.get("large_text", false))
     high_contrast = bool(prefs.get("high_contrast", false))
     reduced_motion = bool(prefs.get("reduced_motion", false))

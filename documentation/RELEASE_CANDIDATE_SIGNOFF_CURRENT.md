@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 09:28 MYT 连续经营稳定性验收与原包同步（当前）
+- 技术基线 `e4bb33966bcfafd368a676674d510ffb698345b9`：[Native QA 48085823027](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48085823027) SUCCESS；[Windows QA 48085823228](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48085823228) SUCCESS。16模拟营业日、32笔交易、16次隔离存档读写及4次重新加载、14日账本窗口和顾客节点释放回归通过。非真实16天运行。
+- Windows artifact 16179063606：ZIP 38,752,895 bytes。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读取元数据确认大小及 SHA-256 `a0a8045b7d12fb078e1afb919d9a143e6ad0405d9770b92397d76001f840bcce` 与 GitHub artifact digest 一致，文件名及父目录保留。
+- 后续存档恢复加固：`57f0e85` 对核心库存、价格及部分经营数值进行有限数值/类型校验，在读取候选文件及修改实时进度前拒绝不合格结构；保留旧九项商品数组与原范围修正逻辑。`706f0b4` 增加可解析但损坏的 pending、primary、备份回退及拒绝载入不改变实时进度的测试。Native QA 48205268021、Windows QA 48205268137 查询时均执行中，尚未验收或同步 Drive。并非所有字段的完整损坏检测。
+- RELEASE HOLD / INTERNAL TEST ONLY。未改存档版本、未扩大玩法或新增付费支出。真实设备画面、声音、实体手柄、长期图形性能及权利/发行资格仍需验收。
+
 ## 2026-12-08 22:47 MYT 顾客移动优化验收与原包同步（当前）
 - 技术基线 `f0f1de7b26e40aa0ba476fe998829ff681ddc720`：[Native QA 48083591786](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48083591786) SUCCESS；[Windows QA 48083591884](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48083591884) SUCCESS。顾客转向、短距离终点、零时间更新等回归通过。
 - Windows artifact 16178996321：ZIP 38,753,304 bytes，CRC 检查通过，内含 EXE 108,681,536 bytes；本地 SHA-256 `49ba37cc5de0e733f69128759939d64bb54548a4406917d7c5604fe23547d6fb` 与 GitHub digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位覆盖成功，读取元数据确认大小和 SHA-256 相同。

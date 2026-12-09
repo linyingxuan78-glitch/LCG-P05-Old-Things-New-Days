@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## UX 第八至九轮：环境声音状态及专项验收（2026-12-09）
+- 已验收并同步的稳定基线 `08b95aab4547d636ce5d06f36f50a02120482e05`：Native 48218374729、Windows 48218374732 均 SUCCESS；三处灯具及柔光设置回归通过。Windows artifact 16242844786，ZIP 38,758,462 bytes，SHA-256 `12fa7e43abba68aaf19f2e52e44be3f10598f581844d7ce8dc13e8196e8a1245`；2026-12-09 11:18 MYT 原位更新 Drive 文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8`，读回大小、SHA-256 一致，名称及目录不变。
+- `9c27dd7` 将环境声播放资格与营业、窗口焦点、经营桌、暂停及其他阻止世界模拟的面板、控制练习、Master/SFX 静音统一关联。恢复时优先解除暂停而非重新开始音轨；主菜单仍停止环境声，背景音乐仍独立管理。缺少可选录音时不启动替代解码器。该提交 Native 48219971049 SUCCESS；W3 48219971052 SUCCESS（尚未检查该次截图，不代表声音验收）；Windows 48219970974 上次查询仍执行中。
+- `7f8ada4` 补充真实资格函数断言：营业、失焦、经营桌、暂停与恢复、练习、日结、主菜单、Master/SFX/Music 独立音量，室内外音量系数，静默 QA 防止启动解码器，以及资金、库存、价格、销量和营业日不被声音状态改变。当前专项测试提交 CI：LCG P05 Windows 4.4.1 verification and gated internal EXE 48220235684: in_progress/pending; LCG P05 native Godot QA 48220235651: in_progress/pending。尚未覆盖 Drive。
+- 此测试验证播放资格与音量参数，并不验证真实硬件的播放、暂停和恢复音质；仍需实机听测、实际性能及真人试玩。未新增付费服务、音源或玩法。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 11:06 MYT 成交动作验收、原包同步与环境精修（当前）
 - 技术基线 `94bc049dc62855e7c171269bcafa2afaa748f927`：Native QA 48217359043、Windows QA 48217359197 均 SUCCESS；付款后包裹交接、暂停冻结、低动态模式及无重复结算专项回归通过。
 - Windows artifact 16242823904：ZIP 38,758,121 bytes，CRC 检查通过，内含 EXE 108,685,664 bytes；本地 SHA-256 `4dee31daa3bb2b6e17202f451d1f6ddeb5c69272d17411c6a7f710dcd51ddfb2` 与 artifact digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读回大小及 SHA-256 一致，名称和目录不变。

@@ -83,6 +83,8 @@ func _run() -> void:
                 problems.append("Required licensed UI media did not load: " + role)
         if imported.size() != required.size():
             problems.append("Strict media QA expected all ten imported roles")
+        if not bool(shop.call("_verify_bundled_ui_media")):
+            problems.append("Strict media QA requires ten bundled streams and three byte-exact license records")
     for kind in imported:
         if kind == "click_alt":
             if (shop.get("ui_click_streams") as Array).size() < 2:

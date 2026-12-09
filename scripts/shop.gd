@@ -1679,10 +1679,18 @@ func _verify_bundled_ui_media() -> bool:
         if bundled == null or bundled.get_length() <= 0.0:
             push_error("Bundled UI media invalid: " + role)
             return false
-    for name in ["UI_CC0_kenney_interface-sounds_License.txt", "UI_CC0_kenney_ui-audio_License.txt", "UI_CC0_ui_cc0_manifest.csv"]:
-        var path: String = "res://licenses/" + name
-        if not FileAccess.file_exists(path) or FileAccess.get_file_as_string(path).strip_edges().is_empty():
-            push_error("Bundled UI license missing: " + name)
+    var required_licenses: Dictionary = {
+        "UI_CC0_kenney_interface-sounds_License.txt": "f7966c773bbed0eca6a9c75081c44a178b38eae112724dbb5fdfbd4192d118a9",
+        "UI_CC0_kenney_ui-audio_License.txt": "4f88ab3c885c87874834441a0d009cea8942f57461d7b870be65cf4e31362073",
+        "UI_CC0_ui_cc0_manifest.txt": "3cf95c3f31bc762ccacb6811a759c0af078bae016bcf07741635e59d925cf355"
+    }
+    for name in required_licenses:
+        var path: String = "res://licenses/" + str(name)
+        if not FileAccess.file_exists(path):
+            push_error("Bundled UI license missing: " + str(name))
+            return false
+        if FileAccess.get_sha256(path) != str(required_licenses[name]):
+            push_error("Bundled UI license checksum mismatch: " + str(name))
             return false
     print("BUNDLED UI MEDIA PASS: 10/10 audio roles and 3/3 license records")
     return true

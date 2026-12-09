@@ -46,7 +46,12 @@ def main():
         target.write_bytes(data)
     # Existing export preset explicitly includes licenses/*.txt and *.csv.
     for name in LICENSES:
-        target = ROOT / "licenses" / ("UI_CC0_" + pathlib.Path(name).name)
+        # Godot treats .csv as a translation resource by default. Preserve the
+        # complete original CSV bytes in a .txt file for raw runtime access.
+        filename = "UI_CC0_" + pathlib.Path(name).name
+        if name == MANIFEST:
+            filename = "UI_CC0_ui_cc0_manifest.txt"
+        target = ROOT / "licenses" / filename
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(content[name])
     if args.godot_import:

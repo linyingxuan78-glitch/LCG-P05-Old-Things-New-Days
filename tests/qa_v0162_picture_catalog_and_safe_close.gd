@@ -42,8 +42,37 @@ func _run() -> void:
     for _frame in range(60):
         shop.call("_refresh_ui", false)
     _check(first_card.get_theme_stylebox("panel") == style_before, "idle HUD ticks rebuilt catalogue card styles", failures)
+    var status_label: Label = rows[0]["supplier"]
+    var cash_before_buy: int = int(shop.get("cash"))
+    var stock_data: Array = shop.get("stock")
+    var supply_data: Array = shop.get("supplier_remaining")
+    var original_quantity: int = stock_data[0]
+    var original_supply: int = supply_data[0]
+    _check(not first_buy.disabled and status_label.text.begins_with("SUPPLY"), "available purchase should explain supply", failures)
+    shop.set("cash", 0)
+    shop.call("_refresh_ui")
+    _check(first_buy.disabled and status_label.text == "NEED $%d" % int(shop.call("_supplier_cost", 0)), "cash shortage should have a visible amount", failures)
+    _check(first_buy.tooltip_text.contains("more dollars"), "cash shortage missing in purchase explanation", failures)
+    var blocked_before: Dictionary = shop.call("_build_save_payload")
+    shop.call("_buy_product", 0)
+    var blocked_after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash", "stock", "carrying", "supplier_remaining", "day_cost"]:
+        _check(blocked_after[key] == blocked_before[key], "blocked purchase changed " + key, failures)
+    shop.set("cash", cash_before_buy)
+    supply_data[0] = 0
+    shop.call("_refresh_ui")
+    _check(first_buy.disabled and status_label.text == "SUPPLY OUT" and first_buy.tooltip_text.contains("tomorrow"), "supplier shortage lacks next step", failures)
+    supply_data[0] = original_supply
+    stock_data[0] = 6
+    shop.call("_refresh_ui")
+    _check(first_buy.disabled and status_label.text == "SHELF FULL" and first_buy.tooltip_text.contains("make room"), "full shelf lacks explanation", failures)
+    stock_data[0] = original_quantity
+    shop.call("_refresh_ui")
     shop.call("_buy_product", 0)
     _check(first_buy.disabled, "buy action did not refresh carrying-dependent buttons", failures)
+    _check(status_label.text == "PLACE ITEM" and not (rows[0]["stock"] as Button).disabled, "carried item should prioritise placement", failures)
+    _check((rows[1]["supplier"] as Label).text == "STOCK FIRST", "other available item should explain carrying block", failures)
+    _check((rows[0]["price"] as Label).tooltip_text.contains("Buy cost:") and (rows[0]["price"] as Label).tooltip_text.contains("Shelf asking price:"), "price meaning unclear", failures)
     shop.call("_stock_from_desk", 0)
     _check(first_label.text.contains("1 IN · SHELF 1/6"), "stock action left stale catalogue quantity", failures)
     # SKU 9 shares the radio shelf but is not a radio. Show its own stock
@@ -51,6 +80,7 @@ func _run() -> void:
     shop.call("_change_catalog_page", 1)
     _check(first_label.text.contains("0 IN · SHELF 1/6"), "shared shelf quantity misrepresented as SKU inventory", failures)
     _check(first_buy.tooltip_text.contains("0 units in stock") and first_buy.tooltip_text.contains("Shared shelf 1 of 6") and first_buy.tooltip_text.contains("Unlock after"), "accessible stock or supplier status missing", failures)
+    _check(first_buy.disabled and status_label.text == "LOCKED", "locked card must remain clearly labelled", failures)
     shop.call("_change_catalog_page", -1)
     _check(first_label.text.contains("1 IN · SHELF 1/6"), "returning to SKU page lost individual inventory", failures)
     # Measure all 27 actual catalogue labels under both typefaces and sizes.

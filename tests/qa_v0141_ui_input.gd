@@ -74,6 +74,15 @@ func _run() -> void:
         elif (cues[kind] as AudioStream).get_length() <= 0.0:
             problems.append("Empty UI cue: " + kind)
     var imported: Dictionary = shop.get("ui_media_loaded")
+    # Fallback CI and full-media acceptance are separate gates. A missing
+    # external pack is allowed in ordinary QA, but never in strict media QA.
+    if OS.get_environment("LCG_REQUIRE_UI_MEDIA") == "1":
+        var required: Array[String] = ["confirm", "cancel", "transition", "notification", "error", "achievement", "panel_open", "panel_close", "click_alt", "sale"]
+        for role in required:
+            if not imported.has(role):
+                problems.append("Required licensed UI media did not load: " + role)
+        if imported.size() != required.size():
+            problems.append("Strict media QA expected all ten imported roles")
     for kind in imported:
         if kind == "click_alt":
             if (shop.get("ui_click_streams") as Array).size() < 2:

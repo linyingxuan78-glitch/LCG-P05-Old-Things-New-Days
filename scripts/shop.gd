@@ -2028,20 +2028,25 @@ func _create_ui() -> void:
     hud_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
     # Reserve a dedicated second row for actual paid-sale net credit.
     # It never overlaps the balance or contextual hint; no clickable overlay.
-    var top := _panel(hud_ui, Vector2(16, 16), Vector2(365, 88), Color(0.12,0.095,0.064,0.88))
+    var top := _panel(hud_ui, Vector2(16, 16), Vector2(434, 112), Color(0.12,0.095,0.064,0.88))
     top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_status = _text(top, Vector2(14, 9), Vector2(335, 40), 21, COZY_PALETTE[0])
-    hud_credit = _text(top, Vector2(14, 53), Vector2(320, 30), UI_FONT_CAPTION, Color("f4d186"))
+    hud_status = _text(top, Vector2(14, 9), Vector2(400, 42), 21, COZY_PALETTE[0])
+    hud_status.autowrap_mode = TextServer.AUTOWRAP_OFF
+    hud_credit = _text(top, Vector2(14, 59), Vector2(400, 34), UI_FONT_CAPTION, Color("f4d186"))
     hud_credit.autowrap_mode = TextServer.AUTOWRAP_OFF
-    hud_credit.clip_text = true
+    hud_credit.clip_text = false
     hud_credit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    for row in [hud_status, hud_credit]:
+        row.grow_horizontal = Control.GROW_DIRECTION_END
+        row.grow_vertical = Control.GROW_DIRECTION_END
     ui_vfx = preload("res://scripts/ui_vfx_manager.gd").new()
     add_child(ui_vfx)
     ui_vfx.call("configure", hud_credit)
-    var help := _panel(hud_ui, Vector2(16, 112), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
+    var help := _panel(hud_ui, Vector2(16, 136), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_hint = _text(help, Vector2(13, 8), Vector2(372, 41), 17, COZY_PALETTE[0])
+    _layout_cash_hud()
     var bottom := _panel(hud_ui, Vector2(16, 652), Vector2(660, 50), Color(0.12,0.095,0.064,0.86))
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -3938,6 +3943,7 @@ func _apply_accessibility() -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    _layout_cash_hud()
     _layout_desk_header()
     _layout_desk_notice()
     tutorial_layout_key.clear()
@@ -4562,6 +4568,26 @@ func _layout_desk_notice() -> void:
     # The 9px gap after the 48px action row also leaves room for focus scaling.
     desk_notice_label.position = Vector2(24, 642)
     desk_notice_label.size = Vector2(890, 40)
+
+# Godot Label minimum sizes depend on text and font, not just the assigned
+# rectangle. Measure both unwrapped rows after text or accessibility changes.
+# Reserve the six-pixel motion margin and keep the hint outside this panel.
+func _layout_cash_hud() -> void:
+    if hud_status == null or hud_credit == null or ui_vfx == null:
+        return
+    var top: Control = hud_status.get_parent() as Control
+    var width: float = maxf(400.0, maxf(hud_status.get_combined_minimum_size().x, hud_credit.get_combined_minimum_size().x))
+    var status_height: float = maxf(42.0, hud_status.get_combined_minimum_size().y)
+    var credit_height: float = maxf(34.0, hud_credit.get_combined_minimum_size().y)
+    hud_status.position = Vector2(14, 9)
+    hud_status.size = Vector2(width, status_height)
+    var credit_home: Vector2 = Vector2(14, 9 + status_height + 8)
+    ui_vfx.call("layout_credit", credit_home, Vector2(width, credit_height))
+    var panel_size: Vector2 = Vector2(width + 34, credit_home.y + credit_height + 11)
+    top.custom_minimum_size = panel_size
+    top.size = panel_size
+    if hud_help_panel != null:
+        hud_help_panel.position.y = top.position.y + top.size.y + 8
 
 func _sync_desk_hud() -> void:
     # The desk already presents the business status. Hide the entire world
@@ -5384,6 +5410,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var next_status: String = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
     if hud_status.text != next_status:
         hud_status.text = next_status
+        _layout_cash_hud()
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
     var near_notes: bool = _can_read_community_notes()
@@ -6948,6 +6975,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     # balance is already updated; failed/declined paths never reach this call.
     if ui_vfx != null and _world_guides_available():
         ui_vfx.call("play_cash_credit", actual_price - supplier_settlement, relaxed_mode or spoken_ui)
+        _layout_cash_hud()
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

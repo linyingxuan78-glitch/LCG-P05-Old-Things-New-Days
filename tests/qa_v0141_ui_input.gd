@@ -325,8 +325,22 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     shop.call("_complete_sale")
     if int(vfx.get("trigger_count")) != initial_count + 2 or int(vfx.get("last_credit")) != net or int(shop.get("cash")) != before_consignment + net or vfx.get("intro") != null:
         problems.append("Consignment must display actual net credit with static fallback")
-    if credit.get_parent().get_child_count() != slot_count or status.get_rect().intersects(credit.get_rect()) or not Rect2(Vector2.ZERO, (credit.get_parent() as Control).size).encloses(credit.get_rect()):
-        problems.append("Credit must reuse its single slot without overlapping the balance")
+    if credit.get_parent().get_child_count() != slot_count:
+        problems.append("Credit must reuse its single slot")
+    var cash_panel: Control = credit.get_parent() as Control
+    var hint_panel: Control = shop.get("hud_help_panel") as Control
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.call("_apply_accessibility")
+        var status_rect: Rect2 = status.get_rect()
+        var credit_rect: Rect2 = credit.get_rect()
+        var bounds: Rect2 = Rect2(Vector2.ZERO, cash_panel.size)
+        if status_rect.intersects(credit_rect) or not bounds.encloses(credit_rect) or not bounds.encloses(status_rect):
+            problems.append("Cash HUD rows overlap or exceed panel: large=%s status=%s credit=%s panel=%s" % [enlarged, status_rect, credit_rect, bounds])
+        if status_rect.size.y < status.get_combined_minimum_size().y or credit_rect.size.y < credit.get_combined_minimum_size().y:
+            problems.append("Cash HUD clips actual font line height")
+        if cash_panel.get_rect().intersects(hint_panel.get_rect()):
+            problems.append("Cash HUD must not overlap the contextual hint")
     shop.call("_toggle_desk")
     if bool(vfx.get("active")) or credit.visible or vfx.is_processing():
         problems.append("Opening the desk must cancel and recycle the credit")

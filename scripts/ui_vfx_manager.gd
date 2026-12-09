@@ -15,6 +15,16 @@ func configure(label: Label) -> void:
     credit_home = label.position
     cancel()
 
+# The owner measures text and allocates the two HUD rows. A font change
+# that moves the home position cancels the old tween, never replays a sale.
+func layout_credit(home: Vector2, dimensions: Vector2) -> void:
+    if not is_instance_valid(credit_label):
+        return
+    if not credit_home.is_equal_approx(home):
+        credit_home = home
+        _stop_motion()
+    credit_label.size = dimensions
+
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
     if static_only and active:

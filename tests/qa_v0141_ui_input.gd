@@ -46,8 +46,10 @@ func _run() -> void:
     # pressed signal is used by keyboard, mouse and mapped controllers.
     var original_master: float = float(shop.get("master_volume"))
     var original_sfx: float = float(shop.get("sfx_volume"))
+    var original_ui: float = float(shop.get("ui_volume"))
     shop.set("master_volume", 1.0)
     shop.set("sfx_volume", 1.0)
+    shop.set("ui_volume", 1.0)
     var probe: Button = shop.call("_button", title, "QA CLICK", Vector2.ZERO, Vector2(100, 40), func(): shop.call("_play_click"))
     var initial_clicks: int = int(shop.get("qa_click_count"))
     probe.button_down.emit()
@@ -60,17 +62,27 @@ func _run() -> void:
     shop.call("_play_click")
     if int(shop.get("qa_click_count")) != initial_clicks + 2:
         problems.append("Direct world action must retain click feedback")
-    shop.set("sfx_volume", 0.0)
+    shop.set("ui_volume", 0.0)
     probe.pressed.emit()
     if int(shop.get("qa_click_count")) != initial_clicks + 2:
         problems.append("Muted sound effects must suppress button audio")
-    shop.set("sfx_volume", 1.0)
+    shop.set("ui_volume", 1.0)
     var cues: Dictionary = shop.get("ui_cues")
-    for kind in ["confirm", "cancel", "transition", "notification", "error", "achievement"]:
-        if not cues.has(kind) or not cues[kind] is AudioStreamWAV:
-            problems.append("Missing original UI cue: " + kind)
-        elif (cues[kind] as AudioStreamWAV).get_length() <= 0.0:
-            problems.append("Empty original UI cue: " + kind)
+    for kind in ["confirm", "cancel", "transition", "notification", "error", "achievement", "panel_open", "panel_close"]:
+        if not cues.has(kind) or not cues[kind] is AudioStream:
+            problems.append("Missing UI cue or fallback: " + kind)
+        elif (cues[kind] as AudioStream).get_length() <= 0.0:
+            problems.append("Empty UI cue: " + kind)
+    var imported: Dictionary = shop.get("ui_media_loaded")
+    for kind in imported:
+        if kind == "click_alt":
+            if (shop.get("ui_click_streams") as Array).size() < 2:
+                problems.append("Imported click variant unavailable")
+        elif kind == "sale":
+            if not (shop.get("audio_sale") as AudioStreamPlayer).stream is AudioStreamOggVorbis:
+                problems.append("Imported sale audio unavailable")
+        elif not cues[kind] is AudioStreamOggVorbis:
+            problems.append("Imported UI cue must supersede fallback: " + kind)
     var history: Array = shop.get("qa_cue_history")
     var before_cues: int = history.size()
     shop.call("_activate_ui_button", func():
@@ -89,12 +101,24 @@ func _run() -> void:
     if history.back() != "confirm":
         problems.append("Successful save must request confirmation feedback")
     before_cues = history.size()
-    shop.set("sfx_volume", 0.0)
+    shop.set("ui_volume", 0.0)
     shop.call("_request_ui_cue", "achievement")
     if history.size() != before_cues:
         problems.append("Muted sound effects must suppress semantic cues")
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 0.0)
+    before_cues = history.size()
+    shop.call("_request_ui_cue", "confirm")
+    if history.size() != before_cues + 1 or bool(shop.call("_sfx_enabled")):
+        problems.append("UI volume must be independent from environmental sounds")
+    shop.set("master_volume", 0.0)
+    before_cues = history.size()
+    shop.call("_request_ui_cue", "error")
+    if history.size() != before_cues:
+        problems.append("Master mute must silence UI cues")
     shop.set("master_volume", original_master)
     shop.set("sfx_volume", original_sfx)
+    shop.set("ui_volume", original_ui)
     probe.free()
     # Regression for an actual UI/gameplay integration fault:
     # F1 Help used to stop walking while the store day kept advancing.
@@ -247,9 +271,12 @@ func _run() -> void:
         problems.append("F2 explanation must include visible label and purpose")
     accessible_button.free()
     var volume_controls: Array = shop.get("volume_sliders")
-    if volume_controls.size() != 4:
-        problems.append("Four accessible volume sliders expected")
+    if volume_controls.size() != 5:
+        problems.append("Five accessible volume sliders expected")
     else:
+        var ui_slider: Range = volume_controls[4] as Range
+        if str(ui_slider.get_meta("read_aloud_label", "")) != "UI SOUNDS":
+            problems.append("UI volume slider must expose a readable label")
         var voice_slider: Range = volume_controls[3] as Range
         var original_slider_value: float = voice_slider.value
         voice_slider.value = 0.35

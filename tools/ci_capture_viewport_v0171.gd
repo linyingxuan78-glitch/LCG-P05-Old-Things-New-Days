@@ -312,6 +312,52 @@ func _run_capture() -> void:
     var upgrade_ok: bool = sweep != null and sweep.is_visible_in_tree() and bool(sweep.get("active"))
     upgrade_ok = (await _capture("display_upgrade_sweep_1280x720", Vector2i(1280, 720))) and upgrade_ok
 
+    # Real OpenGL readback is mandatory, not a substitute screenshot of
+    # a headless simulation. Use the live shop's exact reusable batch.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("soft_lighting", false)
+    shop.call("_apply_accessibility")
+    var ambient: MultiMeshInstance3D = shop.get("ambient_motes") as MultiMeshInstance3D
+    var ambient_ok: bool = DisplayServer.get_name() != "headless" and ambient != null and ambient.multimesh != null
+    if ambient_ok:
+        ambient.call("reset_motion")
+        shop.call("_sync_ambient_particles", true)
+        ambient_ok = ambient.is_visible_in_tree() and ambient.is_processing() and ambient.multimesh.instance_count == 12
+        var initial_ambient: Transform3D = ambient.multimesh.get_instance_transform(0)
+        var initial_cpu: Transform3D = ambient.call("get_submitted_transform", 0)
+        ambient_ok = ambient_ok and initial_ambient.is_equal_approx(initial_cpu)
+        var ambient_steps: int = int(ambient.get("step_count"))
+        ambient.call("_process", 0.02)
+        ambient_ok = ambient_ok and int(ambient.get("step_count")) == ambient_steps
+        ambient.call("_process", 0.08)
+        ambient_ok = ambient_ok and int(ambient.get("step_count")) == ambient_steps + 1
+        ambient_ok = ambient_ok and not ambient.multimesh.get_instance_transform(0).origin.is_equal_approx(initial_ambient.origin)
+        for i in range(ambient.multimesh.instance_count):
+            var actual: Transform3D = ambient.multimesh.get_instance_transform(i)
+            var submitted: Transform3D = ambient.call("get_submitted_transform", i)
+            var pos: Vector3 = actual.origin
+            ambient_ok = ambient_ok and actual.is_equal_approx(submitted)
+            ambient_ok = ambient_ok and absf(pos.x) >= 3.8 and absf(pos.x) <= 5.0 and pos.y >= 1.5 and pos.y <= 2.7 and pos.z >= 6.8 and pos.z <= 8.1
+        # Freeze the gameplay clock during this QA-only frame so OS focus
+        # cannot switch off decorations while a screenshot is being captured.
+        shop.set_process(false)
+        shop.set_physics_process(false)
+        player.position = Vector3(0, 0.12, 0)
+        player.rotation = Vector3(0, PI, 0)
+        head.rotation = Vector3(0.04, 0, 0)
+        ambient_ok = (await _capture("window_ambient_1280x720", Vector2i(1280, 720))) and ambient_ok and ambient.is_visible_in_tree()
+        shop.call("_sync_ambient_particles", false)
+        ambient_ok = ambient_ok and not ambient.visible and not ambient.is_processing()
+        ambient_ok = (await _capture("window_ambient_disabled_1280x720", Vector2i(1280, 720))) and ambient_ok
+        print("AMBIENT OPENGL QA: 12 submitted/readback transforms, movement, bounds and idle checked; pass=%s" % ambient_ok)
+        shop.set_process(true)
+        shop.set_physics_process(true)
+    if not ambient_ok:
+        push_error("VISUAL QA FAILED: actual OpenGL ambient transform or capture verification")
+
     root.remove_child(shop)
     shop.free()
     shop = null
@@ -319,8 +365,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok:
-        print("VISUAL QA CAPTURE PASSED: 27 actual Godot PNGs including paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok:
+        print("VISUAL QA CAPTURE PASSED: 29 actual Godot PNGs including ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

@@ -6,6 +6,9 @@ var phase: float = 0.0
 var accumulated: float = 0.0
 var step_count: int = 0
 var homes: Array[Vector3] = []
+# CPU copy of the exact transforms submitted to the renderer. Headless
+# RenderingServer uses dummy values for GPU readback; actual GL QA compares both.
+var submitted_transforms: Array[Transform3D] = []
 
 func _ready() -> void:
     var mote_mesh := SphereMesh.new()
@@ -23,6 +26,7 @@ func _ready() -> void:
     batch.mesh = mote_mesh
     batch.instance_count = MOTE_COUNT
     multimesh = batch
+    submitted_transforms.resize(MOTE_COUNT)
     cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     for i in range(MOTE_COUNT):
         var slot: int = i % 6
@@ -61,4 +65,9 @@ func _update_motes() -> void:
         var offset: float = float(i) * 1.37
         var drift := Vector3(sin(phase + offset) * 0.09, cos(phase + offset) * 0.05, sin(phase + offset + 1.0) * 0.035)
         var scale_value: float = 0.8 + float(i % 3) * 0.18
-        multimesh.set_instance_transform(i, Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale_value), homes[i] + drift))
+        var transform_to_submit := Transform3D(Basis.IDENTITY.scaled(Vector3.ONE * scale_value), homes[i] + drift)
+        submitted_transforms[i] = transform_to_submit
+        multimesh.set_instance_transform(i, transform_to_submit)
+
+func get_submitted_transform(index: int) -> Transform3D:
+    return submitted_transforms[index]

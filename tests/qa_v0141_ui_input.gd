@@ -928,15 +928,29 @@ func _check_window_ambient_motes(shop: Node, problems: Array[String]) -> void:
     shop.call("_sync_ambient_particles", true)
     if not motes.visible or not motes.is_processing() or motes.multimesh.instance_count != 12:
         problems.append("Ambient motes must activate as exactly twelve instances during normal world play")
-    var initial: Transform3D = motes.multimesh.get_instance_transform(0)
+    # Headless has a dummy RenderingServer. Verify the exact CPU transforms
+    # submitted to it; require real GPU-side readback in the Windows capture gate.
+    var initial: Transform3D = motes.call("get_submitted_transform", 0)
     var steps: int = int(motes.get("step_count"))
-    motes.call("_process", 0.1)
-    if int(motes.get("step_count")) != steps + 1 or motes.multimesh.get_instance_transform(0).origin.is_equal_approx(initial.origin):
+    motes.call("_process", 0.02)
+    if int(motes.get("step_count")) != steps:
+        problems.append("Ambient updates must honor the 15Hz threshold")
+    motes.call("_process", 0.08)
+    var moved: Transform3D = motes.call("get_submitted_transform", 0)
+    if int(motes.get("step_count")) != steps + 1 or moved.origin.is_equal_approx(initial.origin):
         problems.append("Active ambient motes must move at bounded update intervals")
-    for i in range(motes.multimesh.instance_count):
-        var pos: Vector3 = motes.multimesh.get_instance_transform(i).origin
-        if absf(pos.x) < 3.8 or absf(pos.x) > 5.0 or pos.y < 1.5 or pos.y > 2.7 or pos.z < 6.8 or pos.z > 8.1:
-            problems.append("Ambient mote escaped storefront window bounds")
+    # Sample a full cycle of phase with the same production update function,
+    # preserving the original spatial limits at every sampled position.
+    for sample in range(61):
+        motes.set("phase", TAU * float(sample) / 60.0)
+        motes.call("_update_motes")
+        for i in range(motes.multimesh.instance_count):
+            var submitted: Transform3D = motes.call("get_submitted_transform", i)
+            var pos: Vector3 = submitted.origin
+            if absf(pos.x) < 3.8 or absf(pos.x) > 5.0 or pos.y < 1.5 or pos.y > 2.7 or pos.z < 6.8 or pos.z > 8.1:
+                problems.append("Ambient mote escaped storefront window bounds")
+            if DisplayServer.get_name() != "headless" and not motes.multimesh.get_instance_transform(i).is_equal_approx(submitted):
+                problems.append("Real renderer disagrees with submitted ambient transform")
     shop.call("_sync_ambient_particles", false)
     steps = int(motes.get("step_count"))
     motes.call("_process", 1.0)

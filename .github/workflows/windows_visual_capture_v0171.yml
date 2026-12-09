@@ -7,6 +7,7 @@ on:
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
       - "scripts/shop.gd"
+      - "scripts/shop_ambient_motes.gd"
       - "scripts/secondhand_events.gd"
       - "assets/ui_story_icons/**"
       - "scripts/healthy_play.gd"
@@ -83,6 +84,8 @@ jobs:
               ("privacy_safety_1280x720.png",(1280,720)),
               ("shop_1280x720.png",(1280,720)),
               ("shop_1920x1080.png",(1920,1080)),
+              ("window_ambient_1280x720.png",(1280,720)),
+              ("window_ambient_disabled_1280x720.png",(1280,720)),
               ("desk_focus_1280x720.png",(1280,720)),
               ("desk_all_1280x720.png",(1280,720)),
               ("day_report_1280x720.png",(1280,720)),

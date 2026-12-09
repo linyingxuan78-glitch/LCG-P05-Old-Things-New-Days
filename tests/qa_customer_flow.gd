@@ -186,6 +186,21 @@ func _run() -> void:
     _assert_true(saw_placement, "Basket did not lift before reaching the counter", failures)
     shop.call("_update_customer", 1.0)
     _assert_true(not actor.has_node("CheckoutBasket") and actor.has_node("PurchasedParcel"), "Successful payment did not exchange preview for parcel", failures)
+    var paid_parcel: Node3D = actor.get_node_or_null("PurchasedParcel")
+    if paid_parcel != null:
+        _assert_true(paid_parcel.top_level and paid_parcel.has_meta("handoff_start"), "Paid parcel did not start on counter", failures)
+        var parcel_start: Vector3 = paid_parcel.global_position
+        _assert_true(absf(parcel_start.y - 1.590) < 0.002 and int(shop.get("cash")) == 91 and int(shop.get("total_sales")) == 1, "Parcel started before payment or at wrong counter height", failures)
+        shop.call("_update_customer", 0.08)
+        _assert_true(paid_parcel.global_position.y > parcel_start.y, "Parcel did not lift clear of countertop", failures)
+        var frozen_parcel: Transform3D = paid_parcel.global_transform
+        shop.call("_toggle_desk")
+        shop.call("_process", 1.0)
+        _assert_true(paid_parcel.global_transform.is_equal_approx(frozen_parcel), "Paid parcel moved behind shop desk", failures)
+        shop.call("_toggle_desk")
+        shop.call("_update_customer", 0.42)
+        _assert_true(not paid_parcel.top_level and not paid_parcel.has_meta("handoff_start") and paid_parcel.position.is_equal_approx(Vector3(0.38, 0.90, -0.30)), "Paid parcel failed to attach to shopper", failures)
+        _assert_true(int(shop.get("cash")) == 91 and int(shop.get("total_sales")) == 1, "Parcel animation repeated payment", failures)
     _drain_route(shop)
     _assert_true(int(shop.get("total_sales")) == 1, "Facing transitions changed settlement", failures)
 
@@ -204,6 +219,10 @@ func _run() -> void:
             break
         shop.call("_update_customer", 0.10)
     _assert_true("pay" in calm_phases and "place_basket" not in calm_phases and int(shop.get("total_sales")) == 0, "Reduced motion did not skip placement safely", failures)
+    shop.call("_update_customer", 1.0)
+    var calm_actor: Node3D = shop.get("customer")
+    var calm_parcel: Node3D = calm_actor.get_node_or_null("PurchasedParcel")
+    _assert_true(calm_parcel != null and not calm_parcel.top_level and not calm_parcel.has_meta("handoff_start") and calm_parcel.position.is_equal_approx(Vector3(0.38, 0.90, -0.30)), "Reduced motion did not skip paid parcel handoff", failures)
     _drain_route(shop)
     _assert_true(int(shop.get("total_sales")) == 1, "Reduced motion altered payment", failures)
     shop.set("reduced_motion", false)

@@ -46,3 +46,9 @@ For each applicable work package, record the specific source section or demonstr
 
 ## Immediate lighting increment (proposal, not implemented)
 Start with localized non-flashing warm outline/accent on first paid-sale milestone. Compare shader or layered alpha gradient against existing static border; maintain readable text and stable geometry. Then map upgrade and new keepsake discovery separately to true state transitions. Validate reduced-motion and high-contrast static alternatives, hidden/closed/reopened panels, repeat events, 720p/1080p/small windows and measured cost. Keep release HOLD until existing and new acceptance gates pass.
+
+## Featured discovery sparkle — implementation increment
+- Godot 4.4 Custom drawing in 2D: https://docs.godotengine.org/en/4.4/tutorials/2d/custom_drawing_in_2d.html (queue_redraw on state change; antialiased draw_line). Reuse the existing CanvasItem halo and its tween in Compatibility, without new shaders, textures or nodes.
+- Xbox XAG 117: https://learn.microsoft.com/en-us/xbox/accessibility/xbox-accessibility-guidelines/117 — retain a static alternative, no repeated flash or text movement. Four fixed frame-edge stars, one 0.85-second transition, 0.55-second hold; high contrast/reduced motion uses steady white shapes.
+- Trigger only the first featured sale of the day if it is also a new keepsake. Existing TODAY'S FIND text remains; no new rarity, currency, reward, RNG or save format. Clear the shared slot before a different memory card is displayed. Original drawing, no imported art or code.
+- Regression: ordinary sale, declined featured sale, successful featured discovery, comfort switch, repeated sale, reuse, and geometry. Actual CI/visual and hardware measurements pending; no performance improvement claimed.

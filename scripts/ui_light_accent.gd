@@ -5,6 +5,8 @@ var effect_tween: Tween
 var trigger_count: int = 0
 var active: bool = false
 var static_mode: bool = false
+var sparkle_active: bool = false
+var sparkle_count: int = 0
 var progress: float = 0.0:
     set(value):
         progress = value
@@ -30,14 +32,16 @@ func _stop_tween() -> void:
 func cancel() -> void:
     _stop_tween()
     active = false
+    sparkle_active = false
     hide()
 
 func _finish() -> void:
     effect_tween = null
     active = false
+    sparkle_active = false
     hide()
 
-func play(use_static: bool) -> void:
+func play(use_static: bool, featured_discovery: bool = false) -> void:
     var surface: Control = get_parent() as Control
     if surface == null or not surface.is_visible_in_tree():
         return
@@ -45,6 +49,9 @@ func play(use_static: bool) -> void:
     trigger_count += 1
     active = true
     static_mode = use_static
+    sparkle_active = kind == "halo" and featured_discovery
+    if sparkle_active:
+        sparkle_count += 1
     progress = 0.0
     show()
     effect_tween = create_tween()
@@ -96,3 +103,16 @@ func _draw() -> void:
             var strength: float = (1.0 - progress) * 0.35
             draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color(gold.r, gold.g, gold.b, strength), false, 2.0)
             draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), Color(gold.r, gold.g, gold.b, strength * 0.5), false, 1.0)
+        if sparkle_active:
+            _draw_featured_sparkles(gold)
+
+func _draw_featured_sparkles(gold: Color) -> void:
+    # Four fixed, tiny stars sit on the frame edge, not on the story text.
+    # A single gentle expansion and decay; no flashing or added nodes.
+    # In comfort mode the same stars are a steady, readable shape.
+    var radius: float = 3.0 if static_mode else lerpf(2.0, 4.0, progress)
+    var tint := Color(gold.r, gold.g, gold.b, 1.0 if static_mode else lerpf(0.82, 0.48, progress))
+    var points: Array[Vector2] = [Vector2(5, 5), Vector2(size.x - 5, 5), Vector2(5, size.y - 5), size - Vector2(5, 5)]
+    for center in points:
+        draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), tint, 1.5, true)
+        draw_line(center - Vector2(0, radius), center + Vector2(0, radius), tint, 1.5, true)

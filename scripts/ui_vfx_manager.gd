@@ -33,7 +33,7 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
     elif kind == "burst":
         goal_accent = accent
 
-func play_accent(kind: String) -> void:
+func play_accent(kind: String, featured_discovery: bool = false) -> void:
     var accent: Control = null
     match kind:
         "sweep":
@@ -43,7 +43,7 @@ func play_accent(kind: String) -> void:
         "burst":
             accent = goal_accent
     if is_instance_valid(accent):
-        accent.call("play", static_only)
+        accent.call("play", static_only, featured_discovery and kind == "halo")
 
 func layout_goal_accent(at: Vector2, dimensions: Vector2) -> void:
     if is_instance_valid(goal_accent):

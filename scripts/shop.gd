@@ -2154,6 +2154,11 @@ func _product_memory_line(index: int) -> String:
 func _show_memory_card(index: int, featured_today: bool = false) -> void:
     if memory_card == null or index < 0 or index >= PRODUCT_PICTURE_TEXTURES.size():
         return
+    # A reused card must never carry an older discovery's decoration.
+    if ui_vfx != null:
+        var old_halo: Control = ui_vfx.get("keepsake_accent") as Control
+        if is_instance_valid(old_halo) and bool(old_halo.get("active")):
+            old_halo.call("cancel")
     last_keepsake_index = index
     last_keepsake_featured = featured_today
     memory_card_image.texture = PRODUCT_PICTURE_TEXTURES[index]
@@ -7004,7 +7009,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         if total_sales == 1:
             ui_vfx.call("play_milestone", high_contrast)
         if new_keepsake:
-            ui_vfx.call("play_accent", "halo")
+            ui_vfx.call("play_accent", "halo", first_featured_sale)
         if reached_daily_goal:
             ui_vfx.call("play_accent", "burst")
 

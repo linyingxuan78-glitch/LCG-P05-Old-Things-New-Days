@@ -500,6 +500,74 @@ func _check_daily_goal_light(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_featured_sparkle(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var halo: Control = vfx.get("keepsake_accent") as Control
+    if halo == null:
+        problems.append("Featured sparkle requires reusable halo slot")
+        return
+    var featured: int = -1
+    var ordinary: int = -1
+    var products: Array = shop.get_script().get_script_constant_map()["PRODUCTS"]
+    for i in range(products.size()):
+        if bool(shop.call("_is_featured_product", i)):
+            if featured == -1:
+                featured = i
+        elif ordinary == -1:
+            ordinary = i
+    if featured == -1 or ordinary == -1:
+        problems.append("Featured sparkle fixture requires two product categories")
+        return
+    var count: int = int(halo.get("sparkle_count"))
+    var children: int = halo.get_parent().get_child_count()
+    var stock: Array = shop.get("stock")
+    shop.set("customer_target", ordinary)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    stock[ordinary] = 1
+    shop.call("_complete_sale")
+    if bool(halo.get("sparkle_active")) or int(halo.get("sparkle_count")) != count:
+        problems.append("Ordinary discovery must retain plain halo")
+    shop.set("customer_target", featured)
+    stock[featured] = 1
+    shop.call("_complete_sale", false)
+    if int(halo.get("sparkle_count")) != count:
+        problems.append("Declined featured sale must not trigger sparkles")
+    shop.call("_complete_sale")
+    if not bool(halo.get("sparkle_active")) or int(halo.get("sparkle_count")) != count + 1 or not halo.is_visible_in_tree():
+        problems.append("First paid featured discovery must show sparkle once")
+    var caption: Label = shop.get("memory_card_caption") as Label
+    if not caption.text.contains("TODAY'S FIND") or halo.get_rect().intersects(caption.get_rect()):
+        problems.append("Featured sparkle needs clear text and separate frame")
+    shop.set("high_contrast", true)
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    if not bool(halo.get("static_mode")) or not bool(halo.get("sparkle_active")) or float(halo.get("progress")) != 0.0:
+        problems.append("Comfort setting must retain static sparkle shape")
+    stock[featured] = 1
+    shop.call("_complete_sale")
+    shop.call("_refresh_ui")
+    if int(halo.get("sparkle_count")) != count + 1 or halo.get_parent().get_child_count() != children:
+        problems.append("Repeat featured sale must not replay or allocate sparkle nodes")
+    shop.call("_show_memory_card", ordinary, false)
+    if bool(halo.get("sparkle_active")) or halo.visible or halo.get("effect_tween") != null:
+        problems.append("Reused memory card must clear previous sparkle")
+    shop.call("_toggle_desk")
+    shop.call("_toggle_desk")
+    if halo.visible:
+        problems.append("Reopening desk must not replay featured sparkle")
+    shop.set("high_contrast", old_contrast)
+    shop.set("reduced_motion", old_motion)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1049,6 +1117,7 @@ func _run() -> void:
     _check_paid_sale_vfx(shop, problems)
     _check_light_accent_events(shop, problems)
     _check_daily_goal_light(shop, problems)
+    _check_featured_sparkle(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

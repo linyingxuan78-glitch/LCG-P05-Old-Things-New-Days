@@ -3943,9 +3943,9 @@ func _apply_accessibility_node(node: Node) -> void:
         var btn: Button = node as Button
         btn.scale = Vector2.ONE
         btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
-        # XAG 102 recommends at least 7:1 in high-contrast mode. White text
-        # over the old green hover style was only about 4:1; use black surfaces
-        # while the mode is enabled and restore exact originals on exit.
+        # Keep high-contrast surfaces dark with at least 7:1 text contrast.
+        # Distinct dark tones communicate interaction without moving targets.
+        # Restore the exact original palette when leaving contrast mode.
         if node.has_meta("ui_original_button_styles"):
             var originals: Dictionary = node.get_meta("ui_original_button_styles")
             for state in ["normal", "hover", "pressed", "disabled"]:

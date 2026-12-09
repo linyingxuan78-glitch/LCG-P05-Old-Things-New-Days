@@ -9,6 +9,13 @@ func _check(ok: bool, reason: String, problems: Array[String]) -> void:
     if not ok:
         problems.append(reason)
 
+# Use relative luminance from linearized sRGB rather than requiring
+# identical RGB values for different interaction states.
+func _contrast_ratio(foreground: Color, background: Color) -> float:
+    var a: float = foreground.srgb_to_linear().get_luminance()
+    var b: float = background.srgb_to_linear().get_luminance()
+    return (maxf(a, b) + 0.05) / (minf(a, b) + 0.05)
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -27,16 +34,30 @@ func _run() -> void:
         var contrast_button: Button = controls[1] as Button
         shop.set("high_contrast", false)
         shop.call("_apply_accessibility")
-        var original_hover: Color = (contrast_button.get_theme_stylebox("hover") as StyleBoxFlat).bg_color
+        var original_styles: Dictionary = {}
+        for state in ["normal", "hover", "pressed"]:
+            original_styles[state] = (contrast_button.get_theme_stylebox(state) as StyleBoxFlat).duplicate()
         shop.set("high_contrast", true)
         shop.call("_apply_accessibility")
-        var dark_hover: StyleBoxFlat = contrast_button.get_theme_stylebox("hover") as StyleBoxFlat
         var dark_normal: StyleBoxFlat = contrast_button.get_theme_stylebox("normal") as StyleBoxFlat
-        _check(dark_hover.bg_color == Color("0d0d0d") and dark_normal.bg_color == Color("0d0d0d"), "High-contrast buttons need dark backgrounds even on hover", problems)
-        _check(dark_hover.border_color == Color.WHITE, "High-contrast buttons need a clear white border", problems)
+        var dark_hover: StyleBoxFlat = contrast_button.get_theme_stylebox("hover") as StyleBoxFlat
+        var dark_pressed: StyleBoxFlat = contrast_button.get_theme_stylebox("pressed") as StyleBoxFlat
+        _check(dark_normal.bg_color == Color("0d0d0d"), "High-contrast resting background must retain the near-black design", problems)
+        _check(dark_hover.border_color == Color.WHITE and dark_normal.border_color == Color.WHITE, "High-contrast resting and hover states need a clear white border", problems)
+        _check(dark_normal.bg_color != dark_hover.bg_color and dark_hover.bg_color != dark_pressed.bg_color and dark_pressed.bg_color != dark_normal.bg_color, "High-contrast states must be visually distinct without movement", problems)
+        for state in ["normal", "hover", "pressed"]:
+            var style: StyleBoxFlat = contrast_button.get_theme_stylebox(state) as StyleBoxFlat
+            var background: Color = style.bg_color
+            var color_name: String = "font_color" if state == "normal" else "font_" + state + "_color"
+            _check(maxf(background.r, maxf(background.g, background.b)) <= 0.26, "High-contrast surface must remain dark: " + state, problems)
+            _check(_contrast_ratio(contrast_button.get_theme_color(color_name), background) >= 7.0, "High-contrast text must retain at least 7:1 contrast: " + state, problems)
+            _check(_contrast_ratio(style.border_color, background) >= 3.0, "High-contrast state border must retain at least 3:1 contrast: " + state, problems)
         shop.set("high_contrast", false)
         shop.call("_apply_accessibility")
-        _check((contrast_button.get_theme_stylebox("hover") as StyleBoxFlat).bg_color == original_hover, "Disabling high contrast must restore the original button palette", problems)
+        for state in ["normal", "hover", "pressed"]:
+            var current: StyleBoxFlat = contrast_button.get_theme_stylebox(state) as StyleBoxFlat
+            var original: StyleBoxFlat = original_styles[state] as StyleBoxFlat
+            _check(current.bg_color == original.bg_color and current.border_color == original.border_color, "Disabling high contrast must restore the original button palette: " + state, problems)
     shop.set("gentle_camera", true)
     shop.set("soft_lighting", true)
     shop.set("reduced_motion", true)

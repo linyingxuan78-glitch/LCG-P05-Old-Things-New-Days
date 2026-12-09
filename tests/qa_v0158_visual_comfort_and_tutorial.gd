@@ -63,6 +63,28 @@ func _run() -> void:
             fittings += 1
             _check(not child is CollisionObject3D and not child.get_node("WarmLampShade") is CollisionObject3D, "Lamp decoration must not obstruct movement", problems)
     _check(fittings == lamps.size(), "Each indoor lamp needs a visible ceiling fitting", problems)
+    # Permanent decoration is separate from trade inventory and earned upgrades.
+    var personality: Node3D = world.get_node_or_null("ShopPersonality")
+    _check(personality != null, "Shop personality group missing", problems)
+    if personality != null:
+        _check(personality.get_child_count() == 4, "Expected two window frames and two framed posters", problems)
+        for i in range(1, 3):
+            var frame: Node3D = personality.get_node_or_null("WindowFrame%d" % i)
+            var poster: Node3D = personality.get_node_or_null("ShopPoster%d" % i)
+            _check(frame != null and poster != null, "Permanent decor missing", problems)
+            if frame != null:
+                _check(frame.get_child_count() == 5 and is_equal_approx(frame.position.z, 8.53), "Window trim should stay at the existing pane", problems)
+            if poster != null:
+                _check(poster.has_node("DecorativeMessage") and absf(poster.position.x) > 6.0 and is_equal_approx(poster.position.z, -8.43), "Poster should stay outside upgrade plaque area", problems)
+        _check(personality.find_children("*", "CollisionObject3D", true, false).is_empty(), "Permanent decor must not add collision bodies", problems)
+        _check(personality.find_children("*", "Light3D", true, false).is_empty(), "Permanent decor must not add light sources", problems)
+        var decor_before: Dictionary = shop.call("_build_save_payload")
+        shop.call("_create_shop_personality")
+        _check(world.get_node_or_null("ShopPersonality") == personality and personality.get_child_count() == 4, "Repeated creation must not duplicate decor", problems)
+        shop.call("_update_display_decor")
+        _check(is_instance_valid(personality) and personality.get_parent() == world, "Refreshing earned upgrades must not remove permanent decor", problems)
+        _check((shop.call("_build_save_payload") as Dictionary) == decor_before, "Permanent decor must not alter save data", problems)
+
     for lamp in lamps:
         _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy"))) and not lamp.shadow_enabled, "Normal lighting must restore original shadow-free lamp energy", problems)
     shop.set("soft_lighting", true)

@@ -270,6 +270,20 @@ func _run_capture() -> void:
     await create_timer(0.4).timeout
     var day_report_ok: bool = await _capture("day_report_1280x720", Vector2i(1280, 720))
 
+    # Real checkout path in a QA-only new shop, not a mock VFX preview.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    shop.call("_complete_sale")
+    await create_timer(0.3).timeout
+    var credit: Label = shop.get("hud_credit") as Label
+    var credit_ok: bool = credit != null and credit.is_visible_in_tree()
+    credit_ok = (await _capture("paid_sale_credit_1280x720", Vector2i(1280, 720))) and credit_ok
+
     root.remove_child(shop)
     shop.free()
     shop = null
@@ -277,8 +291,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok:
-        print("VISUAL QA CAPTURE PASSED: 24 actual Godot PNGs including five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok:
+        print("VISUAL QA CAPTURE PASSED: 25 actual Godot PNGs including paid-sale credit and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

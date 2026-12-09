@@ -433,6 +433,8 @@ var splash_ui: Panel
 var splash_logo: Control
 var splash_remaining: float = BRAND_SPLASH_SECONDS
 var hud_status: Label
+var hud_credit: Label
+var ui_vfx: Node
 var hud_help_panel: Panel
 var hud_bottom_panel: Panel
 var pictogram_panel: Panel
@@ -577,6 +579,8 @@ func _notification(what: int) -> void:
         Input.set_custom_mouse_cursor(null)
 
 func _reset_model() -> void:
+    if ui_vfx != null:
+        ui_vfx.call("cancel")
     control_practice_stage = 0
     report_save_pending = false
     report_next_day_pending = false
@@ -2022,10 +2026,19 @@ func _create_ui() -> void:
     hud_ui.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
     ui_root.add_child(hud_ui)
     hud_ui.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    var top := _panel(hud_ui, Vector2(16, 16), Vector2(365, 66), Color(0.12,0.095,0.064,0.88))
+    # Reserve a dedicated second row for actual paid-sale net credit.
+    # It never overlaps the balance or contextual hint; no clickable overlay.
+    var top := _panel(hud_ui, Vector2(16, 16), Vector2(365, 88), Color(0.12,0.095,0.064,0.88))
     top.mouse_filter = Control.MOUSE_FILTER_IGNORE
-    hud_status = _text(top, Vector2(14, 9), Vector2(335, 46), 21, COZY_PALETTE[0])
-    var help := _panel(hud_ui, Vector2(16, 91), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
+    hud_status = _text(top, Vector2(14, 9), Vector2(335, 40), 21, COZY_PALETTE[0])
+    hud_credit = _text(top, Vector2(14, 53), Vector2(320, 30), UI_FONT_CAPTION, Color("f4d186"))
+    hud_credit.autowrap_mode = TextServer.AUTOWRAP_OFF
+    hud_credit.clip_text = true
+    hud_credit.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    ui_vfx = preload("res://scripts/ui_vfx_manager.gd").new()
+    add_child(ui_vfx)
+    ui_vfx.call("configure", hud_credit)
+    var help := _panel(hud_ui, Vector2(16, 112), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_hint = _text(help, Vector2(13, 8), Vector2(372, 41), 17, COZY_PALETTE[0])
@@ -3916,6 +3929,8 @@ func _apply_day_atmosphere() -> void:
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()
+    if ui_vfx != null:
+        ui_vfx.call("set_comfort", reduced_motion or high_contrast)
     if reduced_motion or high_contrast:
         _reset_first_sale_motion()
     if show_me_active and reduced_motion:
@@ -4562,6 +4577,8 @@ func _sync_desk_hud() -> void:
     var world_visible: bool = playing and not desk_open and not reading_modal
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
+    if ui_vfx != null and bool(ui_vfx.get("active")) and (not world_visible or _world_ui_blocks_gameplay()):
+        ui_vfx.call("cancel")
     if desk_notice_label == null:
         return
     var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
@@ -4805,6 +4822,8 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    if ui_vfx != null:
+        ui_vfx.call("cancel")
     control_practice_stage = 0
     if show_me_active:
         _close_show_me()
@@ -6925,6 +6944,10 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if spoken_ui:
         _speak_short(sale_notice, false)
     _refresh_ui()
+    # Cosmetic feedback follows the completed in-memory checkout. The actual
+    # balance is already updated; failed/declined paths never reach this call.
+    if ui_vfx != null and _world_guides_available():
+        ui_vfx.call("play_cash_credit", actual_price - supplier_settlement, relaxed_mode or spoken_ui)
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

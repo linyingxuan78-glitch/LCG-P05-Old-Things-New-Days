@@ -99,3 +99,11 @@ Use independent statuses, not a single fabricated percentage.
 
 ## Integration rule for each future change
 Record event ID, relevant screen, exact asset/source, implementation commit, positive/negative runtime tests, screenshots/logs, device/performance evidence, accessibility fallback, residual issue, and acceptance reviewer. No new effect is called Applied until the real event invokes it; no Accepted status without evidence. Keep release HOLD. Next implementation priority: reusable bounded VFX dispatcher + a single real paid-sale event with a static accessible fallback, not a standalone demo.
+
+## Implementation increment: SALE_PAID (after baseline)
+- System Development: `scripts/ui_vfx_manager.gd` implements a single reusable cash-credit slot and lifecycle (dispatch, cancel, expire, static comfort); not yet a complete VFX manager.
+- Asset Production: original procedural label and existing fonts/palette; no imported art or paid assets.
+- Application Mapping: world HUD reserved second row after successful paid checkout, no animation on declined, unaffordable or out-of-stock sales. Existing actual balance, notice, and audio stay intact.
+- Game Integration: `_complete_sale` dispatches actual_price minus supplier settlement after existing cash mutation and refresh. No cosmetic callback writes financial or save data.
+- Quality Assurance: new `_check_paid_sale_vfx` covers positive/negative cases, exact net, slot reuse, comfort, geometry, closure and expiry. Visual capture `paid_sale_credit_1280x720.png` uses the real checkout path. Results pending.
+- Final Acceptance: pending actual capture inspection, target hardware and human walkthrough. This is a first integrated source implementation, not a Tested or Accepted result. Lighting, particles, page transitions and other mapped events remain outstanding.

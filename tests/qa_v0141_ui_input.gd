@@ -269,6 +269,80 @@ func _check_reading_modal_isolation(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_reduced: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var credit: Label = shop.get("hud_credit") as Label
+    var status: Label = shop.get("hud_status") as Label
+    if vfx == null or credit == null:
+        problems.append("Paid-sale VFX dispatcher not mounted in the live HUD")
+        return
+    var initial_count: int = int(vfx.get("trigger_count"))
+    shop.set("customer_target", 0)
+    shop.set("customer_agreed_price", -1)
+    shop.set("customer_budget", 999)
+    var initial_cash: int = int(shop.get("cash"))
+    shop.call("_complete_sale")
+    if int(vfx.get("trigger_count")) != initial_count or int(shop.get("cash")) != initial_cash:
+        problems.append("Out-of-stock checkout must not trigger a cash effect")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    var before_sale: int = int(shop.get("cash"))
+    shop.set("customer_budget", 0)
+    shop.call("_complete_sale")
+    shop.set("customer_budget", 999)
+    shop.call("_complete_sale", false)
+    if int(vfx.get("trigger_count")) != initial_count or int(shop.get("cash")) != before_sale:
+        problems.append("Unaffordable or declined checkout must not trigger a cash effect")
+    var asking: int = int((shop.get("prices") as Array)[0])
+    shop.call("_complete_sale")
+    if int(vfx.get("trigger_count")) != initial_count + 1 or not credit.is_visible_in_tree() or int(vfx.get("last_credit")) != asking or int(shop.get("cash")) != before_sale + asking:
+        problems.append("Actual paid sale must show one exact credit after balance mutation")
+    if vfx.get("intro") == null:
+        problems.append("Normal paid-sale credit should use a short non-flashing entrance")
+    var home: Vector2 = vfx.get("credit_home")
+    var slot_count: int = credit.get_parent().get_child_count()
+    shop.set("reduced_motion", true)
+    shop.set("large_text", true)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    if vfx.get("intro") != null or not credit.position.is_equal_approx(home) or not credit.visible:
+        problems.append("Comfort settings must stop motion without removing credit information")
+    var stock: Array = shop.get("stock")
+    var consignment: Array = shop.get("consignment_stock")
+    stock[0] = 1
+    consignment[0] = 1
+    var products: Array = shop.get_script().get_script_constant_map()["PRODUCTS"]
+    var net: int = asking - int(products[0]["cost"])
+    var before_consignment: int = int(shop.get("cash"))
+    shop.call("_complete_sale")
+    if int(vfx.get("trigger_count")) != initial_count + 2 or int(vfx.get("last_credit")) != net or int(shop.get("cash")) != before_consignment + net or vfx.get("intro") != null:
+        problems.append("Consignment must display actual net credit with static fallback")
+    if credit.get_parent().get_child_count() != slot_count or status.get_rect().intersects(credit.get_rect()) or not Rect2(Vector2.ZERO, (credit.get_parent() as Control).size).encloses(credit.get_rect()):
+        problems.append("Credit must reuse its single slot without overlapping the balance")
+    shop.call("_toggle_desk")
+    if bool(vfx.get("active")) or credit.visible or vfx.is_processing():
+        problems.append("Opening the desk must cancel and recycle the credit")
+    shop.call("_toggle_desk")
+    if credit.visible:
+        problems.append("Closing the desk must not replay a sale")
+    vfx.call("play_cash_credit", 12)
+    vfx.call("_process", 20.0)
+    if credit.visible or vfx.is_processing():
+        problems.append("Expired credit must return to idle without frame work")
+    shop.set("reduced_motion", old_reduced)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -815,6 +889,7 @@ func _run() -> void:
             problems.append("Stocked shelf must visibly show its price")
     _check_idle_desk_work(shop, problems)
     _check_reading_modal_isolation(shop, problems)
+    _check_paid_sale_vfx(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

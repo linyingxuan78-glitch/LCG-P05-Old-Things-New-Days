@@ -1,4 +1,5 @@
 """Install the exact, previously verified CC0 media pack; no network."""
+import argparse
 import csv
 import hashlib
 import io
@@ -17,6 +18,9 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--godot-import', action='store_true', help='Use only for Windows builder with mandatory subsequent Godot strict media checks. The identical pinned pack is independently FFmpeg-decoded in strict Linux QA.')
+    args = parser.parse_args()
     raw = PACK.read_bytes()
     if digest(raw) != EXPECTED:
         raise SystemExit("Vendored CC0 pack SHA-256 mismatch")
@@ -34,12 +38,21 @@ def main():
         path = "game_media/audio/ui_cc0_" + row["role"] + ".ogg"
         if row["asset"] != path or row["license"] != "CC0-1.0" or digest(content[path]) != row["asset_sha256"]:
             raise SystemExit("Invalid audio provenance: " + path)
-        subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-f", "ogg", "-i", "pipe:0", "-f", "null", "-"], input=content[path], check=True)
+        if not args.godot_import:
+            subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-f", "ogg", "-i", "pipe:0", "-f", "null", "-"], input=content[path], check=True)
     for name, data in content.items():
         target = ROOT / name
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
-    print("Verified and installed all 10 pinned CC0 roles; licenses preserved.")
+    # Existing export preset explicitly includes licenses/*.txt and *.csv.
+    for name in LICENSES:
+        target = ROOT / "licenses" / ("UI_CC0_" + pathlib.Path(name).name)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(content[name])
+    if args.godot_import:
+        print("Pinned bytes verified; mandatory Godot strict loading and export checks still required.")
+    else:
+        print("Verified and installed all 10 pinned CC0 roles; licenses preserved; FFmpeg decode passed.")
 
 if __name__ == "__main__":
     main()

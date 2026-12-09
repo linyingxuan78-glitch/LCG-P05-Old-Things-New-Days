@@ -26,6 +26,10 @@ try {
     $python = Get-Command python -ErrorAction SilentlyContinue
     $launcher = Get-Command py -ErrorAction SilentlyContinue
     if (-not $python -and -not $launcher) { throw 'Python 3 is required for the strict media rights check; install it before exporting.' }
+    if ($python) { & $python.Source (Join-Path $root 'tools\install_verified_ui_audio.py') --godot-import }
+    else { & $launcher.Source -3 (Join-Path $root 'tools\install_verified_ui_audio.py') --godot-import }
+    if ($LASTEXITCODE -ne 0) { throw 'Pinned CC0 media installation failed; export blocked.' }
+    Record 'Verified pinned UI audio bytes and copied license records into export license directory.'
     if ($python) { & $python.Source (Join-Path $root 'tools\sync_release_notices.py') }
     else { & $launcher.Source -3 (Join-Path $root 'tools\sync_release_notices.py') }
     if ($LASTEXITCODE -ne 0) { throw 'Copyright / media audit FAILED: update source register and rerun --sync before exporting.' }
@@ -39,8 +43,13 @@ try {
     if ($LASTEXITCODE -ne 0 -or -not $version.StartsWith('4.4.1')) { throw ('Required Godot 4.4.1 stable; discovered ' + $version) }
     Record ('Engine: ' + $version)
     # Fail closed if any actual Godot native tests have not run and passed.
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\run_native_acceptance_windows.ps1')
-    if ($LASTEXITCODE -ne 0) { throw 'Godot native import / QA FAILED; see documentation/native_run_logs/RESULT_windows.txt' }
+    $previousStrictMedia = $env:LCG_REQUIRE_UI_MEDIA
+    try {
+        $env:LCG_REQUIRE_UI_MEDIA = '1'
+        & powershell.exe -NoProfile -ExecutionPolicy Bypass -File (Join-Path $root 'tools\run_native_acceptance_windows.ps1')
+        if ($LASTEXITCODE -ne 0) { throw 'Godot native import / strict UI media QA FAILED; see documentation/native_run_logs/RESULT_windows.txt' }
+    } finally { $env:LCG_REQUIRE_UI_MEDIA = $previousStrictMedia }
+    Record 'Windows native QA with all 10 licensed UI roles required: PASS.'
     # Rebuild third-party legal notices from this exact engine version, not a stale licence copy.
     $rightsOutput = & $editor --headless --path $root --script 'res://tools/generate_engine_notices.gd' 2>&1 | Out-String
     if ($LASTEXITCODE -ne 0 -or $rightsOutput -notmatch 'ENGINE COPYRIGHT SNAPSHOT PASS:') { throw ('Engine licence snapshot FAILED: ' + $rightsOutput) }

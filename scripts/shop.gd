@@ -527,6 +527,10 @@ func _ready() -> void:
     _create_world()
     _create_player()
     _create_audio()
+    if "--verify-bundled-ui-media" in OS.get_cmdline_user_args():
+        if not _verify_bundled_ui_media():
+            get_tree().quit(1)
+            return
     _create_ui()
     _apply_accessibility()
     _show_splash()
@@ -1663,6 +1667,25 @@ func _load_ui_media() -> void:
         ui_cues["panel_open"] = ui_cues["transition"]
     if not ui_cues.has("panel_close"):
         ui_cues["panel_close"] = ui_cues["cancel"]
+
+func _verify_bundled_ui_media() -> bool:
+    # Internal standalone acceptance: sidecar fallbacks cannot satisfy this gate.
+    for role in ["confirm", "cancel", "transition", "notification", "error", "achievement", "panel_open", "panel_close", "click_alt", "sale"]:
+        var bundled_path: String = "res://game_media/audio/ui_cc0_%s.ogg" % role
+        if not ResourceLoader.exists(bundled_path) or not ui_media_loaded.has(role):
+            push_error("Bundled UI media missing: " + role)
+            return false
+        var bundled: AudioStreamOggVorbis = load(bundled_path) as AudioStreamOggVorbis
+        if bundled == null or bundled.get_length() <= 0.0:
+            push_error("Bundled UI media invalid: " + role)
+            return false
+    for name in ["UI_CC0_kenney_interface-sounds_License.txt", "UI_CC0_kenney_ui-audio_License.txt", "UI_CC0_ui_cc0_manifest.csv"]:
+        var path: String = "res://licenses/" + name
+        if not FileAccess.file_exists(path) or FileAccess.get_file_as_string(path).strip_edges().is_empty():
+            push_error("Bundled UI license missing: " + name)
+            return false
+    print("BUNDLED UI MEDIA PASS: 10/10 audio roles and 3/3 license records")
+    return true
 
 func _ui_sfx_enabled() -> bool:
     return master_volume > 0.001 and ui_volume > 0.001

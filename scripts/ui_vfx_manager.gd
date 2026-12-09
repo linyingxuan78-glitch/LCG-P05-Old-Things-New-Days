@@ -16,6 +16,29 @@ var milestone_base: StyleBoxFlat
 var milestone_tween: Tween
 var milestone_active: bool = false
 var milestone_count: int = 0
+var upgrade_accent: Control
+var keepsake_accent: Control
+
+func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Vector2) -> void:
+    var accent: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
+    accent.position = at
+    accent.size = dimensions
+    parent.add_child(accent)
+    accent.call("configure", kind)
+    if kind == "sweep":
+        upgrade_accent = accent
+    else:
+        keepsake_accent = accent
+
+func play_accent(kind: String) -> void:
+    var accent: Control = upgrade_accent if kind == "sweep" else keepsake_accent
+    if is_instance_valid(accent):
+        accent.call("play", static_only)
+
+func cancel_accents() -> void:
+    for accent in [upgrade_accent, keepsake_accent]:
+        if is_instance_valid(accent):
+            accent.call("cancel")
 
 func configure_milestone(panel: Panel) -> void:
     milestone_panel = panel
@@ -96,6 +119,9 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
+    for accent in [upgrade_accent, keepsake_accent]:
+        if is_instance_valid(accent):
+            accent.call("set_comfort", use_static)
     if static_only and active:
         _stop_motion()
 

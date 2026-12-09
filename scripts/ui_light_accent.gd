@@ -1,0 +1,91 @@
+extends Control
+## Original bounded UI light accents; no external art or idle frame processing.
+var kind: String = "sweep"
+var effect_tween: Tween
+var trigger_count: int = 0
+var active: bool = false
+var static_mode: bool = false
+var progress: float = 0.0:
+    set(value):
+        progress = value
+        queue_redraw()
+
+func configure(effect_kind: String) -> void:
+    kind = effect_kind
+    mouse_filter = Control.MOUSE_FILTER_IGNORE
+    focus_mode = Control.FOCUS_NONE
+    clip_contents = true
+    visibility_changed.connect(_on_visibility)
+    hide()
+
+func _on_visibility() -> void:
+    if active and not is_visible_in_tree():
+        cancel()
+
+func _stop_tween() -> void:
+    if effect_tween != null and effect_tween.is_valid():
+        effect_tween.kill()
+    effect_tween = null
+
+func cancel() -> void:
+    _stop_tween()
+    active = false
+    hide()
+
+func _finish() -> void:
+    effect_tween = null
+    active = false
+    hide()
+
+func play(use_static: bool) -> void:
+    var surface: Control = get_parent() as Control
+    if surface == null or not surface.is_visible_in_tree():
+        return
+    cancel()
+    trigger_count += 1
+    active = true
+    static_mode = use_static
+    progress = 0.0
+    show()
+    effect_tween = create_tween()
+    if static_mode:
+        effect_tween.tween_interval(1.4)
+    else:
+        effect_tween.tween_property(self, "progress", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+        effect_tween.tween_interval(0.55)
+    effect_tween.tween_callback(_finish)
+
+func set_comfort(use_static: bool) -> void:
+    if not active or not use_static or static_mode:
+        return
+    _stop_tween()
+    static_mode = true
+    progress = 0.0
+    effect_tween = create_tween()
+    effect_tween.tween_interval(1.4)
+    effect_tween.tween_callback(_finish)
+
+func _draw() -> void:
+    if not active:
+        return
+    var gold := Color("e7c993")
+    if static_mode:
+        gold = Color.WHITE
+    if kind == "sweep":
+        draw_rect(Rect2(Vector2.ZERO, size), Color(gold.r, gold.g, gold.b, 0.65 if static_mode else 0.32))
+        if not static_mode:
+            var center: float = lerpf(-100.0, size.x + 100.0, progress)
+            for i in range(13):
+                var x: float = center - 48.0 + float(i) * 8.0
+                var left: float = clampf(x, 0.0, size.x)
+                var right: float = clampf(x + 8.0, 0.0, size.x)
+                if right > left:
+                    var strength: float = (1.0 - absf(float(i) - 6.0) / 7.0) * 0.68
+                    draw_rect(Rect2(left, 0.0, right - left, size.y), Color(gold.r, gold.g, gold.b, strength))
+    else:
+        # Picture-frame halo restricted to the existing image margin.
+        draw_rect(Rect2(Vector2(4, 4), size - Vector2(8, 8)), gold, false, 2.0)
+        if not static_mode:
+            var strength: float = (1.0 - progress) * 0.35
+            draw_rect(Rect2(Vector2(2, 2), size - Vector2(4, 4)), Color(gold.r, gold.g, gold.b, strength), false, 2.0)
+            draw_rect(Rect2(Vector2(1, 1), size - Vector2(2, 2)), Color(gold.r, gold.g, gold.b, strength * 0.5), false, 1.0)

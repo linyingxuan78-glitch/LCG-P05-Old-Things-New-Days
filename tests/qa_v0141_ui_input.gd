@@ -371,6 +371,73 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_light_accent_events(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var original_motion: bool = bool(shop.get("reduced_motion"))
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx")
+    var sweep: Control = vfx.get("upgrade_accent")
+    var halo: Control = vfx.get("keepsake_accent")
+    if sweep == null or halo == null:
+        problems.append("Reusable light accents missing")
+        return
+    var sweep_count: int = int(sweep.get("trigger_count"))
+    var halo_count: int = int(halo.get("trigger_count"))
+    shop.call("_toggle_desk")
+    shop.set("cash", 0)
+    var original_level: int = int(shop.get("display_level"))
+    shop.call("_buy_display_upgrade")
+    if int(sweep.get("trigger_count")) != sweep_count or int(shop.get("display_level")) != original_level:
+        problems.append("Unaffordable upgrade must not trigger light sweep")
+    shop.set("cash", 9999)
+    shop.call("_buy_display_upgrade")
+    if not sweep.is_visible_in_tree() or int(sweep.get("trigger_count")) != sweep_count + 1 or int(shop.get("display_level")) != original_level + 1:
+        problems.append("Real successful upgrade must trigger one sweep")
+    var desk: Control = shop.get("desk_ui")
+    var notice: Label = shop.get("desk_notice_label")
+    if sweep.get_rect().intersects(notice.get_rect()) or not Rect2(Vector2.ZERO, desk.size).encloses(sweep.get_rect()):
+        problems.append("Upgrade sweep must remain in reserved strip")
+    for child in desk.get_children():
+        if child is Button and child.visible and sweep.get_rect().intersects(child.get_rect()):
+            problems.append("Upgrade light overlaps a button")
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    if not bool(sweep.get("static_mode")) or float(sweep.get("progress")) != 0.0:
+        problems.append("Active sweep must switch to static feedback")
+    shop.call("_toggle_desk")
+    if bool(sweep.get("active")) or sweep.visible or sweep.get("effect_tween") != null:
+        problems.append("Closed desk must cancel and recycle the sweep")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    shop.call("_complete_sale", false)
+    if int(halo.get("trigger_count")) != halo_count:
+        problems.append("Declined sale must not trigger collection halo")
+    shop.call("_complete_sale")
+    if not halo.is_visible_in_tree() or int(halo.get("trigger_count")) != halo_count + 1 or not bool(halo.get("static_mode")):
+        problems.append("New keepsake must show one static halo in reduced motion")
+    var caption: Label = shop.get("memory_card_caption")
+    if halo.get_rect().intersects(caption.get_rect()):
+        problems.append("Collection halo must not cover the story text")
+    var stock: Array = shop.get("stock")
+    stock[0] = 1
+    shop.call("_complete_sale")
+    if int(halo.get("trigger_count")) != halo_count + 1:
+        problems.append("Repeat sale of a discovered product must not replay halo")
+    shop.call("_toggle_desk")
+    if bool(halo.get("active")) or halo.visible or halo.get("effect_tween") != null:
+        problems.append("Hidden collection card must cancel the halo")
+    shop.set("reduced_motion", original_motion)
+    shop.set("high_contrast", original_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -918,6 +985,7 @@ func _run() -> void:
     _check_idle_desk_work(shop, problems)
     _check_reading_modal_isolation(shop, problems)
     _check_paid_sale_vfx(shop, problems)
+    _check_light_accent_events(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

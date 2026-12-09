@@ -289,6 +289,8 @@ func _run_capture() -> void:
     var milestone: Panel = shop.get("first_sale_panel") as Panel
     var vfx: Node = shop.get("ui_vfx") as Node
     credit_ok = credit_ok and milestone.is_visible_in_tree() and bool(vfx.get("milestone_active")) and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size > 0
+    var halo: Control = vfx.get("keepsake_accent") as Control
+    credit_ok = credit_ok and halo.is_visible_in_tree()
     credit_ok = (await _capture("paid_sale_credit_1280x720", Vector2i(1280, 720))) and credit_ok
     shop.set("large_text", true)
     shop.set("high_contrast", true)
@@ -298,6 +300,17 @@ func _run_capture() -> void:
     var credit_large_ok: bool = credit != null and credit.is_visible_in_tree()
     credit_large_ok = credit_large_ok and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size == 0 and (milestone.get_theme_stylebox("panel") as StyleBoxFlat).border_color == Color.WHITE
     credit_large_ok = (await _capture("paid_sale_credit_large_contrast_1280x720", Vector2i(1280, 720))) and credit_large_ok
+    shop.set("large_text", false)
+    shop.set("high_contrast", false)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_desk")
+    shop.set("cash", 9999)
+    shop.call("_buy_display_upgrade")
+    await create_timer(0.42).timeout
+    var sweep: Control = vfx.get("upgrade_accent") as Control
+    var upgrade_ok: bool = sweep != null and sweep.is_visible_in_tree() and bool(sweep.get("active"))
+    upgrade_ok = (await _capture("display_upgrade_sweep_1280x720", Vector2i(1280, 720))) and upgrade_ok
 
     root.remove_child(shop)
     shop.free()
@@ -306,8 +319,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok:
-        print("VISUAL QA CAPTURE PASSED: 26 actual Godot PNGs including normal/large paid-sale credit and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok:
+        print("VISUAL QA CAPTURE PASSED: 27 actual Godot PNGs including paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

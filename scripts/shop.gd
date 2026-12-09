@@ -581,6 +581,7 @@ func _notification(what: int) -> void:
 func _reset_model() -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel")
+        ui_vfx.call("cancel_accents")
     control_practice_stage = 0
     report_save_pending = false
     report_next_day_pending = false
@@ -2137,6 +2138,8 @@ func _create_memory_card(parent: Node) -> void:
     memory_card_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     memory_card_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
     memory_card.add_child(memory_card_image)
+    # Halo remains in the image margin; it does not cover the story text.
+    ui_vfx.call("configure_accent", memory_card, "halo", Vector2(7, 6), Vector2(131, 128))
     memory_card_caption = _text(memory_card, Vector2(141, 10), Vector2(205, 137), 16, COZY_PALETTE[0])
     memory_card.visible = false
 
@@ -2779,6 +2782,8 @@ func _create_desk_ui(parent: Node) -> void:
     desk_notice_label.grow_vertical = Control.GROW_DIRECTION_END
     _layout_desk_notice()
     desk_notice_label.visible = false
+    # Dedicated 4px strip between footer actions and notice.
+    ui_vfx.call("configure_accent", desk_ui, "sweep", Vector2(24, 636), Vector2(890, 4))
     desk_ui.visible = false
 
 func _jump_to_customer_request() -> void:
@@ -4609,6 +4614,10 @@ func _sync_desk_hud() -> void:
     if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or _world_ui_blocks_gameplay()):
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
+    if ui_vfx != null and (not world_visible or _world_ui_blocks_gameplay()):
+        var halo: Control = ui_vfx.get("keepsake_accent") as Control
+        if is_instance_valid(halo) and bool(halo.get("active")):
+            halo.call("cancel")
     if desk_notice_label == null:
         return
     var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
@@ -4854,6 +4863,7 @@ func _continue_game() -> void:
 func _enter_game() -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel")
+        ui_vfx.call("cancel_accents")
     control_practice_stage = 0
     if show_me_active:
         _close_show_me()
@@ -5330,6 +5340,8 @@ func _buy_display_upgrade() -> void:
     if spoken_ui:
         _speak_short(last_status_message)
     _refresh_ui()
+    if ui_vfx != null and desk_ui.visible and not _world_ui_blocks_gameplay():
+        ui_vfx.call("play_accent", "sweep")
 
 func _recreate_shelf_views() -> void:
     for i in range(SHELF_POINTS.size()):
@@ -6982,6 +6994,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _layout_cash_hud()
         if total_sales == 1:
             ui_vfx.call("play_milestone", high_contrast)
+        if new_keepsake:
+            ui_vfx.call("play_accent", "halo")
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

@@ -2754,13 +2754,15 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
     keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
     keepsake_album_picture = TextureRect.new()
-    keepsake_album_picture.position = Vector2(44, 112)
-    keepsake_album_picture.size = Vector2(270, 300)
+    # Leave a wider reading lane for the full six-shopper memory, while
+    # keeping the actual product illustration and original readable font.
+    keepsake_album_picture.position = Vector2(32, 112)
+    keepsake_album_picture.size = Vector2(208, 300)
     keepsake_album_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
     keepsake_album_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
     keepsake_album_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
     ledger_ui.add_child(keepsake_album_picture)
-    keepsake_album_caption = _text(ledger_ui, Vector2(337, 116), Vector2(393, 345), 23, Color("eee8d8"))
+    keepsake_album_caption = _text(ledger_ui, Vector2(256, 92), Vector2(482, 398), 23, Color("eee8d8"))
     keepsake_album_prev = _button(ledger_ui, "PREVIOUS", Vector2(302, 507), Vector2(207, 42), _turn_keepsake_page.bind(-1))
     keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
     notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
@@ -2886,6 +2888,9 @@ func _refresh_keepsake_album() -> void:
     var recipients: String = _keepsake_recipient_line(index)
     if not recipients.is_empty():
         keepsake_album_caption.text += "\n" + recipients
+    # Label minimum sizes can grow with wrapped text. Reapply the available
+    # reading area so a previously long story does not leave stale geometry.
+    keepsake_album_caption.size = Vector2(482, 398)
     keepsake_album_prev.tooltip_text = "Previous album item. " + keepsake_album_caption.text
     keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
 

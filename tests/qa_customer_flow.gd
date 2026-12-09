@@ -74,11 +74,27 @@ func _run() -> void:
     _assert_true(int(shop.get("cash")) == 80 and int(shop.get("total_sales")) == 0, "Route-only movement changed commerce", failures)
     shop.call("_dismiss_customer")
 
+    # Milestone classification is deterministic and uses post-payment counts.
+    _assert_true(shop.call("_sale_progress_cue", 1, 1, 3, false) == "achievement", "First paid sale needs progress feedback", failures)
+    _assert_true(shop.call("_sale_progress_cue", 5, 3, 3, true) == "achievement", "Coincident milestones must resolve to one achievement", failures)
+    _assert_true(shop.call("_sale_progress_cue", 9, 3, 3, false) == "notification", "Daily target crossing needs distinct feedback", failures)
+    _assert_true(shop.call("_sale_progress_cue", 10, 4, 3, false) == "", "Sales beyond target must not repeat progress feedback", failures)
+    _assert_true(shop.call("_sale_progress_cue", 11, 1, 3, true) == "achievement", "New neighbour note needs progress feedback", failures)
+
     # Happy path: a sale must happen at checkout rather than on the shelf.
     shop.call("_new_game")
+    var progress_master: float = float(shop.get("master_volume"))
+    var progress_ui: float = float(shop.get("ui_volume"))
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
     shop.call("_buy_product", 0)
     shop.call("_stock_from_desk", 0)
     _set_up_visitor(shop, 0, 100)
+    var progress_history: Array = shop.get("qa_cue_history")
+    var achievement_count: int = progress_history.count("achievement")
+    _assert_true(int(shop.get("total_sales")) == 0, "Progress fixture already settled a sale", failures)
+    shop.call("_refresh_ui")
+    _assert_true(progress_history.count("achievement") == achievement_count, "Browsing or UI refresh emitted progress before payment", failures)
     var phases: Array[String] = _drain_route(shop)
     _assert_true(phases.has("enter"), "Missing walk-in state", failures)
     _assert_true(phases.has("face_shelf"), "Missing shelf-facing state", failures)
@@ -90,6 +106,14 @@ func _run() -> void:
     _assert_true(shop.get("customer_phase") == "idle", "Shopper did not leave", failures)
     _assert_true(int(shop.get("total_sales")) == 1, "Paid sale missing", failures)
     _assert_true(int(shop.get("cash")) == 91, "Expected $80-$7+$18=$91", failures)
+    _assert_true(progress_history.count("achievement") == achievement_count + 1, "First completed checkout must emit exactly one achievement cue", failures)
+    shop.call("_refresh_ui")
+    _assert_true(progress_history.count("achievement") == achievement_count + 1, "UI refresh replayed an already-earned milestone", failures)
+    shop.set("ui_volume", 0.0)
+    shop.call("_play_sale", "achievement")
+    _assert_true(progress_history.count("achievement") == achievement_count + 1, "UI mute failed to suppress milestone cue", failures)
+    shop.set("ui_volume", progress_ui)
+    shop.set("master_volume", progress_master)
 
     # A missing imported gesture must not leave the last walking clip active.
     # Use an isolated animation library, independent of the six shipped models.

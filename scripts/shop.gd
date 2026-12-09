@@ -1910,7 +1910,22 @@ func _activate_ui_button(action: Callable) -> void:
     _emit_ui_cue(ui_pending_cue)
     ui_pending_cue = ""
 
-func _play_sale() -> void:
+func _sale_progress_cue(paid_total: int, paid_today: int, daily_target: int, new_neighbour_note: bool) -> String:
+    # A completed sale may reach several milestones at once. Choose one
+    # recognisable cue rather than stacking several celebratory sounds.
+    if paid_total == 1 or paid_total == 5 or new_neighbour_note:
+        return "achievement"
+    if daily_target > 0 and paid_today == daily_target:
+        return "notification"
+    return ""
+
+func _play_sale(progress_cue: String = "") -> void:
+    # On a milestone, replace the ordinary cash/packaging sound with one
+    # meaningful UI cue. If UI audio is muted, preserve the existing sale
+    # sound under the separate environmental sound volume preference.
+    if not progress_cue.is_empty() and _ui_sfx_enabled():
+        _request_ui_cue(progress_cue)
+        return
     if audio_sale != null and not qa_mode and _sfx_enabled():
         audio_sale.play()
     if audio_wrap != null and audio_wrap.stream != null and not qa_mode and sfx_volume > 0.001 and master_volume > 0.001:
@@ -6685,7 +6700,10 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     total_revenue += actual_price
     _refresh_shelf(customer_target)
     _show_purchased_parcel(handoff_from_counter)
-    _play_sale()
+    # Counts above have been committed by the successful checkout; never
+    # announce progress from catalogue refreshes, browsing or unpaid baskets.
+    var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
+    _play_sale(_sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note))
     _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
@@ -6694,7 +6712,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         sold_milestone = true
         sale_notice += "\nMilestone: 5 sales! Check the supplier catalogue."
         _save_game()
-    if assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS:
+    if new_neighbour_note:
         sale_notice += "\nNew neighbour note on the shop wall!"
     _message(sale_notice)
     if spoken_ui:

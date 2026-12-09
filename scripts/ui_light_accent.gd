@@ -96,6 +96,8 @@ func _draw() -> void:
         var reach: float = center if static_mode else lerpf(center * 0.12, center, progress)
         var opacity: float = 1.0 if static_mode else lerpf(0.72, 0.46, progress)
         draw_rect(Rect2(center - reach, 0.0, reach * 2.0, size.y), Color(gold.r, gold.g, gold.b, opacity))
+    elif kind == "gold":
+        _draw_golden_particles(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -130,3 +132,16 @@ func _draw_featured_sparkles(gold: Color) -> void:
     for center in points:
         draw_line(center - Vector2(radius, 0), center + Vector2(radius, 0), tint, 1.5, true)
         draw_line(center - Vector2(0, radius), center + Vector2(0, radius), tint, 1.5, true)
+
+# Bounded deterministic particles in a dedicated 12px side margin.
+# A fixed sample count avoids emitter allocation and gameplay RNG use.
+const GOLD_PARTICLE_COUNT: int = 6
+
+func _draw_golden_particles(gold: Color) -> void:
+    for i in range(GOLD_PARTICLE_COUNT):
+        var t: float = 0.0 if static_mode else progress
+        var lane: float = 4.0 + float(i % 2) * 4.0
+        var y: float = 17.0 + float(i) * 14.0 - t * (6.0 + float(i % 3) * 2.0)
+        var radius: float = 1.5 if static_mode else lerpf(1.8, 0.7, t)
+        var alpha: float = 1.0 if static_mode else lerpf(0.75, 0.05, t)
+        draw_circle(Vector2(lane, y), radius, Color(gold.r, gold.g, gold.b, alpha))

@@ -285,6 +285,11 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
         problems.append("Paid-sale VFX dispatcher not mounted in the live HUD")
         return
     var initial_count: int = int(vfx.get("trigger_count"))
+    var gold: Control = vfx.get("gold_accent") as Control
+    if gold == null:
+        problems.append("Golden particle slot missing")
+        return
+    var gold_count: int = int(gold.get("trigger_count"))
     shop.set("customer_target", 0)
     shop.set("customer_agreed_price", -1)
     shop.set("customer_budget", 999)
@@ -301,6 +306,8 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     shop.call("_complete_sale", false)
     if int(vfx.get("trigger_count")) != initial_count or int(shop.get("cash")) != before_sale:
         problems.append("Unaffordable or declined checkout must not trigger a cash effect")
+    if int(gold.get("trigger_count")) != gold_count or gold.visible:
+        problems.append("Failed checkout must not emit milestone particles")
     var asking: int = int((shop.get("prices") as Array)[0])
     shop.call("_complete_sale")
     if int(vfx.get("trigger_count")) != initial_count + 1 or not credit.is_visible_in_tree() or int(vfx.get("last_credit")) != asking or int(shop.get("cash")) != before_sale + asking:
@@ -312,6 +319,11 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     var milestone_count: int = int(vfx.get("milestone_count"))
     if not bool(vfx.get("milestone_active")) or glow.shadow_size != 10 or vfx.get("milestone_tween") == null:
         problems.append("Actual first paid sale must trigger the local one-shot glow")
+    var milestone_text: Label = shop.get("first_sale_text") as Label
+    if not gold.is_visible_in_tree() or int(gold.get("trigger_count")) != gold_count + 1 or bool(gold.get("static_mode")):
+        problems.append("First paid sale must emit one golden particle sequence")
+    if gold.get_rect().intersects(milestone_text.get_rect()) or not Rect2(Vector2.ZERO, milestone.size).encloses(gold.get_rect()) or gold.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+        problems.append("Golden particles must stay inside the reserved noninteractive margin")
     var slot_count: int = credit.get_parent().get_child_count()
     shop.set("reduced_motion", true)
     shop.set("large_text", true)
@@ -325,6 +337,8 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
     glow = milestone.get_theme_stylebox("panel") as StyleBoxFlat
     if vfx.get("milestone_tween") != null or glow.shadow_size != 0 or glow.border_color != Color.WHITE or not bool(vfx.get("milestone_active")):
         problems.append("Comfort mode must keep static milestone border and cancel glow")
+    if not bool(gold.get("static_mode")) or float(gold.get("progress")) != 0.0 or gold.get_rect().intersects(milestone_text.get_rect()):
+        problems.append("Golden particles need static, nonoverlapping comfort fallback")
     var stock: Array = shop.get("stock")
     var consignment: Array = shop.get("consignment_stock")
     stock[0] = 1
@@ -337,6 +351,8 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
         problems.append("Consignment must display actual net credit with static fallback")
     if int(vfx.get("milestone_count")) != milestone_count:
         problems.append("Second sale must not replay first-sale glow")
+    if int(gold.get("trigger_count")) != gold_count + 1:
+        problems.append("Second sale must not replay golden particles")
     if credit.get_parent().get_child_count() != slot_count:
         problems.append("Credit must reuse its single slot")
     var cash_panel: Control = credit.get_parent() as Control
@@ -358,8 +374,10 @@ func _check_paid_sale_vfx(shop: Node, problems: Array[String]) -> void:
         problems.append("Opening the desk must cancel and recycle the credit")
     if bool(vfx.get("milestone_active")) or vfx.get("milestone_tween") != null or (milestone.get_theme_stylebox("panel") as StyleBoxFlat).shadow_size != 0:
         problems.append("Opening the desk must cancel milestone light and restore base style")
+    if gold.visible or bool(gold.get("active")) or gold.get("effect_tween") != null:
+        problems.append("Opening desk must cancel golden particles")
     shop.call("_toggle_desk")
-    if credit.visible:
+    if credit.visible or gold.visible:
         problems.append("Closing the desk must not replay a sale")
     vfx.call("play_cash_credit", 12)
     vfx.call("_process", 20.0)

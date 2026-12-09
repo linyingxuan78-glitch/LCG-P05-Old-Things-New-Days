@@ -2101,6 +2101,7 @@ func _create_first_sale_feedback(parent: Node) -> void:
     first_sale_text.text = "★ YOUR FIRST SALE!\nAn old find gets a new home."
     first_sale_panel.visible = false
     ui_vfx.call("configure_milestone", first_sale_panel)
+    ui_vfx.call("configure_accent", first_sale_panel, "gold", Vector2(3, 0), Vector2(12, 112))
 
 func _reset_first_sale_motion() -> void:
     if first_sale_intro != null and first_sale_intro.is_valid():
@@ -4627,7 +4628,7 @@ func _sync_desk_hud() -> void:
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
     if ui_vfx != null and (not world_visible or _world_ui_blocks_gameplay()):
-        for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent")]:
+        for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent"), ui_vfx.get("gold_accent")]:
             if is_instance_valid(accent) and bool(accent.get("active")):
                 accent.call("cancel")
     if desk_notice_label == null:
@@ -7030,6 +7031,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _layout_cash_hud()
         if total_sales == 1:
             ui_vfx.call("play_milestone", high_contrast)
+            ui_vfx.call("play_accent", "gold")
         if new_keepsake:
             ui_vfx.call("play_accent", "halo", first_featured_sale)
         if reached_daily_goal:

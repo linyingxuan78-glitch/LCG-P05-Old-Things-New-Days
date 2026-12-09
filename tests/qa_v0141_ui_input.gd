@@ -64,6 +64,35 @@ func _run() -> void:
     probe.pressed.emit()
     if int(shop.get("qa_click_count")) != initial_clicks + 2:
         problems.append("Muted sound effects must suppress button audio")
+    shop.set("sfx_volume", 1.0)
+    var cues: Dictionary = shop.get("ui_cues")
+    for kind in ["confirm", "cancel", "transition", "notification", "error", "achievement"]:
+        if not cues.has(kind) or not cues[kind] is AudioStreamWAV:
+            problems.append("Missing original UI cue: " + kind)
+        elif (cues[kind] as AudioStreamWAV).get_length() <= 0.0:
+            problems.append("Empty original UI cue: " + kind)
+    var history: Array = shop.get("qa_cue_history")
+    var before_cues: int = history.size()
+    shop.call("_activate_ui_button", func():
+        shop.call("_request_ui_cue", "confirm")
+        shop.call("_request_ui_cue", "error")
+        shop.call("_request_ui_cue", "click")
+    )
+    if history.size() != before_cues + 1 or history.back() != "error":
+        problems.append("Highest-priority UI outcome must replace generic click")
+    shop.set("qa_force_save_failure", true)
+    shop.call("_activate_ui_button", Callable(shop, "_save_button"))
+    if history.back() != "error":
+        problems.append("Failed save must request error feedback")
+    shop.set("qa_force_save_failure", false)
+    shop.call("_activate_ui_button", Callable(shop, "_save_button"))
+    if history.back() != "confirm":
+        problems.append("Successful save must request confirmation feedback")
+    before_cues = history.size()
+    shop.set("sfx_volume", 0.0)
+    shop.call("_request_ui_cue", "achievement")
+    if history.size() != before_cues:
+        problems.append("Muted sound effects must suppress semantic cues")
     shop.set("master_volume", original_master)
     shop.set("sfx_volume", original_sfx)
     probe.free()

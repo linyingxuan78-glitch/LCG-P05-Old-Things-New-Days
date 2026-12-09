@@ -246,6 +246,9 @@ var sidecar_audio_cache: Dictionary = {}
 var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
 var sfx_volume: float = 0.70
 var ui_volume: float = 0.70
+var hover_sounds: bool = false
+const UI_HOVER_COOLDOWN_MS: int = 250
+var ui_last_hover_ms: int = -1000
 var master_volume: float = 0.75
 # Optional first-session, event-driven tutorial. Existing v0.9-v0.13 saves default to complete.
 var tutorial_active: bool = false
@@ -358,6 +361,7 @@ var world: Node3D
 var audio_brand: AudioStreamPlayer
 var audio_music: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
+var audio_hover: AudioStreamPlayer
 var ui_action_active: bool = false
 var qa_click_count: int = 0 # Count accepted click requests without playing audio in QA.
 var audio_ui_cue: AudioStreamPlayer
@@ -390,6 +394,7 @@ var keyboard_status: Label
 var keyboard_pending: String = ""
 var mouse_speed_button: Button
 var voice_button: Button
+var hover_sound_button: Button
 var narration_rate_button: Button
 var narration_pitch_button: Button
 var narration_rate_index: int = 1
@@ -1600,6 +1605,10 @@ func _create_audio() -> void:
     audio_click = AudioStreamPlayer.new()
     audio_click.stream = load("res://assets/selected_v015/audio/click_001.ogg")
     add_child(audio_click)
+    audio_hover = AudioStreamPlayer.new()
+    audio_hover.name = "OptionalQuietHover"
+    audio_hover.stream = audio_click.stream
+    add_child(audio_hover)
     audio_ui_cue = AudioStreamPlayer.new()
     audio_ui_cue.name = "QuietUICues"
     add_child(audio_ui_cue)
@@ -1738,6 +1747,10 @@ func _apply_audio() -> void:
         audio_music.volume_db = linear_to_db(maxf(0.001, music_volume * master_volume * (0.50 if playing else 0.43)))
     if audio_click != null:
         audio_click.volume_db = linear_to_db(maxf(0.001, ui_volume * master_volume * 0.42))
+    if audio_hover != null:
+        audio_hover.volume_db = linear_to_db(maxf(0.001, ui_volume * master_volume * 0.12))
+        if not hover_sounds or not _ui_sfx_enabled():
+            audio_hover.stop()
     if audio_ui_cue != null:
         audio_ui_cue.volume_db = linear_to_db(maxf(0.001, ui_volume * master_volume * 0.30))
     if audio_sale != null:
@@ -1868,6 +1881,8 @@ func _emit_ui_cue(kind: String) -> void:
         return
     ui_last_cue = kind
     ui_last_cue_ms = now
+    if audio_hover != null:
+        audio_hover.stop()
     audio_click.stop()
     audio_ui_cue.stop()
     if kind == "click":
@@ -2305,12 +2320,39 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     # Reduced-motion setting disables scaling; focus borders remain visible.
     b.pivot_offset = size_2d * 0.5
     b.mouse_entered.connect(_button_hover.bind(b, true))
+    b.mouse_entered.connect(_play_button_hover.bind(b))
     b.mouse_exited.connect(_button_hover.bind(b, false))
     b.focus_entered.connect(_button_hover.bind(b, true))
     b.focus_entered.connect(_speak_button_focus.bind(b))
     b.focus_exited.connect(_button_hover.bind(b, false))
     b.pressed.connect(_activate_ui_button.bind(on_press))
     return b
+
+func _hover_allowed(button: Button, now: int, primary_playing: bool) -> bool:
+    return hover_sounds and _ui_sfx_enabled() and not ui_action_active and is_instance_valid(button) and button.is_visible_in_tree() and not button.disabled and not button.button_pressed and not primary_playing and now - ui_last_hover_ms >= UI_HOVER_COOLDOWN_MS and now - ui_last_cue_ms >= UI_CUE_COOLDOWN_MS
+
+func _play_button_hover(button: Button) -> void:
+    if audio_hover == null or audio_hover.stream == null or audio_click == null or audio_ui_cue == null:
+        return
+    var now: int = Time.get_ticks_msec()
+    if not _hover_allowed(button, now, audio_click.playing or audio_ui_cue.playing):
+        return
+    ui_last_hover_ms = now
+    if qa_mode:
+        qa_cue_history.append("hover")
+        return
+    audio_hover.play()
+
+func _refresh_hover_sound_button() -> void:
+    if hover_sound_button != null:
+        hover_sound_button.text = "HOVER SOUND: " + ("ON" if hover_sounds else "OFF")
+        hover_sound_button.tooltip_text = "Optional quiet sound when the mouse enters a button. Off by default. UI Sounds and Master volume apply."
+
+func _toggle_hover_sounds() -> void:
+    hover_sounds = not hover_sounds
+    _refresh_hover_sound_button()
+    _apply_audio()
+    _save_audio_settings()
 
 func _button_hover(button: Button, is_highlighted: bool) -> void:
     if not is_instance_valid(button):
@@ -3356,7 +3398,11 @@ func _create_settings_ui(parent: Node) -> void:
     font_style_button.add_theme_constant_override("icon_max_width", 24)
     font_style_button.tooltip_text = "Choose Atkinson Hyperlegible Next or Inter. Both fonts are bundled in the game."
     _refresh_font_button()
-    _button(settings_ui, "DONE", Vector2(189, 628), Vector2(182, 43), _close_settings)
+    hover_sound_button = _button(settings_ui, "", Vector2(34, 628), Vector2(232, 43), _toggle_hover_sounds)
+    hover_sound_button.add_theme_font_size_override("font_size", 14)
+    hover_sound_button.set_meta("ui_original_font_size", 14)
+    _refresh_hover_sound_button()
+    _button(settings_ui, "DONE", Vector2(282, 628), Vector2(242, 43), _close_settings)
     settings_ui.visible = false
     _refresh_accessibility_buttons()
     _refresh_voice_button()
@@ -3833,6 +3879,7 @@ func _open_settings_menu() -> void:
     _refresh_tutorial_ui()
     _refresh_voice_button()
     _refresh_font_button()
+    _refresh_hover_sound_button()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(settings_ui)
 
@@ -7100,11 +7147,14 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
         file.close()
+
+func _hover_preference(prefs: Dictionary) -> bool:
+    return prefs.get("hover_sounds", false) == true
 
 func _load_audio_settings() -> void:
     if not FileAccess.file_exists(SETTINGS_PATH):
@@ -7128,6 +7178,7 @@ func _load_audio_settings() -> void:
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
     # Existing saves retain their previous effects loudness/mute preference.
     ui_volume = clampf(float(prefs.get("ui",sfx_volume)),0.0,1.0)
+    hover_sounds = _hover_preference(prefs)
     large_text = bool(prefs.get("large_text", false))
     high_contrast = bool(prefs.get("high_contrast", false))
     reduced_motion = bool(prefs.get("reduced_motion", false))

@@ -83,10 +83,57 @@ func _run() -> void:
     var original_master: float = float(shop.get("master_volume"))
     var original_sfx: float = float(shop.get("sfx_volume"))
     var original_ui: float = float(shop.get("ui_volume"))
+    var original_hover: bool = bool(shop.get("hover_sounds"))
     shop.set("master_volume", 1.0)
     shop.set("sfx_volume", 1.0)
     shop.set("ui_volume", 1.0)
     var probe: Button = shop.call("_button", title, "QA CLICK", Vector2.ZERO, Vector2(100, 40), func(): shop.call("_play_click"))
+    # Optional mouse-only hover feedback is quiet, separately rate-limited,
+    # and suppressed by mute, hidden/disabled buttons, or primary audio.
+    var hover_button: Button = shop.get("hover_sound_button") as Button
+    if hover_button == null:
+        problems.append("Hover sound accessibility toggle missing")
+    if bool(shop.call("_hover_preference", {})) or not bool(shop.call("_hover_preference", {"hover_sounds": true})) or bool(shop.call("_hover_preference", {"hover_sounds": false})):
+        problems.append("Hover preference migration or explicit boolean state failed")
+    var previous_hover_ms: int = int(shop.get("ui_last_hover_ms"))
+    var previous_cue_ms: int = int(shop.get("ui_last_cue_ms"))
+    shop.set("ui_last_hover_ms", 1000)
+    shop.set("ui_last_cue_ms", 1000)
+    shop.set("hover_sounds", false)
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Hover sounds must be off unless enabled")
+    shop.set("hover_sounds", true)
+    if not bool(shop.call("_hover_allowed", probe, 1250, false)):
+        problems.append("Enabled hover must be accepted at cooldown boundary")
+    if bool(shop.call("_hover_allowed", probe, 1249, false)) or bool(shop.call("_hover_allowed", probe, 1300, true)):
+        problems.append("Hover cooldown or primary sound protection failed")
+    probe.disabled = true
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Disabled button emitted hover feedback")
+    probe.disabled = false
+    probe.hide()
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Hidden button emitted hover feedback")
+    probe.show()
+    shop.set("ui_volume", 0.0)
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("UI mute did not suppress hover")
+    shop.set("ui_volume", 1.0)
+    shop.set("master_volume", 0.0)
+    if bool(shop.call("_hover_allowed", probe, 1300, false)):
+        problems.append("Master mute did not suppress hover")
+    shop.set("master_volume", 1.0)
+    shop.set("ui_last_hover_ms", previous_hover_ms)
+    shop.set("ui_last_cue_ms", previous_cue_ms)
+    shop.set("hover_sounds", false)
+    if hover_button != null:
+        shop.call("_refresh_hover_sound_button")
+        hover_button.pressed.emit()
+        if not bool(shop.get("hover_sounds")) or not hover_button.text.ends_with("ON"):
+            problems.append("Hover toggle did not enable or refresh state")
+        hover_button.pressed.emit()
+        if bool(shop.get("hover_sounds")) or not hover_button.text.ends_with("OFF"):
+            problems.append("Hover toggle did not disable or refresh state")
     var initial_clicks: int = int(shop.get("qa_click_count"))
     probe.button_down.emit()
     probe.button_up.emit()
@@ -166,6 +213,9 @@ func _run() -> void:
     shop.set("master_volume", original_master)
     shop.set("sfx_volume", original_sfx)
     shop.set("ui_volume", original_ui)
+    shop.set("hover_sounds", original_hover)
+    shop.call("_refresh_hover_sound_button")
+    shop.call("_apply_audio")
     probe.free()
     # Regression for an actual UI/gameplay integration fault:
     # F1 Help used to stop walking while the store day kept advancing.

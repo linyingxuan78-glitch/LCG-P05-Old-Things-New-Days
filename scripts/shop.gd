@@ -914,7 +914,44 @@ func _create_world() -> void:
     _create_shelves()
     _create_sorting_display()
     _create_community_note_board()
+    _create_shop_personality()
     _update_display_decor()
+
+# Small permanent architectural details, independent of saleable stock and
+# earned upgrades. All geometry stays on existing walls/window planes.
+func _create_shop_personality() -> void:
+    if world.has_node("ShopPersonality"):
+        return
+    var decor := Node3D.new()
+    decor.name = "ShopPersonality"
+    world.add_child(decor)
+    for i in range(2):
+        var frame := Node3D.new()
+        frame.name = "WindowFrame%d" % (i + 1)
+        frame.position = Vector3(-4.4 if i == 0 else 4.4, 1.7, 8.53)
+        decor.add_child(frame)
+        for x in [-0.60, 0.60]:
+            _box(frame, Vector3(x, 0, 0), Vector3(0.10, 2.90, 0.10), Color("a78361"), "SideTrim")
+        for y in [-1.40, 1.40]:
+            _box(frame, Vector3(0, y, 0), Vector3(1.30, 0.10, 0.10), Color("a78361"), "EndTrim")
+        _box(frame, Vector3.ZERO, Vector3(1.20, 0.055, 0.07), Color("bea16e"), "Mullion")
+    # Leave the central back-wall upgrade plaques and shelf labels alone.
+    for i in range(2):
+        var poster := Node3D.new()
+        poster.name = "ShopPoster%d" % (i + 1)
+        poster.position = Vector3(-6.80 if i == 0 else 6.80, 2.42, -8.43)
+        decor.add_child(poster)
+        _box(poster, Vector3.ZERO, Vector3(1.42, 0.82, 0.07), Color("896548"), "WoodFrame")
+        _box(poster, Vector3(0, 0, 0.045), Vector3(1.28, 0.68, 0.025), Color("f1e4c9"), "Paper")
+        var line := Label3D.new()
+        line.name = "DecorativeMessage"
+        line.text = "OLD THINGS\nNEW DAYS" if i == 0 else "THANK YOU\nFOR SHOPPING SMALL"
+        line.position = Vector3(0, 0, 0.065)
+        line.font_size = 30
+        line.pixel_size = 0.0032
+        line.modulate = Color("405746")
+        line.outline_size = 0
+        poster.add_child(line)
 
 # A small visual index of the existing backroom inventory, not extra sellable stock.
 # Mount against the interior front wall, outside the customer routes.

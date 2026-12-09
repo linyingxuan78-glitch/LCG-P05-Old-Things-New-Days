@@ -456,6 +456,7 @@ var last_keepsake_index: int = -1
 var last_keepsake_featured: bool = false
 var discovered_keepsakes: Array[int] = []
 var desk_stats: Label
+var desk_notice_label: Label
 var desk_price_legend: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
@@ -2681,6 +2682,14 @@ func _create_desk_ui(parent: Node) -> void:
     desk_consignment_button = _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
     _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day)
     _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu)
+    # Desk-local status keeps transaction feedback clear of the world HUD.
+    desk_notice_label = _text(desk_ui, Vector2(24, 636), Vector2(890, 24), 15, COZY_PALETTE[13])
+    desk_notice_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+    desk_notice_label.clip_text = true
+    desk_notice_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    desk_notice_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    desk_notice_label.mouse_filter = Control.MOUSE_FILTER_PASS
+    desk_notice_label.visible = false
     desk_ui.visible = false
 
 func _jump_to_customer_request() -> void:
@@ -4438,7 +4447,29 @@ func _tutorial_event(action: String) -> void:
     _save_game()
     _refresh_tutorial_ui()
 
+func _sync_desk_hud() -> void:
+    # The desk already presents the business status. Hide the entire world
+    # HUD here (including its crosshair) instead of stacking duplicate figures
+    # and partly obscured notices beneath the desk. Keep world state intact.
+    if hud_ui == null or desk_ui == null:
+        return
+    var desk_open: bool = playing and desk_ui.visible
+    var world_visible: bool = playing and not desk_open
+    if hud_ui.visible != world_visible:
+        hud_ui.visible = world_visible
+    if desk_notice_label == null:
+        return
+    var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
+    if desk_notice_label.visible != notice_visible:
+        desk_notice_label.visible = notice_visible
+    if notice_visible:
+        var one_line: String = last_status_message.replace("\n", "  ·  ")
+        if desk_notice_label.text != one_line:
+            desk_notice_label.text = one_line
+            desk_notice_label.tooltip_text = last_status_message + "\n\nFull history: LEDGER > NOTICES."
+
 func _refresh_tutorial_ui() -> void:
+    _sync_desk_hud()
     if tutorial_panel == null or tutorial_skip_button == null:
         return
     var show_tip: bool = _world_guides_available() and (tutorial_active or control_practice_stage > 0)
@@ -4894,6 +4925,7 @@ func _message(message_text: String) -> void:
     if hud_message != null:
         hud_message.text = message_text
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
+    _sync_desk_hud()
 
 func _is_stranded() -> bool:
     # Player cannot buy any unlocked stock, has nothing displayed and carries nothing.
@@ -5250,7 +5282,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         _refresh_tutorial_ui()
         return
     if desk_stats != null:
-        desk_stats.text = "CASH $%d  |  SALES %d/%d  |  VISITORS %d  |  LV%d" % [cash,day_sales,_daily_sales_target(),day_visitors,display_level]
+        desk_stats.text = "DAY %d | CASH $%d | SALES %d/%d | VISITS %d | LV%d" % [day,cash,day_sales,_daily_sales_target(),day_visitors,display_level]
         _layout_desk_header()
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
@@ -5875,6 +5907,7 @@ func _advance_day_clock(delta: float) -> bool:
     return day_clock >= DAY_SECONDS
 
 func _process(delta: float) -> void:
+    _sync_desk_hud()
     _sync_shop_ambience(DisplayServer.window_is_focused())
     if splash_ui != null and splash_ui.visible and DisplayServer.window_is_focused():
         _advance_splash(delta)

@@ -303,9 +303,42 @@ func _run() -> void:
     shop.call("_toggle_desk")
     if not desk.visible or world_marker.visible or world_hint.visible or overview.visible:
         problems.append("Shop desk must hide world guidance")
+    if hud.is_visible_in_tree():
+        problems.append("Shop desk must hide duplicate world HUD and crosshair")
+    var local_notice: Label = shop.get("desk_notice_label") as Label
+    var full_notice: String = "QA transaction notice\nKeep the complete explanation."
+    shop.call("_message", full_notice)
+    if local_notice == null or not local_notice.is_visible_in_tree() or not local_notice.text.contains("QA transaction notice"):
+        problems.append("Desk must present transaction feedback inside the active panel")
+    elif not local_notice.tooltip_text.contains(full_notice) or not (shop.get("notice_history") as Array).has(full_notice):
+        problems.append("Desk notice must preserve its complete message and history")
+    if not (shop.get("desk_stats") as Label).text.contains("DAY 1"):
+        problems.append("Desk must retain the day number when world HUD is hidden")
+    var previous_desk_text: bool = bool(shop.get("large_text"))
+    var previous_desk_contrast: bool = bool(shop.get("high_contrast"))
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        shop.call("_refresh_ui")
+        if local_notice != null:
+            var notice_rect: Rect2 = local_notice.get_rect()
+            if not Rect2(Vector2.ZERO, desk.size).encloses(notice_rect):
+                problems.append("Desk notice extends outside the panel")
+            for control in desk.get_children():
+                if control is Button and control.visible and notice_rect.intersects(control.get_rect()):
+                    problems.append("Desk notice overlaps an interactive control")
+    shop.set("large_text", previous_desk_text)
+    shop.set("high_contrast", previous_desk_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
     shop.call("_toggle_desk")
     if not world_marker.visible or not overview.visible:
         problems.append("Returning to world must restore carried item guidance")
+    if not hud.is_visible_in_tree() or (local_notice != null and local_notice.is_visible_in_tree()):
+        problems.append("Returning to world must restore HUD and hide desk notice")
+    if (shop.get("hud_message") as Label).text != full_notice:
+        problems.append("Switching between desk and world must preserve the current notice")
     for independent in [health, privacy]:
         if independent == null:
             continue

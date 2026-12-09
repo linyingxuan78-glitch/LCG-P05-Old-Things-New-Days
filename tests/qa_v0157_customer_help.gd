@@ -138,10 +138,21 @@ func _run() -> void:
     var help_button: Button = shop.get("desk_assist_button")
     if help_button.text != "LET SHOPPER GO":
         failures.append("No-stock request did not offer explicit release")
+    var recovery_caption: Label = shop.get("desk_feature_caption")
+    if not recovery_caption.text.contains("Budget $100") or not recovery_caption.text.contains("FIND ITEM: buy and stock"):
+        failures.append("Recoverable request did not explain budget and next action")
+    var request_snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_ui")
+    if (shop.call("_build_save_payload") as Dictionary) != request_snapshot:
+        failures.append("Customer help refresh changed live progress")
     shop.call("_buy_product", 1)
+    if not recovery_caption.text.contains("FIND ITEM: place item"):
+        failures.append("Carried requested item did not explain placement")
     shop.call("_stock_from_desk", 1)
     if help_button.text != "USE REQUESTED ITEM":
         failures.append("Actual restock did not restore requested item option")
+    if not recovery_caption.text.contains("Available now") or not help_button.tooltip_text.contains("Budget $100"):
+        failures.append("Restored request did not explain offer and budget")
     var restock_cash: int = int(shop.get("cash"))
     shop.call("_assist_from_desk")
     if str(shop.get("customer_phase")) != "pickup" or int(shop.get("cash")) != restock_cash or int(shop.get("total_sales")) != 0:
@@ -258,6 +269,18 @@ func _run() -> void:
     shop.call("_start_customer_help")
     var reaction: Label3D = shop.get("shopper_reaction")
     var speech: Label3D = shop.get("shopper_speech")
+    var help_pad := InputEventJoypadButton.new()
+    help_pad.button_index = JOY_BUTTON_A
+    help_pad.pressed = true
+    shop.call("_track_tutorial_input", help_pad)
+    if reaction.text != "A ?":
+        failures.append("Shopper help cue did not switch to gamepad")
+    var help_key := InputEventKey.new()
+    help_key.keycode = KEY_E
+    help_key.pressed = true
+    shop.call("_track_tutorial_input", help_key)
+    if reaction.text != "E ?":
+        failures.append("Shopper help cue did not return to keyboard")
     var initial_cash: int = int(shop.get("cash"))
     shop.call("_assist_customer", true, 1)
     if reaction.text != "+" or not speech.text.contains("Thank you") or str(shop.get("customer_phase")) != "pickup":

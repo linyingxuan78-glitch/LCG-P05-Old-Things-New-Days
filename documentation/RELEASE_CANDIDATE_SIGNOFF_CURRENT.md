@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 存档加固回归问题与修正（2026-12-09，优先于历史状态）
+- `706f0b4` 的 Native 48205268021 与 Windows 48205268137 均 FAILURE；Native 22/23 组通过，qa_customer_flow 失败。日志 artifact 16239115639 确认 Godot 拒绝把 Dictionary 赋给 Array[int]，导致损坏库存测试样本实际未损坏，并触发后续三条断言失败。
+- `9f23959` 仅修正测试样本：通过真实 JSON 序列化/解析构建非类型化数组，再写入损坏库存，并增加样本确实损坏的断言；没有删除或放宽原备份恢复、拒绝载入及实时进度保护断言。源码加固 `57f0e85` 保持不变。
+- 修正版本 CI：LCG P05 native Godot QA 48210835917: in_progress/pending; LCG P05 Windows 4.4.1 verification and gated internal EXE 48210835956: in_progress/pending。若未完成双平台验收，不覆盖 Drive；Drive 仍为已通过16日连续经营测试的 `e4bb339` 内部包。
+- 本轮优先修复回归测试，尚未实施实际帧率与内存基准测量。RELEASE HOLD / INTERNAL TEST ONLY；未扩大玩法或新增付费支出。
+
 ## 2026-12-09 09:28 MYT 连续经营稳定性验收与原包同步（当前）
 - 技术基线 `e4bb33966bcfafd368a676674d510ffb698345b9`：[Native QA 48085823027](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48085823027) SUCCESS；[Windows QA 48085823228](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/48085823228) SUCCESS。16模拟营业日、32笔交易、16次隔离存档读写及4次重新加载、14日账本窗口和顾客节点释放回归通过。非真实16天运行。
 - Windows artifact 16179063606：ZIP 38,752,895 bytes。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读取元数据确认大小及 SHA-256 `a0a8045b7d12fb078e1afb919d9a143e6ad0405d9770b92397d76001f840bcce` 与 GitHub artifact digest 一致，文件名及父目录保留。

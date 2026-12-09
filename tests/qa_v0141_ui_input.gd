@@ -44,6 +44,42 @@ func _run() -> void:
     # A successful UI activation emits one click, not a second click from
     # its transaction callback. A cancelled press emits none. The same
     # pressed signal is used by keyboard, mouse and mapped controllers.
+    # Test the same pitch and cooldown helpers used by actual playback.
+    var economy_rng: RandomNumberGenerator = shop.get("rng") as RandomNumberGenerator
+    var audio_rng: RandomNumberGenerator = shop.get("ui_audio_rng") as RandomNumberGenerator
+    var economy_state: int = economy_rng.state
+    var audio_state: int = audio_rng.state
+    var distinct_pitches: Dictionary = {}
+    for sample in range(256):
+        var pitch: float = float(shop.call("_next_ui_click_pitch"))
+        if pitch < 0.96999 or pitch > 1.03001:
+            problems.append("Ordinary UI click pitch outside permitted 3 percent range")
+            break
+        distinct_pitches[pitch] = true
+    if distinct_pitches.size() < 2:
+        problems.append("UI click pitch variation is not varying")
+    if economy_rng.state != economy_state:
+        problems.append("UI audio randomness changed the gameplay random sequence")
+    audio_rng.state = audio_state
+    var saved_kind: String = str(shop.get("ui_last_cue"))
+    var saved_time: int = int(shop.get("ui_last_cue_ms"))
+    shop.set("ui_last_cue", "error")
+    shop.set("ui_last_cue_ms", 1000)
+    if bool(shop.call("_ui_cue_allowed", "error", 1084, false)):
+        problems.append("Repeated UI cue escaped the 85ms cooldown")
+    if not bool(shop.call("_ui_cue_allowed", "error", 1085, false)):
+        problems.append("UI cue must be accepted at cooldown boundary")
+    if bool(shop.call("_ui_cue_allowed", "click", 1100, true)):
+        problems.append("Generic click must not interrupt playing error cue")
+    if not bool(shop.call("_ui_cue_allowed", "click", 1100, false)):
+        problems.append("Click must recover after semantic cue ends")
+    if bool(shop.call("_ui_cue_allowed", "unknown_cue", 1100, false)):
+        problems.append("Unknown UI cue must be rejected")
+    shop.set("ui_last_cue", "click")
+    if not bool(shop.call("_ui_cue_allowed", "error", 1001, true)):
+        problems.append("Error feedback must preempt a lower priority cue")
+    shop.set("ui_last_cue", saved_kind)
+    shop.set("ui_last_cue_ms", saved_time)
     var original_master: float = float(shop.get("master_volume"))
     var original_sfx: float = float(shop.get("sfx_volume"))
     var original_ui: float = float(shop.get("ui_volume"))

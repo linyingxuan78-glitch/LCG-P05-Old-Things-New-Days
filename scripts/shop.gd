@@ -169,6 +169,11 @@ const SHELF_POINTS = [
 ]
 
 var rng := RandomNumberGenerator.new()
+# Audio randomness must not consume the economy/customer RNG sequence.
+var ui_audio_rng := RandomNumberGenerator.new()
+const UI_CLICK_PITCH_MIN: float = 0.97
+const UI_CLICK_PITCH_MAX: float = 1.03
+const UI_CUE_COOLDOWN_MS: int = 85
 var cash: int = 80
 var total_sales: int = 0
 var total_revenue: int = 0
@@ -522,6 +527,7 @@ func _ready() -> void:
     # Otherwise a closing window can lose progress even when the menu path is safe.
     get_tree().set_auto_accept_quit(false)
     rng.randomize()
+    ui_audio_rng.randomize()
     _reset_model()
     _load_audio_settings()
     _create_world()
@@ -1837,6 +1843,18 @@ func _request_ui_cue(kind: String) -> void:
         return
     _emit_ui_cue(kind)
 
+func _next_ui_click_pitch() -> float:
+    return ui_audio_rng.randf_range(UI_CLICK_PITCH_MIN, UI_CLICK_PITCH_MAX)
+
+func _ui_cue_allowed(kind: String, now: int, semantic_playing: bool) -> bool:
+    if not UI_CUE_PRIORITIES.has(kind):
+        return false
+    if kind == ui_last_cue and now - ui_last_cue_ms < UI_CUE_COOLDOWN_MS:
+        return false
+    if semantic_playing and int(UI_CUE_PRIORITIES[kind]) < int(UI_CUE_PRIORITIES.get(ui_last_cue, 0)):
+        return false
+    return true
+
 func _emit_ui_cue(kind: String) -> void:
     if audio_click == null or audio_ui_cue == null or not _ui_sfx_enabled():
         return
@@ -1846,9 +1864,7 @@ func _emit_ui_cue(kind: String) -> void:
             qa_click_count += 1
         return
     var now: int = Time.get_ticks_msec()
-    if kind == ui_last_cue and now - ui_last_cue_ms < 85:
-        return
-    if audio_ui_cue.playing and int(UI_CUE_PRIORITIES[kind]) < int(UI_CUE_PRIORITIES.get(ui_last_cue, 0)):
+    if not _ui_cue_allowed(kind, now, audio_ui_cue.playing):
         return
     ui_last_cue = kind
     ui_last_cue_ms = now
@@ -1858,9 +1874,13 @@ func _emit_ui_cue(kind: String) -> void:
         if not ui_click_streams.is_empty():
             audio_click.stream = ui_click_streams[ui_click_index % ui_click_streams.size()]
             ui_click_index += 1
+        # Variation is intentionally limited to ordinary clicks; meaningful
+        # confirmation/error/navigation cues retain their original pitch.
+        audio_click.pitch_scale = _next_ui_click_pitch()
         audio_click.play()
     elif ui_cues.has(kind):
         audio_ui_cue.stream = ui_cues[kind]
+        audio_ui_cue.pitch_scale = 1.0
         audio_ui_cue.play()
 
 func _activate_ui_button(action: Callable) -> void:

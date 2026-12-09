@@ -515,8 +515,11 @@ func _run() -> void:
     recovery_latest["cash"] = int(recovery_good["cash"]) + 1
     _assert_true(bool(shop.call("_write_save_safely", recovery_path, recovery_good)), "Recovery: initial fixture write failed", failures)
     _assert_true(bool(shop.call("_write_save_safely", recovery_path, recovery_latest)), "Recovery: backup fixture write failed", failures)
-    var malformed_core: Dictionary = recovery_latest.duplicate(true)
+    # Round-trip through JSON to obtain an untyped array, just as disk
+    # loading does. A typed Array[int] rejects corruption before the test.
+    var malformed_core: Dictionary = JSON.parse_string(JSON.stringify(recovery_latest))
     malformed_core["stock"][0] = {"bad": 1}
+    _assert_true(malformed_core["stock"][0] is Dictionary, "Recovery: damaged stock fixture was not created", failures)
     var bad_pending: FileAccess = FileAccess.open(recovery_path + ".pending", FileAccess.WRITE)
     _assert_true(bad_pending != null, "Recovery: could not create damaged pending fixture", failures)
     if bad_pending != null:

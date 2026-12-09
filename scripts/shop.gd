@@ -1557,6 +1557,27 @@ func _create_audio() -> void:
 func _sfx_enabled() -> bool:
     return master_volume > 0.001 and sfx_volume > 0.001
 
+# Environmental loops follow the simulation, not the menu soundtrack.
+# Optional recordings remain optional; absent files need no fallback decoder.
+func _shop_ambience_allowed(window_focused: bool) -> bool:
+    return playing and window_focused and control_practice_stage == 0 and not desk_ui.visible and not _world_ui_blocks_gameplay() and _sfx_enabled()
+
+func _sync_shop_ambience(window_focused: bool) -> void:
+    if qa_mode or DisplayServer.get_name() == "headless" or desk_ui == null:
+        return
+    var allowed: bool = _shop_ambience_allowed(window_focused)
+    for ambience in [audio_shop_room, audio_outdoors]:
+        if ambience == null or ambience.stream == null:
+            continue
+        if not allowed:
+            if ambience.playing and not ambience.stream_paused:
+                ambience.stream_paused = true
+        else:
+            if ambience.stream_paused:
+                ambience.stream_paused = false
+            if not ambience.playing:
+                ambience.play()
+
 func _apply_audio() -> void:
     if audio_brand != null:
         audio_brand.volume_db = linear_to_db(maxf(0.001, master_volume * sfx_volume * 0.35))
@@ -1583,14 +1604,11 @@ func _apply_audio() -> void:
         audio_shop_room.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.075))
     if audio_outdoors != null:
         audio_outdoors.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.10))
-        audio_outdoors.stream_paused = sfx_volume <= 0.001 or master_volume <= 0.001
     if audio_wrap != null:
         audio_wrap.volume_db = linear_to_db(maxf(0.001, sfx_volume * master_volume * 0.23))
     # Pause loops rather than restarting their tracks when unmuted.
     if audio_music != null:
         audio_music.stream_paused = master_volume <= 0.001 or music_volume <= 0.001
-    if audio_shop_room != null:
-        audio_shop_room.stream_paused = not _sfx_enabled()
     if not _sfx_enabled():
         for effect in [audio_click, audio_sale, audio_footstep, audio_entry_bell, audio_stock, audio_wrap]:
             if effect != null:
@@ -4351,12 +4369,7 @@ func _enter_game() -> void:
     # Automated gameplay QA is silent to avoid retaining active OGG playbacks at exit.
     # Actual gameplay audio (qa_mode=false) is unchanged.
     _set_music_for_mode(true)
-    if audio_shop_room != null and audio_shop_room.stream != null and not qa_mode and not audio_shop_room.playing:
-        audio_shop_room.play()
-        audio_shop_room.stream_paused = not _sfx_enabled()
-    if audio_outdoors != null and audio_outdoors.stream != null and not qa_mode and not audio_outdoors.playing:
-        audio_outdoors.play()
-        audio_outdoors.stream_paused = not _sfx_enabled()
+    _sync_shop_ambience(DisplayServer.window_is_focused())
     _refresh_ui()
     _refresh_tutorial_ui()
 
@@ -5480,6 +5493,7 @@ func _advance_day_clock(delta: float) -> bool:
     return day_clock >= DAY_SECONDS
 
 func _process(delta: float) -> void:
+    _sync_shop_ambience(DisplayServer.window_is_focused())
     if splash_ui != null and splash_ui.visible and DisplayServer.window_is_focused():
         _advance_splash(delta)
     # The world simulation pauses behind menus; keep the skeletal animation

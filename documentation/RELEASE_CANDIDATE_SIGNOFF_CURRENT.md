@@ -1,4 +1,11 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 UI 专项精修第一轮：相册遮挡、页面语境和操作提示（当前）
+- 采用公开专业指导（NN/g Tooltip Guidelines 与 Usability Heuristics、Xbox XAG 112–114）作为设计依据，非专家直接审查或认证。
+- `0542c70` 移除相册导航按钮与阅读区覆盖正文的悬停提示；保留当前故事的 F2/Y 主动朗读并增加滚动操作说明；账本、相册和通知页面标题随状态改变；顾客求助提示与柜台实际交互条件保持一致，手柄 START 标注改为 PAUSE。未改变交易、存档或商品范围。
+- `660f379` 新增页面标题、相册悬停提示、翻页及通知返回回归断言；`ff4ec61` 增加隔离 QA 长文本溢出样本，要求滚动距离为正且到达底部才通过捕捉，目标19张实际渲染图。模拟长文本不属于游戏剧情或玩家存档。
+- 当前 CI：LCG P05 native Godot QA 48231417154: in_progress/pending; LCG P05 Windows 4.4.1 verification and gated internal EXE 48231417066: in_progress/pending; W3 Windows visual capture 720p and 1080p (internal) 48231501496: in_progress/pending; LCG P05 native Godot QA 48231501381: in_progress/pending。新源码及验收产物未同步 Drive；继续保留此前双平台通过的 `6b7564b`，SHA-256 `27cf4489ac200cba20cc9a08944c0017d8abff82de1ebc30cb31e3af53fd47eb`。
+- 新相册修复需要实际截图复验；手柄提示须进一步实机核对；UI 系统级审查、实际听测、设备性能及真人试玩仍未完成。未新增付费服务或外部素材。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 11:33 MYT 店铺装饰验收、原包同步与视觉审查（当前）
 - 稳定基线 `6b7564bd4dda0b512c233df52de100e977d1d2eb`：Native 48221216210、Windows 48221216162 均 SUCCESS；Windows artifact 16245434322，38,760,409 bytes，ZIP CRC 通过，SHA-256 `27cf4489ac200cba20cc9a08944c0017d8abff82de1ebc30cb31e3af53fd47eb` 与本地计算及 Drive 读回一致。原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 原位覆盖，名称及目录不变。
 - `819334d` 扩展开发专用 W3 渲染脚本，保留原13张并增加店铺前后视角、普通字体相册、大字体相册及滚动底部共5张。相册六位顾客数据仅为隔离 QA 样本，非玩家历史。CI：W3 Windows visual capture 720p and 1080p (internal) 48221648550: completed/success; LCG P05 native Godot QA 48221648430: completed/success。

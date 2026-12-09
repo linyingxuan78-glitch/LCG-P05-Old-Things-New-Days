@@ -534,6 +534,7 @@ func _ready() -> void:
     # Intercept the window X / Alt+F4, not only the in-game Quit button.
     # Otherwise a closing window can lose progress even when the menu path is safe.
     get_tree().set_auto_accept_quit(false)
+    _configure_window_layout()
     rng.randomize()
     ui_audio_rng.randomize()
     _reset_model()
@@ -548,6 +549,18 @@ func _ready() -> void:
     _create_ui()
     _apply_accessibility()
     _show_splash()
+
+# Desktop minimum is a readability guard, not a mobile support claim.
+# Respect a smaller available work area instead of forcing a window offscreen.
+func _configure_window_layout() -> void:
+    if DisplayServer.get_name() == "headless":
+        return
+    var window: Window = get_window()
+    var work_area: Vector2i = DisplayServer.screen_get_usable_rect(window.current_screen).size
+    if work_area.x > 0 and work_area.y > 0:
+        window.min_size = Vector2i(mini(960, work_area.x), mini(540, work_area.y))
+    else:
+        window.min_size = Vector2i(960, 540)
 
 func _notification(what: int) -> void:
     if what == NOTIFICATION_WM_CLOSE_REQUEST and not exit_committed and is_inside_tree():

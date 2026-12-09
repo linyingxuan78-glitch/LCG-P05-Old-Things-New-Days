@@ -17,6 +17,9 @@ import/use_multiple_threads=false
 window/size/viewport_width=1280
 window/size/viewport_height=720
 window/stretch/mode="canvas_items"
+; Preserve the fixed 16:9 safe canvas on narrow and ultrawide displays.
+; Do not stretch card text or expand the world HUD beyond its design bounds.
+window/stretch/aspect="keep"
 
 [rendering]
 renderer/rendering_method="gl_compatibility"

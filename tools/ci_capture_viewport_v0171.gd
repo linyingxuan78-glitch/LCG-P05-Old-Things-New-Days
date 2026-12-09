@@ -26,6 +26,46 @@ func _capture(label: String, expected_size: Vector2i) -> bool:
     print("VISUAL QA PNG: " + out + " / " + str(img.get_size()))
     return true
 
+# Test real resized Windows viewports, not only idealized aspect math.
+# Godot can expose the rendered content texture without its letterbox bars.
+# Require the requested OS window size, the fixed logical UI canvas, and a
+# correctly sized texture; accept the full window or its fitted render area.
+func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, panel: Control) -> bool:
+    root.size = window_size
+    await create_timer(0.55).timeout
+    await RenderingServer.frame_post_draw
+    var ui_root: Control = (shop.get("ui_layer") as CanvasLayer).get_child(0) as Control
+    if root.size != window_size or root.content_scale_aspect != Window.CONTENT_SCALE_ASPECT_KEEP or not ui_root.size.is_equal_approx(Vector2(1280, 720)):
+        push_error("VISUAL QA FAILED: responsive canvas %s window=%s logical=%s aspect=%s" % [label, root.size, ui_root.size, root.content_scale_aspect])
+        return false
+    if not panel.is_visible_in_tree() or not Rect2(Vector2.ZERO, ui_root.size).encloses(panel.get_rect()):
+        push_error("VISUAL QA FAILED: responsive panel outside canvas: %s %s" % [label, panel.get_rect()])
+        return false
+    # Every visible direct interactive child must stay inside its modal.
+    # Existing native QA covers intersections and dense catalogue geometry.
+    for child in panel.get_children():
+        if child is BaseButton or child is Slider:
+            var control: Control = child as Control
+            if control.is_visible_in_tree() and not Rect2(Vector2.ZERO, panel.size).encloses(control.get_rect()):
+                push_error("VISUAL QA FAILED: responsive control outside panel: %s %s %s" % [label, control.name, control.get_rect()])
+                return false
+    var img: Image = root.get_texture().get_image()
+    if img == null or img.is_empty():
+        push_error("VISUAL QA FAILED: empty responsive frame " + label)
+        return false
+    var fit: float = minf(float(window_size.x) / 1280.0, float(window_size.y) / 720.0)
+    var fitted_size: Vector2i = Vector2i(roundi(1280.0 * fit), roundi(720.0 * fit))
+    var actual: Vector2i = img.get_size()
+    if actual != window_size and actual != fitted_size:
+        push_error("VISUAL QA FAILED: responsive texture size %s actual=%s window=%s fitted=%s" % [label, actual, window_size, fitted_size])
+        return false
+    var out: String = ProjectSettings.globalize_path(OUT_DIR.path_join(label + ".png"))
+    if img.save_png(out) != OK:
+        push_error("VISUAL QA FAILED: cannot write responsive image " + label)
+        return false
+    print("RESPONSIVE QA PNG: %s window=%s canvas=%s rendered=%s" % [label, root.size, ui_root.size, actual])
+    return true
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -95,8 +135,33 @@ func _run_capture() -> void:
     shop.call("_toggle_desk_show_all")
     await create_timer(0.4).timeout
     var desk_all_ok: bool = await _capture("desk_all_1280x720", Vector2i(1280, 720))
+    # Exercise the actual full catalogue on small, wide and tall windows.
+    var desk: Control = shop.get("desk_ui") as Control
+    var responsive_ok: bool = true
+    for size in [Vector2i(960, 540), Vector2i(1280, 540), Vector2i(1024, 768), Vector2i(1280, 800)]:
+        var requested: Vector2i = size
+        var suffix: String = "%dx%d" % [requested.x, requested.y]
+        if not await _responsive_capture(shop, "desk_responsive_" + suffix, requested, desk):
+            responsive_ok = false
+    root.size = Vector2i(1280, 720)
+    await create_timer(0.4).timeout
     shop.call("_toggle_desk_show_all")
     shop.call("_toggle_desk")
+    # Check the densest accessibility settings in a smaller real window.
+    shop.call("_open_settings_menu")
+    shop.set("large_text", true)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_accessibility_buttons")
+    if not await _responsive_capture(shop, "settings_large_responsive_960x540", Vector2i(960, 540), shop.get("settings_ui") as Control):
+        responsive_ok = false
+    root.size = Vector2i(1280, 720)
+    shop.set("large_text", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_accessibility_buttons")
+    shop.call("_close_settings")
+    await create_timer(0.4).timeout
 
     # Extra rendered evidence for recent UX changes. The album fixture is
     # intentionally synthetic and confined to qa_mode; not a real player save.
@@ -212,8 +277,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok:
-        print("VISUAL QA CAPTURE PASSED: 19 actual Godot PNGs including normal/large album and explicit overflow QA sample (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok:
+        print("VISUAL QA CAPTURE PASSED: 24 actual Godot PNGs including five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

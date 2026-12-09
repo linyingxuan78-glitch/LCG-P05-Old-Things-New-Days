@@ -279,8 +279,21 @@ func _run() -> void:
             shop.call("_refresh_keepsake_album")
             await process_frame
             _assert_true(album.text.contains("Latest find for: Sam, Mina, Nora, June, Lina, Alex") and album.text.contains("You helped: Sam, Mina, Nora, June, Lina, Alex"), "Album omitted remembered recipients or assistance", failures)
+            await process_frame
             var footer: Button = shop.get("keepsake_album_prev")
-            _assert_true(album.position.y + maxf(album.size.y, album.get_combined_minimum_size().y) <= footer.position.y, "Album caption overlaps navigation at accessible font size", failures)
+            var reading_area: ScrollContainer = shop.get("keepsake_album_scroll")
+            _assert_true(reading_area != null and reading_area.is_visible_in_tree() and reading_area.clip_contents and album.get_parent() == reading_area, "Album needs a visible clipped reading area", failures)
+            if reading_area != null:
+                _assert_true(reading_area.position.y + reading_area.size.y <= footer.position.y, "Album reading area overlaps navigation at accessible font size", failures)
+                _assert_true(reading_area.focus_mode == Control.FOCUS_ALL and reading_area.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED, "Album reading area is not keyboard/controller focusable", failures)
+                var scroll_bar: VScrollBar = reading_area.get_v_scroll_bar()
+                _assert_true(album.size.y + 1.0 >= album.get_combined_minimum_size().y, "Album content was truncated", failures)
+                _assert_true(scroll_bar.max_value + 1.0 >= album.size.y, "Album scrollbar cannot reach all content", failures)
+                if scroll_bar.max_value > scroll_bar.page + 1.0:
+                    reading_area.scroll_vertical = ceili(scroll_bar.max_value - scroll_bar.page)
+                    await process_frame
+                    _assert_true(reading_area.scroll_vertical > 0 and reading_area.scroll_vertical + scroll_bar.page + 2.0 >= album.size.y, "Bottom of album story cannot be reached", failures)
+                reading_area.scroll_vertical = 0
     remembered_buyers[buyer] = 1
     shop.call("_refresh_keepsake_album")
     _assert_true(not str(shop.call("_keepsake_recipient_line", 0)).contains(album_names[buyer]), "Album invented outdated last purchase", failures)

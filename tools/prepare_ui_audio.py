@@ -51,6 +51,18 @@ def require_hash(data, expected, label):
         raise ValueError("SHA-256 mismatch: " + label)
     return data
 
+LICENSE_HASHES = {
+    I: "f7966c773bbed0eca6a9c75081c44a178b38eae112724dbb5fdfbd4192d118a9",
+    K: "4f88ab3c885c87874834441a0d009cea8942f57461d7b870be65cf4e31362073",
+}
+
+def read_verified_member(blob, name, expected):
+    with zipfile.ZipFile(io.BytesIO(blob)) as z:
+        matches = [entry for entry in z.infolist() if entry.filename == name]
+        if len(matches) != 1 or matches[0].file_size > 4 * 1024 * 1024:
+            raise ValueError("Invalid or ambiguous ZIP member: " + name)
+        return require_hash(z.read(matches[0]), expected, name)
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
@@ -68,7 +80,17 @@ def main():
                 raise ValueError("Unexpected source size: " + name)
         else:
             data = (args.sources / name).read_bytes()
-        raw[name] = require_hash(data, expected, name)
+        actual = digest(data)
+        if actual != expected:
+            if not args.download or not name.endswith(".zip"):
+                require_hash(data, expected, name)
+            # A CDN can repackage a ZIP without altering its contents.
+            # Accept only after every selected member and license matches the
+            # user-supplied reference byte-for-byte. Never accept changed media.
+            if not zipfile.is_zipfile(io.BytesIO(data)):
+                raise ValueError("Unexpected non-ZIP download: " + name)
+            print("Archive differs: " + name + "; checking pinned members; actual=" + actual)
+        raw[name] = data
     # Validate the entire pack before changing any project file.
     with tempfile.TemporaryDirectory() as temp:
         stage = pathlib.Path(temp)
@@ -79,8 +101,7 @@ def main():
         records = []
         for role, (source, entry, expected) in ROLES.items():
             if entry:
-                with zipfile.ZipFile(io.BytesIO(raw[source])) as z:
-                    data = z.read(entry)
+                data = read_verified_member(raw[source], entry, expected)
             else:
                 data = raw[source]
             require_hash(data, expected, role)
@@ -95,13 +116,13 @@ def main():
                 target.write_bytes(data)
             subprocess.run(["ffmpeg", "-v", "error", "-xerror", "-nostdin", "-i", str(target), "-f", "null", "-"], check=True)
             creator, page = CREDITS[source]
-            records.append((role, target.relative_to(stage).as_posix(), creator, "CC0-1.0", page, expected, digest(target.read_bytes()), processing))
+            records.append((role, target.relative_to(stage).as_posix(), creator, "CC0-1.0", page, expected, digest(target.read_bytes()), processing, digest(raw[source])))
         for source in (I, K):
-            with zipfile.ZipFile(io.BytesIO(raw[source])) as z:
-                (licenses / (source.removesuffix(".zip") + "_License.txt")).write_bytes(z.read("License.txt"))
+            license_data = read_verified_member(raw[source], "License.txt", LICENSE_HASHES[source])
+            (licenses / (source.removesuffix(".zip") + "_License.txt")).write_bytes(license_data)
         with (licenses / "ui_cc0_manifest.csv").open("w", encoding="utf-8", newline="") as out:
             writer = csv.writer(out)
-            writer.writerow(["role", "asset", "creator", "license", "source_url", "original_sha256", "asset_sha256", "processing"])
+            writer.writerow(["role", "asset", "creator", "license", "source_url", "original_sha256", "asset_sha256", "processing", "source_archive_sha256"])
             writer.writerows(records)
         for folder in (audio, licenses):
             for path in folder.iterdir():

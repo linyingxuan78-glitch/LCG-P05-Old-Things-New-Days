@@ -2792,6 +2792,7 @@ func _create_desk_ui(parent: Node) -> void:
     # beyond their nominal 48px height due to font minimum sizes.
     # The notice ends at y=682; the accent occupies y=684..688 within 690.
     ui_vfx.call("configure_accent", desk_ui, "sweep", Vector2(24, 684), Vector2(890, 4))
+    ui_vfx.call("configure_accent", desk_rows[0]["card"], "border", Vector2.ZERO, Vector2(286, 144))
     desk_ui.visible = false
 
 func _jump_to_customer_request() -> void:
@@ -4631,6 +4632,10 @@ func _sync_desk_hud() -> void:
                 accent.call("cancel")
     if desk_notice_label == null:
         return
+    if ui_vfx != null and (not desk_open or _world_ui_blocks_gameplay()):
+        var recommendation: Control = ui_vfx.get("recommendation_accent") as Control
+        if is_instance_valid(recommendation) and bool(recommendation.get("active")):
+            ui_vfx.call("cancel_recommendation")
     var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
     if desk_notice_label.visible != notice_visible:
         desk_notice_label.visible = notice_visible
@@ -5419,6 +5424,22 @@ func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
         action_button.pivot_offset = action_button.size * 0.5
         action_button.scale = Vector2.ONE
 
+func _refresh_catalogue_recommendation() -> void:
+    if ui_vfx == null:
+        return
+    # Do not compete with tutorials, customer assistance, or stocking.
+    if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0 or customer_phase == "needs_help" or carrying >= 0:
+        ui_vfx.call("cancel_recommendation")
+        return
+    for row_index in range(desk_rows.size()):
+        var index: int = _catalog_index(row_index)
+        var card: Control = desk_rows[row_index]["card"] as Control
+        var buy: Button = desk_rows[row_index]["buy"] as Button
+        if card.is_visible_in_tree() and buy.is_visible_in_tree() and not buy.disabled and _is_featured_product(index):
+            ui_vfx.call("sync_recommendation", card, index, desk_page, day)
+            return
+    ui_vfx.call("cancel_recommendation")
+
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
@@ -5555,6 +5576,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["stock"] as Button).visible = show_this_card and carrying == i
         for field in ["minus", "plus", "bulk"]:
             (row[field] as Button).visible = show_this_card and show_advanced
+    _refresh_catalogue_recommendation()
     if desk_show_all_button != null:
         desk_show_all_button.text = "FOCUS" if desk_show_all else "ALL 9"
         desk_show_all_button.tooltip_text = "Show three items and the illustrated feature." if desk_show_all else "Show all nine items on this page."

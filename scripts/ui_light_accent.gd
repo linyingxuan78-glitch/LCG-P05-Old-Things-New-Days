@@ -96,6 +96,20 @@ func _draw() -> void:
         var reach: float = center if static_mode else lerpf(center * 0.12, center, progress)
         var opacity: float = 1.0 if static_mode else lerpf(0.72, 0.46, progress)
         draw_rect(Rect2(center - reach, 0.0, reach * 2.0, size.y), Color(gold.r, gold.g, gold.b, opacity))
+    elif kind == "border":
+        # Draw within the card itself, beneath its sibling labels/buttons.
+        # Only the edge receives light; the actual focus style stays intact.
+        var inner := Rect2(Vector2(2, 2), size - Vector2(4, 4))
+        draw_rect(inner, Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.55), false, 2.0)
+        if not static_mode:
+            var left: float = inner.position.x
+            var right: float = inner.end.x
+            var x: float = lerpf(left, right, progress)
+            var start: float = maxf(left, x - 32.0)
+            var finish: float = minf(right, x + 32.0)
+            var highlight := Color(1.0, 0.92, 0.72, lerpf(0.85, 0.35, progress))
+            draw_line(Vector2(start, inner.position.y), Vector2(finish, inner.position.y), highlight, 2.0, true)
+            draw_line(Vector2(left + right - finish, inner.end.y), Vector2(left + right - start, inner.end.y), highlight, 2.0, true)
     else:
         # Picture-frame halo restricted to the existing image margin.
         draw_rect(Rect2(Vector2(4, 4), size - Vector2(8, 8)), gold, false, 2.0)

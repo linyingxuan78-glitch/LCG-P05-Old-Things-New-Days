@@ -19,6 +19,11 @@ var milestone_count: int = 0
 var upgrade_accent: Control
 var keepsake_accent: Control
 var goal_accent: Control
+var recommendation_accent: Control
+var recommendation_day: int = -1
+var recommendation_pages: Dictionary = {}
+var recommendation_item: int = -1
+var recommendation_page: int = -1
 
 func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Vector2) -> void:
     var accent: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
@@ -32,6 +37,8 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         keepsake_accent = accent
     elif kind == "burst":
         goal_accent = accent
+    elif kind == "border":
+        recommendation_accent = accent
 
 func play_accent(kind: String, featured_discovery: bool = false) -> void:
     var accent: Control = null
@@ -51,7 +58,41 @@ func layout_goal_accent(at: Vector2, dimensions: Vector2) -> void:
         goal_accent.size = dimensions
         goal_accent.queue_redraw()
 
+# One reusable border. Once per catalogue page per day, only after the
+# owner has selected an eligible visible card. No input or economy logic.
+func sync_recommendation(card: Control, item: int, page: int, day: int) -> void:
+    if not is_instance_valid(recommendation_accent):
+        return
+    if day != recommendation_day:
+        recommendation_day = day
+        recommendation_pages.clear()
+        cancel_recommendation()
+    if card == null or not card.is_visible_in_tree():
+        cancel_recommendation()
+        return
+    if item != recommendation_item or page != recommendation_page or recommendation_accent.get_parent() != card:
+        cancel_recommendation()
+    if recommendation_pages.has(page):
+        return
+    if recommendation_accent.get_parent() != card:
+        recommendation_accent.reparent(card, false)
+    recommendation_accent.position = Vector2.ZERO
+    recommendation_accent.size = card.size
+    recommendation_item = item
+    recommendation_page = page
+    recommendation_pages[page] = true
+    recommendation_accent.call("play", static_only)
+
+func cancel_recommendation() -> void:
+    if is_instance_valid(recommendation_accent) and bool(recommendation_accent.get("active")):
+        recommendation_accent.call("cancel")
+    recommendation_item = -1
+    recommendation_page = -1
+
 func cancel_accents() -> void:
+    cancel_recommendation()
+    recommendation_day = -1
+    recommendation_pages.clear()
     for accent in [upgrade_accent, keepsake_accent, goal_accent]:
         if is_instance_valid(accent):
             accent.call("cancel")
@@ -135,7 +176,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

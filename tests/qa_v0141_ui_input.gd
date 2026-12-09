@@ -231,6 +231,44 @@ func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
     print("UI WORK QA: 120 idle desk refreshes skipped; explicit notices, financial updates and world resume checked")
     shop.call("_new_game")
 
+func _check_reading_modal_isolation(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var hud: Control = shop.get("hud_ui") as Control
+    var desk: Control = shop.get("desk_ui") as Control
+    var settings: Control = shop.get("settings_ui") as Control
+    var report: Control = shop.get("report_ui") as Control
+    var report_body: Label = shop.get("report_text") as Label
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("large_text", true)
+    shop.call("_apply_accessibility")
+    shop.call("_message", "QA previous world notice")
+    shop.call("_toggle_desk")
+    shop.call("_open_settings_menu")
+    if not settings.visible or hud.is_visible_in_tree():
+        problems.append("Settings must not display the underlying world HUD")
+    shop.call("_close_settings")
+    if not desk.visible or hud.is_visible_in_tree():
+        problems.append("Closing settings must return to isolated desk")
+    shop.call("_toggle_desk")
+    if not hud.is_visible_in_tree() or (shop.get("hud_message") as Label).text != "QA previous world notice":
+        problems.append("Closing the desk must restore the previous world notice")
+    shop.set("qa_force_save_failure", true)
+    shop.call("_finish_day")
+    if not report.visible or hud.is_visible_in_tree():
+        problems.append("Daily report must isolate world HUD")
+    if report_body.get_theme_font_size("font_size") != roundi(float(report_body.get_meta("ui_original_font_size", 23)) * 1.12):
+        problems.append("Daily report population must respect large-text scale")
+    if not (shop.get("report_tomorrow") as Label).text.contains("SAVE FAILED"):
+        problems.append("Report-local save warning must remain visible without world HUD")
+    shop.set("qa_force_save_failure", false)
+    shop.call("_close_report")
+    if report.visible or not hud.is_visible_in_tree():
+        problems.append("Successful retry must restore world HUD on the next day")
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -776,6 +814,7 @@ func _run() -> void:
         if not (price_tags[0] as Label3D).visible or (price_tags[0] as Label3D).text.is_empty():
             problems.append("Stocked shelf must visibly show its price")
     _check_idle_desk_work(shop, problems)
+    _check_reading_modal_isolation(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

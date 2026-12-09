@@ -4555,7 +4555,11 @@ func _sync_desk_hud() -> void:
     if hud_ui == null or desk_ui == null:
         return
     var desk_open: bool = playing and desk_ui.visible
-    var world_visible: bool = playing and not desk_open
+    # Settings and the daily report are self-contained reading surfaces.
+    # Do not obscure them with old world notices or the crosshair. Other
+    # trading dialogs keep their existing error/notice route.
+    var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or (report_ui != null and report_ui.visible)
+    var world_visible: bool = playing and not desk_open and not reading_modal
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
     if desk_notice_label == null:
@@ -6952,7 +6956,8 @@ func _finish_day() -> void:
     if day_visitors > 0:
         conversion = 100.0 * float(day_sales) / float(day_visitors)
     report_title.text = "DAY %d  ·  CLOSED" % day
-    report_text.add_theme_font_size_override("font_size", 23)
+    # Keep the selected large-text scale when a new report is populated.
+    report_text.add_theme_font_size_override("font_size", roundi(float(report_text.get_meta("ui_original_font_size", 23)) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
     report_text.text = "★ %d SOLD     %d VISITS\n\n+$%d INCOME     $%+d NET\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, ("✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING")]
     if report_tomorrow != null:
         var preview: String = _tomorrow_preview(day + 1)

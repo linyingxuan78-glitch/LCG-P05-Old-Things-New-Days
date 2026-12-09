@@ -256,6 +256,42 @@ func _run() -> void:
     shop.call("_toggle_keepsake_album")
     var album: Label = shop.get("keepsake_album_caption") as Label
     _assert_true(album.visible and album.text.contains("1 / 27 discovered"), "Album must display real discovery count", failures)
+    var album_names: Array[String] = ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
+    _assert_true(album.text.contains("Latest find for:") and album.text.contains(album_names[buyer]), "Album must remember the actual completed buyer", failures)
+    var album_before: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_keepsake_album")
+    _assert_true((shop.call("_build_save_payload") as Dictionary) == album_before, "Reading album changed progress", failures)
+    var remembered_buyers: Array = shop.get("customer_last_purchase")
+    var remembered_help: Array = shop.get("customer_last_purchase_helped")
+    var saved_buyers: Array = remembered_buyers.duplicate()
+    var saved_help: Array = remembered_help.duplicate()
+    var saved_album_font: int = int(shop.get("font_mode"))
+    var saved_album_large: bool = bool(shop.get("large_text"))
+    # Worst-case caption: all six shoppers recently bought this product with help.
+    for person in range(album_names.size()):
+        remembered_buyers[person] = 0
+        remembered_help[person] = true
+    for font_index in range(2):
+        shop.set("font_mode", font_index)
+        for enlarged in [false, true]:
+            shop.set("large_text", enlarged)
+            shop.call("_apply_accessibility")
+            shop.call("_refresh_keepsake_album")
+            await process_frame
+            _assert_true(album.text.contains("Latest find for: Sam, Mina, Nora, June, Lina, Alex") and album.text.contains("You helped: Sam, Mina, Nora, June, Lina, Alex"), "Album omitted remembered recipients or assistance", failures)
+            var footer: Button = shop.get("keepsake_album_prev")
+            _assert_true(album.position.y + maxf(album.size.y, album.get_combined_minimum_size().y) <= footer.position.y, "Album caption overlaps navigation at accessible font size", failures)
+    remembered_buyers[buyer] = 1
+    shop.call("_refresh_keepsake_album")
+    _assert_true(not str(shop.call("_keepsake_recipient_line", 0)).contains(album_names[buyer]), "Album invented outdated last purchase", failures)
+    _assert_true(str(shop.call("_keepsake_recipient_line", 1)).is_empty(), "Undiscovered story must not reveal recipients", failures)
+    for person in range(album_names.size()):
+        remembered_buyers[person] = saved_buyers[person]
+        remembered_help[person] = saved_help[person]
+    shop.set("font_mode", saved_album_font)
+    shop.set("large_text", saved_album_large)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_keepsake_album")
     shop.call("_turn_keepsake_page", 1)
     _assert_true(album.text.contains("Story undiscovered"), "Unsold item story must remain locked", failures)
     shop.call("_close_ledger")

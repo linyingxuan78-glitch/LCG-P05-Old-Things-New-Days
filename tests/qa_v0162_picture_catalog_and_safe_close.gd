@@ -38,6 +38,11 @@ func _run() -> void:
     var first_card: Panel = rows[0]["card"]
     var first_label: Label = rows[0]["label"]
     var first_buy: Button = rows[0]["buy"]
+    var first_stock: Button = rows[0]["stock"]
+    var price_legend: Label = shop.get("desk_price_legend")
+    _check(price_legend != null and price_legend.text == "CARD PRICES: COST > ASKING PRICE", "Catalogue price meaning must be visible without hovering", failures)
+    _check((first_buy.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("46634a") and (first_stock.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("46634a"), "Primary catalogue actions lack distinct visual role", failures)
+    _check((first_buy.get_theme_stylebox("normal") as StyleBoxFlat).bg_color != ((rows[0]["minus"] as Button).get_theme_stylebox("normal") as StyleBoxFlat).bg_color, "Price adjustment should not share primary action styling", failures)
     var style_before: StyleBox = first_card.get_theme_stylebox("panel")
     for _frame in range(60):
         shop.call("_refresh_ui", false)
@@ -93,6 +98,12 @@ func _run() -> void:
         for enlarged in [false, true]:
             shop.set("large_text", enlarged)
             shop.call("_apply_accessibility")
+            await process_frame
+            var legend_font: Font = price_legend.get_theme_font("font")
+            var legend_size: int = price_legend.get_theme_font_size("font_size")
+            var stats: Label = shop.get("desk_stats")
+            _check(legend_font.get_string_size(price_legend.text, HORIZONTAL_ALIGNMENT_LEFT, -1, legend_size).x <= price_legend.size.x, "Visible price legend is clipped", failures)
+            _check(stats.get_rect().end.y <= price_legend.position.y and price_legend.get_rect().end.y <= (shop.get("desk_tutorial_label") as Label).position.y, "Price legend overlaps neighboring header information", failures)
             for page in range(3):
                 shop.set("desk_page", page)
                 shop.call("_refresh_ui")
@@ -152,8 +163,11 @@ func _run() -> void:
     shop.call("_toggle_desk")
     var contrast_style: StyleBoxFlat = first_card.get_theme_stylebox("panel") as StyleBoxFlat
     _check(contrast_style != null and contrast_style.bg_color.r < 0.05, "catalogue refresh overwrote high contrast background", failures)
+    _check((first_buy.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("0d0d0d"), "Primary button must respect high contrast", failures)
     shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
     shop.call("_refresh_ui")
+    _check((first_buy.get_theme_stylebox("normal") as StyleBoxFlat).bg_color == Color("46634a"), "Primary action style did not restore", failures)
     var day_before: int = int(shop.get("day"))
     shop.call("_request_finish_day")
     _check((shop.get("close_day_confirm_ui") as Panel).visible, "close-day confirmation missing", failures)

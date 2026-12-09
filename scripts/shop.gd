@@ -3910,6 +3910,8 @@ func _track_tutorial_input(event: InputEvent) -> void:
     # Ignore stick drift, releases and synthetic mouse motion.
     if tutorial_uses_controller != controller:
         tutorial_uses_controller = controller
+        if customer_phase == "needs_help" and is_instance_valid(shopper_reaction):
+            shopper_reaction.text = "A ?" if controller else "E ?"
         _refresh_tutorial_ui()
         _refresh_show_me()
         if playing and control_practice_stage == 0 and _world_guides_available():
@@ -4904,17 +4906,15 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             if not desk_alternative_index in choices:
                 desk_alternative_index = customer_target if _requested_item_available() else _find_customer_alternative()
             var substitute: int = desk_alternative_index
-            if substitute >= 0:
-                desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[substitute]
+            desk_feature_picture.texture = PRODUCT_PICTURE_TEXTURES[substitute if substitute >= 0 else customer_target]
             var original_ready: bool = substitute >= 0 and substitute == customer_target
-            var choice_text: String = "No suitable item in stock"
-            if substitute < 0 and _can_recover_customer_request():
-                choice_text = "Restock or adjust price" if stock[customer_target] <= 0 else "Adjust the shelf price"
+            var choice_text: String = _customer_help_recovery_hint()
             if substitute >= 0:
                 choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), prices[substitute]]
-            desk_feature_caption.text = "%s needs help\n%s" % [str(PRODUCTS[customer_target]["name"]), choice_text]
+            desk_feature_caption.text = "%s needs help\nBudget $%d\n%s" % [str(PRODUCTS[customer_target]["name"]), customer_budget, choice_text]
             desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else ("HELP SHOPPER" if substitute >= 0 else "LET SHOPPER GO")
-            desk_assist_button.tooltip_text = "Offer %s without walking. The shopper pays only at checkout." % str(PRODUCTS[substitute]["name"]) if substitute >= 0 else "End the request without a sale."
+            desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), prices[substitute], customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
+            desk_feature_caption.tooltip_text = _customer_request_summary() + " " + _customer_help_recovery_hint()
     _refresh_tutorial_ui()
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")
@@ -5541,6 +5541,21 @@ func _can_recover_customer_request() -> bool:
         return customer_budget >= 1
     return carrying == -1 and total_sales >= int(PRODUCTS[i]["unlock"]) and _supplier_available(i) and cash >= _supplier_cost(i) and customer_budget >= 1
 
+# Give a concrete recovery action without buying, repricing or choosing
+# an alternative on behalf of the player.
+func _customer_help_recovery_hint() -> String:
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
+        return "No current request."
+    if _requested_item_available():
+        return "Requested item is ready."
+    if not _can_recover_customer_request():
+        return "No suitable item now."
+    if stock[customer_target] > 0:
+        return "FIND ITEM: lower price"
+    if carrying == customer_target:
+        return "FIND ITEM: place item"
+    return "FIND ITEM: buy and stock"
+
 func _customer_help_choices() -> Array[int]:
     var choices: Array[int] = _customer_alternatives()
     if _requested_item_available():
@@ -5899,11 +5914,11 @@ func _start_customer_help() -> void:
     customer_phase = "needs_help"
     customer_wait = 20.0
     if shopper_reaction != null:
-        shopper_reaction.text = "E ?"
+        shopper_reaction.text = "A ?" if tutorial_uses_controller else "E ?"
     if shopper_speech != null:
         shopper_speech.text = "Could you help me?"
     _play_customer_animation("idle")
-    var help_notice: String = _customer_request_summary() + " Shopper needs help. Press TAB to restock, adjust price or suggest an item."
+    var help_notice: String = _customer_request_summary() + (" Shopper needs help. Press X to restock, adjust price or suggest an item." if tutorial_uses_controller else " Shopper needs help. Press TAB to restock, adjust price or suggest an item.")
     _message(help_notice)
     if spoken_ui:
         _speak_short(help_notice, false)

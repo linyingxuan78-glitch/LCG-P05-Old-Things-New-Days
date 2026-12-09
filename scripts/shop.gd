@@ -6436,14 +6436,32 @@ func _read_save_data(path: String) -> Dictionary:
     if not (parsed is Dictionary):
         return {}
     var data: Dictionary = parsed
-    if not data.has("stock") or not data.has("prices"):
-        return {}
-    if not (data["stock"] is Array) or not (data["prices"] is Array):
-        return {}
-    var stored_count: int = (data["stock"] as Array).size()
-    if stored_count != (data["prices"] as Array).size() or not (stored_count == SHELF_POINTS.size() or stored_count == PRODUCTS.size()):
+    if not _valid_save_core(data):
         return {}
     return data
+
+# JSON syntax alone is insufficient: reject broken core values before selecting
+# a recovery candidate or mutating live progress. Legacy nine-item arrays
+# and existing range-clamping behaviour remain supported.
+func _valid_save_number(value: Variant) -> bool:
+    if not (value is int or value is float):
+        return false
+    return is_finite(float(value)) and absf(float(value)) <= 9007199254740991.0
+
+func _valid_save_core(data: Dictionary) -> bool:
+    if not (data.get("stock") is Array) or not (data.get("prices") is Array):
+        return false
+    var stored_count: int = (data["stock"] as Array).size()
+    if stored_count != (data["prices"] as Array).size() or not (stored_count == SHELF_POINTS.size() or stored_count == PRODUCTS.size()):
+        return false
+    for key in ["stock", "prices"]:
+        for value in data[key]:
+            if not _valid_save_number(value):
+                return false
+    for key in ["cash", "total_sales", "total_revenue", "total_wholesale", "day", "day_clock", "day_sales", "day_revenue", "day_cost", "carrying", "display_level"]:
+        if data.has(key) and not _valid_save_number(data[key]):
+            return false
+    return true
 
 func _select_valid_save_data(path: String) -> Dictionary:
     # Order matters: a validated .pending is the most recent crash-survivable
@@ -6476,15 +6494,9 @@ func _load_game() -> bool:
     return _apply_save_payload(_select_valid_save_data(SAVE_PATH))
 
 func _apply_save_payload(data: Dictionary) -> bool:
-    if data.is_empty():
-        return false
-    if not data.has("stock") or not data.has("prices"):
-        return false
-    if not (data["stock"] is Array) or not (data["prices"] is Array):
+    if not _valid_save_core(data):
         return false
     var stored_count: int = (data["stock"] as Array).size()
-    if stored_count != (data["prices"] as Array).size() or not (stored_count == SHELF_POINTS.size() or stored_count == PRODUCTS.size()):
-        return false
     notice_history.clear()
     notice_history_mode = false
     notice_history_index = 0

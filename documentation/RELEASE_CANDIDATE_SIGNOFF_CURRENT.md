@@ -1,4 +1,11 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 UI 专项精修第二轮：实机复验及经营桌视觉层级（当前）
+- 稳定基线 `660f379e9c4104949569c3ec0aa0e8a3a330fe64`：Native 48231417154、Windows 48231417066 均 SUCCESS。Windows artifact 16250132559；ZIP 38,760,869 bytes，本地 CRC 无错误，SHA-256 `5ae0836466f0b109e7c467322de50c976da16ca29a448927f9da7b43938716b6` 与 artifact digest 及 Drive 读回一致。原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已于 2026-12-09 12:57 MYT 原位更新，名称及目录不变。
+- `ff4ec61`：W3 48231501496 与 Native 48231501381 均 SUCCESS；artifact 16248514764 CRC 无错误，SHA-256 `bb14ff2b0df02cb043c65dd84407ddccaa07908305706c23941465b3ba10b996`。实际检查19张 PNG；相册普通及大字标题正确，复验画面未见正文悬停遮挡，隔离 QA 样本滚动日志 overflow=1651.0 position=1651 reached_bottom=true，底部末尾文字和导航可见。该长文本只用于测试。
+- `d8fa891` 增加经营桌常驻价格图例 CARD PRICES: COST > ASKING PRICE，将 BUY/STOCK 主要动作的 normal/hover/pressed 设为深绿色角色样式，保留原有16色商品主题、焦点与禁用状态；高对比度仍可恢复原角色样式。修正 ALL 9/FOCUS 说明和柜台处 HUD 求助条件。未调整按钮尺寸、经济规则或存档格式。
+- `56d746e` 补充价格图例可读性、相邻标题布局、主要与次要按钮样式差异、高对比度恢复专项断言。Native 48232175187、Windows 48232175271 最后查询均 in_progress；经营桌新版暂未同步 Drive，须待双平台验收与后续实机视觉检查。
+- 仍需核对新按钮角色的实际对比度及可读性、输入操作效率、设备性能、声音及真人试玩。未新增付费服务或素材，RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## 2026-12-09 UI 专项精修第一轮：相册遮挡、页面语境和操作提示（当前）
 - 采用公开专业指导（NN/g Tooltip Guidelines 与 Usability Heuristics、Xbox XAG 112–114）作为设计依据，非专家直接审查或认证。
 - `0542c70` 移除相册导航按钮与阅读区覆盖正文的悬停提示；保留当前故事的 F2/Y 主动朗读并增加滚动操作说明；账本、相册和通知页面标题随状态改变；顾客求助提示与柜台实际交互条件保持一致，手柄 START 标注改为 PAUSE。未改变交易、存档或商品范围。

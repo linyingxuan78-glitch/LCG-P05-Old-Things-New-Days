@@ -52,6 +52,30 @@ func _run() -> void:
     _check(not bool(shop.get("gentle_camera")) and is_equal_approx(camera.fov, 74.0), "Camera toggle ineffective", problems)
     shop.call("_toggle_accessibility", 6)
     _check(not bool(shop.get("soft_lighting")) and is_equal_approx(sun.light_energy, 0.95), "Lighting toggle ineffective", problems)
+    # All existing indoor lamps must respect the comfort option; decorative
+    # fittings must not add collision bodies or new light sources.
+    var lamps: Array = shop.get("shop_lamps")
+    _check(lamps.size() == 3, "Shop should retain its original three indoor lights", problems)
+    var fittings: int = 0
+    var world: Node3D = shop.get("world")
+    for child in world.get_children():
+        if child is Node3D and child.has_node("WarmLampShade"):
+            fittings += 1
+            _check(not child is CollisionObject3D and not child.get_node("WarmLampShade") is CollisionObject3D, "Lamp decoration must not obstruct movement", problems)
+    _check(fittings == lamps.size(), "Each indoor lamp needs a visible ceiling fitting", problems)
+    for lamp in lamps:
+        _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy"))) and not lamp.shadow_enabled, "Normal lighting must restore original shadow-free lamp energy", problems)
+    shop.set("soft_lighting", true)
+    shop.call("_apply_visual_comfort")
+    for lamp in lamps:
+        _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy")) * 0.78), "Soft lighting ignored indoor lamp", problems)
+    shop.call("_apply_visual_comfort")
+    for lamp in lamps:
+        _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy")) * 0.78), "Repeated comfort refresh compounded lamp dimming", problems)
+    shop.set("soft_lighting", false)
+    shop.call("_apply_visual_comfort")
+    for lamp in lamps:
+        _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy"))), "Indoor lamp failed to restore original brightness", problems)
     # Godot 4.4 keyboard focus must be explicit, including settings before play.
     shop.call("_show_title")
     var main_menu: Panel = shop.get("title_ui") as Panel
@@ -84,6 +108,8 @@ func _run() -> void:
     shop.call("_apply_day_atmosphere")
     _check(environment.background_color != normal_sky and sun.light_energy < normal_sun, "Rain did not change exterior atmosphere", problems)
     _check(is_equal_approx(environment.ambient_light_energy, 0.82), "Rain changed indoor comfort brightness", problems)
+    for lamp in lamps:
+        _check(is_equal_approx(lamp.light_energy, float(lamp.get_meta("normal_energy"))), "Rain should not dim indoor lamps", problems)
     for puddle in puddles:
         _check(puddle.visible and puddle is MeshInstance3D, "Rain puddle not visible or not decorative", problems)
     _check(sidewalk.albedo_color == Color("a2aaa9"), "Wet sidewalk tint missing", problems)

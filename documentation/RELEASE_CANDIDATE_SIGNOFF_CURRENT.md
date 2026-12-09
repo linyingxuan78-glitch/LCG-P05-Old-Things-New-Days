@@ -1,4 +1,10 @@
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
+## 2026-12-09 11:00 MYT 相册验收、原包同步与成交动作精修（当前）
+- 技术基线 `010a98983d04542c90e2650fe86371fcc49293b4`：Native 48216964083、Windows 48216964142 均 SUCCESS；相册滚动阅读、完整顾客记忆、字体字号组合及固定导航通过自动化回归。
+- Windows artifact 16243911269：ZIP 38,756,036 bytes，CRC 检查通过，内含 EXE 108,683,872 bytes；本地 SHA-256 `9f63b2b6b44ba2b390c8ddd0f39a43aef1bd5c944978ffa8db8cc1a52c838090` 与 artifact digest 一致。Google Drive 原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已原位覆盖，读取元数据确认相同大小及 SHA-256，保留名称及目录。
+- UX 第六轮：`e926a73` 在成功付款后让象征性包装从柜台抬起、移至顾客携带位置，0.42 秒内完成，复用既有付款反应时段，不额外延迟或改变经济规则。动画使用同一模拟时钟，低动态模式直接附着，失败付款不生成包裹。`94bc049` 新增柜台起点、抬起、菜单冻结、最终附着、无重复付款及低动态断言。CI：LCG P05 Windows 4.4.1 verification and gated internal EXE 48217359197: in_progress/pending; LCG P05 native Godot QA 48217359043: in_progress/pending。未将新动画提交覆盖 Drive。
+- 实际相册及包裹动画画面、实际音频、玩家体验和实体设备性能尚未验收；上述设计不是专家认证。未新增付费服务或玩法。RELEASE HOLD / INTERNAL TEST ONLY。
+
 ## UX 第五轮：实机画面初审与相册滚动阅读（2026-12-09）
 - `8138e13`：Windows 48215743332、Native 48215743327 均 FAILURE；日志 16242098692 显示仍有三处相册字号组合布局断言失败。原游戏包继续保留已验收的 `e2d8784`。
 - W3 Windows visual capture 48215743931 SUCCESS，artifact 16242068688；已下载并核查 ZIP 中 13 张实际 Godot PNG，涵盖店铺、菜单、经营桌、帮助、设置、分类及日结等；不含旧物相册。截图初审显示暖色风格一致，但环境陈列、文字可读性仍需精修；静态截图不能证明动作或音频品质。运行日志显示 ANGLE / Microsoft Basic Render Driver，不能据此判断玩家电脑帧率。

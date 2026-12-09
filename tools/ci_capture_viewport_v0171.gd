@@ -98,6 +98,73 @@ func _run_capture() -> void:
     shop.call("_toggle_desk_show_all")
     shop.call("_toggle_desk")
 
+    # Extra rendered evidence for recent UX changes. The album fixture is
+    # intentionally synthetic and confined to qa_mode; not a real player save.
+    var player: Node3D = shop.get("player")
+    var head: Node3D = shop.get("head")
+    var old_position: Vector3 = player.position
+    var old_rotation: Vector3 = player.rotation
+    var old_head: Vector3 = head.rotation
+    player.position = Vector3(0, 0.12, 0)
+    player.rotation = Vector3(0, PI, 0)
+    head.rotation = Vector3(0.04, 0, 0)
+    await create_timer(0.4).timeout
+    var storefront_ok: bool = await _capture("shop_front_trim_1280x720", Vector2i(1280, 720))
+    player.position = Vector3(0, 0.12, 5.2)
+    player.rotation = Vector3.ZERO
+    head.rotation = Vector3(0.07, 0, 0)
+    await create_timer(0.4).timeout
+    var posters_ok: bool = await _capture("shop_back_wall_1280x720", Vector2i(1280, 720))
+    player.position = old_position
+    player.rotation = old_rotation
+    head.rotation = old_head
+    shop.call("_open_ledger")
+    var discovered: Array = shop.get("discovered_keepsakes")
+    var buyers: Array = shop.get("customer_last_purchase")
+    var helped: Array = shop.get("customer_last_purchase_helped")
+    var saved_discovered: Array = discovered.duplicate()
+    var saved_buyers: Array = buyers.duplicate()
+    var saved_helped: Array = helped.duplicate()
+    var saved_font: int = int(shop.get("font_mode"))
+    var saved_large: bool = bool(shop.get("large_text"))
+    var saved_last: int = int(shop.get("last_keepsake_index"))
+    discovered.clear()
+    discovered.append(0)
+    for i in range(buyers.size()):
+        buyers[i] = 0
+        helped[i] = true
+    shop.set("last_keepsake_index", 0)
+    shop.call("_toggle_keepsake_album")
+    shop.set("font_mode", 1)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_keepsake_album")
+    await create_timer(0.4).timeout
+    var album_ok: bool = await _capture("album_normal_1280x720", Vector2i(1280, 720))
+    shop.set("large_text", true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_keepsake_album")
+    await create_timer(0.4).timeout
+    var album_large_ok: bool = await _capture("album_large_top_1280x720", Vector2i(1280, 720))
+    var reading: ScrollContainer = shop.get("keepsake_album_scroll")
+    var bar: VScrollBar = reading.get_v_scroll_bar()
+    reading.scroll_vertical = ceili(maxf(0.0, bar.max_value - bar.page))
+    await create_timer(0.3).timeout
+    var album_bottom_ok: bool = await _capture("album_large_bottom_1280x720", Vector2i(1280, 720))
+    discovered.clear()
+    discovered.append_array(saved_discovered)
+    for i in range(buyers.size()):
+        buyers[i] = saved_buyers[i]
+        helped[i] = saved_helped[i]
+    shop.set("last_keepsake_index", saved_last)
+    shop.set("font_mode", saved_font)
+    shop.set("large_text", saved_large)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_keepsake_album")
+    shop.call("_close_ledger")
+    if (shop.get("desk_ui") as Panel).visible:
+        shop.call("_toggle_desk")
+
     # Human-readable asset/choice audit from actual Godot-rendered pixels.
     # Same QA sandbox: no changes to real saves or external accounts.
     shop.call("_advance_day")
@@ -128,8 +195,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok:
-        print("VISUAL QA CAPTURE PASSED: 13 actual Godot PNGs including calm desk, full catalogue and next-day report (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_bottom_ok:
+        print("VISUAL QA CAPTURE PASSED: 18 actual Godot PNGs including shop walls and normal/large/scroll-end album (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

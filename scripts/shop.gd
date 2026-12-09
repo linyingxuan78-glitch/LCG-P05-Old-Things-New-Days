@@ -2838,6 +2838,27 @@ func _refresh_notice_history() -> void:
         notice_history_index = clampi(notice_history_index, 0, notice_history.size() - 1)
         ledger_text.text = "RECENT NOTICES  %d / %d\n\n%s\n\nUse Previous and Next to review. No reading deadline." % [notice_history_index + 1, notice_history.size(), notice_history[notice_history_index]]
 
+# Use only the most recent completed purchase remembered for each shopper.
+# Older saves and shoppers who have since bought something else must not
+# manufacture a recipient for an item.
+func _keepsake_recipient_line(index: int) -> String:
+    if not index in discovered_keepsakes:
+        return ""
+    var names := PackedStringArray()
+    var helped := PackedStringArray()
+    for buyer in range(SHOPPER_NAMES.size()):
+        if customer_last_purchase[buyer] != index:
+            continue
+        names.append(str(SHOPPER_NAMES[buyer]))
+        if customer_last_purchase_helped[buyer]:
+            helped.append(str(SHOPPER_NAMES[buyer]))
+    if names.is_empty():
+        return ""
+    var line: String = "Latest find for: " + ", ".join(names)
+    if not helped.is_empty():
+        line += "\nYou helped: " + ", ".join(helped)
+    return line
+
 func _refresh_keepsake_album() -> void:
     if keepsake_album_caption == null:
         return
@@ -2861,7 +2882,10 @@ func _refresh_keepsake_album() -> void:
         keepsake_album_picture.texture = PRODUCT_PICTURE_TEXTURES[index]
     else:
         keepsake_album_picture.texture = null
-    keepsake_album_caption.text = "OLD THINGS, NEW HOMES\n%d / %d discovered\n\nItem %d of %d\n%s\n\n%s" % [discovered_keepsakes.size(), PRODUCTS.size(), index + 1, PRODUCTS.size(), str(PRODUCTS[index]["name"]), _product_memory_line(index) if found else "Story undiscovered. Sell this item to find its new-home story."]
+    keepsake_album_caption.text = "OLD THINGS, NEW HOMES\n%d / %d discovered\nItem %d of %d\n%s\n%s" % [discovered_keepsakes.size(), PRODUCTS.size(), index + 1, PRODUCTS.size(), str(PRODUCTS[index]["name"]), _product_memory_line(index) if found else "Story undiscovered. Sell this item to find its new-home story."]
+    var recipients: String = _keepsake_recipient_line(index)
+    if not recipients.is_empty():
+        keepsake_album_caption.text += "\n" + recipients
     keepsake_album_prev.tooltip_text = "Previous album item. " + keepsake_album_caption.text
     keepsake_album_next.tooltip_text = "Next album item. " + keepsake_album_caption.text
 

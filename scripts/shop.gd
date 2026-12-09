@@ -352,6 +352,8 @@ var world: Node3D
 var audio_brand: AudioStreamPlayer
 var audio_music: AudioStreamPlayer
 var audio_click: AudioStreamPlayer
+var ui_action_active: bool = false
+var qa_click_count: int = 0 # Count accepted click requests without playing audio in QA.
 var audio_sale: AudioStreamPlayer
 var audio_footstep: AudioStreamPlayer
 var audio_entry_bell: AudioStreamPlayer
@@ -1715,10 +1717,23 @@ func _recorded_shopper_line(kind: String, caption: String) -> void:
         audio_customer_voice.play()
 
 func _play_click() -> void:
-    # Native headless QA validates stream availability but cannot verify audible playback.
-    # Do not leave live OGG playback objects behind when the test SceneTree exits.
-    if audio_click != null and not qa_mode and _sfx_enabled():
-        audio_click.play()
+    # A menu activation already has its own click; nested transaction calls
+    # must not restart the same sound. Direct world actions retain feedback.
+    if ui_action_active or audio_click == null or not _sfx_enabled():
+        return
+    if qa_mode:
+        qa_click_count += 1
+        return
+    audio_click.play()
+
+func _activate_ui_button(action: Callable) -> void:
+    # All input methods use the pressed signal, including mapped controllers
+    # and alternate keyboard keys. A cancelled mouse press stays silent.
+    var was_active: bool = ui_action_active
+    _play_click()
+    ui_action_active = true
+    action.call()
+    ui_action_active = was_active
 
 func _play_sale() -> void:
     if audio_sale != null and not qa_mode and _sfx_enabled():
@@ -2134,8 +2149,7 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.focus_entered.connect(_button_hover.bind(b, true))
     b.focus_entered.connect(_speak_button_focus.bind(b))
     b.focus_exited.connect(_button_hover.bind(b, false))
-    b.button_down.connect(_play_click)
-    b.pressed.connect(on_press)
+    b.pressed.connect(_activate_ui_button.bind(on_press))
     return b
 
 func _button_hover(button: Button, is_highlighted: bool) -> void:

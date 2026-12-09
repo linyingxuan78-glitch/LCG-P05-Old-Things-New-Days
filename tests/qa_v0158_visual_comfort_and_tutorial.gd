@@ -133,6 +133,67 @@ func _run() -> void:
     _check(focus_owner is Button and focus_owner.get_parent() == paused_panel and (focus_owner as Button).text == "RESUME", "Pause screen needs keyboard RESUME focus", problems)
     shop.call("_resume_pause")
 
+    # Exercise the actual ambience eligibility predicate without opening
+    # audio decoders in a headless process. Audible output requires real QA.
+    var previous_master: float = float(shop.get("master_volume"))
+    var previous_sfx: float = float(shop.get("sfx_volume"))
+    var previous_music: float = float(shop.get("music_volume"))
+    shop.set("master_volume", 0.8)
+    shop.set("sfx_volume", 0.6)
+    shop.set("music_volume", 0.5)
+    shop.call("_apply_audio")
+    var room_tone: AudioStreamPlayer = shop.get("audio_shop_room")
+    var outdoors: AudioStreamPlayer = shop.get("audio_outdoors")
+    var music: AudioStreamPlayer = shop.get("audio_music")
+    _check(bool(shop.call("_shop_ambience_allowed", true)), "Active shop should allow environmental audio", problems)
+    _check(not bool(shop.call("_shop_ambience_allowed", false)), "Unfocused shop must suspend ambience", problems)
+    _check(room_tone != null and outdoors != null and music != null, "Expected separate ambience and music players", problems)
+    if room_tone != null and outdoors != null:
+        _check(is_equal_approx(db_to_linear(room_tone.volume_db), 0.8 * 0.6 * 0.075), "Room ambience ignores volume settings", problems)
+        _check(is_equal_approx(db_to_linear(outdoors.volume_db), 0.8 * 0.6 * 0.10), "Outdoor ambience ignores volume settings", problems)
+    var audio_snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.call("_toggle_desk")
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Desk must suspend shop ambience", problems)
+    shop.call("_toggle_desk")
+    _check(bool(shop.call("_shop_ambience_allowed", true)), "Closing desk must restore ambience eligibility", problems)
+    shop.call("_open_pause")
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Pause must suspend shop ambience", problems)
+    shop.call("_resume_pause")
+    _check(bool(shop.call("_shop_ambience_allowed", true)), "Resume must restore ambience eligibility", problems)
+    shop.set("control_practice_stage", 1)
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Control practice must suspend ambience", problems)
+    shop.set("control_practice_stage", 0)
+    var report_panel: Control = shop.get("report_ui")
+    report_panel.visible = true
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Closing report must suspend ambience", problems)
+    report_panel.visible = false
+    shop.set("sfx_volume", 0.0)
+    shop.call("_apply_audio")
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Muted effects must suspend ambience", problems)
+    if music != null:
+        _check(not music.stream_paused, "SFX mute incorrectly paused music", problems)
+    shop.set("sfx_volume", 0.6)
+    shop.set("music_volume", 0.0)
+    shop.call("_apply_audio")
+    _check(bool(shop.call("_shop_ambience_allowed", true)), "Music mute incorrectly suspended ambience", problems)
+    shop.set("master_volume", 0.0)
+    shop.call("_apply_audio")
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Master mute must suspend ambience", problems)
+    shop.set("master_volume", 0.8)
+    shop.set("playing", false)
+    _check(not bool(shop.call("_shop_ambience_allowed", true)), "Title mode must not allow ambience", problems)
+    shop.set("playing", true)
+    shop.set("master_volume", previous_master)
+    shop.set("sfx_volume", previous_sfx)
+    shop.set("music_volume", previous_music)
+    shop.call("_apply_audio")
+    shop.call("_sync_shop_ambience", true)
+    if room_tone != null and outdoors != null:
+        _check(not room_tone.playing and not outdoors.playing, "Headless QA must not start ambience decoders", problems)
+    var after_audio: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash", "stock", "prices", "total_sales", "day", "day_clock"]:
+        _check(after_audio[key] == audio_snapshot[key], "Audio state changes modified " + key, problems)
+
     var tutorial: Panel = shop.get("tutorial_panel") as Panel
     var picture: Panel = shop.get("pictogram_panel") as Panel
     var illustration: TextureRect = shop.get("tutorial_icon") as TextureRect

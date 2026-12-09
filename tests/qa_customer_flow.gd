@@ -275,6 +275,12 @@ func _run() -> void:
     shop.call("_toggle_keepsake_album")
     var album: Label = shop.get("keepsake_album_caption") as Label
     _assert_true(album.visible and album.text.contains("1 / 27 discovered"), "Album must display real discovery count", failures)
+    var ledger_heading: Label = shop.get("ledger_heading")
+    var album_prev: Button = shop.get("keepsake_album_prev")
+    var album_next: Button = shop.get("keepsake_album_next")
+    var album_scroll: ScrollContainer = shop.get("keepsake_album_scroll")
+    _assert_true(ledger_heading.text == "OLD THINGS ALBUM", "Album heading must match visible page", failures)
+    _assert_true(album_prev.tooltip_text.is_empty() and album_next.tooltip_text.is_empty() and album_scroll.tooltip_text.is_empty(), "Album must not overlay its story with hover tooltips", failures)
     var album_names: Array[String] = ["Sam", "Mina", "Nora", "June", "Lina", "Alex"]
     _assert_true(album.text.contains("Latest find for:") and album.text.contains(album_names[buyer]), "Album must remember the actual completed buyer", failures)
     var album_before: Dictionary = shop.call("_build_save_payload")
@@ -326,6 +332,15 @@ func _run() -> void:
     shop.call("_refresh_keepsake_album")
     shop.call("_turn_keepsake_page", 1)
     _assert_true(album.text.contains("Story undiscovered"), "Unsold item story must remain locked", failures)
+    _assert_true(album_prev.tooltip_text.is_empty() and album_next.tooltip_text.is_empty(), "Page turn restored an obstructive tooltip", failures)
+    shop.call("_toggle_keepsake_album")
+    _assert_true(ledger_heading.text == "BUSINESS LEDGER" and not album_scroll.visible, "Ledger heading and reading area did not restore", failures)
+    shop.call("_toggle_notice_history")
+    _assert_true(ledger_heading.text == "RECENT NOTICES" and album_prev.tooltip_text == "Previous notice" and album_next.tooltip_text == "Next notice", "Notice history context is inconsistent", failures)
+    shop.call("_toggle_keepsake_album")
+    _assert_true(ledger_heading.text == "BUSINESS LEDGER", "Leaving notices must restore ledger heading", failures)
+    shop.call("_toggle_keepsake_album")
+    _assert_true(ledger_heading.text == "OLD THINGS ALBUM" and album_prev.tooltip_text.is_empty() and album_next.tooltip_text.is_empty(), "Returning from notices restored obstructive tooltips", failures)
     shop.call("_close_ledger")
 
     # Missing stock: visitor leaves without a sale or charge.

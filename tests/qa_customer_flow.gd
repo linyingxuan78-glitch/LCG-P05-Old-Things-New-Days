@@ -504,6 +504,45 @@ func _run() -> void:
         if FileAccess.file_exists(cleanup_path):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(cleanup_path))
 
+    # Parseable but structurally damaged JSON must not outrank a valid backup.
+    var recovery_path: String = "user://qa_customer_bad_core.json"
+    for recovery_suffix in ["", ".bak", ".pending"]:
+        var stale_path: String = recovery_path + recovery_suffix
+        if FileAccess.file_exists(stale_path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(stale_path))
+    var recovery_good: Dictionary = shop.call("_build_save_payload")
+    var recovery_latest: Dictionary = recovery_good.duplicate(true)
+    recovery_latest["cash"] = int(recovery_good["cash"]) + 1
+    _assert_true(bool(shop.call("_write_save_safely", recovery_path, recovery_good)), "Recovery: initial fixture write failed", failures)
+    _assert_true(bool(shop.call("_write_save_safely", recovery_path, recovery_latest)), "Recovery: backup fixture write failed", failures)
+    var malformed_core: Dictionary = recovery_latest.duplicate(true)
+    malformed_core["stock"][0] = {"bad": 1}
+    var bad_pending: FileAccess = FileAccess.open(recovery_path + ".pending", FileAccess.WRITE)
+    _assert_true(bad_pending != null, "Recovery: could not create damaged pending fixture", failures)
+    if bad_pending != null:
+        bad_pending.store_string(JSON.stringify(malformed_core))
+        bad_pending.close()
+    var chosen_primary: Dictionary = shop.call("_select_valid_save_data", recovery_path)
+    _assert_true(int(chosen_primary.get("cash", -1)) == int(recovery_latest["cash"]), "Recovery: invalid pending displaced valid primary", failures)
+    var bad_cash: Dictionary = recovery_latest.duplicate(true)
+    bad_cash["cash"] = []
+    var bad_primary: FileAccess = FileAccess.open(recovery_path, FileAccess.WRITE)
+    _assert_true(bad_primary != null, "Recovery: could not create damaged primary fixture", failures)
+    if bad_primary != null:
+        bad_primary.store_string(JSON.stringify(bad_cash))
+        bad_primary.close()
+    shop.set("recovered_save", false)
+    var chosen_backup: Dictionary = shop.call("_select_valid_save_data", recovery_path)
+    _assert_true(int(chosen_backup.get("cash", -1)) == int(recovery_good["cash"]) and bool(shop.get("recovered_save")), "Recovery: damaged primary did not fall back to backup", failures)
+    var live_before: Dictionary = shop.call("_build_save_payload")
+    _assert_true(not bool(shop.call("_apply_save_payload", malformed_core)), "Recovery: malformed stock accepted", failures)
+    _assert_true(not bool(shop.call("_apply_save_payload", bad_cash)), "Recovery: malformed cash accepted", failures)
+    _assert_true((shop.call("_build_save_payload") as Dictionary) == live_before, "Recovery: rejected payload mutated live progress", failures)
+    for recovery_suffix in ["", ".bak", ".pending"]:
+        var recovery_cleanup: String = recovery_path + recovery_suffix
+        if FileAccess.file_exists(recovery_cleanup):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(recovery_cleanup))
+
     if failures.size() > 0:
         for failure in failures:
             push_error("QA CUSTOMER FAILED: " + failure)

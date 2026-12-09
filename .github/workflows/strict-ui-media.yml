@@ -21,7 +21,7 @@ jobs:
       - name: Prepare verified original CC0 audio
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y ffmpeg xvfb
+          sudo apt-get install -y ffmpeg xvfb xauth libgl1-mesa-dri libglx-mesa0
           python3 tools/install_verified_ui_audio.py
       - name: Install Godot 4.4.1
         run: |
@@ -32,12 +32,13 @@ jobs:
       - name: Import and run strict all-ten-media test
         env:
           LCG_REQUIRE_UI_MEDIA: '1'
+          LIBGL_ALWAYS_SOFTWARE: '1'
         run: |
           set -euo pipefail
           mkdir -p /tmp/lcg-media-qa
           GODOT=/tmp/lcg-godot/Godot_v4.4.1-stable_linux.x86_64
-          xvfb-run -a "$GODOT" --path . --headless --editor --import --quit 2>&1 | tee /tmp/lcg-media-qa/import.log
-          xvfb-run -a "$GODOT" --path . --headless --script res://tests/qa_v0141_ui_input.gd 2>&1 | tee /tmp/lcg-media-qa/strict.log
+          xvfb-run -a "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --editor --import --quit 2>&1 | tee /tmp/lcg-media-qa/import.log
+          xvfb-run -a "$GODOT" --path . --rendering-method gl_compatibility --audio-driver Dummy --script res://tests/qa_v0141_ui_input.gd 2>&1 | tee /tmp/lcg-media-qa/strict.log
           if grep -E 'SCRIPT ERROR|ERROR:' /tmp/lcg-media-qa/*.log; then exit 1; fi
           grep -F 'QA UI INPUT PASSED' /tmp/lcg-media-qa/strict.log
       - name: Preserve verification evidence

@@ -2564,6 +2564,114 @@ func _check_shared_hud_ray_query(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("HUD RAY QA: 240 world refreshes, one query each; 120 idle desk refreshes, zero queries; direct actions fresh")
 
+# Integrated transaction -> comfort switch -> failed close -> retry -> resume.
+# Use the real save codec, not disk I/O or a fabricated player save.
+func _check_integrated_vfx_save_resume(shop: Node, problems: Array[String]) -> void:
+    var preferences: Dictionary = {}
+    for key in ["master_volume", "ui_volume", "sfx_volume", "music_volume", "reduced_motion", "high_contrast", "large_text"]:
+        preferences[key] = shop.get(key)
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var manager: Node = shop.get("ui_vfx") as Node
+    var credit: Label = shop.get("hud_credit") as Label
+    var gold: Control = manager.get("gold_accent") as Control
+    var reveal: Control = manager.get("report_reveal") as Control
+    var opening: Control = manager.get("shop_opening") as Control
+    var report: Control = shop.get("report_ui") as Control
+    var proceed: Button = shop.get("report_continue") as Button
+    var history: Array = shop.get("qa_cue_history")
+    var sales_before: int = int(shop.get("total_sales"))
+    shop.call("_toggle_desk")
+    var rows: Array = shop.get("desk_rows")
+    (rows[0]["buy"] as Button).pressed.emit()
+    (rows[0]["stock"] as Button).pressed.emit()
+    shop.call("_toggle_desk")
+    var stock: Array = shop.get("stock")
+    if stock[0] != 1 or int(shop.get("carrying")) != -1:
+        problems.append("Integrated VFX fixture must buy and stock a real product")
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    var gold_before: int = int(gold.get("trigger_count"))
+    var credit_before: int = int(manager.get("trigger_count"))
+    var audio_before: int = history.size()
+    var expected_cash: int = int(shop.get("cash")) + int((shop.get("prices") as Array)[0])
+    shop.call("_complete_sale")
+    if int(shop.get("cash")) != expected_cash or int(shop.get("total_sales")) != sales_before + 1 or stock[0] != 0 or history.size() != audio_before + 1 or history.back() != "achievement" or not credit.visible or not gold.visible or int(gold.get("trigger_count")) != gold_before + 1 or int(manager.get("trigger_count")) != credit_before + 1:
+        problems.append("Integrated paid checkout must commit one transaction and matching feedback")
+    var generation: int = int(manager.call("semantic_feedback_generation"))
+    var credit_text: String = credit.text
+    var before_comfort: int = history.size()
+    shop.set("master_volume", 0.0)
+    shop.set("high_contrast", true)
+    shop.set("reduced_motion", true)
+    shop.set("large_text", true)
+    shop.call("_apply_audio")
+    shop.call("_apply_accessibility")
+    if history.size() != before_comfort or int(manager.call("semantic_feedback_generation")) != generation or not credit.visible or credit.text != credit_text or manager.get("intro") != null or not bool(gold.get("static_mode")):
+        problems.append("Live comfort/mute change must preserve readable feedback without replay or motion")
+    # The completed day and its record stay available even if storage fails.
+    var day_before: int = int(shop.get("day"))
+    var reveal_before: int = int(reveal.get("trigger_count"))
+    var opening_before: int = int(opening.get("trigger_count"))
+    shop.set("qa_force_save_failure", true)
+    shop.call("_finish_day")
+    var closed_cash: int = int(shop.get("cash"))
+    var closed_history: int = (shop.get("daily_history") as Array).size()
+    if not report.visible or not bool(shop.get("report_save_pending")) or proceed.text != "RETRY SAVE" or credit.visible or gold.visible or reveal.visible or int(reveal.get("trigger_count")) != reveal_before or history.size() != before_comfort:
+        problems.append("Muted failed closure must keep readable retry without success feedback")
+    proceed.pressed.emit()
+    if not report.visible or int(shop.get("day")) != day_before or int(shop.get("cash")) != closed_cash or (shop.get("daily_history") as Array).size() != closed_history or int(opening.get("trigger_count")) != opening_before:
+        problems.append("Repeated failed report save must not advance day, duplicate ledger or reward")
+    # Successful retry resumes the next day with the current visual and audio preferences.
+    shop.set("qa_force_save_failure", false)
+    shop.set("master_volume", 1.0)
+    shop.set("sfx_volume", 0.0)
+    shop.call("_apply_audio")
+    audio_before = history.size()
+    proceed.pressed.emit()
+    if report.visible or int(shop.get("day")) != day_before + 1 or int(shop.get("cash")) != closed_cash or (shop.get("daily_history") as Array).size() != closed_history or int(opening.get("trigger_count")) != opening_before + 1 or not bool(opening.get("static_mode")) or history.size() != audio_before + 1 or history.back() != "transition":
+        problems.append("Successful report retry must advance exactly once and retain static opening with one cue")
+    # Use JSON encoding/decoding as on disk, but no access to real player files.
+    var saved: Dictionary = shop.call("_build_save_payload")
+    var decoded: Variant = JSON.parse_string(JSON.stringify(saved))
+    shop.call("_show_title")
+    var after_title_generation: int = int(manager.call("semantic_feedback_generation"))
+    var loaded: bool = false
+    if decoded is Dictionary:
+        loaded = bool(shop.call("_apply_save_payload", decoded))
+    if not loaded:
+        problems.append("Integrated current save payload failed to decode/apply")
+    else:
+        shop.call("_recreate_shelf_views")
+        shop.call("_enter_game")
+        var restored: Dictionary = shop.call("_build_save_payload")
+        for key in ["version", "cash", "total_sales", "day", "stock", "prices", "discovered_keepsakes", "total_goal_rewards"]:
+            if restored[key] != saved[key]:
+                problems.append("Resume changed persistent transaction data: " + key)
+        if (restored["daily_history"] as Array).size() != closed_history or int(restored["daily_history"][0]["day"]) != day_before:
+            problems.append("Resume duplicated or lost closed day")
+        if int(manager.get("trigger_count")) != credit_before + 1 or int(gold.get("trigger_count")) != gold_before + 1 or int(manager.call("semantic_feedback_generation")) != after_title_generation or credit.visible or gold.visible:
+            problems.append("Loading committed progress must not replay old sale or semantic effects")
+        if not bool(shop.get("reduced_motion")) or not bool(shop.get("high_contrast")) or not bool(shop.get("large_text")) or not bool(manager.get("static_only")):
+            problems.append("Resume must retain current accessibility settings")
+    # Do not retain any injected failure or QA-only preference changes.
+    shop.set("qa_force_save_failure", false)
+    for key in preferences:
+        shop.set(key, preferences[key])
+    shop.call("_apply_accessibility")
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+    print("FINAL VFX INTEGRATION QA: checkout, live comfort/mute, failed report retry, static opening and JSON save resume checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3144,6 +3252,7 @@ func _run() -> void:
     _check_audio_visual_dispatch_timing(shop, problems)
     await _check_effect_pool_stress(shop, problems)
     _check_particle_geometry_buffers(shop, problems)
+    _check_integrated_vfx_save_resume(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

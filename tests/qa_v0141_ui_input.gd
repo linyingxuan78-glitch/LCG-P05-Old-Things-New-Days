@@ -1194,12 +1194,13 @@ func _check_album_fade(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
-func _check_motion_profiles(problems: Array[String]) -> void:
+func _check_motion_profiles(shop: Node, problems: Array[String]) -> void:
     # Exercise production Tweens with deterministic manually advanced time.
     # Expected timings and midpoint values are independent of the profile.
     var surface := Control.new()
     surface.size = Vector2(320, 200)
-    root.add_child(surface)
+    # This isolated Control belongs to the already QA-initialized scene.
+    shop.add_child(surface)
     var effect: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
     effect.size = Vector2(100, 40)
     surface.add_child(effect)
@@ -1262,6 +1263,74 @@ func _check_motion_profiles(problems: Array[String]) -> void:
     if not marker.position.is_equal_approx(Vector2(0, 6)):
         problems.append("Shared intro must reach exact destination")
     surface.free()
+
+func _check_stock_object_motion(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var visuals: Array = shop.get("product_visuals")
+    var shelves: Array = shop.get("shelves")
+    var slot: int = int(shop.call("_product_shelf", 0))
+    var holder: Node3D = visuals[slot] as Node3D
+    var shelf: Node3D = shelves[slot] as Node3D
+    var shelf_transform: Transform3D = shelf.transform
+    var stock: Array = shop.get("stock")
+    var original_qty: int = int(stock[0])
+    var original_count: int = holder.get_child_count()
+    var count: int = int(shop.get("stock_motion_count"))
+    shop.call("_buy_product", 0)
+    var cash_after_buy: int = int(shop.get("cash"))
+    shop.call("_stock_from_desk", 0)
+    var target: Node3D = shop.get("stock_motion_target") as Node3D
+    var motion: Tween = shop.get("stock_motion_tween") as Tween
+    if target == null or motion == null or int(shop.get("stock_motion_count")) != count + 1:
+        problems.append("World stock placement must animate its newly added merchandise")
+    else:
+        var home: Vector3 = shop.get("stock_motion_home")
+        if target.get_parent() != holder or int(target.get_meta("stock_sku", -1)) != 0 or not target.position.is_equal_approx(home + Vector3(0, 0.025, 0)):
+            problems.append("Stock motion must start at its bounded visual offset")
+        motion.pause()
+        motion.custom_step(0.09)
+        var expected_y: float = home.y + 0.025 * (1.0 - sqrt(0.5))
+        if absf(target.position.y - expected_y) > 0.001 or not is_equal_approx(target.position.x, home.x) or not is_equal_approx(target.position.z, home.z):
+            problems.append("Stock motion must use the expected easing and fixed horizontal position")
+        motion.custom_step(0.12)
+        if not target.position.is_equal_approx(home) or shop.get("stock_motion_target") != null or shop.get("stock_motion_tween") != null:
+            problems.append("Stock motion must return exactly home and release its Tween")
+    if int(stock[0]) != original_qty + 1 or holder.get_child_count() != original_count + 1 or int(shop.get("cash")) != cash_after_buy or shelf.transform != shelf_transform:
+        problems.append("Stock animation must preserve transaction and shelf geometry")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    target = shop.get("stock_motion_target") as Node3D
+    if target == null:
+        problems.append("Second successful world stock must animate")
+    else:
+        var home: Vector3 = shop.get("stock_motion_home")
+        shop.call("_sync_stock_object_motion", false)
+        if not target.position.is_equal_approx(home) or shop.get("stock_motion_tween") != null:
+            problems.append("Unfocused stock motion must settle immediately")
+    count = int(shop.get("stock_motion_count"))
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    if shop.get("stock_motion_target") != null or int(shop.get("stock_motion_count")) != count:
+        problems.append("Reduced motion must retain static stocking")
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_desk")
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    if shop.get("stock_motion_target") != null or int(shop.get("stock_motion_count")) != count:
+        problems.append("Desk stocking must not animate hidden world merchandise")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
 
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
@@ -1822,7 +1891,8 @@ func _run() -> void:
     _check_button_press_motion(shop, problems)
     _check_notice_slide(shop, problems)
     _check_album_fade(shop, problems)
-    _check_motion_profiles(problems)
+    _check_motion_profiles(shop, problems)
+    _check_stock_object_motion(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

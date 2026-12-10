@@ -11,6 +11,7 @@ const ALBUM_PEAK_PROGRESS: float = 0.35
 const ACCENT_ENTER_SECONDS: float = 0.85
 const ACCENT_HOLD_SECONDS: float = 0.55
 const INTRO_SECONDS: float = 0.18
+const STOCK_SETTLE_SECONDS: float = 0.18
 const MILESTONE_SECONDS: float = 0.90
 
 static func accent_seconds(kind: String) -> float:
@@ -50,3 +51,6 @@ static func append_milestone(tween: Tween, target: Object, destination: Color) -
 
 static func append_instruction(tween: Tween, target: Object, destination: Vector2, seconds: float) -> void:
     tween.tween_property(target, "position", destination, seconds).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
+
+static func append_stock_settle(tween: Tween, target: Node3D, destination: Vector3) -> void:
+    tween.tween_property(target, "position", destination, STOCK_SETTLE_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)

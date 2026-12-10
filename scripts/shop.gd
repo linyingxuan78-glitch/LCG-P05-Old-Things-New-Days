@@ -337,6 +337,10 @@ var ray: RayCast3D
 var held_item: Node3D
 var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
+var stock_motion_target: Node3D
+var stock_motion_home: Vector3
+var stock_motion_tween: Tween
+var stock_motion_count: int = 0
 var price_tags: Array[Label3D] = []
 # A single non-flashing, camera-facing sign for the shelf matching the carried item.
 var stock_wayfinder: Label3D
@@ -1250,11 +1254,15 @@ func _shelf_focus(slot: int) -> int:
             return i
     return slot
 
-func _refresh_shelf(index: int) -> void:
+func _refresh_shelf(index: int) -> Node3D:
     var slot: int = _product_shelf(index)
     if slot < 0 or slot >= product_visuals.size():
-        return
+        return null
     var holder: Node3D = product_visuals[slot]
+    # Restore a moving model before reusing, repositioning or removing it.
+    if is_instance_valid(stock_motion_target) and stock_motion_target.get_parent() == holder:
+        _cancel_stock_object_motion()
+    var added_visual: Node3D = null
     _refresh_shelf_price_tag(slot)
     # Reuse existing merchandise of the same SKU. A sale or delivery
     # should not destroy every model on the shared display.
@@ -1281,6 +1289,8 @@ func _refresh_shelf(index: int) -> void:
                 var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
                 visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
                 visual.set_meta("stock_sku", sku)
+                if sku == index:
+                    added_visual = visual
             holder.move_child(visual, offset)
             offset += 1
     # Remove obsolete models from the rendered tree immediately, even
@@ -1288,6 +1298,50 @@ func _refresh_shelf(index: int) -> void:
     for item in unused:
         holder.remove_child(item)
         item.queue_free()
+    return added_visual
+
+# Stocking animation is limited to visual-only merchandise anchors.
+func _stock_visual_has_collision(node: Node) -> bool:
+    if node is CollisionObject3D or node is CollisionShape3D or node is CollisionPolygon3D:
+        return true
+    for child in node.get_children():
+        if _stock_visual_has_collision(child):
+            return true
+    return false
+
+func _cancel_stock_object_motion() -> void:
+    if stock_motion_tween != null and stock_motion_tween.is_valid():
+        stock_motion_tween.kill()
+    stock_motion_tween = null
+    if is_instance_valid(stock_motion_target) and not stock_motion_target.is_queued_for_deletion():
+        stock_motion_target.position = stock_motion_home
+    stock_motion_target = null
+
+func _finish_stock_object_motion() -> void:
+    stock_motion_tween = null
+    if is_instance_valid(stock_motion_target) and not stock_motion_target.is_queued_for_deletion():
+        stock_motion_target.position = stock_motion_home
+    stock_motion_target = null
+
+func _play_stock_object_motion(visual: Node3D) -> void:
+    _cancel_stock_object_motion()
+    if not is_instance_valid(visual) or not visual.is_visible_in_tree() or not _world_guides_available() or reduced_motion or high_contrast or control_practice_stage > 0 or tutorial_active:
+        return
+    if _stock_visual_has_collision(visual):
+        return
+    stock_motion_target = visual
+    stock_motion_home = visual.position
+    visual.position = stock_motion_home + Vector3(0.0, 0.025, 0.0)
+    stock_motion_count += 1
+    stock_motion_tween = create_tween()
+    MotionProfile.append_stock_settle(stock_motion_tween, visual, stock_motion_home)
+    stock_motion_tween.tween_callback(_finish_stock_object_motion)
+
+func _sync_stock_object_motion(window_focused: bool) -> void:
+    if stock_motion_tween == null:
+        return
+    if not is_instance_valid(stock_motion_target) or not stock_motion_target.is_visible_in_tree() or not window_focused or not _world_guides_available() or reduced_motion or high_contrast or tutorial_active or control_practice_stage > 0:
+        _cancel_stock_object_motion()
 
 # Repricing only changes the placard; never rebuild unchanged stock meshes.
 func _refresh_shelf_price_tag(slot: int) -> void:
@@ -3983,6 +4037,7 @@ func _apply_accessibility() -> void:
     if ui_vfx != null:
         ui_vfx.call("set_comfort", reduced_motion or high_contrast)
     if reduced_motion or high_contrast:
+        _cancel_stock_object_motion()
         _reset_first_sale_motion()
     if show_me_active and reduced_motion:
         _refresh_show_me()
@@ -4652,6 +4707,7 @@ func _sync_desk_hud() -> void:
     if hud_ui == null or desk_ui == null:
         return
     _sync_ambient_particles(DisplayServer.window_is_focused())
+    _sync_stock_object_motion(DisplayServer.window_is_focused())
     if ui_vfx != null:
         ui_vfx.call("sync_press", _active_alternate_menu())
     var desk_open: bool = playing and desk_ui.visible
@@ -4928,6 +4984,7 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    _cancel_stock_object_motion()
     if is_instance_valid(ambient_motes):
         ambient_motes.call("reset_motion")
     if ui_vfx != null:
@@ -5365,7 +5422,7 @@ func _stock_from_desk(index: int) -> void:
     carrying = -1
     _tutorial_event("stock")
     _set_carried_model(-1)
-    _refresh_shelf(index)
+    var newly_stocked: Node3D = _refresh_shelf(index)
     _play_stock_sound()
     _save_game()
     _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
@@ -5381,6 +5438,7 @@ func _stock_from_desk(index: int) -> void:
             _focus_desk_product(index, "buy")
     if spoken_ui:
         _speak_short("%s placed on shelf. %d in stock." % [str(PRODUCTS[index]["name"]), stock[index]])
+    _play_stock_object_motion(newly_stocked)
 
 func _change_price(index: int, delta: int) -> void:
     if control_practice_stage > 0:

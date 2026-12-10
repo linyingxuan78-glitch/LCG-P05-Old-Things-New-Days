@@ -9,6 +9,7 @@ on:
       - "tools/ci_performance_baseline.gd"
       - "tools/summarize_performance.py"
       - "scripts/shop.gd"
+      - "scripts/ledger_cash_flow.gd"
       - "scripts/shelf_wood.gdshader"
       - "scripts/storefront_glass.gdshader"
       - "scripts/storefront_metal.gdshader"
@@ -131,6 +132,9 @@ jobs:
               ("album_paper_comfort_1280x720.png",(1280,720)),
               ("community_confetti_normal_1280x720.png",(1280,720)),
               ("community_confetti_comfort_1280x720.png",(1280,720)),
+              ("ledger_cash_flow_1280x720.png",(1280,720)),
+              ("ledger_cash_flow_comfort_1280x720.png",(1280,720)),
+              ("ledger_cash_flow_comfort_1920x1080.png",(1920,1080)),
           ]:
               path=root/name
               raw=path.read_bytes()

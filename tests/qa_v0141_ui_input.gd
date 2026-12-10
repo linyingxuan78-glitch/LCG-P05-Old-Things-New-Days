@@ -2672,6 +2672,67 @@ func _check_integrated_vfx_save_resume(shop: Node, problems: Array[String]) -> v
     shop.call("_new_game")
     print("FINAL VFX INTEGRATION QA: checkout, live comfort/mute, failed report retry, static opening and JSON save resume checked")
 
+func _check_ledger_cash_flow(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var chart: Control = shop.get("ledger_trend_chart") as Control
+    var tab: Button = shop.get("ledger_trend_button") as Button
+    var summary: Label = shop.get("ledger_text") as Label
+    var history: Array = shop.get("daily_history")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    tab.pressed.emit()
+    if not chart.is_visible_in_tree() or summary.visible or not summary.text.contains("No completed days yet"):
+        problems.append("Cash flow empty state must be readable without invented data")
+    for day in range(1, 11):
+        history.append({"day":day, "revenue":day * 10, "cash_change":(day - 7) * 10})
+    history[9].erase("cash_change")
+    var prior: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_ledger")
+    var records: Array = chart.get("records")
+    if records.size() != 7 or int(records[0]["day"]) != 4 or int(records[6]["day"]) != 10 or records[6]["cash_change"] != null:
+        problems.append("Cash flow must use latest seven actual records and preserve missing values")
+    var left: Rect2 = chart.call("bar_rect", 0)
+    var zero: Rect2 = chart.call("bar_rect", 3)
+    var right: Rect2 = chart.call("bar_rect", 5)
+    if left.size.x <= 0.0 or right.size.x <= 0.0 or not is_equal_approx(left.end.x, zero.position.x) or not is_equal_approx(right.position.x, zero.position.x) or not is_zero_approx(zero.size.x):
+        problems.append("Signed chart must share zero baseline, with negative and positive directions")
+    if not summary.text.contains("Cash change not recorded") or not summary.text.contains("not accounting profit"):
+        problems.append("Cash flow spoken summary must retain data meaning and missing field")
+    var updates: int = int(chart.get("data_updates"))
+    shop.call("_refresh_ledger")
+    if int(chart.get("data_updates")) != updates or chart.is_processing() or chart.mouse_filter != Control.MOUSE_FILTER_IGNORE or chart.focus_mode != Control.FOCUS_NONE:
+        problems.append("Unchanged history must not rebuild or capture input")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, ledger.size).encloses(chart.get_rect()) or chart.get_rect().intersects(tab.get_rect()) or bool(chart.get("contrast")) != enlarged:
+            problems.append("Cash flow chart must stay inside ledger and honor contrast")
+        for child in chart.get_children():
+            if child is Control and child.visible and not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
+                problems.append("Cash flow label exceeds graph bounds: " + str(child.name))
+    tab.pressed.emit()
+    if chart.visible or not summary.visible or not (shop.get("keepsake_album_tab") as Button).visible or not (shop.get("notice_history_tab") as Button).visible:
+        problems.append("Returning to ledger must restore existing navigation")
+    tab.pressed.emit()
+    shop.call("_close_ledger")
+    shop.call("_open_ledger")
+    if chart.visible or bool(shop.get("ledger_trend_mode")):
+        problems.append("Reopening ledger must default to original summary")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash", "stock", "prices", "daily_history", "version", "total_sales"]:
+        if prior[key] != after[key]:
+            problems.append("Cash flow visualization must not change saved business data: " + key)
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("CASH FLOW QA: empty, seven-day bound, signed bars, missing values, contrast, navigation, immutable business data")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3253,6 +3314,7 @@ func _run() -> void:
     await _check_effect_pool_stress(shop, problems)
     _check_particle_geometry_buffers(shop, problems)
     _check_integrated_vfx_save_resume(shop, problems)
+    _check_ledger_cash_flow(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

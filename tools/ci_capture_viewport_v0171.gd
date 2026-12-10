@@ -498,6 +498,7 @@ func _run_capture() -> void:
     var price_rail_ok: bool = false
     var wood_shader_ok: bool = false
     var glass_shader_ok: bool = false
+    var metal_shader_ok: bool = false
     var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
     if settle_ok:
         settle_tween.pause()
@@ -635,7 +636,45 @@ func _run_capture() -> void:
                             glass_changed += 1
                 glass_shader_ok = glass_shader_ok and glass_changed >= 100
                 print("GLASS OPENGL QA: panes=%d changed=%d pass=%s" % [glass_panes.size(), glass_changed, glass_shader_ok])
+        # Existing crossbar, identical camera and lighting for shader/plain.
+        var metal_meshes: Array = shop.get("storefront_metal_meshes")
+        var metal_material: ShaderMaterial = shop.get("storefront_metal_material") as ShaderMaterial
+        var metal_plain: StandardMaterial3D = shop.get("storefront_metal_plain") as StandardMaterial3D
+        metal_shader_ok = metal_meshes.size() == 2 and metal_material != null and metal_plain != null
+        if metal_shader_ok:
+            var target_metal: MeshInstance3D = metal_meshes[0] as MeshInstance3D
+            var metal_center: Vector3 = target_metal.global_position
+            player.position = Vector3(metal_center.x, 0.12, metal_center.z - 2.0)
+            player.rotation = Vector3(0, PI, 0)
+            head.rotation = Vector3.ZERO
+            settle_camera.look_at(metal_center, Vector3.UP)
+            var metal_screen: Vector2 = settle_camera.unproject_position(metal_center)
+            var metal_camera: Transform3D = settle_camera.global_transform
+            metal_shader_ok = not settle_camera.is_position_behind(metal_center)
+            for mesh in metal_meshes:
+                (mesh as MeshInstance3D).material_override = metal_material
+            metal_shader_ok = (await _capture("storefront_metal_shader_1280x720", Vector2i(1280, 720))) and metal_shader_ok
+            for mesh in metal_meshes:
+                (mesh as MeshInstance3D).material_override = metal_plain
+            metal_shader_ok = (await _capture("storefront_metal_plain_1280x720", Vector2i(1280, 720))) and metal_shader_ok
+            shop.call("_sync_storefront_metal_material")
+            metal_shader_ok = metal_shader_ok and settle_camera.global_transform.is_equal_approx(metal_camera)
+            var metal_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("storefront_metal_shader_1280x720.png")))
+            var plain_metal_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("storefront_metal_plain_1280x720.png")))
+            var metal_crop := Rect2i(Vector2i(roundi(metal_screen.x) - 110, roundi(metal_screen.y) - 16), Vector2i(220, 32))
+            if metal_image == null or plain_metal_image == null or metal_image.is_empty() or plain_metal_image.is_empty() or not Rect2i(Vector2i.ZERO, metal_image.get_size()).encloses(metal_crop):
+                metal_shader_ok = false
+            else:
+                var metal_changed: int = 0
+                for y in range(metal_crop.position.y, metal_crop.end.y):
+                    for x in range(metal_crop.position.x, metal_crop.end.x):
+                        if metal_image.get_pixel(x, y) != plain_metal_image.get_pixel(x, y):
+                            metal_changed += 1
+                metal_shader_ok = metal_shader_ok and metal_changed >= 100
+                print("METAL OPENGL QA: crossbars=%d changed=%d pass=%s" % [metal_meshes.size(), metal_changed, metal_shader_ok])
         settle_camera.rotation = Vector3.ZERO
+    if not metal_shader_ok:
+        push_error("VISUAL QA FAILED: static storefront metal shader evidence")
     if not glass_shader_ok:
         push_error("VISUAL QA FAILED: static storefront glass shader evidence")
     if not wood_shader_ok:
@@ -654,8 +693,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok:
-        print("VISUAL QA CAPTURE PASSED: 44 actual Godot PNGs including storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok:
+        print("VISUAL QA CAPTURE PASSED: 46 actual Godot PNGs including storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

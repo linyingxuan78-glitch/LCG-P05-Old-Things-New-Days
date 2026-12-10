@@ -310,6 +310,9 @@ var shop_environment: Environment
 var weather_window_materials: Array[StandardMaterial3D] = []
 var storefront_window_meshes: Array[MeshInstance3D] = []
 var storefront_glass_material: ShaderMaterial
+var storefront_metal_meshes: Array[MeshInstance3D] = []
+var storefront_metal_material: ShaderMaterial
+var storefront_metal_plain: StandardMaterial3D
 var weather_sidewalk_material: StandardMaterial3D
 var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
@@ -1001,6 +1004,12 @@ func _create_shop_personality() -> void:
     var decor := Node3D.new()
     decor.name = "ShopPersonality"
     world.add_child(decor)
+    storefront_metal_material = ShaderMaterial.new()
+    storefront_metal_material.shader = preload("res://scripts/storefront_metal.gdshader")
+    storefront_metal_material.set_shader_parameter("brass_color", Color("bea16e"))
+    storefront_metal_plain = StandardMaterial3D.new()
+    storefront_metal_plain.albedo_color = Color("bea16e")
+    storefront_metal_plain.roughness = 0.78
     for i in range(2):
         var frame := Node3D.new()
         frame.name = "WindowFrame%d" % (i + 1)
@@ -1010,7 +1019,10 @@ func _create_shop_personality() -> void:
             _box(frame, Vector3(x, 0, 0), Vector3(0.10, 2.90, 0.10), Color("a78361"), "SideTrim")
         for y in [-1.40, 1.40]:
             _box(frame, Vector3(0, y, 0), Vector3(1.30, 0.10, 0.10), Color("a78361"), "EndTrim")
-        _box(frame, Vector3.ZERO, Vector3(1.20, 0.055, 0.07), Color("bea16e"), "Mullion")
+        var mullion: Node3D = _box(frame, Vector3.ZERO, Vector3(1.20, 0.055, 0.07), Color("bea16e"), "Mullion")
+        var metal_mesh: MeshInstance3D = mullion.get_child(0) as MeshInstance3D
+        storefront_metal_meshes.append(metal_mesh)
+        metal_mesh.material_override = storefront_metal_plain if high_contrast else storefront_metal_material
     # Leave the central back-wall upgrade plaques and shelf labels alone.
     for i in range(2):
         var poster := Node3D.new()
@@ -4060,9 +4072,18 @@ func _sync_storefront_glass_material() -> void:
         if is_instance_valid(pane) and pane.material_override != desired:
             pane.material_override = desired
 
+func _sync_storefront_metal_material() -> void:
+    if storefront_metal_material == null or storefront_metal_plain == null:
+        return
+    var desired: Material = storefront_metal_plain if high_contrast else storefront_metal_material
+    for metal_mesh in storefront_metal_meshes:
+        if is_instance_valid(metal_mesh) and metal_mesh.material_override != desired:
+            metal_mesh.material_override = desired
+
 func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
     _sync_storefront_glass_material()
+    _sync_storefront_metal_material()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:

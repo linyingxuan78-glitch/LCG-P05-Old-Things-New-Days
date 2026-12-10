@@ -1739,6 +1739,36 @@ func _check_storefront_glass_shader(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_storefront_metal_shader(shop: Node, problems: Array[String]) -> void:
+    var meshes: Array = shop.get("storefront_metal_meshes")
+    var metal: ShaderMaterial = shop.get("storefront_metal_material") as ShaderMaterial
+    var plain: StandardMaterial3D = shop.get("storefront_metal_plain") as StandardMaterial3D
+    if meshes.size() != 2 or metal == null or metal.shader == null or plain == null:
+        problems.append("Metal must reuse two storefront mullions with shared materials")
+        return
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var identities: Array[int] = []
+    var transforms: Array[Transform3D] = []
+    for mesh in meshes:
+        identities.append(mesh.get_instance_id())
+        transforms.append(mesh.global_transform)
+    for contrast in [false, true, false]:
+        for reduced in [false, true]:
+            shop.set("high_contrast", contrast)
+            shop.set("reduced_motion", reduced)
+            shop.call("_apply_accessibility")
+            var expected: Material = plain if contrast else metal
+            for i in range(meshes.size()):
+                var mesh: MeshInstance3D = meshes[i] as MeshInstance3D
+                if mesh.material_override != expected or mesh.get_instance_id() != identities[i] or mesh.global_transform != transforms[i] or mesh.get_parent().name != "Mullion":
+                    problems.append("Metal comfort switch must preserve original mullion geometry and identity")
+    if not plain.albedo_color.is_equal_approx(Color("bea16e")) or not is_equal_approx(plain.roughness, 0.78) or not is_zero_approx(plain.metallic):
+        problems.append("Metal fallback must preserve original opaque trim material")
+    shop.set("high_contrast", old_contrast)
+    shop.set("reduced_motion", old_motion)
+    shop.call("_apply_accessibility")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2307,6 +2337,7 @@ func _run() -> void:
     _check_shop_opening_transition(shop, problems)
     _check_shelf_wood_shader(shop, problems)
     _check_storefront_glass_shader(shop, problems)
+    _check_storefront_metal_shader(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -2360,6 +2360,10 @@ func _check_effect_pool_stress(shop: Node, problems: Array[String]) -> void:
     var sweep_count: int = int(sweep.get("trigger_count"))
     var credit_count: int = int(manager.get("trigger_count"))
     var cash: int = int(shop.get("cash"))
+    # Godot 4.4.1 kill() stops execution immediately but leaves is_valid()
+    # true until SceneTree.process_tweens() clears the dead Tween.
+    # Keep test-only references so both lifecycle stages can be verified.
+    var retired: Array[Tween] = []
     for i in range(64):
         # Reparent the same two slots across the real HUD and desk, without
         # changing stock, cash, or requiring a separate fake UI tree.
@@ -2370,21 +2374,29 @@ func _check_effect_pool_stress(shop: Node, problems: Array[String]) -> void:
         var old_notice: Tween = notice.get("effect_tween") as Tween
         manager.call("play_stock_dust", surface, Vector2(1, 5))
         manager.call("play_notice_slide", surface, Vector2(649, 9))
-        if old_dust == null or old_notice == null or old_dust.is_valid() or old_notice.is_valid():
-            problems.append("Rapid retrigger must kill prior dust and notice tweens")
+        if old_dust == null or old_notice == null or old_dust.is_running() or old_notice.is_running() or dust.get("effect_tween") == old_dust or notice.get("effect_tween") == old_notice:
+            problems.append("Rapid retrigger must stop and replace prior dust and notice tweens")
+        if old_dust != null:
+            retired.append(old_dust)
+        if old_notice != null:
+            retired.append(old_notice)
         manager.call("play_cash_credit", i)
         var old_intro: Tween = manager.get("intro") as Tween
         manager.call("play_cash_credit", i + 1)
-        if old_intro == null or old_intro.is_valid() or int(manager.get("last_credit")) != i + 1:
-            problems.append("Rapid credit replacement must kill old intro and reuse label")
+        if old_intro == null or old_intro.is_running() or manager.get("intro") == old_intro or int(manager.get("last_credit")) != i + 1:
+            problems.append("Rapid credit replacement must stop old intro and reuse label")
+        if old_intro != null:
+            retired.append(old_intro)
         shop.call("_toggle_desk")
         manager.call("play_stock_dust", desk, Vector2(8, 642))
         manager.call("play_notice_slide", desk, Vector2(918, 646))
         manager.call("play_accent", "sweep")
         var old_sweep: Tween = sweep.get("effect_tween") as Tween
         manager.call("play_accent", "sweep")
-        if old_sweep == null or old_sweep.is_valid():
-            problems.append("Rapid sweep replacement must kill prior tween")
+        if old_sweep == null or old_sweep.is_running() or sweep.get("effect_tween") == old_sweep:
+            problems.append("Rapid sweep replacement must stop and replace prior tween")
+        if old_sweep != null:
+            retired.append(old_sweep)
         manager.call("set_comfort", true)
         if not bool(sweep.get("static_mode")) or not bool(dust.get("static_mode")):
             problems.append("Pooled active effects must support static replacement")
@@ -2418,7 +2430,27 @@ func _check_effect_pool_stress(shop: Node, problems: Array[String]) -> void:
         problems.append("Credit expiry must stop idle processing")
     if int(shop.get("cash")) != cash:
         problems.append("Presentation stress must not alter shop cash")
-    print("VFX POOL QA: 64 HUD/desk cycles, 14 registered controls, original ambient batch retained")
+    # Advance past an actual idle processing pass. The process_frame signal
+    # occurs before node processing, so two signals bracket a Tween pass.
+    # No active feedback should survive to animate on those frames.
+    await process_frame
+    await process_frame
+    var invalidated: int = 0
+    var registered_tweens: Array[Tween] = get_processed_tweens()
+    for tween in retired:
+        if not tween.is_valid() and not registered_tweens.has(tween):
+            invalidated += 1
+    if retired.size() != 256 or invalidated != 256:
+        problems.append("SceneTree must invalidate and remove all 256 retired replacement tweens after processing: retired=%d cleared=%d" % [retired.size(), invalidated])
+    if manager.is_processing() or credit.visible or manager.get("intro") != null:
+        problems.append("Retired tweens must not reactivate credit after engine processing")
+    for kind in slots:
+        var slot: Control = manager.call("accent_for", kind) as Control
+        if slot == null or bool(slot.get("active")) or slot.visible or slot.get("effect_tween") != null:
+            problems.append("Retired tweens must not reactivate slot: " + str(kind))
+    print("VFX POOL QA: 64 HUD/desk cycles, 14 registered controls, original ambient batch retained; retired tweens cleared=%d/%d" % [invalidated, retired.size()])
+    retired.clear()
+    registered_tweens.clear()
     shop.set("reduced_motion", old_motion)
     shop.set("high_contrast", old_contrast)
     shop.call("_apply_accessibility")
@@ -3001,7 +3033,7 @@ func _run() -> void:
     _check_checkout_achievement_audio_sync(shop, problems)
     _check_keepsake_community_audio_sync(shop, problems)
     _check_audio_visual_dispatch_timing(shop, problems)
-    _check_effect_pool_stress(shop, problems)
+    await _check_effect_pool_stress(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

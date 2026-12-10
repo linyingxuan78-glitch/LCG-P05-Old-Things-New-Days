@@ -114,6 +114,8 @@ func _draw() -> void:
         _draw_notice_slide(gold)
     elif kind == "album_fade":
         _draw_album_fade(gold)
+    elif kind == "report_reveal":
+        _draw_report_reveal(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -257,3 +259,8 @@ func _draw_album_fade(gold: Color) -> void:
     var tint := Color(gold.r, gold.g, gold.b, album_fade_alpha())
     draw_line(Vector2(8, 4), Vector2(size.x - 8, 4), tint, 1.5, true)
     draw_circle(Vector2(size.x * 0.5, 4), 2.5, tint)
+
+func _draw_report_reveal(gold: Color) -> void:
+    # Local divider reveal; never mask text or move interactive controls.
+    var reach: float = size.x if static_mode else lerpf(0.0, size.x, clampf(progress, 0.0, 1.0))
+    draw_rect(Rect2(Vector2(0, 2), Vector2(reach, 3)), Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.76))

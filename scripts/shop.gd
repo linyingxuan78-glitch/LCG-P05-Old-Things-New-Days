@@ -3236,6 +3236,7 @@ func _create_report_ui(parent: Node) -> void:
         symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
         report_ui.add_child(symbol)
     report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report, "primary")
+    ui_vfx.call("configure_accent", report_ui, "report_reveal", Vector2(35, 128), Vector2(582, 7))
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:
@@ -7219,8 +7220,12 @@ func _finish_day() -> void:
         _show_report_save_failure()
     else:
         _request_ui_cue("achievement" if goal_bonus > 0 else "confirm")
+        if ui_vfx != null:
+            ui_vfx.call("play_accent", "report_reveal")
 
 func _show_report_save_failure() -> void:
+    if ui_vfx != null:
+        ui_vfx.call("cancel_report_reveal")
     _request_ui_cue("error")
     report_continue.text = "RETRY SAVE"
     report_tomorrow.text = "SAVE FAILED — CHECK STORAGE\nYour shop is paused. Retry before continuing."

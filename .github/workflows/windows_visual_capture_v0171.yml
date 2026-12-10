@@ -98,6 +98,7 @@ jobs:
               ("desk_focus_1280x720.png",(1280,720)),
               ("desk_all_1280x720.png",(1280,720)),
               ("day_report_1280x720.png",(1280,720)),
+              ("day_report_transition_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
           ]:

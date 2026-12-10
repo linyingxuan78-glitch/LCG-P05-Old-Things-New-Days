@@ -1398,6 +1398,75 @@ func _check_microinteraction_priority(shop: Node, problems: Array[String]) -> vo
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_report_transition(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var reveal: Control = manager.get("report_reveal") as Control
+    var report: Control = shop.get("report_ui") as Control
+    var proceed: Button = shop.get("report_continue") as Button
+    if reveal == null:
+        problems.append("Report transition requires one reusable accent")
+        return
+    var count: int = int(reveal.get("trigger_count"))
+    var children: int = report.get_child_count()
+    var day_before: int = int(shop.get("day"))
+    var history: Array = shop.get("daily_history")
+    var history_before: int = history.size()
+    shop.call("_finish_day")
+    if not report.is_visible_in_tree() or not reveal.is_visible_in_tree() or int(reveal.get("trigger_count")) != count + 1 or not proceed.is_visible_in_tree() or proceed.disabled:
+        problems.append("Committed report must be readable and actionable immediately during reveal")
+    var cash_closed: int = int(shop.get("cash"))
+    var content: Label = shop.get("report_text") as Label
+    var content_text: String = content.text
+    var content_color: Color = content.modulate
+    var motion: Tween = reveal.get("effect_tween") as Tween
+    if motion == null:
+        problems.append("Report reveal must have a bounded Tween")
+    else:
+        motion.pause()
+        motion.custom_step(0.16)
+        if absf(float(reveal.get("progress")) - 0.875) > 0.015:
+            problems.append("Report reveal must use cubic easing")
+    shop.call("_finish_day")
+    if int(reveal.get("trigger_count")) != count + 1 or history.size() != history_before + 1 or int(shop.get("cash")) != cash_closed or content.text != content_text:
+        problems.append("Duplicate day closure must not replay reveal or duplicate ledger or reward")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, report.size).encloses(reveal.get_rect()):
+            problems.append("Report transition escaped its panel")
+        for child in report.get_children():
+            if child != reveal and child is Control and child.visible and reveal.get_rect().intersects(child.get_rect()):
+                problems.append("Report transition overlaps readable content")
+    if not bool(reveal.get("static_mode")) or not is_zero_approx(float(reveal.get("progress"))) or int(reveal.get("trigger_count")) != count + 1 or content.modulate != content_color or proceed.scale != Vector2.ONE or reveal.mouse_filter != Control.MOUSE_FILTER_IGNORE or reveal.focus_mode != Control.FOCUS_NONE:
+        problems.append("Report comfort transition must not animate or capture input")
+    proceed.pressed.emit()
+    if report.visible or reveal.visible or reveal.get("effect_tween") != null or int(shop.get("day")) != day_before + 1 or history.size() != history_before + 1:
+        problems.append("Continue must advance exactly once and cancel report reveal")
+    shop.call("_finish_day")
+    if int(reveal.get("trigger_count")) != count + 2 or not reveal.visible:
+        problems.append("Next committed day may replay once")
+    shop.call("_show_report_save_failure")
+    if reveal.visible or reveal.get("effect_tween") != null or proceed.text != "RETRY SAVE":
+        problems.append("Save failure must clear celebratory report transition")
+    if report.get_child_count() != children:
+        problems.append("Report transition must reuse its original slot")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1960,6 +2029,7 @@ func _run() -> void:
     _check_motion_profiles(shop, problems)
     _check_stock_object_motion(shop, problems)
     _check_microinteraction_priority(shop, problems)
+    _check_report_transition(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

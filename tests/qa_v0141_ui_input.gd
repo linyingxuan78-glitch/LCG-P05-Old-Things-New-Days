@@ -1332,6 +1332,72 @@ func _check_stock_object_motion(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_microinteraction_priority(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_volume: float = float(shop.get("ui_volume"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("ui_volume", 0.0)
+    shop.set("cash", 9999)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_desk")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var press: Control = manager.get("press_accent") as Control
+    var dust: Control = manager.get("dust_accent") as Control
+    var notice: Control = manager.get("notice_slide") as Control
+    var sweep: Control = manager.get("upgrade_accent") as Control
+    var next: Button = shop.get("desk_next_button") as Button
+    var prev: Button = shop.get("desk_prev_button") as Button
+    var upgrade: Button = shop.get("desk_upgrade_button") as Button
+    if press == null or dust == null or notice == null or sweep == null:
+        problems.append("Microinteractions require existing reusable feedback slots")
+        return
+    var count: int = int(press.get("trigger_count"))
+    var dust_count: int = int(dust.get("trigger_count"))
+    var sweep_count: int = int(sweep.get("trigger_count"))
+    var notice_count: int = int(notice.get("trigger_count"))
+    # Actual product purchase and placement use their semantic feedback.
+    var rows: Array = shop.get("desk_rows")
+    var buy: Button = rows[0]["buy"] as Button
+    var stock_button: Button = rows[0]["stock"] as Button
+    var before_cash: int = int(shop.get("cash"))
+    var before_stock: int = int((shop.get("stock") as Array)[0])
+    buy.pressed.emit()
+    if int(shop.get("carrying")) != 0 or int(shop.get("cash")) >= before_cash or int(notice.get("trigger_count")) <= notice_count or int(press.get("trigger_count")) != count or press.visible:
+        problems.append("Purchase must retain readable semantic feedback without redundant button animation")
+    stock_button.pressed.emit()
+    if int(shop.get("carrying")) != -1 or int((shop.get("stock") as Array)[0]) != before_stock + 1 or int(dust.get("trigger_count")) != dust_count + 1 or int(press.get("trigger_count")) != count or press.visible:
+        problems.append("Stock transaction must play dust without redundant button animation")
+    var level: int = int(shop.get("display_level"))
+    upgrade.pressed.emit()
+    if int(shop.get("display_level")) != level + 1 or int(sweep.get("trigger_count")) != sweep_count + 1 or int(press.get("trigger_count")) != count or press.visible:
+        problems.append("Upgrade must play its achievement feedback without redundant press")
+    # A previously active semantic effect does not block an unrelated action.
+    next.pressed.emit()
+    count += 1
+    if int(shop.get("desk_page")) != 1 or int(press.get("trigger_count")) != count or not press.visible:
+        problems.append("Prior active upgrade effect must not suppress independent navigation")
+    # Simulate a blocked action through the same real activation wrapper.
+    # Use the existing button as a stable visible target, not a new fixture.
+    shop.call("_activate_ui_button", func(): shop.call("_request_ui_cue", "error"), next)
+    if int(press.get("trigger_count")) != count or press.visible:
+        problems.append("Error outcome must cancel generic motion even when audio muted")
+    shop.call("_activate_ui_button", func(): shop.call("_request_ui_cue", "notification"), next)
+    if int(press.get("trigger_count")) != count or press.visible:
+        problems.append("Blocked notification outcome must not imply success")
+    shop.call("_toggle_desk")
+    shop.call("_sync_desk_hud")
+    if press.visible or dust.visible or notice.visible:
+        problems.append("Changing surface must clear transient microinteraction feedback")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("ui_volume", old_volume)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1893,6 +1959,7 @@ func _run() -> void:
     _check_album_fade(shop, problems)
     _check_motion_profiles(shop, problems)
     _check_stock_object_motion(shop, problems)
+    _check_microinteraction_priority(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

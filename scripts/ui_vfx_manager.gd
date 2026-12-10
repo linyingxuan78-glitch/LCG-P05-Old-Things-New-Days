@@ -98,6 +98,25 @@ func play_stock_dust(surface: Control, at: Vector2) -> void:
 
 # Fixed root-owned slot; never reparent to a potentially freed button.
 # Only the visual overlay changes; the native Control remains untouched.
+# Compare generation counters, not merely active effects: a previous
+# animation must never suppress a new unrelated navigation action.
+func semantic_feedback_generation() -> int:
+    var generation: int = trigger_count + milestone_count
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, notice_slide, album_fade]:
+        if is_instance_valid(accent):
+            generation += int(accent.get("trigger_count"))
+    return generation
+
+func finish_button_feedback(button: Button, menu: Control, previous_generation: int, outcome: String) -> void:
+    # A meaningful notice, achievement or stock effect already provides
+    # feedback. Avoid adding a second generic accent for that same action.
+    # Never imply success after a blocked action. Native button styling
+    # and the readable explanation remain available even with audio muted.
+    if semantic_feedback_generation() != previous_generation or outcome in ["error", "notification"]:
+        cancel_press()
+        return
+    play_press(button, menu)
+
 func play_press(button: Button, menu: Control) -> void:
     cancel_press()
     if not is_instance_valid(press_accent) or not is_instance_valid(button) or not is_instance_valid(menu):

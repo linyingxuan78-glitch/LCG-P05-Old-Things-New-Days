@@ -2013,14 +2013,16 @@ func _activate_ui_button(action: Callable, button: Button = null) -> void:
     if ui_action_active:
         action.call()
         return
+    var previous_generation: int = int(ui_vfx.call("semantic_feedback_generation")) if ui_vfx != null else 0
     ui_pending_cue = "click"
     ui_action_active = true
     action.call()
     ui_action_active = false
-    _emit_ui_cue(ui_pending_cue)
+    var outcome: String = ui_pending_cue
+    _emit_ui_cue(outcome)
     ui_pending_cue = ""
     if ui_vfx != null:
-        ui_vfx.call("play_press", button, _active_alternate_menu())
+        ui_vfx.call("finish_button_feedback", button, _active_alternate_menu(), previous_generation, outcome)
 
 func _sale_progress_cue(paid_total: int, paid_today: int, daily_target: int, new_neighbour_note: bool) -> String:
     # A completed sale may reach several milestones at once. Choose one

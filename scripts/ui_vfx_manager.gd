@@ -253,6 +253,13 @@ func cancel_accents() -> void:
         if is_instance_valid(accent):
             accent.call("cancel")
 
+# Session boundary: recycle every existing presentation channel, including
+# the independent cash and milestone resources. Never reset trigger counters.
+func reset_session_feedback() -> void:
+    cancel()
+    cancel_milestone()
+    cancel_accents()
+
 func configure_milestone(panel: Panel) -> void:
     milestone_panel = panel
     milestone_base = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
@@ -320,7 +327,16 @@ func cancel_milestone() -> void:
 func configure(label: Label) -> void:
     credit_label = label
     credit_home = label.position
+    if not label.visibility_changed.is_connected(_credit_visibility_changed):
+        label.visibility_changed.connect(_credit_visibility_changed)
     cancel()
+
+func _credit_visibility_changed() -> void:
+    if active and is_instance_valid(credit_label) and not credit_label.is_visible_in_tree():
+        cancel()
+
+func _finish_credit_intro() -> void:
+    intro = null
 
 # The owner measures text and allocates the two HUD rows. A font change
 # that moves the home position cancels the old tween, never replays a sale.
@@ -373,6 +389,7 @@ func play_cash_credit(amount: int, extended: bool = false) -> void:
         credit_label.position = credit_home + Vector2(6, 0)
         intro = create_tween()
         MotionProfile.append_intro(intro, credit_label, credit_home)
+        intro.tween_callback(_finish_credit_intro)
     set_process(true)
 
 func _process(delta: float) -> void:

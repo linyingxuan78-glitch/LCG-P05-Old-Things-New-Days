@@ -605,8 +605,7 @@ func _notification(what: int) -> void:
 
 func _reset_model() -> void:
     if ui_vfx != null:
-        ui_vfx.call("cancel")
-        ui_vfx.call("cancel_accents")
+        ui_vfx.call("reset_session_feedback")
     control_practice_stage = 0
     report_save_pending = false
     report_next_day_pending = false
@@ -5096,6 +5095,8 @@ func _skip_splash() -> void:
     _show_title()
 
 func _show_title() -> void:
+    if ui_vfx != null:
+        ui_vfx.call("reset_session_feedback")
     control_practice_stage = 0
     if show_me_active:
         _close_show_me()
@@ -5183,8 +5184,7 @@ func _enter_game() -> void:
     if is_instance_valid(ambient_motes):
         ambient_motes.call("reset_motion")
     if ui_vfx != null:
-        ui_vfx.call("cancel")
-        ui_vfx.call("cancel_accents")
+        ui_vfx.call("reset_session_feedback")
     control_practice_stage = 0
     if show_me_active:
         _close_show_me()

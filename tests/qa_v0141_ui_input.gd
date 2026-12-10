@@ -2330,6 +2330,100 @@ func _check_audio_visual_dispatch_timing(shop: Node, problems: Array[String]) ->
     shop.call("_apply_audio")
     shop.call("_new_game")
 
+func _check_effect_pool_stress(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var slots: Dictionary = manager.get("accent_slots")
+    var ids: Dictionary = {}
+    for kind in slots:
+        var slot: Control = slots[kind] as Control
+        ids[kind] = slot.get_instance_id()
+    var credit: Label = shop.get("hud_credit") as Label
+    var credit_id: int = credit.get_instance_id()
+    var motes: MultiMeshInstance3D = shop.get("ambient_motes") as MultiMeshInstance3D
+    var batch: MultiMesh = motes.multimesh
+    var desk: Control = shop.get("desk_ui") as Control
+    var hud_bottom: Control = shop.get("hud_bottom_panel") as Control
+    var dust: Control = manager.get("dust_accent") as Control
+    var notice: Control = manager.get("notice_slide") as Control
+    var sweep: Control = manager.get("upgrade_accent") as Control
+    manager.call("reset_session_feedback")
+    var combined_children: int = desk.get_child_count() + hud_bottom.get_child_count()
+    var stock_count: int = int(dust.get("trigger_count"))
+    var notice_count: int = int(notice.get("trigger_count"))
+    var sweep_count: int = int(sweep.get("trigger_count"))
+    var credit_count: int = int(manager.get("trigger_count"))
+    var cash: int = int(shop.get("cash"))
+    for i in range(64):
+        # Reparent the same two slots across the real HUD and desk, without
+        # changing stock, cash, or requiring a separate fake UI tree.
+        var surface: Control = hud_bottom
+        manager.call("play_stock_dust", surface, Vector2(1, 5))
+        manager.call("play_notice_slide", surface, Vector2(649, 9))
+        var old_dust: Tween = dust.get("effect_tween") as Tween
+        var old_notice: Tween = notice.get("effect_tween") as Tween
+        manager.call("play_stock_dust", surface, Vector2(1, 5))
+        manager.call("play_notice_slide", surface, Vector2(649, 9))
+        if old_dust == null or old_notice == null or old_dust.is_valid() or old_notice.is_valid():
+            problems.append("Rapid retrigger must kill prior dust and notice tweens")
+        manager.call("play_cash_credit", i)
+        var old_intro: Tween = manager.get("intro") as Tween
+        manager.call("play_cash_credit", i + 1)
+        if old_intro == null or old_intro.is_valid() or int(manager.get("last_credit")) != i + 1:
+            problems.append("Rapid credit replacement must kill old intro and reuse label")
+        shop.call("_toggle_desk")
+        manager.call("play_stock_dust", desk, Vector2(8, 642))
+        manager.call("play_notice_slide", desk, Vector2(918, 646))
+        manager.call("play_accent", "sweep")
+        var old_sweep: Tween = sweep.get("effect_tween") as Tween
+        manager.call("play_accent", "sweep")
+        if old_sweep == null or old_sweep.is_valid():
+            problems.append("Rapid sweep replacement must kill prior tween")
+        manager.call("set_comfort", true)
+        if not bool(sweep.get("static_mode")) or not bool(dust.get("static_mode")):
+            problems.append("Pooled active effects must support static replacement")
+        manager.call("reset_session_feedback")
+        manager.call("reset_session_feedback")
+        manager.call("set_comfort", false)
+        shop.call("_toggle_desk")
+        # Opening/closing the desk may legitimately generate a fresh notice;
+        # clear it before checking pool invariants.
+        manager.call("reset_session_feedback")
+        for kind in slots:
+            var slot: Control = manager.call("accent_for", kind) as Control
+            if slot == null or slot.get_instance_id() != int(ids[kind]) or slot.visible or bool(slot.get("active")) or slot.get("effect_tween") != null:
+                problems.append("Session recycling left a changed or active slot: " + str(kind))
+        if manager.is_processing() or credit.visible or manager.get("intro") != null or bool(manager.get("milestone_active")) or manager.get("milestone_tween") != null:
+            problems.append("Session recycling must return cash and milestone channels to idle")
+        if desk.get_child_count() + hud_bottom.get_child_count() != combined_children or credit.get_instance_id() != credit_id or motes.multimesh != batch:
+            problems.append("Repeated feedback must reuse existing controls and ambient batch")
+    if int(dust.get("trigger_count")) < stock_count + 192 or int(notice.get("trigger_count")) < notice_count + 192 or int(sweep.get("trigger_count")) != sweep_count + 128 or int(manager.get("trigger_count")) != credit_count + 128:
+        problems.append("Pool stress must execute all intended retriggers")
+    manager.call("play_cash_credit", 10)
+    var completed_intro: Tween = manager.get("intro") as Tween
+    if completed_intro == null:
+        problems.append("Expected live credit entrance")
+    else:
+        completed_intro.custom_step(1.0)
+        if manager.get("intro") != null or not credit.visible or not bool(manager.get("active")):
+            problems.append("Completed entrance must release tween without hiding readable credit")
+    manager.call("_process", 20.0)
+    if manager.is_processing() or credit.visible:
+        problems.append("Credit expiry must stop idle processing")
+    if int(shop.get("cash")) != cash:
+        problems.append("Presentation stress must not alter shop cash")
+    print("VFX POOL QA: 64 HUD/desk cycles, 14 registered controls, original ambient batch retained")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2907,6 +3001,7 @@ func _run() -> void:
     _check_checkout_achievement_audio_sync(shop, problems)
     _check_keepsake_community_audio_sync(shop, problems)
     _check_audio_visual_dispatch_timing(shop, problems)
+    _check_effect_pool_stress(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

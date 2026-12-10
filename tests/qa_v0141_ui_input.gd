@@ -1445,9 +1445,18 @@ func _check_report_transition(shop: Node, problems: Array[String]) -> void:
         shop.call("_apply_accessibility")
         if not Rect2(Vector2.ZERO, report.size).encloses(reveal.get_rect()):
             problems.append("Report transition escaped its panel")
+        var icon_count: int = 0
         for child in report.get_children():
+            if child is TextureRect:
+                icon_count += 1
+                if not child.size.is_equal_approx(Vector2(39, 39)):
+                    problems.append("Report pictogram must retain exact 39px size: %s %s" % [child.name, child.get_rect()])
             if child != reveal and child is Control and child.visible and reveal.get_rect().intersects(child.get_rect()):
-                problems.append("Report transition overlaps readable content")
+                problems.append("Report transition overlaps readable content: %s %s (large=%s)" % [child.name, child.get_rect(), enlarged])
+        if icon_count != 3:
+            problems.append("Report must retain its three pictograms")
+        if reveal.position.y < proceed.position.y + proceed.size.y + 8.0:
+            problems.append("Report reveal must remain below the Continue button")
     if not bool(reveal.get("static_mode")) or not is_zero_approx(float(reveal.get("progress"))) or int(reveal.get("trigger_count")) != count + 1 or content.modulate != content_color or proceed.scale != Vector2.ONE or reveal.mouse_filter != Control.MOUSE_FILTER_IGNORE or reveal.focus_mode != Control.FOCUS_NONE:
         problems.append("Report comfort transition must not animate or capture input")
     proceed.pressed.emit()

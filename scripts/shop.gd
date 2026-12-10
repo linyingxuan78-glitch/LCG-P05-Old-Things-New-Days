@@ -3228,15 +3228,18 @@ func _create_report_ui(parent: Node) -> void:
         {"path":"res://assets/ui_story_icons/care.svg","at":Vector2(435,81)}
     ]:
         var symbol := TextureRect.new()
-        symbol.texture = load(str(item["path"]))
-        symbol.position = item["at"]
-        symbol.size = Vector2(39, 39)
+        # Set IGNORE_SIZE before assigning the texture; the texture's
+        # native minimum must never inflate the requested 39px icon.
         symbol.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         symbol.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
         symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        symbol.texture = load(str(item["path"]))
         report_ui.add_child(symbol)
+        symbol.position = item["at"]
+        symbol.size = Vector2(39, 39)
     report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report, "primary")
-    ui_vfx.call("configure_accent", report_ui, "report_reveal", Vector2(35, 128), Vector2(582, 7))
+    # Dedicated footer below the Continue button; no icon/reading overlap.
+    ui_vfx.call("configure_accent", report_ui, "report_reveal", Vector2(35, 437), Vector2(582, 7))
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:

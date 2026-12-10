@@ -292,6 +292,21 @@ func _run_capture() -> void:
         report_motion.custom_step(0.16)
         report_transition_ok = absf(float(report_reveal.get("progress")) - 0.875) < 0.015
         report_transition_ok = (await _capture("day_report_transition_1280x720", Vector2i(1280, 720))) and report_transition_ok
+        # Validate actual rendered control rectangles after frame_post_draw.
+        var rendered_report: Control = shop.get("report_ui") as Control
+        var rendered_proceed: Button = shop.get("report_continue") as Button
+        var rendered_icons: int = 0
+        report_transition_ok = report_transition_ok and Rect2(Vector2.ZERO, rendered_report.size).encloses(report_reveal.get_rect()) and report_reveal.position.y >= rendered_proceed.position.y + rendered_proceed.size.y + 8.0
+        for child in rendered_report.get_children():
+            if child is TextureRect:
+                rendered_icons += 1
+                report_transition_ok = report_transition_ok and child.size.is_equal_approx(Vector2(39, 39))
+            if child != report_reveal and child is Control and child.visible:
+                if report_reveal.get_rect().intersects(child.get_rect()):
+                    print("REPORT GEOMETRY OVERLAP: %s %s" % [child.name, child.get_rect()])
+                    report_transition_ok = false
+        report_transition_ok = report_transition_ok and rendered_icons == 3
+        print("REPORT GEOMETRY QA: icons=%d footer=%s pass=%s" % [rendered_icons, report_reveal.get_rect(), report_transition_ok])
         report_motion.custom_step(0.50)
         report_transition_ok = report_transition_ok and not report_reveal.visible and report_reveal.get("effect_tween") == null
     if not report_transition_ok:

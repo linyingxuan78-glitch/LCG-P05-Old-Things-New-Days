@@ -2,3 +2,4 @@
 *.png
 *.log
 /performance_baseline.json
+/performance_assessment.json

@@ -7,6 +7,7 @@ on:
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
       - "tools/ci_performance_baseline.gd"
+      - "tools/summarize_performance.py"
       - "scripts/shop.gd"
       - "scripts/shelf_wood.gdshader"
       - "scripts/storefront_glass.gdshader"
@@ -173,6 +174,11 @@ jobs:
           print("STABILITY JSON VERIFIED: 32 cycles and 28 same-state checkpoints; memory counters observational")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Performance JSON validation failed' }
+      - name: Summarize bounded performance and stability evidence
+        shell: pwsh
+        run: |
+          python tools/summarize_performance.py documentation/windows_visual_previews/performance_baseline.json --output documentation/windows_visual_previews/performance_assessment.json --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'Performance assessment validation failed' }
       - name: Archive internal render evidence, including failures
         if: always()
         uses: actions/upload-artifact@v4

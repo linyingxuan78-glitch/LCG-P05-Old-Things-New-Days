@@ -2500,6 +2500,54 @@ func _check_particle_geometry_buffers(shop: Node, problems: Array[String]) -> vo
         problems.append("All 18 polygon slots must be checked at five progress samples")
     print("VFX GEOMETRY QA: %d polygon samples; fixed slots=18" % polygons_checked)
 
+func _check_shared_hud_ray_query(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_guides: bool = bool(shop.get("picture_guides"))
+    var hud: Label = shop.get("hud_hint") as Label
+    var context: Control = shop.get("context_action_panel") as Control
+    for guides in [false, true]:
+        shop.set("picture_guides", guides)
+        shop.call("_refresh_ui", false)
+        var original_hint: String = hud.text
+        var original_context: bool = context.visible
+        var before: int = int(shop.get("qa_view_ray_queries"))
+        for i in range(120):
+            shop.call("_refresh_ui", false)
+        if int(shop.get("qa_view_ray_queries")) - before != 120 or hud.text != original_hint or context.visible != original_context:
+            problems.append("World HUD must use exactly one fresh ray per refresh, retaining stable hints: guides=%s" % guides)
+    var before_direct: int = int(shop.get("qa_view_ray_queries"))
+    var hit: int = int(shop.call("_looked_shelf"))
+    var at_counter: bool = bool(shop.call("_looking_at_counter"))
+    if int(shop.get("qa_view_ray_queries")) - before_direct != 2:
+        problems.append("Direct shelf/counter actions must obtain independent fresh ray queries")
+    var collider: Object = shop.call("_query_view_collider")
+    if hit != int(shop.call("_shelf_from_view_collider", collider)) or at_counter != bool(shop.call("_counter_from_view_collider", collider)):
+        problems.append("Shared presentation sample must agree with direct queries for unchanged view")
+    var probe := StaticBody3D.new()
+    probe.set_meta("kind", "desk")
+    if not bool(shop.call("_counter_from_view_collider", probe)) or int(shop.call("_shelf_from_view_collider", probe)) != -1:
+        problems.append("Counter classification must not be treated as a product")
+    probe.remove_meta("kind")
+    probe.set_meta("item_index", 0)
+    if bool(shop.call("_counter_from_view_collider", probe)) or int(shop.call("_shelf_from_view_collider", probe)) != int(shop.call("_world_shelf_product", 0)):
+        problems.append("Shelf classification must preserve the exact shared-shelf product selection")
+    probe.free()
+    shop.call("_toggle_desk")
+    var desk_before: int = int(shop.get("qa_view_ray_queries"))
+    for i in range(120):
+        shop.call("_refresh_ui", false)
+    if int(shop.get("qa_view_ray_queries")) != desk_before:
+        problems.append("Idle desk must not query hidden world rays")
+    shop.call("_toggle_desk")
+    var resume_before: int = int(shop.get("qa_view_ray_queries"))
+    shop.call("_refresh_ui", false)
+    if int(shop.get("qa_view_ray_queries")) != resume_before + 1:
+        problems.append("World view must obtain a new sample immediately after desk close")
+    shop.set("picture_guides", old_guides)
+    shop.call("_new_game")
+    print("HUD RAY QA: 240 world refreshes, one query each; 120 idle desk refreshes, zero queries; direct actions fresh")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3045,6 +3093,7 @@ func _run() -> void:
         if not (price_tags[0] as Label3D).visible or (price_tags[0] as Label3D).text.is_empty():
             problems.append("Stocked shelf must visibly show its price")
     _check_idle_desk_work(shop, problems)
+    _check_shared_hud_ray_query(shop, problems)
     _check_reading_modal_isolation(shop, problems)
     _check_paid_sale_vfx(shop, problems)
     _check_light_accent_events(shop, problems)

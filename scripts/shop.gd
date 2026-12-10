@@ -543,6 +543,7 @@ var tutorial_layout_key: Array = []
 var tutorial_layout_passes: int = 0
 # QA-only work counters; not timing claims and not persisted.
 var qa_world_hud_refreshes: int = 0
+var qa_view_ray_queries: int = 0
 var qa_desk_idle_skips: int = 0
 var tutorial_icon: TextureRect
 var tutorial_keycap: Label
@@ -2408,25 +2409,31 @@ func _refresh_world_wayfinder() -> void:
         stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
         stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
 
-func _refresh_context_action_hint() -> void:
+func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false) -> void:
     if context_action_panel == null:
         return
     _refresh_world_wayfinder()
     if not _world_guides_available() or not picture_guides:
         context_action_panel.visible = false
         return
+    # Standalone callers still obtain a fresh query; the full HUD refresh
+    # supplies its own single-sample result. -2 is not a product index.
+    if hit == -2:
+        var collider: Object = _query_view_collider()
+        hit = _shelf_from_view_collider(collider)
+        at_counter = _counter_from_view_collider(collider)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
-    if _near_matching_shelf() and not _looking_at_counter():
+    if _near_matching_shelf() and not at_counter:
         icon_number = 1
         key_line = use_key + "   PLACE HERE"
         detail = "Put the item on this shelf"
     elif customer_phase == "needs_help" and _player_can_assist_customer():
         icon_number = 2
-        if _requested_item_available() and not _looking_at_counter():
+        if _requested_item_available() and not at_counter:
             key_line = use_key + "   FOUND IT"
             detail = desk_key + " for other choices"
         else:
@@ -2440,7 +2447,7 @@ func _refresh_context_action_hint() -> void:
         icon_number = 2
         key_line = use_key + "   READ NOTES"
         detail = "Read your community cards"
-    elif _looking_at_counter():
+    elif at_counter:
         icon_number = 0
         key_line = use_key + "   SHOP DESK"
         detail = "Buy · price · manage goods"
@@ -2452,7 +2459,7 @@ func _refresh_context_action_hint() -> void:
         else:
             key_line = "▼   FIND SHELF"
             detail = "Follow the sign to place your item"
-    elif _looked_shelf() >= 0:
+    elif hit >= 0:
         icon_number = 1
         key_line = "X   PRICE" if tutorial_uses_controller else "+ / −   PRICE"
         detail = "Change price in the shop desk" if tutorial_uses_controller else "Change this shelf item's price"
@@ -5794,19 +5801,23 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
-    _refresh_context_action_hint()
-    var hit: int = _looked_shelf()
+    # Read the same camera collision once for both presentation paths.
+    # Never cache this across frames or use it to authorize interaction.
+    var collider: Object = _query_view_collider()
+    var hit: int = _shelf_from_view_collider(collider)
+    var at_counter: bool = _counter_from_view_collider(collider)
+    _refresh_context_action_hint(hit, at_counter)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
-    if _near_matching_shelf() and not _looking_at_counter():
+    if _near_matching_shelf() and not at_counter:
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif customer_phase == "needs_help" and _player_can_assist_customer():
-        hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() and not _looking_at_counter() else "[%s] Help shopper · restock or price" % use_key
+        hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() and not at_counter else "[%s] Help shopper · restock or price" % use_key
     elif near_sorting:
         hud_hint.text = "[%s] SORT COMMUNITY DONATIONS" % use_key
     elif near_notes:
         hud_hint.text = "[%s] READ NEIGHBOUR NOTES" % use_key
-    elif _looking_at_counter():
+    elif at_counter:
         hud_hint.text = "[%s] SHOP DESK  ·  %s also opens" % [use_key, desk_key]
     elif carrying >= 0 and _near_matching_shelf():
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
@@ -5961,16 +5972,22 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             desk_upgrade_button.tooltip_text = "All three display upgrades installed. No further upgrade charge."
             desk_upgrade_button.disabled = true
 
-func _looked_shelf() -> int:
+func _query_view_collider() -> Object:
     if ray == null:
-        return -1
+        return null
+    if qa_mode:
+        qa_view_ray_queries += 1
     ray.force_raycast_update()
-    if ray.is_colliding():
-        var collider: Object = ray.get_collider()
-        if collider is StaticBody3D and (collider as StaticBody3D).has_meta("item_index"):
-            var display_slot: int = int((collider as StaticBody3D).get_meta("item_index"))
-            return _world_shelf_product(display_slot)
+    return ray.get_collider() if ray.is_colliding() else null
+
+func _shelf_from_view_collider(collider: Object) -> int:
+    if collider is StaticBody3D and (collider as StaticBody3D).has_meta("item_index"):
+        var display_slot: int = int((collider as StaticBody3D).get_meta("item_index"))
+        return _world_shelf_product(display_slot)
     return -1
+
+func _looked_shelf() -> int:
+    return _shelf_from_view_collider(_query_view_collider())
 
 # Shared shelves can contain three different SKUs. The contextual request
 # must identify the exact SKU rather than accidentally repricing its neighbour.
@@ -5982,12 +5999,11 @@ func _world_shelf_product(slot: int) -> int:
         return requested
     return _shelf_focus(slot)
 
-func _looking_at_counter() -> bool:
-    if ray == null:
-        return false
-    ray.force_raycast_update()
-    var obj: Object = ray.get_collider() if ray.is_colliding() else null
+func _counter_from_view_collider(obj: Object) -> bool:
     return obj is StaticBody3D and (obj as StaticBody3D).get_meta("kind", "") == "desk"
+
+func _looking_at_counter() -> bool:
+    return _counter_from_view_collider(_query_view_collider())
 
 func _interact_shelf() -> void:
     if control_practice_stage > 0:

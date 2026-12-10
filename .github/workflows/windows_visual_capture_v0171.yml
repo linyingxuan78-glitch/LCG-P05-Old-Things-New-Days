@@ -157,7 +157,20 @@ jobs:
               assert r["p50_frame_ms"]<=r["p95_frame_ms"]<=r["max_frame_ms"]
               if r["mode"]!="normal":
                   assert not r["ambient_processing"] and r["ambient_updates"]==0
+          assert p["schema"]==2
+          s=p["stability"]
+          assert s["cycles"]==32 and s["warmup_cycles"]==4 and s["measured_cycles"]==28
+          assert s["transactions"]==32 and s["day_rollovers"]==32
+          assert s["rendered_frames"]>=288 and s["elapsed_ms"]>0
+          assert len(s["samples"])==32
+          for i,row in enumerate(s["samples"],1):
+              assert row["cycle"]==i and row["warmup"]==(i<=4)
+              if i>4:
+                  assert row["nodes"]==s["reference_nodes"] and row["orphans"]==s["reference_orphans"]
+              for k in ["objects","resources","static_memory_bytes","video_memory_bytes","registered_tweens"]:
+                  assert math.isfinite(row[k]) and row[k]>=0
           print("PERFORMANCE JSON VERIFIED: six scenarios; no absolute FPS threshold")
+          print("STABILITY JSON VERIFIED: 32 cycles and 28 same-state checkpoints; memory counters observational")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'Performance JSON validation failed' }
       - name: Archive internal render evidence, including failures

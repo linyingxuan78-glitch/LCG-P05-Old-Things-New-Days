@@ -79,6 +79,136 @@ func _sample(shop: Node, label: String, dimensions: Vector2i, mode: String) -> D
     print("PERF SAMPLE: " + JSON.stringify(result))
     return result
 
+# Repeat real transactions in short deterministic sessions. Same-state
+# title checkpoints exclude legitimate transient customer/merchandise nodes.
+# Memory monitors are observational: caching and allocator retention are normal.
+func _sample_stability(shop: Node) -> Dictionary:
+    const CYCLES: int = 32
+    const WARM_CYCLES: int = 4
+    root.size = Vector2i(1280, 720)
+    shop.set("relaxed_mode", true)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var slots: Dictionary = manager.get("accent_slots")
+    var motes: MultiMeshInstance3D = shop.get("ambient_motes") as MultiMeshInstance3D
+    var batch: MultiMesh = motes.multimesh
+    var ids: Dictionary = {}
+    for kind in slots:
+        ids[kind] = (slots[kind] as Control).get_instance_id()
+    var samples: Array[Dictionary] = []
+    var start_us: int = Time.get_ticks_usec()
+    var start_frames: int = Engine.get_frames_drawn()
+    var reference_nodes: int = -1
+    var reference_orphans: int = -1
+    for cycle in range(CYCLES):
+        # Seed the fixture, not player RNG: this is a fresh QA-only session.
+        var generator: RandomNumberGenerator = shop.get("rng") as RandomNumberGenerator
+        generator.seed = 53105
+        shop.call("_new_game")
+        shop.set("tutorial_active", false)
+        shop.set("customer_timer", 1000000.0)
+        shop.call("_toggle_desk")
+        var desk: Control = shop.get("desk_ui") as Control
+        if not desk.visible:
+            push_error("STABILITY QA: desk did not open at cycle %d" % cycle)
+            return {}
+        var rows: Array = shop.get("desk_rows")
+        (rows[0]["buy"] as Button).pressed.emit()
+        if int(shop.get("carrying")) != 0:
+            push_error("STABILITY QA: purchase failed at cycle %d" % cycle)
+            return {}
+        (rows[0]["stock"] as Button).pressed.emit()
+        var stock: Array = shop.get("stock")
+        if int(stock[0]) != 1 or int(shop.get("carrying")) != -1:
+            push_error("STABILITY QA: stocking failed at cycle %d" % cycle)
+            return {}
+        await RenderingServer.frame_post_draw
+        shop.call("_toggle_desk")
+        shop.call("_spawn_customer")
+        var visitor: Node3D = shop.get("customer") as Node3D
+        if not is_instance_valid(visitor):
+            push_error("STABILITY QA: customer failed to spawn")
+            return {}
+        shop.set("customer_target", 0)
+        shop.set("customer_budget", 999)
+        shop.set("customer_agreed_price", -1)
+        await RenderingServer.frame_post_draw
+        shop.call("_complete_sale")
+        if int(shop.get("total_sales")) != 1 or int(stock[0]) != 0 or not visitor.has_node("PurchasedParcel"):
+            push_error("STABILITY QA: checkout failed at cycle %d" % cycle)
+            return {}
+        shop.set("customer_phase", "paid_reaction")
+        await RenderingServer.frame_post_draw
+        shop.call("_dismiss_customer")
+        shop.set("customer_timer", 1000000.0)
+        shop.call("_toggle_desk")
+        shop.call("_open_ledger")
+        shop.call("_toggle_keepsake_album")
+        if not bool(shop.get("keepsake_album_mode")):
+            push_error("STABILITY QA: keepsake album failed to open")
+            return {}
+        await RenderingServer.frame_post_draw
+        shop.call("_close_ledger")
+        shop.call("_toggle_desk")
+        shop.call("_finish_day")
+        var report: Control = shop.get("report_ui") as Control
+        if not report.visible or (shop.get("daily_history") as Array).size() != 1:
+            push_error("STABILITY QA: closing report failed")
+            return {}
+        await RenderingServer.frame_post_draw
+        shop.call("_close_report")
+        if report.visible or int(shop.get("day")) != 2:
+            push_error("STABILITY QA: next day failed")
+            return {}
+        shop.set("customer_timer", 1000000.0)
+        await RenderingServer.frame_post_draw
+        shop.call("_show_title")
+        # Allow queued frees, killed tweens and render submissions to settle.
+        for frame in range(3):
+            await RenderingServer.frame_post_draw
+        var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+        var orphans: int = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+        var row: Dictionary = {
+            "cycle": cycle + 1, "warmup": cycle < WARM_CYCLES,
+            "nodes": nodes, "orphans": orphans,
+            "objects": int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+            "resources": int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+            "static_memory_bytes": int(Performance.get_monitor(Performance.MEMORY_STATIC)),
+            "video_memory_bytes": int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED)),
+            "registered_tweens": get_processed_tweens().size(),
+            "elapsed_ms": float(Time.get_ticks_usec() - start_us) / 1000.0
+        }
+        samples.append(row)
+        print("STABILITY CHECKPOINT: " + JSON.stringify(row))
+        if cycle == WARM_CYCLES:
+            reference_nodes = nodes
+            reference_orphans = orphans
+        if cycle >= WARM_CYCLES and (nodes != reference_nodes or orphans != reference_orphans):
+            push_error("STABILITY QA: same-state node/orphan count changed at cycle %d" % (cycle + 1))
+            return {}
+        if slots.size() != 14 or motes.multimesh != batch or motes.is_processing() or manager.is_processing() or bool(manager.get("milestone_active")) or manager.get("intro") != null or manager.get("milestone_tween") != null:
+            push_error("STABILITY QA: feedback or ambient resources not recycled")
+            return {}
+        for kind in ids:
+            var accent: Control = manager.call("accent_for", kind) as Control
+            if accent == null or accent.get_instance_id() != int(ids[kind]) or accent.visible or bool(accent.get("active")) or accent.get("effect_tween") != null:
+                push_error("STABILITY QA: slot changed or remained active: " + str(kind))
+                return {}
+        if is_instance_valid(visitor) or shop.get("customer") != null:
+            push_error("STABILITY QA: retired customer remained alive")
+            return {}
+    return {
+        "cycles": CYCLES, "warmup_cycles": WARM_CYCLES,
+        "measured_cycles": CYCLES - WARM_CYCLES,
+        "transactions": CYCLES, "day_rollovers": CYCLES,
+        "elapsed_ms": float(Time.get_ticks_usec() - start_us) / 1000.0,
+        "rendered_frames": Engine.get_frames_drawn() - start_frames,
+        "reference_nodes": reference_nodes, "reference_orphans": reference_orphans,
+        "samples": samples,
+        "scope": "bounded rendered session churn; not multi-hour player soak or proof of zero memory leaks"
+    }
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -121,8 +251,12 @@ func _run() -> void:
                 quit(1)
                 return
             results.append(sample)
+    var stability: Dictionary = await _sample_stability(shop)
+    if stability.is_empty():
+        quit(1)
+        return
     var payload: Dictionary = {
-        "schema": 1, "scope": "developer rendered idle baseline; not player FPS certification",
+        "schema": 2, "stability": stability, "scope": "developer rendered idle baseline; not player FPS certification",
         "commit": OS.get_environment("GITHUB_SHA"),
         "engine": Engine.get_version_info()["string"],
         "os": OS.get_name(), "processor": OS.get_processor_name(),
@@ -154,4 +288,5 @@ func _run() -> void:
     await process_frame
     await process_frame
     print("PERFORMANCE BASELINE PASSED: 6 scenarios, 360 rendered frame intervals")
+    print("STABILITY QA PASSED: 32 rendered transaction/session cycles; 28 same-state measured checkpoints")
     quit(0)

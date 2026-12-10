@@ -6,6 +6,7 @@ on:
     paths:
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
+      - "tools/ci_performance_baseline.gd"
       - "scripts/shop.gd"
       - "scripts/shelf_wood.gdshader"
       - "scripts/storefront_glass.gdshader"
@@ -131,6 +132,34 @@ jobs:
               print(f"CAPTURE VERIFIED: {name}, {dims[0]}x{dims[1]}, {len(raw)} bytes")
           '@ | python -
           if ($LASTEXITCODE -ne 0) { throw 'PNG validation failed' }
+      - name: Record rendered performance baseline (internal, no FPS gate)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:GODOT_CONSOLE --path . --script res://tools/ci_performance_baseline.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/windows_visual_previews/performance.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Performance baseline failed; inspect performance.log' }
+          $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/performance.log' -Raw
+          if ($log -notmatch 'PERFORMANCE BASELINE PASSED:') { throw 'Missing performance baseline success marker' }
+          if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Godot emitted errors during performance baseline' }
+          @'
+          import json, math
+          from pathlib import Path
+          p=json.loads(Path("documentation/windows_visual_previews/performance_baseline.json").read_text(encoding="utf-8"))
+          expected={f"{w}x{h}_{m}" for w,h in [(1280,720),(1920,1080)] for m in ["normal","comfort","desk"]}
+          rows=p["samples"]
+          assert len(rows)==6 and {r["scenario"] for r in rows}==expected
+          for r in rows:
+              assert r["frames"]==60 and r["warmup_frames"]==20
+              assert r["registered_accent_slots"]==14 and r["ambient_capacity"]==12
+              for k in ["mean_frame_ms","p50_frame_ms","p95_frame_ms","max_frame_ms","observed_fps"]:
+                  assert math.isfinite(r[k]) and r[k]>0, (r["scenario"],k,r[k])
+              assert r["p50_frame_ms"]<=r["p95_frame_ms"]<=r["max_frame_ms"]
+              if r["mode"]!="normal":
+                  assert not r["ambient_processing"] and r["ambient_updates"]==0
+          print("PERFORMANCE JSON VERIFIED: six scenarios; no absolute FPS threshold")
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Performance JSON validation failed' }
       - name: Archive internal render evidence, including failures
         if: always()
         uses: actions/upload-artifact@v4

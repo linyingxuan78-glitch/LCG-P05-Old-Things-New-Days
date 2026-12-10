@@ -1769,6 +1769,51 @@ func _check_storefront_metal_shader(shop: Node, problems: Array[String]) -> void
     shop.set("reduced_motion", old_motion)
     shop.call("_apply_accessibility")
 
+func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var stock: Array = shop.get("stock")
+    stock[25] = 1
+    var shelf_item: Node3D = shop.call("_refresh_shelf", 25) as Node3D
+    shop.call("_set_carried_model", 25)
+    var held: Node3D = shop.get("held_item") as Node3D
+    var carried: Node3D = held.get_child(0) as Node3D if held.get_child_count() > 0 else null
+    var materials: Array = shop.get("vintage_cloth_materials")
+    var plain: Array = shop.get("vintage_cloth_plain")
+    if shelf_item == null or carried == null or materials.size() != 3 or plain.size() != 3 or shelf_item.get_child_count() != 3 or carried.get_child_count() != 3:
+        problems.append("Vintage cloth must use the real shelf and carried models with three cached color pairs")
+    else:
+        var meshes: Array[MeshInstance3D] = []
+        var transforms: Array[Transform3D] = []
+        for anchor in [shelf_item, carried]:
+            for garment in anchor.get_children():
+                var mesh: MeshInstance3D = garment.get_child(0) as MeshInstance3D
+                meshes.append(mesh)
+                transforms.append(mesh.transform)
+        for contrast in [false, true, false]:
+            for reduced in [false, true]:
+                shop.set("high_contrast", contrast)
+                shop.set("reduced_motion", reduced)
+                shop.call("_apply_accessibility")
+                for i in range(meshes.size()):
+                    var mesh: MeshInstance3D = meshes[i]
+                    var color_index: int = i % 3
+                    var expected: Material = plain[color_index] if contrast else materials[color_index]
+                    if not is_instance_valid(mesh) or mesh.material_override != expected or mesh.transform != transforms[i] or int(mesh.get_meta("vintage_cloth_index", -1)) != color_index:
+                        problems.append("Vintage cloth must preserve geometry and reuse color materials across comfort modes")
+        var cash_before: int = int(shop.get("cash"))
+        stock[25] = 0
+        shop.call("_refresh_shelf", 25)
+        shop.call("_set_carried_model", -1)
+        shop.call("_sync_vintage_cloth_materials")
+        if shelf_item.is_inside_tree() or carried.is_inside_tree() or int(shop.get("cash")) != cash_before:
+            problems.append("Removed cloth visuals must leave the tree without changing cash")
+    shop.set("high_contrast", old_contrast)
+    shop.set("reduced_motion", old_motion)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2338,6 +2383,7 @@ func _run() -> void:
     _check_shelf_wood_shader(shop, problems)
     _check_storefront_glass_shader(shop, problems)
     _check_storefront_metal_shader(shop, problems)
+    _check_vintage_cloth_shader(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

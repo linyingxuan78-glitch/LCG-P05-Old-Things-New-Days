@@ -313,6 +313,8 @@ var storefront_glass_material: ShaderMaterial
 var storefront_metal_meshes: Array[MeshInstance3D] = []
 var storefront_metal_material: ShaderMaterial
 var storefront_metal_plain: StandardMaterial3D
+var vintage_cloth_materials: Array[ShaderMaterial] = []
+var vintage_cloth_plain: Array[StandardMaterial3D] = []
 var weather_sidewalk_material: StandardMaterial3D
 var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
@@ -725,8 +727,13 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
     if filename == "procedural/foldedClothes":
         # A humble stack of three folded garments, made from native primitive meshes.
         var colors: Array[Color] = [Color("ba9876"), Color("7f9a86"), Color("c1b0b4")]
+        _ensure_vintage_cloth_materials(colors)
         for j in range(3):
-            _box(anchor, Vector3(0, 0.08 + float(j) * 0.13, 0), Vector3(0.54, 0.12, 0.40), colors[j], "FoldedGarment")
+            var garment: Node3D = _box(anchor, Vector3(0, 0.08 + float(j) * 0.13, 0), Vector3(0.54, 0.12, 0.40), colors[j], "FoldedGarment")
+            var garment_mesh: MeshInstance3D = garment.get_child(0) as MeshInstance3D
+            garment_mesh.set_meta("vintage_cloth_index", j)
+            garment_mesh.add_to_group("vintage_cloth_surface")
+            garment_mesh.material_override = vintage_cloth_plain[j] if high_contrast else vintage_cloth_materials[j]
         return anchor
     var asset_path: String = "res://assets/models/%s.glb" % filename
     if filename.begins_with("expanded/"):
@@ -741,6 +748,35 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
         # Development fallback is only visible if the source model fails to import.
         _box(anchor, Vector3.ZERO, Vector3(0.42, 0.43, 0.42), Color("c28b68"))
     return anchor
+
+func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
+    if not vintage_cloth_materials.is_empty():
+        return
+    for tint in colors:
+        var material := ShaderMaterial.new()
+        material.shader = preload("res://scripts/vintage_cloth.gdshader")
+        material.set_shader_parameter("cloth_color", tint)
+        vintage_cloth_materials.append(material)
+        var plain := StandardMaterial3D.new()
+        plain.albedo_color = tint
+        plain.roughness = 0.78
+        vintage_cloth_plain.append(plain)
+
+func _sync_vintage_cloth_materials() -> void:
+    if vintage_cloth_materials.is_empty() or not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("vintage_cloth_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion():
+            continue
+        var mesh: MeshInstance3D = node as MeshInstance3D
+        if mesh == null:
+            continue
+        var color_index: int = int(mesh.get_meta("vintage_cloth_index", -1))
+        if color_index < 0 or color_index >= vintage_cloth_materials.size():
+            continue
+        var desired: Material = vintage_cloth_plain[color_index] if high_contrast else vintage_cloth_materials[color_index]
+        if mesh.material_override != desired:
+            mesh.material_override = desired
 
 func _third_party_character(parent: Node3D, scene_path: String, size_factor: float) -> Node3D:
     var anchor := Node3D.new()
@@ -4084,6 +4120,7 @@ func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()
+    _sync_vintage_cloth_materials()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:

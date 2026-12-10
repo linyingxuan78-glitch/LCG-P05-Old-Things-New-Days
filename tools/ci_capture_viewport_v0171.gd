@@ -500,6 +500,7 @@ func _run_capture() -> void:
     var glass_shader_ok: bool = false
     var metal_shader_ok: bool = false
     var vintage_shader_ok: bool = false
+    var environment_shader_ok: bool = false
     var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
     if settle_ok:
         settle_tween.pause()
@@ -712,7 +713,46 @@ func _run_capture() -> void:
                 print("VINTAGE CLOTH OPENGL QA: changed=%d pass=%s" % [vintage_changed, vintage_shader_ok])
         vintage_stock[25] = 0
         shop.call("_refresh_shelf", 25)
+        # Test the existing outdoor pavement in the real rainy atmosphere.
+        var pavement: MeshInstance3D = shop.get("weather_sidewalk_mesh") as MeshInstance3D
+        var pavement_shader: ShaderMaterial = shop.get("weather_sidewalk_shader") as ShaderMaterial
+        var pavement_plain: StandardMaterial3D = shop.get("weather_sidewalk_material") as StandardMaterial3D
+        var previous_weather: String = str(shop.get("day_event_id"))
+        environment_shader_ok = pavement != null and pavement_shader != null and pavement_plain != null
+        if environment_shader_ok:
+            shop.set("day_event_id", "rain")
+            shop.call("_apply_day_atmosphere")
+            var pavement_center: Vector3 = pavement.to_global(Vector3(0, 0.18, 0))
+            player.position = Vector3(pavement_center.x, 0.12, pavement_center.z - 2.0)
+            player.rotation = Vector3(0, PI, 0)
+            head.rotation = Vector3.ZERO
+            settle_camera.look_at(pavement_center, Vector3.UP)
+            var pavement_screen: Vector2 = settle_camera.unproject_position(pavement_center)
+            var pavement_camera: Transform3D = settle_camera.global_transform
+            environment_shader_ok = not settle_camera.is_position_behind(pavement_center) and pavement.material_override == pavement_shader and bool(pavement_shader.get_shader_parameter("rainy"))
+            environment_shader_ok = (await _capture("rain_sidewalk_shader_1280x720", Vector2i(1280, 720))) and environment_shader_ok
+            pavement.material_override = pavement_plain
+            environment_shader_ok = (await _capture("rain_sidewalk_plain_1280x720", Vector2i(1280, 720))) and environment_shader_ok
+            shop.call("_sync_weather_sidewalk", true)
+            environment_shader_ok = environment_shader_ok and settle_camera.global_transform.is_equal_approx(pavement_camera)
+            var rain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("rain_sidewalk_shader_1280x720.png")))
+            var plain_rain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("rain_sidewalk_plain_1280x720.png")))
+            var pavement_crop := Rect2i(Vector2i(roundi(pavement_screen.x) - 140, roundi(pavement_screen.y) - 80), Vector2i(280, 160))
+            if rain_image == null or plain_rain_image == null or rain_image.is_empty() or plain_rain_image.is_empty() or not Rect2i(Vector2i.ZERO, rain_image.get_size()).encloses(pavement_crop):
+                environment_shader_ok = false
+            else:
+                var pavement_changed: int = 0
+                for y in range(pavement_crop.position.y, pavement_crop.end.y):
+                    for x in range(pavement_crop.position.x, pavement_crop.end.x):
+                        if rain_image.get_pixel(x, y) != plain_rain_image.get_pixel(x, y):
+                            pavement_changed += 1
+                environment_shader_ok = environment_shader_ok and pavement_changed >= 100
+                print("ENVIRONMENT OPENGL QA: rainy pavement changed=%d pass=%s" % [pavement_changed, environment_shader_ok])
+        shop.set("day_event_id", previous_weather)
+        shop.call("_apply_day_atmosphere")
         settle_camera.rotation = Vector3.ZERO
+    if not environment_shader_ok:
+        push_error("VISUAL QA FAILED: environment sidewalk shader evidence")
     if not vintage_shader_ok:
         push_error("VISUAL QA FAILED: vintage cloth shader evidence")
     if not metal_shader_ok:
@@ -735,8 +775,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok:
-        print("VISUAL QA CAPTURE PASSED: 48 actual Godot PNGs including vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok:
+        print("VISUAL QA CAPTURE PASSED: 50 actual Godot PNGs including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

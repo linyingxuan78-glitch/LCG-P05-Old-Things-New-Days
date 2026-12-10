@@ -316,6 +316,8 @@ var storefront_metal_plain: StandardMaterial3D
 var vintage_cloth_materials: Array[ShaderMaterial] = []
 var vintage_cloth_plain: Array[StandardMaterial3D] = []
 var weather_sidewalk_material: StandardMaterial3D
+var weather_sidewalk_mesh: MeshInstance3D
+var weather_sidewalk_shader: ShaderMaterial
 var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
 var sorting_display_sign: Label3D
@@ -1019,7 +1021,11 @@ func _create_world() -> void:
     var sidewalk: Node3D = _box(world, Vector3(0, -0.25, 12.7), Vector3(19, 0.36, 6.0), Color("c6beb0"), "Sidewalk", true)
     for child in sidewalk.get_children():
         if child is MeshInstance3D:
+            weather_sidewalk_mesh = child as MeshInstance3D
             weather_sidewalk_material = child.material_override as StandardMaterial3D
+    weather_sidewalk_shader = ShaderMaterial.new()
+    weather_sidewalk_shader.shader = preload("res://scripts/weather_sidewalk.gdshader")
+    _sync_weather_sidewalk(false)
     _create_weather_puddles()
     _box(world, Vector3(0, -0.35, 17), Vector3(28, 0.25, 4.7), Color("59605e"), "Road")
     for xpos in [-8.0, 8.0]:
@@ -4147,10 +4153,22 @@ func _apply_day_atmosphere() -> void:
         material.albedo_color = window_tint
     if storefront_glass_material != null and storefront_glass_material.get_shader_parameter("pane_tint") != window_tint:
         storefront_glass_material.set_shader_parameter("pane_tint", window_tint)
-    if weather_sidewalk_material != null:
-        weather_sidewalk_material.albedo_color = Color("a2aaa9") if rainy else Color("c6beb0")
+    _sync_weather_sidewalk(rainy)
     for puddle in weather_puddles:
         puddle.visible = rainy
+
+func _sync_weather_sidewalk(rainy: bool) -> void:
+    if weather_sidewalk_material == null or weather_sidewalk_shader == null or not is_instance_valid(weather_sidewalk_mesh):
+        return
+    var tint: Color = Color("a2aaa9") if rainy else Color("c6beb0")
+    weather_sidewalk_material.albedo_color = tint
+    if weather_sidewalk_shader.get_shader_parameter("surface_tint") != tint:
+        weather_sidewalk_shader.set_shader_parameter("surface_tint", tint)
+    if weather_sidewalk_shader.get_shader_parameter("rainy") != rainy:
+        weather_sidewalk_shader.set_shader_parameter("rainy", rainy)
+    var desired: Material = weather_sidewalk_material if high_contrast else weather_sidewalk_shader
+    if weather_sidewalk_mesh.material_override != desired:
+        weather_sidewalk_mesh.material_override = desired
 
 func _apply_accessibility() -> void:
     _apply_visual_comfort()

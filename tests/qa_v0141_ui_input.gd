@@ -1814,6 +1814,55 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_weather_sidewalk_shader(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var mesh: MeshInstance3D = shop.get("weather_sidewalk_mesh") as MeshInstance3D
+    var shader: ShaderMaterial = shop.get("weather_sidewalk_shader") as ShaderMaterial
+    var plain: StandardMaterial3D = shop.get("weather_sidewalk_material") as StandardMaterial3D
+    var puddles: Array = shop.get("weather_puddles")
+    if mesh == null or shader == null or shader.shader == null or plain == null or puddles.size() != 3:
+        problems.append("Environment shader must reuse existing sidewalk and three puddles")
+        return
+    var parent: StaticBody3D = mesh.get_parent() as StaticBody3D
+    var collider: CollisionShape3D = parent.get_child(0) as CollisionShape3D if parent != null else null
+    if collider == null or collider.shape == null:
+        problems.append("Original sidewalk collision must remain")
+        return
+    var original_shape: Shape3D = collider.shape
+    var original_transform: Transform3D = mesh.global_transform
+    var original_id: int = mesh.get_instance_id()
+    var old_event: String = str(shop.get("day_event_id"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_soft: bool = bool(shop.get("soft_lighting"))
+    var old_cash: int = int(shop.get("cash"))
+    var old_day: int = int(shop.get("day"))
+    for weather in ["", "rain", ""]:
+        shop.set("day_event_id", weather)
+        var rainy: bool = weather == "rain"
+        var tint: Color = Color("a2aaa9") if rainy else Color("c6beb0")
+        for contrast in [false, true, false]:
+            shop.set("high_contrast", contrast)
+            shop.set("reduced_motion", contrast)
+            shop.set("soft_lighting", contrast)
+            shop.call("_apply_accessibility")
+            var expected: Material = plain if contrast else shader
+            if mesh.material_override != expected or mesh.global_transform != original_transform or mesh.get_instance_id() != original_id or collider.shape != original_shape:
+                problems.append("Weather material must preserve sidewalk geometry and collider")
+            if bool(shader.get_shader_parameter("rainy")) != rainy or not (shader.get_shader_parameter("surface_tint") as Color).is_equal_approx(tint) or not plain.albedo_color.is_equal_approx(tint):
+                problems.append("Shader and fallback must stay in sync with existing weather")
+            for puddle in puddles:
+                if bool(puddle.visible) != rainy:
+                    problems.append("Original rain puddle visibility must remain")
+    if int(shop.get("cash")) != old_cash or int(shop.get("day")) != old_day:
+        problems.append("Weather material must not change economy or day")
+    shop.set("day_event_id", old_event)
+    shop.set("high_contrast", old_contrast)
+    shop.set("reduced_motion", old_motion)
+    shop.set("soft_lighting", old_soft)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2384,6 +2433,7 @@ func _run() -> void:
     _check_storefront_glass_shader(shop, problems)
     _check_storefront_metal_shader(shop, problems)
     _check_vintage_cloth_shader(shop, problems)
+    _check_weather_sidewalk_shader(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

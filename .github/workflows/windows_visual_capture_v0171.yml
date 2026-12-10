@@ -11,6 +11,7 @@ on:
       - "scripts/storefront_glass.gdshader"
       - "scripts/storefront_metal.gdshader"
       - "scripts/vintage_cloth.gdshader"
+      - "scripts/weather_sidewalk.gdshader"
       - "scripts/shop_ambient_motes.gd"
       - "scripts/ui_motion_profile.gd"
       - "scripts/ui_light_accent.gd"
@@ -115,6 +116,8 @@ jobs:
               ("storefront_metal_plain_1280x720.png",(1280,720)),
               ("vintage_cloth_shader_1280x720.png",(1280,720)),
               ("vintage_cloth_plain_1280x720.png",(1280,720)),
+              ("rain_sidewalk_shader_1280x720.png",(1280,720)),
+              ("rain_sidewalk_plain_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
           ]:

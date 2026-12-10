@@ -3260,6 +3260,7 @@ func _create_ledger_ui(parent: Node) -> void:
     keepsake_album_next = _button(ledger_ui, "NEXT", Vector2(529, 507), Vector2(208, 42), _turn_keepsake_page.bind(1))
     notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
+    ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     _refresh_keepsake_album()
     ledger_ui.visible = false
 
@@ -3301,6 +3302,8 @@ func _toggle_keepsake_album() -> void:
         keepsake_album_index = maxi(0, last_keepsake_index)
     _refresh_keepsake_album()
     _focus_menu_controls(ledger_ui, "", true)
+    if ui_vfx != null and ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
+        ui_vfx.call("play_accent", "album_fade")
     if spoken_ui and keepsake_album_mode:
         _speak_short(keepsake_album_caption.text)
 
@@ -3365,6 +3368,7 @@ func _keepsake_recipient_line(index: int) -> String:
 func _refresh_keepsake_album() -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel_paper")
+        ui_vfx.call("cancel_album_fade")
     if keepsake_album_caption == null:
         return
     ledger_heading.text = "RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")

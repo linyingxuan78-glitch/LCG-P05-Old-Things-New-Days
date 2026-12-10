@@ -27,6 +27,7 @@ var confetti_accent: Control
 var press_accent: Control
 var press_button: Button
 var notice_slide: Control
+var album_fade: Control
 var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
@@ -59,6 +60,8 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         press_accent.z_index = 5
     elif kind == "notice_slide":
         notice_slide = accent
+    elif kind == "album_fade":
+        album_fade = accent
 
 func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var accent: Control = null
@@ -75,6 +78,8 @@ func play_accent(kind: String, featured_discovery: bool = false, collection_mile
             accent = paper_accent
         "confetti":
             accent = confetti_accent
+        "album_fade":
+            accent = album_fade
     if is_instance_valid(accent):
         accent.call("play", static_only, featured_discovery and kind == "halo", collection_milestone and kind == "halo")
 
@@ -142,6 +147,10 @@ func cancel_confetti() -> void:
     if is_instance_valid(confetti_accent) and bool(confetti_accent.get("active")):
         confetti_accent.call("cancel")
 
+func cancel_album_fade() -> void:
+    if is_instance_valid(album_fade) and bool(album_fade.get("active")):
+        album_fade.call("cancel")
+
 func cancel_paper() -> void:
     if is_instance_valid(paper_accent) and bool(paper_accent.get("active")):
         paper_accent.call("cancel")
@@ -193,7 +202,7 @@ func cancel_accents() -> void:
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, album_fade]:
         if is_instance_valid(accent):
             accent.call("cancel")
 
@@ -276,7 +285,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide, album_fade]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

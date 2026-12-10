@@ -1107,6 +1107,93 @@ func _check_notice_slide(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_album_fade(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var fade: Control = vfx.get("album_fade") as Control
+    if fade == null:
+        problems.append("Album fade requires a reusable accent")
+        return
+    var paper: Control = vfx.get("paper_accent") as Control
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var picture: Control = shop.get("keepsake_album_picture") as Control
+    var scroll: Control = shop.get("keepsake_album_scroll") as Control
+    var caption: Control = shop.get("keepsake_album_caption") as Control
+    var discovered: Array = shop.get("discovered_keepsakes")
+    discovered.clear()
+    discovered.append(0)
+    discovered.append(1)
+    shop.set("last_keepsake_index", 0)
+    var count: int = int(fade.get("trigger_count"))
+    var children: int = ledger.get_child_count()
+    var cash_before: int = int(shop.get("cash"))
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    if fade.visible or int(fade.get("trigger_count")) != count:
+        problems.append("Opening ordinary ledger must not play album fade")
+    shop.call("_toggle_keepsake_album")
+    count += 1
+    if not fade.is_visible_in_tree() or int(fade.get("trigger_count")) != count or bool(fade.get("static_mode")) or paper.visible:
+        problems.append("Opening a discovered album story must play only fade once")
+    var picture_rect: Rect2 = picture.get_rect()
+    var scroll_rect: Rect2 = scroll.get_rect()
+    var picture_color: Color = picture.modulate
+    var caption_color: Color = caption.modulate
+    fade.set("progress", 0.0)
+    var initial_alpha: float = float(fade.call("album_fade_alpha"))
+    fade.set("progress", 0.35)
+    var peak_alpha: float = float(fade.call("album_fade_alpha"))
+    fade.set("progress", 1.0)
+    var final_alpha: float = float(fade.call("album_fade_alpha"))
+    if not is_zero_approx(initial_alpha) or not is_equal_approx(peak_alpha, 0.82) or not is_zero_approx(final_alpha):
+        problems.append("Album opacity envelope must rise and return to zero")
+    if picture.get_rect() != picture_rect or scroll.get_rect() != scroll_rect or picture.modulate != picture_color or caption.modulate != caption_color:
+        problems.append("Album fade must not change illustration or story opacity or geometry")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, ledger.size).encloses(fade.get_rect()) or fade.get_rect().intersects(picture.get_rect()) or fade.get_rect().intersects(scroll.get_rect()) or fade.get_rect().intersects(paper.get_rect()):
+            problems.append("Fade must stay in its separate decoration lane")
+        for child in ledger.get_children():
+            if child is Button and child.visible and fade.get_rect().intersects(child.get_rect()):
+                problems.append("Fade must not overlap navigation")
+    if not bool(fade.get("static_mode")) or not is_equal_approx(float(fade.call("album_fade_alpha")), 1.0) or int(fade.get("trigger_count")) != count or fade.mouse_filter != Control.MOUSE_FILTER_IGNORE or fade.focus_mode != Control.FOCUS_NONE:
+        problems.append("Comfort mode must replace fading without replay or input interference")
+    shop.call("_turn_keepsake_page", 1)
+    if fade.visible or fade.get("effect_tween") != null or int(fade.get("trigger_count")) != count or not paper.visible:
+        problems.append("Page turn must cancel fade and retain paper feedback")
+    shop.call("_refresh_keepsake_album")
+    if fade.visible or int(fade.get("trigger_count")) != count:
+        problems.append("Ordinary refresh must not replay fade")
+    shop.call("_toggle_keepsake_album")
+    shop.set("last_keepsake_index", 2)
+    shop.call("_toggle_keepsake_album")
+    if fade.visible or int(fade.get("trigger_count")) != count:
+        problems.append("Undiscovered story must not play fade")
+    shop.call("_toggle_keepsake_album")
+    shop.set("last_keepsake_index", 0)
+    shop.call("_toggle_keepsake_album")
+    count += 1
+    if not fade.visible or int(fade.get("trigger_count")) != count:
+        problems.append("Deliberately reopening an unlocked album may play fade")
+    shop.call("_close_ledger")
+    if fade.visible or fade.get("effect_tween") != null or ledger.get_child_count() != children or int(shop.get("cash")) != cash_before or discovered.size() != 2:
+        problems.append("Closing must cancel fade without allocating nodes or changing economy")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1665,6 +1752,7 @@ func _run() -> void:
     _check_window_ambient_motes(shop, problems)
     _check_button_press_motion(shop, problems)
     _check_notice_slide(shop, problems)
+    _check_album_fade(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

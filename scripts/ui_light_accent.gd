@@ -63,12 +63,17 @@ func play(use_static: bool, featured_discovery: bool = false, collection_milesto
     show()
     effect_tween = create_tween()
     if static_mode:
-        effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else 1.4))
+        effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else (0.82 if kind == "album_fade" else 1.4)))
     elif kind == "press":
         effect_tween.tween_property(self, "progress", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
     elif kind == "notice_slide":
         effect_tween.tween_property(self, "progress", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
         effect_tween.tween_interval(0.50)
+    elif kind == "album_fade":
+        # One gentle opacity envelope; never fade the story or illustration.
+        effect_tween.tween_property(self, "progress", 0.35, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+        effect_tween.tween_interval(0.20)
+        effect_tween.tween_property(self, "progress", 1.0, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
     else:
         effect_tween.tween_property(self, "progress", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
         effect_tween.tween_interval(0.55)
@@ -81,7 +86,7 @@ func set_comfort(use_static: bool) -> void:
     static_mode = true
     progress = 0.0
     effect_tween = create_tween()
-    effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else 1.4))
+    effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else (0.82 if kind == "album_fade" else 1.4)))
     effect_tween.tween_callback(_finish)
 
 func _draw() -> void:
@@ -120,6 +125,8 @@ func _draw() -> void:
         _draw_press_corners(gold)
     elif kind == "notice_slide":
         _draw_notice_slide(gold)
+    elif kind == "album_fade":
+        _draw_album_fade(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -250,3 +257,15 @@ func _draw_notice_slide(gold: Color) -> void:
     # The label, clickable tooltip, notice lifetime and reading order do not move.
     var y: float = 12.0 if static_mode else lerpf(4.0, 12.0, progress)
     draw_rect(Rect2(Vector2(3, y), Vector2(4, 8)), Color(gold.r, gold.g, gold.b, 0.9 if not static_mode else 1.0))
+
+func album_fade_alpha() -> float:
+    if static_mode:
+        return 1.0
+    if progress <= 0.35:
+        return lerpf(0.0, 0.82, clampf(progress / 0.35, 0.0, 1.0))
+    return lerpf(0.82, 0.0, clampf((progress - 0.35) / 0.65, 0.0, 1.0))
+
+func _draw_album_fade(gold: Color) -> void:
+    var tint := Color(gold.r, gold.g, gold.b, album_fade_alpha())
+    draw_line(Vector2(8, 4), Vector2(size.x - 8, 4), tint, 1.5, true)
+    draw_circle(Vector2(size.x * 0.5, 4), 2.5, tint)

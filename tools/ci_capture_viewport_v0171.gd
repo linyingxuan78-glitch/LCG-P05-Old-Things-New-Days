@@ -206,6 +206,18 @@ func _run_capture() -> void:
     shop.call("_refresh_keepsake_album")
     await create_timer(0.4).timeout
     var album_ok: bool = await _capture("album_normal_1280x720", Vector2i(1280, 720))
+    # Deliberate real album entry, using the saved QA-only discovered story.
+    shop.call("_toggle_keepsake_album")
+    shop.call("_toggle_keepsake_album")
+    var fade_manager: Node = shop.get("ui_vfx") as Node
+    var album_fade: Control = fade_manager.get("album_fade") as Control
+    var fade_ok: bool = album_fade != null and album_fade.is_visible_in_tree()
+    await create_timer(0.24).timeout
+    fade_ok = fade_ok and album_fade.is_visible_in_tree() and float(album_fade.call("album_fade_alpha")) > 0.0
+    fade_ok = (await _capture("album_fade_1280x720", Vector2i(1280, 720))) and fade_ok
+    fade_manager.call("cancel_album_fade")
+    if not fade_ok:
+        push_error("VISUAL QA FAILED: actual album fade")
     shop.set("large_text", true)
     shop.call("_apply_accessibility")
     shop.call("_refresh_keepsake_album")
@@ -388,8 +400,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok:
-        print("VISUAL QA CAPTURE PASSED: 31 actual Godot PNGs including notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok:
+        print("VISUAL QA CAPTURE PASSED: 32 actual Godot PNGs including album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

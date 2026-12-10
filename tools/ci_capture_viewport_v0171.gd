@@ -393,6 +393,85 @@ func _run_capture() -> void:
     if not ambient_ok:
         push_error("VISUAL QA FAILED: actual OpenGL ambient transform or capture verification")
 
+    # Verify outcome-specific feedback with the actual desk buttons.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_desk")
+    var semantic_row: Dictionary = (shop.get("desk_rows") as Array)[0]
+    var semantic_buy: Button = semantic_row["buy"] as Button
+    var semantic_stock: Button = semantic_row["stock"] as Button
+    var semantic_dust: Control = vfx.get("dust_accent") as Control
+    var semantic_press_count: int = int(press.get("trigger_count"))
+    var semantic_dust_count: int = int(semantic_dust.get("trigger_count"))
+    var semantic_stock_before: int = int((shop.get("stock") as Array)[0])
+    semantic_buy.pressed.emit()
+    semantic_stock.pressed.emit()
+    var semantic_ok: bool = int((shop.get("stock") as Array)[0]) == semantic_stock_before + 1 and int(semantic_dust.get("trigger_count")) == semantic_dust_count + 1 and semantic_dust.is_visible_in_tree() and not press.visible and int(press.get("trigger_count")) == semantic_press_count
+    semantic_ok = (await _capture("stock_semantic_feedback_1280x720", Vector2i(1280, 720))) and semantic_ok
+    if not semantic_ok:
+        push_error("VISUAL QA FAILED: stock outcome feedback arbitration")
+
+    # The real product anchor, not a mock model. Freeze the simulation
+    # and step its production Tween to isolate the two rendered states.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    var settled_visual: Node3D = shop.get("stock_motion_target") as Node3D
+    var settle_tween: Tween = shop.get("stock_motion_tween") as Tween
+    var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
+    if settle_ok:
+        settle_tween.pause()
+        var settle_home: Vector3 = shop.get("stock_motion_home")
+        var settle_world: Vector3 = settled_visual.global_position
+        var settle_shelf: Node3D = (shop.get("shelves") as Array)[0] as Node3D
+        var settle_camera: Camera3D = shop.get("camera") as Camera3D
+        player.rotation = Vector3.ZERO
+        head.rotation = Vector3.ZERO
+        player.position = Vector3(settle_world.x, 0.12, settle_world.z + 2.2)
+        settle_camera.look_at(settle_world + Vector3(0, 0.12, 0), Vector3.UP)
+        shop.call("_sync_ambient_particles", false)
+        shop.call("_hide_world_guides")
+        vfx.call("cancel_accents")
+        var start_screen: Vector2 = settle_camera.unproject_position(settled_visual.global_position)
+        var camera_transform: Transform3D = settle_camera.global_transform
+        settle_ok = not settle_camera.is_position_behind(settled_visual.global_position) and Rect2(Vector2.ZERO, Vector2(1280, 720)).has_point(start_screen) and settled_visual.position.is_equal_approx(settle_home + Vector3(0, 0.025, 0))
+        settle_ok = (await _capture("stock_motion_start_1280x720", Vector2i(1280, 720))) and settle_ok
+        settle_tween.custom_step(0.21)
+        var rest_screen: Vector2 = settle_camera.unproject_position(settled_visual.global_position)
+        settle_ok = settle_ok and settled_visual.position.is_equal_approx(settle_home) and shop.get("stock_motion_tween") == null and start_screen.distance_to(rest_screen) > 0.2 and settle_shelf.is_ancestor_of(settled_visual) and settle_camera.global_transform.is_equal_approx(camera_transform)
+        settle_ok = (await _capture("stock_motion_rest_1280x720", Vector2i(1280, 720))) and settle_ok
+        # Require different actual rendered pixels in a region around the
+        # projected item. Projection alone does not prove visible pixels.
+        if settle_ok:
+            var start_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("stock_motion_start_1280x720.png")))
+            var rest_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("stock_motion_rest_1280x720.png")))
+            if start_image == null or rest_image == null or start_image.is_empty() or rest_image.is_empty():
+                settle_ok = false
+            else:
+                var crop_origin := Vector2i(roundi(start_screen.x) - 120, roundi(start_screen.y) - 120)
+                var crop := Rect2i(crop_origin, Vector2i(240, 240))
+                if not Rect2i(Vector2i.ZERO, start_image.get_size()).encloses(crop):
+                    settle_ok = false
+                else:
+                    var start_crop: Image = start_image.get_region(crop)
+                    var rest_crop: Image = rest_image.get_region(crop)
+                    settle_ok = start_crop.get_data() != rest_crop.get_data()
+        print("STOCK OPENGL QA: start=%s rest=%s projected_delta=%s pixel_crop_changed=%s" % [start_screen, rest_screen, start_screen.distance_to(rest_screen), settle_ok])
+        settle_camera.rotation = Vector3.ZERO
+    if not settle_ok:
+        push_error("VISUAL QA FAILED: actual stock motion start/rest and crop evidence")
+    shop.set_process(true)
+    shop.set_physics_process(true)
+
     root.remove_child(shop)
     shop.free()
     shop = null
@@ -400,8 +479,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok:
-        print("VISUAL QA CAPTURE PASSED: 32 actual Godot PNGs including album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok:
+        print("VISUAL QA CAPTURE PASSED: 35 actual Godot PNGs including semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

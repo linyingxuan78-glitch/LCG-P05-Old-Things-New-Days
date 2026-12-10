@@ -389,6 +389,8 @@ var ui_media_loaded: Dictionary = {}
 var ui_click_streams: Array[AudioStream] = []
 var ui_click_index: int = 0
 var ui_pending_cue: String = ""
+var ui_stock_sound_claimed: bool = false
+var qa_stock_sound_count: int = 0 # Accepted stock sound route; no playback in QA.
 var ui_last_cue: String = ""
 var ui_last_cue_ms: int = -1000
 var qa_cue_history: Array[String] = []
@@ -2098,11 +2100,16 @@ func _activate_ui_button(action: Callable, button: Button = null) -> void:
         return
     var previous_generation: int = int(ui_vfx.call("semantic_feedback_generation")) if ui_vfx != null else 0
     ui_pending_cue = "click"
+    ui_stock_sound_claimed = false
     ui_action_active = true
     action.call()
     ui_action_active = false
     var outcome: String = ui_pending_cue
-    _emit_ui_cue(outcome)
+    # A successful stock action already owns its physical feedback. Do not
+    # layer an ordinary click over it, but preserve higher-priority outcomes.
+    if not ui_stock_sound_claimed or outcome != "click":
+        _emit_ui_cue(outcome)
+    ui_stock_sound_claimed = false
     ui_pending_cue = ""
     if ui_vfx != null:
         ui_vfx.call("finish_button_feedback", button, _active_alternate_menu(), previous_generation, outcome)
@@ -2129,8 +2136,17 @@ func _play_sale(progress_cue: String = "") -> void:
         audio_wrap.play()
 
 func _play_stock_sound() -> void:
-    if audio_stock != null and audio_stock.stream != null and not qa_mode and _sfx_enabled():
-        audio_stock.play()
+    if audio_stock != null and audio_stock.stream != null and _sfx_enabled():
+        if ui_action_active:
+            ui_stock_sound_claimed = true
+        if qa_mode:
+            qa_stock_sound_count += 1
+        else:
+            audio_stock.play()
+    else:
+        # Retain meaningful UI feedback when world SFX is muted or absent.
+        # The normal UI/master mute checks still apply.
+        _request_ui_cue("confirm")
 
 func _play_entry_bell() -> void:
     if audio_entry_bell != null and audio_entry_bell.stream != null and not qa_mode and _sfx_enabled():
@@ -5107,6 +5123,7 @@ func _new_game() -> void:
     _recreate_shelf_views()
     _enter_game()
     if not _save_game():
+        _request_ui_cue("error")
         _message("SAVE FAILED. You can still play, but your progress is not stored. Check storage before leaving.")
         return
     _message("▼ %s  ·  OPEN SHOP" % _tutorial_keycap_text())
@@ -5124,6 +5141,7 @@ func _continue_game() -> void:
     else:
         # Continue must never turn a corrupt save into an implicit New Game.
         # Keep primary/backup/pending bytes for troubleshooting or future recovery.
+        _request_ui_cue("error")
         if title_status != null:
             title_status.text = "SAVE UNREADABLE — ORIGINAL FILES KEPT"
         _focus_menu_controls(title_ui, "NEW GAME")
@@ -5558,9 +5576,11 @@ func _focus_desk_product(index: int, preferred_action: String) -> bool:
 
 func _stock_from_desk(index: int) -> void:
     if carrying != index:
+        _request_ui_cue("notification")
         _message("You must BUY this specific item before stocking it.")
         return
     if _shelf_inventory_count(_product_shelf(index)) >= SHELF_CAPACITY:
+        _request_ui_cue("notification")
         _message("The shared display is full. Sell stock before placing this item.")
         return
     stock[index] += 1
@@ -7431,7 +7451,10 @@ func _close_report() -> void:
     _play_shop_opening_transition()
 
 func _play_shop_opening_transition() -> void:
-    if ui_vfx == null or not playing or not hud_ui.is_visible_in_tree() or desk_ui.visible or _world_ui_blocks_gameplay():
+    if not playing or not hud_ui.is_visible_in_tree() or desk_ui.visible or _world_ui_blocks_gameplay():
+        return
+    _request_ui_cue("transition")
+    if ui_vfx == null:
         return
     # Opening has a dedicated cue; preserve the full readable notice but
     # avoid a second decorative animation for that same outcome.

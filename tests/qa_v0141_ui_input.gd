@@ -1957,6 +1957,77 @@ func _check_vfx_registry_lifecycle(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_stock_opening_audio_sync(shop: Node, problems: Array[String]) -> void:
+    var old_master: float = float(shop.get("master_volume"))
+    var old_ui: float = float(shop.get("ui_volume"))
+    var old_sfx: float = float(shop.get("sfx_volume"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var opening: Control = manager.get("shop_opening") as Control
+    var dust: Control = manager.get("dust_accent") as Control
+    var history: Array = shop.get("qa_cue_history")
+    var before: int = history.size()
+    var openings: int = int(opening.get("trigger_count"))
+    shop.call("_activate_ui_button", Callable(shop, "_new_game"))
+    if history.size() != before + 1 or history.back() != "transition" or int(opening.get("trigger_count")) != openings + 1:
+        problems.append("Successful opening must request one transition cue and one opening accent")
+    before = history.size()
+    openings = int(opening.get("trigger_count"))
+    shop.set("qa_force_save_failure", true)
+    shop.call("_activate_ui_button", Callable(shop, "_new_game"))
+    if history.size() != before + 1 or history.back() != "error" or int(opening.get("trigger_count")) != openings or opening.visible:
+        problems.append("Failed opening must request only error audio, not success accent")
+    shop.set("qa_force_save_failure", false)
+    for mode in ["both", "ui_only", "world_only", "muted"]:
+        shop.call("_new_game")
+        shop.set("tutorial_active", false)
+        shop.set("cash", 9999)
+        shop.call("_toggle_desk")
+        shop.set("master_volume", 0.0 if mode == "muted" else 1.0)
+        shop.set("ui_volume", 0.0 if mode == "world_only" else 1.0)
+        shop.set("sfx_volume", 0.0 if mode == "ui_only" else 1.0)
+        var rows: Array = shop.get("desk_rows")
+        var buy: Button = rows[0]["buy"] as Button
+        var place: Button = rows[0]["stock"] as Button
+        buy.pressed.emit()
+        var old_stock: int = int((shop.get("stock") as Array)[0])
+        var sounds: int = int(shop.get("qa_stock_sound_count"))
+        var dust_count: int = int(dust.get("trigger_count"))
+        before = history.size()
+        place.pressed.emit()
+        var physical: bool = mode in ["both", "world_only"]
+        var ui_fallback: bool = mode == "ui_only"
+        if int(shop.get("qa_stock_sound_count")) != sounds + (1 if physical else 0) or history.size() != before + (1 if ui_fallback else 0):
+            problems.append("Stock must select exactly the appropriate audio route: " + mode)
+        elif ui_fallback and history.back() != "confirm":
+            problems.append("UI-only stock requires confirmation rather than generic click")
+        if int((shop.get("stock") as Array)[0]) != old_stock + 1 or int(dust.get("trigger_count")) != dust_count + 1 or bool(shop.get("ui_stock_sound_claimed")):
+            problems.append("Stock visual and stock state must remain independent of audio volume: " + mode)
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    before = history.size()
+    var blocked_sounds: int = int(shop.get("qa_stock_sound_count"))
+    var blocked_dust: int = int(dust.get("trigger_count"))
+    shop.call("_activate_ui_button", Callable(shop, "_stock_from_desk").bind(0))
+    if history.size() != before + 1 or history.back() != "notification" or int(shop.get("qa_stock_sound_count")) != blocked_sounds or int(dust.get("trigger_count")) != blocked_dust:
+        problems.append("Blocked stocking must not emit successful stock audio or dust")
+    shop.set("master_volume", old_master)
+    shop.set("ui_volume", old_ui)
+    shop.set("sfx_volume", old_sfx)
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2530,6 +2601,7 @@ func _run() -> void:
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)
+    _check_stock_opening_audio_sync(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

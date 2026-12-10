@@ -1,5 +1,6 @@
 extends Control
 ## Original bounded UI light accents; no external art or idle frame processing.
+const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 var kind: String = "sweep"
 var effect_tween: Tween
 var trigger_count: int = 0
@@ -62,21 +63,7 @@ func play(use_static: bool, featured_discovery: bool = false, collection_milesto
     progress = 0.0
     show()
     effect_tween = create_tween()
-    if static_mode:
-        effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else (0.82 if kind == "album_fade" else 1.4)))
-    elif kind == "press":
-        effect_tween.tween_property(self, "progress", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
-    elif kind == "notice_slide":
-        effect_tween.tween_property(self, "progress", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-        effect_tween.tween_interval(0.50)
-    elif kind == "album_fade":
-        # One gentle opacity envelope; never fade the story or illustration.
-        effect_tween.tween_property(self, "progress", 0.35, 0.22).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
-        effect_tween.tween_interval(0.20)
-        effect_tween.tween_property(self, "progress", 1.0, 0.40).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-    else:
-        effect_tween.tween_property(self, "progress", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-        effect_tween.tween_interval(0.55)
+    MotionProfile.append_accent(effect_tween, self, kind, static_mode)
     effect_tween.tween_callback(_finish)
 
 func set_comfort(use_static: bool) -> void:
@@ -86,7 +73,7 @@ func set_comfort(use_static: bool) -> void:
     static_mode = true
     progress = 0.0
     effect_tween = create_tween()
-    effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else (0.82 if kind == "album_fade" else 1.4)))
+    MotionProfile.append_accent(effect_tween, self, kind, true)
     effect_tween.tween_callback(_finish)
 
 func _draw() -> void:
@@ -261,9 +248,10 @@ func _draw_notice_slide(gold: Color) -> void:
 func album_fade_alpha() -> float:
     if static_mode:
         return 1.0
-    if progress <= 0.35:
-        return lerpf(0.0, 0.82, clampf(progress / 0.35, 0.0, 1.0))
-    return lerpf(0.82, 0.0, clampf((progress - 0.35) / 0.65, 0.0, 1.0))
+    var peak: float = MotionProfile.ALBUM_PEAK_PROGRESS
+    if progress <= peak:
+        return lerpf(0.0, 0.82, clampf(progress / peak, 0.0, 1.0))
+    return lerpf(0.82, 0.0, clampf((progress - peak) / (1.0 - peak), 0.0, 1.0))
 
 func _draw_album_fade(gold: Color) -> void:
     var tint := Color(gold.r, gold.g, gold.b, album_fade_alpha())

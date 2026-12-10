@@ -1,4 +1,6 @@
 extends Node
+
+const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 ## Presentation-only dispatcher. Owns one reusable cash-credit slot.
 ## No economy, save, input or audio dependencies; no work while idle.
 var credit_label: Label
@@ -253,7 +255,7 @@ func play_milestone(high_contrast: bool = false) -> void:
     milestone_panel.add_theme_stylebox_override("panel", style)
     if style.shadow_size > 0:
         milestone_tween = create_tween()
-        milestone_tween.tween_property(style, "shadow_color", Color(0.91, 0.70, 0.34, 0.0), 0.9).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+        MotionProfile.append_milestone(milestone_tween, style, Color(0.91, 0.70, 0.34, 0.0))
         milestone_tween.tween_callback(_finish_milestone_glow)
 
 func _finish_milestone_glow() -> void:
@@ -322,7 +324,7 @@ func play_cash_credit(amount: int, extended: bool = false) -> void:
     if not static_only:
         credit_label.position = credit_home + Vector2(6, 0)
         intro = create_tween()
-        intro.tween_property(credit_label, "position", credit_home, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+        MotionProfile.append_intro(intro, credit_label, credit_home)
     set_process(true)
 
 func _process(delta: float) -> void:

@@ -1194,6 +1194,75 @@ func _check_album_fade(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_motion_profiles(problems: Array[String]) -> void:
+    # Exercise production Tweens with deterministic manually advanced time.
+    # Expected timings and midpoint values are independent of the profile.
+    var surface := Control.new()
+    surface.size = Vector2(320, 200)
+    root.add_child(surface)
+    var effect: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
+    effect.size = Vector2(100, 40)
+    surface.add_child(effect)
+    var fixtures: Array = [
+        ["press", 0.12, 0.75, 0.24],
+        ["notice_slide", 0.11, 0.875, 0.72],
+        ["album_fade", 0.11, 0.35 * sqrt(0.5), 0.82],
+        ["sweep", 0.425, 0.5, 1.40],
+        ["halo", 0.425, 0.5, 1.40],
+        ["burst", 0.425, 0.5, 1.40],
+        ["border", 0.425, 0.5, 1.40],
+        ["gold", 0.425, 0.5, 1.40],
+        ["dust", 0.425, 0.5, 1.40],
+        ["paper", 0.425, 0.5, 1.40],
+        ["confetti", 0.425, 0.5, 1.40]
+    ]
+    effect.call("configure", "press")
+    for fixture in fixtures:
+        var name: String = str(fixture[0])
+        var midpoint: float = float(fixture[1])
+        var expected: float = float(fixture[2])
+        var duration: float = float(fixture[3])
+        effect.set("kind", name)
+        effect.call("play", false)
+        var motion: Tween = effect.get("effect_tween") as Tween
+        if motion == null:
+            problems.append("Motion profile must allocate one live Tween: " + name)
+            continue
+        motion.pause()
+        motion.custom_step(midpoint)
+        if absf(float(effect.get("progress")) - expected) > 0.015:
+            problems.append("Motion profile midpoint changed: " + name)
+        motion.custom_step(duration - midpoint - 0.015)
+        if not bool(effect.get("active")):
+            problems.append("Motion profile ended early: " + name)
+        motion.custom_step(0.045)
+        if bool(effect.get("active")) or effect.visible or effect.get("effect_tween") != null:
+            problems.append("Motion profile must finish and release: " + name)
+        effect.call("play", true)
+        var still: Tween = effect.get("effect_tween") as Tween
+        if still == null:
+            problems.append("Static profile must provide a bounded hold: " + name)
+            continue
+        still.pause()
+        still.custom_step(duration - 0.015)
+        if not bool(effect.get("active")) or not is_zero_approx(float(effect.get("progress"))):
+            problems.append("Static profile must hold without motion: " + name)
+        still.custom_step(0.045)
+        if effect.visible or effect.get("effect_tween") != null:
+            problems.append("Static profile must finish: " + name)
+    var marker := Control.new()
+    surface.add_child(marker)
+    var intro: Tween = marker.create_tween()
+    preload("res://scripts/ui_motion_profile.gd").append_intro(intro, marker, Vector2(0, 6))
+    intro.pause()
+    intro.custom_step(0.09)
+    if absf(marker.position.y - 6.0 * sqrt(0.5)) > 0.03:
+        problems.append("Shared intro midpoint changed")
+    intro.custom_step(0.12)
+    if not marker.position.is_equal_approx(Vector2(0, 6)):
+        problems.append("Shared intro must reach exact destination")
+    surface.free()
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1753,6 +1822,7 @@ func _run() -> void:
     _check_button_press_motion(shop, problems)
     _check_notice_slide(shop, problems)
     _check_album_fade(shop, problems)
+    _check_motion_profiles(problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

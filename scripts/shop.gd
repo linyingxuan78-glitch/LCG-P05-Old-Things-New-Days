@@ -1,4 +1,6 @@
 extends Node3D
+
+const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -2135,7 +2137,7 @@ func _show_first_sale_feedback() -> void:
     if not reduced_motion and not high_contrast:
         first_sale_panel.position = first_sale_home + Vector2(0, 6)
         first_sale_intro = create_tween()
-        first_sale_intro.tween_property(first_sale_panel, "position", first_sale_home, 0.18).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+        MotionProfile.append_intro(first_sale_intro, first_sale_panel, first_sale_home)
 
 # Optional, visual-first micro-story after a sale.
 # Uses the exact product render already shipped in the game; no extra licensed media.
@@ -4303,8 +4305,7 @@ func _play_show_me_motion() -> void:
     _stop_show_me_motion()
     show_me_picture.position = SHOW_ME_LEFT
     show_me_motion = create_tween()
-    show_me_motion.set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-    show_me_motion.tween_property(show_me_picture, "position", SHOW_ME_RIGHT, SHOW_ME_MOVE_SECONDS)
+    MotionProfile.append_instruction(show_me_motion, show_me_picture, SHOW_ME_RIGHT, SHOW_ME_MOVE_SECONDS)
 
 func _refresh_show_me() -> void:
     if not show_me_active:

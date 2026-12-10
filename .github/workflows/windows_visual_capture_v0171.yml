@@ -102,6 +102,7 @@ jobs:
               ("day_report_1280x720.png",(1280,720)),
               ("day_report_transition_1280x720.png",(1280,720)),
               ("ledger_bookmark_1280x720.png",(1280,720)),
+              ("shop_opening_transition_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
           ]:

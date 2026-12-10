@@ -1,6 +1,8 @@
 extends RefCounted
 ## Central timing policy for bounded UI motion; no state or frame processing.
 ## Preserve the existing animation timings and Godot native easing curves.
+const OPENING_REVEAL_SECONDS: float = 0.28
+const OPENING_HOLD_SECONDS: float = 0.32
 const LEDGER_REVEAL_SECONDS: float = 0.26
 const LEDGER_HOLD_SECONDS: float = 0.18
 const REPORT_REVEAL_SECONDS: float = 0.32
@@ -20,6 +22,8 @@ const MILESTONE_SECONDS: float = 0.90
 
 static func accent_seconds(kind: String) -> float:
     match kind:
+        "shop_opening":
+            return OPENING_REVEAL_SECONDS + OPENING_HOLD_SECONDS
         "ledger_bookmark":
             return LEDGER_REVEAL_SECONDS + LEDGER_HOLD_SECONDS
         "report_reveal":
@@ -38,6 +42,9 @@ static func append_accent(tween: Tween, target: Object, kind: String, use_static
         tween.tween_interval(accent_seconds(kind))
         return
     match kind:
+        "shop_opening":
+            tween.tween_property(target, "progress", 1.0, OPENING_REVEAL_SECONDS).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_OUT)
+            tween.tween_interval(OPENING_HOLD_SECONDS)
         "ledger_bookmark":
             tween.tween_property(target, "progress", 1.0, LEDGER_REVEAL_SECONDS).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
             tween.tween_interval(LEDGER_HOLD_SECONDS)

@@ -332,6 +332,23 @@ func _run_capture() -> void:
     if not report_transition_ok:
         push_error("VISUAL QA FAILED: real report transition")
     var day_report_ok: bool = await _capture("day_report_1280x720", Vector2i(1280, 720))
+    # Complete the real report and capture the next-day HUD transition.
+    var opening_day: int = int(shop.get("day"))
+    (shop.get("report_continue") as Button).pressed.emit()
+    var opening: Control = report_manager.get("shop_opening") as Control
+    var opening_motion: Tween = opening.get("effect_tween") as Tween
+    var opening_status: Label = shop.get("hud_status") as Label
+    var opening_ok: bool = opening.is_visible_in_tree() and opening_motion != null and int(shop.get("day")) == opening_day + 1
+    if opening_ok:
+        opening_motion.pause()
+        opening_motion.custom_step(0.14)
+        opening_ok = absf(float(opening.get("progress")) - sqrt(0.5)) < 0.015
+        opening_ok = (await _capture("shop_opening_transition_1280x720", Vector2i(1280, 720))) and opening_ok
+        opening_ok = opening_ok and not opening.get_rect().intersects(opening_status.get_rect()) and opening_status.text.begins_with("DAY %d" % (opening_day + 1))
+        opening_motion.custom_step(0.49)
+        opening_ok = opening_ok and not opening.visible and opening.get("effect_tween") == null
+    if not opening_ok:
+        push_error("VISUAL QA FAILED: actual next-day opening")
 
     # Real checkout path in a QA-only new shop, not a mock VFX preview.
     shop.call("_new_game")
@@ -561,8 +578,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok:
-        print("VISUAL QA CAPTURE PASSED: 39 actual Godot PNGs including ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok:
+        print("VISUAL QA CAPTURE PASSED: 40 actual Godot PNGs including shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

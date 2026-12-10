@@ -118,6 +118,8 @@ func _draw() -> void:
         _draw_report_reveal(gold)
     elif kind == "ledger_bookmark":
         _draw_ledger_bookmark(gold)
+    elif kind == "shop_opening":
+        _draw_shop_opening(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -272,3 +274,13 @@ func _draw_ledger_bookmark(gold: Color) -> void:
     var reach: float = size.y if static_mode else size.y * clampf(progress, 0.0, 1.0)
     draw_rect(Rect2(Vector2(1, 0), Vector2(3, reach)), Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.78))
     draw_rect(Rect2(Vector2(6, 0), Vector2(1, reach * 0.68)), Color(gold.r, gold.g, gold.b, 0.65))
+
+func _draw_shop_opening(gold: Color) -> void:
+    # Two stylised door edges part within an isolated HUD margin.
+    # They never cover the shop view or change the day/status label.
+    var t: float = 1.0 if static_mode else clampf(progress, 0.0, 1.0)
+    var offset: float = lerpf(0.0, 3.0, t)
+    var tint := Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.82)
+    draw_line(Vector2(5.0 - offset, 3), Vector2(5.0 - offset, 21), tint, 1.5, true)
+    draw_line(Vector2(5.0 + offset, 3), Vector2(5.0 + offset, 21), tint, 1.5, true)
+    draw_line(Vector2(2, 24), Vector2(8, 24), tint, 1.0, true)

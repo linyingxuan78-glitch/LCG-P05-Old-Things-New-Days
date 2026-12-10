@@ -32,6 +32,7 @@ var notice_slide: Control
 var album_fade: Control
 var report_reveal: Control
 var ledger_bookmark: Control
+var shop_opening: Control
 var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
@@ -70,6 +71,8 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         report_reveal = accent
     elif kind == "ledger_bookmark":
         ledger_bookmark = accent
+    elif kind == "shop_opening":
+        shop_opening = accent
 
 func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var accent: Control = null
@@ -92,6 +95,8 @@ func play_accent(kind: String, featured_discovery: bool = false, collection_mile
             accent = report_reveal
         "ledger_bookmark":
             accent = ledger_bookmark
+        "shop_opening":
+            accent = shop_opening
     if is_instance_valid(accent):
         accent.call("play", static_only, featured_discovery and kind == "halo", collection_milestone and kind == "halo")
 
@@ -112,7 +117,7 @@ func play_stock_dust(surface: Control, at: Vector2) -> void:
 # animation must never suppress a new unrelated navigation action.
 func semantic_feedback_generation() -> int:
     var generation: int = trigger_count + milestone_count
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, notice_slide, album_fade, report_reveal, ledger_bookmark]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, notice_slide, album_fade, report_reveal, ledger_bookmark, shop_opening]:
         if is_instance_valid(accent):
             generation += int(accent.get("trigger_count"))
     return generation
@@ -178,6 +183,14 @@ func cancel_confetti() -> void:
     if is_instance_valid(confetti_accent) and bool(confetti_accent.get("active")):
         confetti_accent.call("cancel")
 
+func layout_shop_opening(at: Vector2) -> void:
+    if is_instance_valid(shop_opening):
+        shop_opening.position = at
+
+func cancel_shop_opening() -> void:
+    if is_instance_valid(shop_opening) and bool(shop_opening.get("active")):
+        shop_opening.call("cancel")
+
 func cancel_ledger_bookmark() -> void:
     if is_instance_valid(ledger_bookmark) and bool(ledger_bookmark.get("active")):
         ledger_bookmark.call("cancel")
@@ -241,7 +254,7 @@ func cancel_accents() -> void:
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, album_fade, report_reveal, ledger_bookmark]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, album_fade, report_reveal, ledger_bookmark, shop_opening]:
         if is_instance_valid(accent):
             accent.call("cancel")
 
@@ -324,7 +337,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide, album_fade, report_reveal, ledger_bookmark]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide, album_fade, report_reveal, ledger_bookmark, shop_opening]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

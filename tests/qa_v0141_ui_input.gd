@@ -1593,6 +1593,85 @@ func _check_ledger_bookmark_transition(shop: Node, problems: Array[String]) -> v
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_shop_opening_transition(shop: Node, problems: Array[String]) -> void:
+    var manager: Node = shop.get("ui_vfx") as Node
+    var opening: Control = manager.get("shop_opening") as Control
+    if opening == null:
+        problems.append("Shop opening requires one reusable HUD accent")
+        return
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    var count: int = int(opening.get("trigger_count"))
+    shop.call("_new_game")
+    if not opening.is_visible_in_tree() or int(opening.get("trigger_count")) != count + 1 or not bool(shop.get("playing")):
+        problems.append("Successfully saved new shop must play opening once")
+    count += 1
+    var status: Label = shop.get("hud_status") as Label
+    var credit: Label = shop.get("hud_credit") as Label
+    var top: Control = status.get_parent() as Control
+    var original_text: String = status.text
+    var original_color: Color = status.modulate
+    var motion: Tween = opening.get("effect_tween") as Tween
+    if motion == null:
+        problems.append("Opening needs a bounded Tween")
+    else:
+        motion.pause()
+        motion.custom_step(0.14)
+        if absf(float(opening.get("progress")) - sqrt(0.5)) > 0.015:
+            problems.append("Opening must use sine ease-out")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, top.size).encloses(opening.get_rect()) or opening.get_rect().intersects(status.get_rect()) or opening.get_rect().intersects(credit.get_rect()):
+            problems.append("Opening must remain outside HUD text even at large size")
+        var goal: Control = manager.get("goal_accent") as Control
+        if opening.get_rect().intersects(goal.get_rect()):
+            problems.append("Opening must not overlap goal feedback")
+    if not bool(opening.get("static_mode")) or not is_zero_approx(float(opening.get("progress"))) or opening.mouse_filter != Control.MOUSE_FILTER_IGNORE or opening.focus_mode != Control.FOCUS_NONE or status.text != original_text or status.modulate != original_color or int(opening.get("trigger_count")) != count:
+        problems.append("Opening comfort mode must not alter content or replay")
+    shop.set("tutorial_active", false)
+    shop.call("_toggle_desk")
+    if opening.visible or opening.get("effect_tween") != null:
+        problems.append("Entering desk must cancel world opening")
+    shop.call("_toggle_desk")
+    shop.call("_refresh_ui")
+    if opening.visible or int(opening.get("trigger_count")) != count:
+        problems.append("Returning to shop must not replay opening")
+    shop.call("_finish_day")
+    var closed_day: int = int(shop.get("day"))
+    var closed_cash: int = int(shop.get("cash"))
+    var history: Array = shop.get("daily_history")
+    var history_count: int = history.size()
+    shop.set("qa_force_save_failure", true)
+    shop.call("_close_report")
+    if opening.visible or int(opening.get("trigger_count")) != count or not (shop.get("report_ui") as Control).visible:
+        problems.append("Failed next-day save must not show successful opening")
+    shop.set("qa_force_save_failure", false)
+    shop.call("_close_report")
+    count += 1
+    if not opening.visible or int(opening.get("trigger_count")) != count or int(shop.get("day")) != closed_day + 1 or int(shop.get("cash")) != closed_cash or history.size() != history_count:
+        problems.append("Successful retry must reopen once without duplicate ledger or cash")
+    shop.call("_close_report")
+    if int(opening.get("trigger_count")) != count:
+        problems.append("Duplicate report close must not replay opening")
+    shop.set("qa_force_save_failure", true)
+    shop.call("_new_game")
+    if opening.visible or int(opening.get("trigger_count")) != count:
+        problems.append("Failed new-game save must not show successful opening")
+    shop.set("qa_force_save_failure", false)
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2158,6 +2237,7 @@ func _run() -> void:
     _check_report_transition(shop, problems)
     _check_shelf_price_rails(shop, problems)
     _check_ledger_bookmark_transition(shop, problems)
+    _check_shop_opening_transition(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

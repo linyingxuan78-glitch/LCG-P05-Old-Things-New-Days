@@ -2116,6 +2116,7 @@ func _create_ui() -> void:
     ui_vfx.call("configure", hud_credit)
     ui_vfx.call("configure_accent", ui_root, "press", Vector2.ZERO, Vector2(40, 30))
     ui_vfx.call("configure_accent", top, "burst", Vector2(14, 96), Vector2(400, 4))
+    ui_vfx.call("configure_accent", top, "shop_opening", Vector2(420, 12), Vector2(10, 28))
     var help := _panel(hud_ui, Vector2(16, 136), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
     help.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -4709,6 +4710,7 @@ func _layout_cash_hud() -> void:
     # The credit row ends 11px above the panel edge. Keep a four-pixel
     # light strip in this measured margin, even after a font change.
     ui_vfx.call("layout_goal_accent", Vector2(14, credit_home.y + credit_height + 4), Vector2(width, 4))
+    ui_vfx.call("layout_shop_opening", Vector2(width + 20, 12))
     if hud_help_panel != null:
         hud_help_panel.position.y = top.position.y + top.size.y + 8
 
@@ -4742,6 +4744,7 @@ func _sync_desk_hud() -> void:
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
     if ui_vfx != null and (not world_visible or _world_ui_blocks_gameplay()):
+        ui_vfx.call("cancel_shop_opening")
         for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent"), ui_vfx.get("gold_accent")]:
             if is_instance_valid(accent) and bool(accent.get("active")):
                 accent.call("cancel")
@@ -4987,6 +4990,7 @@ func _new_game() -> void:
         _message("SAVE FAILED. You can still play, but your progress is not stored. Check storage before leaving.")
         return
     _message("▼ %s  ·  OPEN SHOP" % _tutorial_keycap_text())
+    _play_shop_opening_transition()
 
 func _continue_game() -> void:
     # Customers aren't persisted; discard any active visitor from the menu.
@@ -4996,6 +5000,7 @@ func _continue_game() -> void:
         _recreate_shelf_views()
         _enter_game()
         _message("SAVE RECOVERED  ✓" if recovered_save else "WELCOME BACK  ★  DAY %d" % day)
+        _play_shop_opening_transition()
     else:
         # Continue must never turn a corrupt save into an implicit New Game.
         # Keep primary/backup/pending bytes for troubleshooting or future recovery.
@@ -7303,6 +7308,15 @@ func _close_report() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     _message("DAY %d  ·  ★ %s" % [day, str(CATEGORY_NAMES[_featured_category()])])
     _refresh_ui()
+    _play_shop_opening_transition()
+
+func _play_shop_opening_transition() -> void:
+    if ui_vfx == null or not playing or not hud_ui.is_visible_in_tree() or desk_ui.visible or _world_ui_blocks_gameplay():
+        return
+    # Opening has a dedicated cue; preserve the full readable notice but
+    # avoid a second decorative animation for that same outcome.
+    ui_vfx.call("cancel_notice_slide")
+    ui_vfx.call("play_accent", "shop_opening")
 
 func _save_game() -> bool:
     if qa_mode:

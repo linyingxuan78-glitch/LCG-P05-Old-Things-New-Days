@@ -14,6 +14,7 @@ on:
       - "scripts/weather_sidewalk.gdshader"
       - "scripts/shop_ambient_motes.gd"
       - "scripts/ui_motion_profile.gd"
+      - "scripts/ui_vfx_theme.gd"
       - "scripts/ui_light_accent.gd"
       - "scripts/ui_vfx_manager.gd"
       - "scripts/secondhand_events.gd"

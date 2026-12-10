@@ -19,7 +19,7 @@ func _ready() -> void:
     var material := StandardMaterial3D.new()
     material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
     material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    material.albedo_color = Color(0.91, 0.81, 0.64, 0.34)
+    material.albedo_color = preload("res://scripts/ui_vfx_theme.gd").AMBIENT
     mote_mesh.material = material
     var batch := MultiMesh.new()
     batch.transform_format = MultiMesh.TRANSFORM_3D

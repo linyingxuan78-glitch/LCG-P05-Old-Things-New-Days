@@ -1,6 +1,7 @@
 extends Control
 ## Original bounded UI light accents; no external art or idle frame processing.
 const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
+const ThemeProfile = preload("res://scripts/ui_vfx_theme.gd")
 var kind: String = "sweep"
 var effect_tween: Tween
 var trigger_count: int = 0
@@ -79,9 +80,7 @@ func set_comfort(use_static: bool) -> void:
 func _draw() -> void:
     if not active:
         return
-    var gold := Color("e7c993")
-    if static_mode:
-        gold = Color.WHITE
+    var gold: Color = ThemeProfile.accent_color(kind, static_mode)
     if kind == "sweep":
         draw_rect(Rect2(Vector2.ZERO, size), Color(gold.r, gold.g, gold.b, 0.65 if static_mode else 0.32))
         if not static_mode:
@@ -131,7 +130,8 @@ func _draw() -> void:
             var x: float = lerpf(left, right, progress)
             var start: float = maxf(left, x - 32.0)
             var finish: float = minf(right, x + 32.0)
-            var highlight := Color(1.0, 0.92, 0.72, lerpf(0.85, 0.35, progress))
+            var highlight: Color = ThemeProfile.BORDER_HIGHLIGHT
+            highlight.a = lerpf(0.85, 0.35, progress)
             draw_line(Vector2(start, inner.position.y), Vector2(finish, inner.position.y), highlight, 2.0, true)
             draw_line(Vector2(left + right - finish, inner.end.y), Vector2(left + right - start, inner.end.y), highlight, 2.0, true)
     else:
@@ -175,7 +175,7 @@ const DUST_PARTICLE_COUNT: int = 5
 func _draw_stock_dust() -> void:
     # Dust motes rise within a reserved ten-pixel notice margin, never over
     # text or the 3D view. No RNG, continuous emitter, or external texture.
-    var tint := Color.WHITE if static_mode else Color("d5c1a1")
+    var tint: Color = ThemeProfile.accent_color("dust", static_mode)
     for i in range(DUST_PARTICLE_COUNT):
         var t: float = 0.0 if static_mode else progress
         var x: float = 4.0 + float(i % 2) * 2.0
@@ -206,7 +206,7 @@ func _draw_album_paper() -> void:
     # Four small parchment fragments drift in the empty space below the
     # illustration. Do not animate the illustration, story, or navigation.
     var t: float = 0.0 if static_mode else progress
-    var tint := Color.WHITE if static_mode else Color("ddc9a4")
+    var tint: Color = ThemeProfile.accent_color("paper", static_mode)
     for i in range(ALBUM_PAPER_COUNT):
         var center := Vector2(36.0 + float(i) * 44.0 + (float(i % 2) * 2.0 - 1.0) * t * 8.0, 19.0 + float(i % 2) * 8.0 + t * 12.0)
         var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.2 + t * 0.25)
@@ -221,12 +221,11 @@ const COMMUNITY_CONFETTI_COUNT: int = 8
 func _draw_community_confetti() -> void:
     # A quiet, deterministic celebration in the desk's left-side margin.
     # No full-screen overlay, gameplay RNG, emission loop or per-piece node.
-    var colors: Array[Color] = [Color("e7c993"), Color("a9c6a5"), Color("e2b7a7"), Color("e8dfca")]
     var t: float = 0.0 if static_mode else progress
     for i in range(COMMUNITY_CONFETTI_COUNT):
         var center := Vector2(4.0 + float(i % 2) * 6.0, 15.0 + float(i) * 25.0 + t * (17.0 + float(i % 3) * 3.0))
         var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.15 + t * 0.45)
-        var tint: Color = Color.WHITE if static_mode else colors[i % colors.size()]
+        var tint: Color = ThemeProfile.community_color(i, static_mode)
         tint.a = 1.0 if static_mode else lerpf(0.85, 0.08, t)
         var corners := PackedVector2Array()
         for offset in [Vector2(-1.5, -2.5), Vector2(1.5, -2.5), Vector2(1.5, 2.5), Vector2(-1.5, 2.5)]:

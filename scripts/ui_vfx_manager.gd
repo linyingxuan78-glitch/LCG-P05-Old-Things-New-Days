@@ -1,6 +1,7 @@
 extends Node
 
 const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
+const ThemeProfile = preload("res://scripts/ui_vfx_theme.gd")
 ## Presentation-only dispatcher. Owns one reusable cash-credit slot.
 ## No economy, save, input or audio dependencies; no work while idle.
 var credit_label: Label
@@ -284,7 +285,7 @@ func refresh_milestone_contrast(high_contrast: bool) -> void:
     _stop_milestone_tween()
     var style: StyleBoxFlat = _milestone_style()
     style.set_border_width_all(2)
-    style.border_color = Color.WHITE if high_contrast else Color("e7c993")
+    style.border_color = ThemeProfile.accent_color("gold", high_contrast)
     style.shadow_size = 0
     milestone_panel.add_theme_stylebox_override("panel", style)
 
@@ -296,16 +297,18 @@ func play_milestone(high_contrast: bool = false) -> void:
     milestone_count += 1
     var style: StyleBoxFlat = _milestone_style()
     style.set_border_width_all(2)
-    style.border_color = Color.WHITE if high_contrast else Color("e7c993")
+    style.border_color = ThemeProfile.accent_color("gold", high_contrast)
     if not static_only and not high_contrast:
         # Local colored shadow, not global HDR bloom. One decay, no loop.
         style.shadow_size = 10
         style.shadow_offset = Vector2.ZERO
-        style.shadow_color = Color(0.91, 0.70, 0.34, 0.42)
+        style.shadow_color = ThemeProfile.MILESTONE_GLOW
     milestone_panel.add_theme_stylebox_override("panel", style)
     if style.shadow_size > 0:
         milestone_tween = create_tween()
-        MotionProfile.append_milestone(milestone_tween, style, Color(0.91, 0.70, 0.34, 0.0))
+        var clear_glow: Color = ThemeProfile.MILESTONE_GLOW
+        clear_glow.a = 0.0
+        MotionProfile.append_milestone(milestone_tween, style, clear_glow)
         milestone_tween.tween_callback(_finish_milestone_glow)
 
 func _finish_milestone_glow() -> void:

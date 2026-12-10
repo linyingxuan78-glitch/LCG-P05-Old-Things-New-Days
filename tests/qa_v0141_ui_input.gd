@@ -1863,6 +1863,42 @@ func _check_weather_sidewalk_shader(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_vfx_theme_library(shop: Node, problems: Array[String]) -> void:
+    var profile = preload("res://scripts/ui_vfx_theme.gd")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var slots: Dictionary = {
+        "upgrade_accent": "sweep", "goal_accent": "burst", "gold_accent": "gold",
+        "keepsake_accent": "halo", "paper_accent": "paper", "album_fade": "album_fade",
+        "dust_accent": "dust", "shop_opening": "shop_opening", "confetti_accent": "confetti",
+        "recommendation_accent": "border", "press_accent": "press", "notice_slide": "notice_slide",
+        "report_reveal": "report_reveal", "ledger_bookmark": "ledger_bookmark"
+    }
+    var identities: Array[int] = []
+    var families: Dictionary = {}
+    var motion = preload("res://scripts/ui_motion_profile.gd")
+    for slot in slots:
+        var accent: Control = manager.get(slot) as Control
+        var kind: String = str(slots[slot])
+        var family: String = profile.family(kind)
+        if accent == null or str(accent.get("kind")) != kind or family.is_empty():
+            problems.append("Every configured accent must have a registered theme: " + kind)
+            continue
+        families[family] = true
+        if identities.has(accent.get_instance_id()) or accent.mouse_filter != Control.MOUSE_FILTER_IGNORE or accent.focus_mode != Control.FOCUS_NONE:
+            problems.append("Theme library must reuse distinct input-transparent slots")
+        identities.append(accent.get_instance_id())
+        var expected: Color = Color("d5c1a1") if kind == "dust" else (Color("ddc9a4") if kind == "paper" else Color("e7c993"))
+        if not profile.accent_color(kind, false).is_equal_approx(expected) or profile.accent_color(kind, true) != Color.WHITE or motion.accent_seconds(kind) <= 0.0:
+            problems.append("Existing accent palette, static fallback and timing must remain available")
+    if families.size() != 6 or profile.FAMILIES.size() != slots.size() or not profile.family("unknown").is_empty():
+        problems.append("Theme registry must cover the six existing families without unknown aliases")
+    var community: Array[Color] = [Color("e7c993"), Color("a9c6a5"), Color("e2b7a7"), Color("e8dfca")]
+    for i in range(8):
+        if not profile.community_color(i, false).is_equal_approx(community[i % 4]) or profile.community_color(i, true) != Color.WHITE:
+            problems.append("Community palette must preserve the existing cycle and comfort color")
+    if not profile.AMBIENT.is_equal_approx(Color(0.91, 0.81, 0.64, 0.34)) or not profile.MILESTONE_GLOW.is_equal_approx(Color(0.91, 0.70, 0.34, 0.42)):
+        problems.append("Ambient and milestone palette must preserve authored tint and alpha")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2434,6 +2470,7 @@ func _run() -> void:
     _check_storefront_metal_shader(shop, problems)
     _check_vintage_cloth_shader(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
+    _check_vfx_theme_library(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

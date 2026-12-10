@@ -2223,6 +2223,113 @@ func _check_keepsake_community_audio_sync(shop: Node, problems: Array[String]) -
     shop.call("_apply_audio")
     shop.call("_new_game")
 
+# This verifies dispatch in the same engine frame, not acoustic onset,
+# display scanout, hardware latency, or the real cost of writing a save.
+func _check_feedback_trace_pair(trace: Array[Dictionary], sound: String, visual: String, context: String, problems: Array[String]) -> void:
+    var audio_events: Array[Dictionary] = []
+    var visual_events: Array[Dictionary] = []
+    for event in trace:
+        if event["kind"] == "audio:" + sound:
+            audio_events.append(event)
+        elif event["kind"] == "visual:" + visual:
+            visual_events.append(event)
+    if audio_events.size() != 1 or visual_events.size() != 1:
+        problems.append("Audio/visual dispatch must occur exactly once: " + context)
+        return
+    var audio_event: Dictionary = audio_events[0]
+    var visual_event: Dictionary = visual_events[0]
+    var delta_us: int = absi(int(audio_event["us"]) - int(visual_event["us"]))
+    if audio_event["frame"] != visual_event["frame"]:
+        problems.append("Audio/visual dispatch must share an engine process frame: " + context)
+    print("AV TRACE: %s | frame=%s | CPU dispatch separation=%d us (not device latency)" % [context, audio_event["frame"], delta_us])
+
+func _check_audio_visual_dispatch_timing(shop: Node, problems: Array[String]) -> void:
+    var old_master: float = float(shop.get("master_volume"))
+    var old_ui: float = float(shop.get("ui_volume"))
+    var old_sfx: float = float(shop.get("sfx_volume"))
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    var manager: Node = shop.get("ui_vfx") as Node
+    var trace: Array[Dictionary] = []
+    var audio_hook: Callable = func(kind: String):
+        trace.append({"kind": "audio:" + kind, "frame": Engine.get_process_frames(), "us": Time.get_ticks_usec()})
+    shop.connect("qa_feedback_audio_started", audio_hook)
+    var watched: Dictionary = {
+        "opening": manager.get("shop_opening"),
+        "stock": manager.get("dust_accent"),
+        "credit": shop.get("hud_credit"),
+        "gold": manager.get("gold_accent"),
+        "upgrade": manager.get("upgrade_accent"),
+        "album": manager.get("album_fade"),
+        "paper": manager.get("paper_accent"),
+        "confetti": manager.get("confetti_accent")
+    }
+    var hooks: Dictionary = {}
+    for key in watched:
+        var target: Control = watched[key] as Control
+        var hook: Callable = func():
+            if target.is_visible_in_tree():
+                trace.append({"kind": "visual:" + str(key), "frame": Engine.get_process_frames(), "us": Time.get_ticks_usec()})
+        target.visibility_changed.connect(hook)
+        hooks[key] = hook
+    shop.set("qa_feedback_trace_enabled", true)
+    shop.call("_activate_ui_button", Callable(shop, "_new_game"))
+    _check_feedback_trace_pair(trace, "transition", "opening", "new game", problems)
+    shop.set("tutorial_active", false)
+    shop.set("cash", 9999)
+    shop.call("_toggle_desk")
+    var rows: Array = shop.get("desk_rows")
+    (rows[0]["buy"] as Button).pressed.emit()
+    trace.clear()
+    (rows[0]["stock"] as Button).pressed.emit()
+    _check_feedback_trace_pair(trace, "physical_stock", "stock", "stocking", problems)
+    trace.clear()
+    shop.call("_activate_ui_button", Callable(shop, "_buy_display_upgrade"))
+    _check_feedback_trace_pair(trace, "achievement", "upgrade", "display upgrade", problems)
+    shop.call("_toggle_desk")
+    shop.set("customer_target", 0)
+    shop.set("customer_agreed_price", -1)
+    shop.set("customer_budget", 999)
+    trace.clear()
+    shop.call("_complete_sale")
+    _check_feedback_trace_pair(trace, "achievement", "credit", "first sale credit", problems)
+    _check_feedback_trace_pair(trace, "achievement", "gold", "first sale particles", problems)
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var discovered: Array = shop.get("discovered_keepsakes")
+    discovered.clear()
+    discovered.append(0)
+    discovered.append(1)
+    shop.set("last_keepsake_index", 0)
+    trace.clear()
+    (shop.get("keepsake_album_tab") as Button).pressed.emit()
+    _check_feedback_trace_pair(trace, "transition", "album", "album opening", problems)
+    trace.clear()
+    (shop.get("keepsake_album_next") as Button).pressed.emit()
+    _check_feedback_trace_pair(trace, "transition", "paper", "discovered page turn", problems)
+    shop.call("_close_ledger")
+    shop.set("day", 4)
+    shop.set("total_sales", 8)
+    shop.set("display_level", 1)
+    shop.call("_open_community_finale")
+    var scenes: Array = shop.get_script().get_script_constant_map()["COMMUNITY_FINALE_SCENES"]
+    for i in range(scenes.size() - 1):
+        shop.call("_advance_community_finale")
+    trace.clear()
+    shop.call("_activate_ui_button", Callable(shop, "_advance_community_finale"))
+    _check_feedback_trace_pair(trace, "achievement", "confetti", "community completion", problems)
+    shop.set("qa_feedback_trace_enabled", false)
+    shop.disconnect("qa_feedback_audio_started", audio_hook)
+    for key in watched:
+        var target: Control = watched[key] as Control
+        target.visibility_changed.disconnect(hooks[key])
+    shop.set("master_volume", old_master)
+    shop.set("ui_volume", old_ui)
+    shop.set("sfx_volume", old_sfx)
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2799,6 +2906,7 @@ func _run() -> void:
     _check_stock_opening_audio_sync(shop, problems)
     _check_checkout_achievement_audio_sync(shop, problems)
     _check_keepsake_community_audio_sync(shop, problems)
+    _check_audio_visual_dispatch_timing(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

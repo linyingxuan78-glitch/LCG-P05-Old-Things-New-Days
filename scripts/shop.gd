@@ -394,6 +394,9 @@ var qa_stock_sound_count: int = 0 # Accepted stock sound route; no playback in Q
 var ui_last_cue: String = ""
 var ui_last_cue_ms: int = -1000
 var qa_cue_history: Array[String] = []
+# Opt-in developer instrumentation; never records player audio or saves.
+signal qa_feedback_audio_started(kind: String)
+var qa_feedback_trace_enabled: bool = false
 const UI_CUE_PRIORITIES = {"click":0,"transition":1,"panel_open":1,"panel_close":1,"cancel":1,"confirm":2,"notification":2,"error":3,"achievement":3}
 var qa_sale_sound_count: int = 0 # Accepted physical sale route, not playback evidence.
 var audio_sale: AudioStreamPlayer
@@ -2071,6 +2074,8 @@ func _emit_ui_cue(kind: String) -> void:
         qa_cue_history.append(kind)
         if kind == "click":
             qa_click_count += 1
+        if qa_feedback_trace_enabled:
+            qa_feedback_audio_started.emit(kind)
         return
     var now: int = Time.get_ticks_msec()
     if not _ui_cue_allowed(kind, now, audio_ui_cue.playing):
@@ -2134,6 +2139,8 @@ func _play_sale(progress_cue: String = "") -> void:
     if audio_sale != null and audio_sale.stream != null and _sfx_enabled():
         if qa_mode:
             qa_sale_sound_count += 1
+            if qa_feedback_trace_enabled:
+                qa_feedback_audio_started.emit("physical_sale")
         else:
             audio_sale.play()
             if audio_wrap != null and audio_wrap.stream != null:
@@ -2148,6 +2155,8 @@ func _play_stock_sound() -> void:
             ui_stock_sound_claimed = true
         if qa_mode:
             qa_stock_sound_count += 1
+            if qa_feedback_trace_enabled:
+                qa_feedback_audio_started.emit("physical_stock")
         else:
             audio_stock.play()
     else:
@@ -5611,10 +5620,12 @@ func _stock_from_desk(index: int) -> void:
     _tutorial_event("stock")
     _set_carried_model(-1)
     var newly_stocked: Node3D = _refresh_shelf(index)
-    _play_stock_sound()
     _save_game()
     _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
+    # Dispatch the sound beside its visual response, after synchronous save
+    # and catalogue refresh work. No artificial waits or changed save policy.
+    _play_stock_sound()
     if ui_vfx != null and playing and not _world_ui_blocks_gameplay():
         if desk_ui.visible:
             ui_vfx.call("play_stock_dust", desk_ui, Vector2(8, 642))
@@ -7326,7 +7337,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
     var reached_daily_goal: bool = _daily_sales_target() > 0 and day_sales == _daily_sales_target()
-    _play_sale(_sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note, collection_milestone))
+    var progress_cue: String = _sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note, collection_milestone)
     _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
@@ -7345,6 +7356,9 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     _refresh_ui()
     # Cosmetic feedback follows the completed in-memory checkout. The actual
     # balance is already updated; failed/declined paths never reach this call.
+    # Keep the sound dispatch next to the credit and achievement effects,
+    # rather than before synchronous save operations.
+    _play_sale(progress_cue)
     if ui_vfx != null and _world_guides_available():
         ui_vfx.call("play_cash_credit", actual_price - supplier_settlement, relaxed_mode or spoken_ui)
         _layout_cash_hud()

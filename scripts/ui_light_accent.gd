@@ -11,6 +11,10 @@ var sparkle_active: bool = false
 var sparkle_count: int = 0
 var star_active: bool = false
 var star_count: int = 0
+# Only polygon-based effects need buffers. Allocate fixed four-point
+# arrays once at configuration, not an empty array and append per particle.
+# Godot may still copy packed arrays internally when rendering.
+var polygon_buffers: Array[PackedVector2Array] = []
 var progress: float = 0.0:
     set(value):
         progress = value
@@ -18,11 +22,46 @@ var progress: float = 0.0:
 
 func configure(effect_kind: String) -> void:
     kind = effect_kind
+    _configure_polygon_buffers()
     mouse_filter = Control.MOUSE_FILTER_IGNORE
     focus_mode = Control.FOCUS_NONE
     clip_contents = true
     visibility_changed.connect(_on_visibility)
     hide()
+
+func _configure_polygon_buffers() -> void:
+    var count: int = 0
+    match kind:
+        "halo":
+            count = COLLECTION_STAR_COUNT
+        "paper":
+            count = ALBUM_PAPER_COUNT
+        "confetti":
+            count = COMMUNITY_CONFETTI_COUNT
+    polygon_buffers.clear()
+    polygon_buffers.resize(count)
+    for i in range(count):
+        var vertices := PackedVector2Array()
+        vertices.resize(4)
+        polygon_buffers[i] = vertices
+
+func _write_diamond(index: int, center: Vector2, radius: float) -> PackedVector2Array:
+    var vertices: PackedVector2Array = polygon_buffers[index]
+    vertices[0] = center + Vector2(0, -radius)
+    vertices[1] = center + Vector2(radius, 0)
+    vertices[2] = center + Vector2(0, radius)
+    vertices[3] = center + Vector2(-radius, 0)
+    polygon_buffers[index] = vertices
+    return vertices
+
+func _write_rotated_quad(index: int, center: Vector2, half_size: Vector2, angle: float) -> PackedVector2Array:
+    var vertices: PackedVector2Array = polygon_buffers[index]
+    vertices[0] = center + Vector2(-half_size.x, -half_size.y).rotated(angle)
+    vertices[1] = center + Vector2(half_size.x, -half_size.y).rotated(angle)
+    vertices[2] = center + Vector2(half_size.x, half_size.y).rotated(angle)
+    vertices[3] = center + Vector2(-half_size.x, half_size.y).rotated(angle)
+    polygon_buffers[index] = vertices
+    return vertices
 
 func _on_visibility() -> void:
     if active and not is_visible_in_tree():
@@ -162,13 +201,14 @@ func _draw_featured_sparkles(gold: Color) -> void:
 const GOLD_PARTICLE_COUNT: int = 6
 
 func _draw_golden_particles(gold: Color) -> void:
+    var t: float = 0.0 if static_mode else progress
+    var radius: float = 1.5 if static_mode else lerpf(1.8, 0.7, t)
+    var alpha: float = 1.0 if static_mode else lerpf(0.75, 0.05, t)
+    var tint := Color(gold.r, gold.g, gold.b, alpha)
     for i in range(GOLD_PARTICLE_COUNT):
-        var t: float = 0.0 if static_mode else progress
         var lane: float = 4.0 + float(i % 2) * 4.0
         var y: float = 17.0 + float(i) * 14.0 - t * (6.0 + float(i % 3) * 2.0)
-        var radius: float = 1.5 if static_mode else lerpf(1.8, 0.7, t)
-        var alpha: float = 1.0 if static_mode else lerpf(0.75, 0.05, t)
-        draw_circle(Vector2(lane, y), radius, Color(gold.r, gold.g, gold.b, alpha))
+        draw_circle(Vector2(lane, y), radius, tint)
 
 const DUST_PARTICLE_COUNT: int = 5
 
@@ -176,13 +216,13 @@ func _draw_stock_dust() -> void:
     # Dust motes rise within a reserved ten-pixel notice margin, never over
     # text or the 3D view. No RNG, continuous emitter, or external texture.
     var tint: Color = ThemeProfile.accent_color("dust", static_mode)
+    var t: float = 0.0 if static_mode else progress
+    var radius: float = 1.0 if static_mode else lerpf(1.4, 0.6, t)
+    tint.a = 1.0 if static_mode else lerpf(0.65, 0.0, t)
     for i in range(DUST_PARTICLE_COUNT):
-        var t: float = 0.0 if static_mode else progress
         var x: float = 4.0 + float(i % 2) * 2.0
         var y: float = 12.0 + float(i) * 6.0 - t * (3.0 + float(i % 3))
-        var radius: float = 1.0 if static_mode else lerpf(1.4, 0.6, t)
-        var opacity: float = 1.0 if static_mode else lerpf(0.65, 0.0, t)
-        draw_circle(Vector2(x, y), radius, Color(tint.r, tint.g, tint.b, opacity))
+        draw_circle(Vector2(x, y), radius, tint)
 
 const COLLECTION_STAR_COUNT: int = 6
 
@@ -198,7 +238,7 @@ func _draw_collection_stars(gold: Color) -> void:
         x += (-1.0 if i < 3 else 1.0) * t * 8.0
         var y: float = 3.0 if i < 3 else size.y - 3.0
         var center := Vector2(x, y)
-        draw_colored_polygon(PackedVector2Array([center + Vector2(0, -radius), center + Vector2(radius, 0), center + Vector2(0, radius), center + Vector2(-radius, 0)]), tint)
+        draw_colored_polygon(_write_diamond(i, center, radius), tint)
 
 const ALBUM_PAPER_COUNT: int = 4
 
@@ -207,14 +247,11 @@ func _draw_album_paper() -> void:
     # illustration. Do not animate the illustration, story, or navigation.
     var t: float = 0.0 if static_mode else progress
     var tint: Color = ThemeProfile.accent_color("paper", static_mode)
+    tint.a = 1.0 if static_mode else lerpf(0.72, 0.12, t)
     for i in range(ALBUM_PAPER_COUNT):
         var center := Vector2(36.0 + float(i) * 44.0 + (float(i % 2) * 2.0 - 1.0) * t * 8.0, 19.0 + float(i % 2) * 8.0 + t * 12.0)
         var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.2 + t * 0.25)
-        var opacity: float = 1.0 if static_mode else lerpf(0.72, 0.12, t)
-        var corners := PackedVector2Array()
-        for offset in [Vector2(-3, -4), Vector2(3, -4), Vector2(3, 4), Vector2(-3, 4)]:
-            corners.append(center + offset.rotated(angle))
-        draw_colored_polygon(corners, Color(tint.r, tint.g, tint.b, opacity))
+        draw_colored_polygon(_write_rotated_quad(i, center, Vector2(3, 4), angle), tint)
 
 const COMMUNITY_CONFETTI_COUNT: int = 8
 
@@ -227,10 +264,7 @@ func _draw_community_confetti() -> void:
         var angle: float = 0.0 if static_mode else (float(i % 2) * 2.0 - 1.0) * (0.15 + t * 0.45)
         var tint: Color = ThemeProfile.community_color(i, static_mode)
         tint.a = 1.0 if static_mode else lerpf(0.85, 0.08, t)
-        var corners := PackedVector2Array()
-        for offset in [Vector2(-1.5, -2.5), Vector2(1.5, -2.5), Vector2(1.5, 2.5), Vector2(-1.5, 2.5)]:
-            corners.append(center + offset.rotated(angle))
-        draw_colored_polygon(corners, tint)
+        draw_colored_polygon(_write_rotated_quad(i, center, Vector2(1.5, 2.5), angle), tint)
 
 func _draw_press_corners(gold: Color) -> void:
     # Only four short inset corner marks animate; never scale the button,

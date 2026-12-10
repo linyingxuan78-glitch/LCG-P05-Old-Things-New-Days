@@ -2456,6 +2456,50 @@ func _check_effect_pool_stress(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_particle_geometry_buffers(shop: Node, problems: Array[String]) -> void:
+    var manager: Node = shop.get("ui_vfx") as Node
+    var slots: Dictionary = manager.get("accent_slots")
+    var counts: Dictionary = {"halo": 6, "paper": 4, "confetti": 8}
+    var polygons_checked: int = 0
+    for kind in slots:
+        var accent: Control = slots[kind] as Control
+        var buffers: Array = accent.get("polygon_buffers")
+        var expected_count: int = int(counts.get(kind, 0))
+        if buffers.size() != expected_count:
+            problems.append("Polygon buffers must be allocated only for fixed polygon particle kinds")
+            continue
+        if expected_count == 0:
+            continue
+        for t in [0.0, 0.25, 0.5, 0.75, 1.0]:
+            var previous_vertices: PackedVector2Array = PackedVector2Array()
+            for i in range(expected_count):
+                var center := Vector2(10.0 + float(i) * 4.0, 20.0 + float(t) * 8.0)
+                var expected := PackedVector2Array()
+                var actual: PackedVector2Array
+                if kind == "halo":
+                    var radius: float = lerpf(2.4, 1.1, float(t))
+                    expected = PackedVector2Array([center + Vector2(0, -radius), center + Vector2(radius, 0), center + Vector2(0, radius), center + Vector2(-radius, 0)])
+                    actual = accent.call("_write_diamond", i, center, radius)
+                else:
+                    var half := Vector2(3, 4) if kind == "paper" else Vector2(1.5, 2.5)
+                    var angle: float = (float(i % 2) * 2.0 - 1.0) * ((0.2 + float(t) * 0.25) if kind == "paper" else (0.15 + float(t) * 0.45))
+                    for offset in [Vector2(-half.x, -half.y), Vector2(half.x, -half.y), Vector2(half.x, half.y), Vector2(-half.x, half.y)]:
+                        expected.append(center + offset.rotated(angle))
+                    actual = accent.call("_write_rotated_quad", i, center, half, angle)
+                if actual.size() != 4 or actual != expected:
+                    problems.append("Pooled geometry must match original four-point formulas: " + str(kind))
+                var live: Array = accent.get("polygon_buffers")
+                if live.size() != expected_count or live[i] != actual or (i > 0 and live[i - 1] != previous_vertices):
+                    problems.append("Particle buffers must stay bounded and independent: " + str(kind))
+                previous_vertices = actual.duplicate()
+                polygons_checked += 1
+        accent.call("cancel")
+        if (accent.get("polygon_buffers") as Array).size() != expected_count:
+            problems.append("Recycling must retain polygon buffer capacity")
+    if polygons_checked != 90:
+        problems.append("All 18 polygon slots must be checked at five progress samples")
+    print("VFX GEOMETRY QA: %d polygon samples; fixed slots=18" % polygons_checked)
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3034,6 +3078,7 @@ func _run() -> void:
     _check_keepsake_community_audio_sync(shop, problems)
     _check_audio_visual_dispatch_timing(shop, problems)
     await _check_effect_pool_stress(shop, problems)
+    _check_particle_geometry_buffers(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

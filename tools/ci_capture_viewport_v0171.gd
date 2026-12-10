@@ -496,6 +496,7 @@ func _run_capture() -> void:
     var settled_visual: Node3D = shop.get("stock_motion_target") as Node3D
     var settle_tween: Tween = shop.get("stock_motion_tween") as Tween
     var price_rail_ok: bool = false
+    var wood_shader_ok: bool = false
     var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
     if settle_ok:
         settle_tween.pause()
@@ -563,7 +564,43 @@ func _run_capture() -> void:
                                 changed_pixels += 1
                     price_rail_ok = changed_pixels >= 100
                     print("SHELF PRICE OPENGL QA: visible label pixels=%d pass=%s" % [changed_pixels, price_rail_ok])
+        # Compare shader versus plain material without changing the
+        # camera, lighting, stock or UI; use production shared resources.
+        var wood_boards: Array = shop.get("shelf_wood_meshes")
+        var wood_material: ShaderMaterial = shop.get("shelf_wood_material") as ShaderMaterial
+        var wood_plain: StandardMaterial3D = shop.get("shelf_wood_plain") as StandardMaterial3D
+        wood_shader_ok = wood_boards.size() == 27 and wood_material != null and wood_plain != null
+        if wood_shader_ok:
+            var middle: MeshInstance3D = wood_boards[1] as MeshInstance3D
+            var board_front: Vector3 = middle.to_global(Vector3(0, 0.01, 0.52))
+            settle_camera.look_at(board_front, Vector3.UP)
+            var wood_screen: Vector2 = settle_camera.unproject_position(board_front)
+            var wood_transform: Transform3D = settle_camera.global_transform
+            wood_shader_ok = not settle_camera.is_position_behind(board_front)
+            for board in wood_boards:
+                (board as MeshInstance3D).material_override = wood_material
+            wood_shader_ok = (await _capture("shelf_wood_shader_1280x720", Vector2i(1280, 720))) and wood_shader_ok
+            for board in wood_boards:
+                (board as MeshInstance3D).material_override = wood_plain
+            wood_shader_ok = (await _capture("shelf_wood_plain_1280x720", Vector2i(1280, 720))) and wood_shader_ok
+            shop.call("_sync_shelf_wood_material")
+            wood_shader_ok = wood_shader_ok and settle_camera.global_transform.is_equal_approx(wood_transform)
+            var grain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_wood_shader_1280x720.png")))
+            var plain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_wood_plain_1280x720.png")))
+            var grain_crop := Rect2i(Vector2i(roundi(wood_screen.x) - 180, roundi(wood_screen.y) - 100), Vector2i(360, 200))
+            if grain_image == null or plain_image == null or grain_image.is_empty() or plain_image.is_empty() or not Rect2i(Vector2i.ZERO, grain_image.get_size()).encloses(grain_crop):
+                wood_shader_ok = false
+            else:
+                var grain_changed: int = 0
+                for y in range(grain_crop.position.y, grain_crop.end.y):
+                    for x in range(grain_crop.position.x, grain_crop.end.x):
+                        if grain_image.get_pixel(x, y) != plain_image.get_pixel(x, y):
+                            grain_changed += 1
+                wood_shader_ok = wood_shader_ok and grain_changed >= 100
+                print("WOOD OPENGL QA: boards=%d changed=%d pass=%s" % [wood_boards.size(), grain_changed, wood_shader_ok])
         settle_camera.rotation = Vector3.ZERO
+    if not wood_shader_ok:
+        push_error("VISUAL QA FAILED: static shelf wood shader evidence")
     if not price_rail_ok:
         push_error("VISUAL QA FAILED: actual shelf price rail label pixel evidence")
     if not settle_ok:
@@ -578,8 +615,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok:
-        print("VISUAL QA CAPTURE PASSED: 40 actual Godot PNGs including shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok:
+        print("VISUAL QA CAPTURE PASSED: 42 actual Godot PNGs including shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

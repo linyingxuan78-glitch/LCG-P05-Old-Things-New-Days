@@ -1672,6 +1672,39 @@ func _check_shop_opening_transition(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_shelf_wood_shader(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var boards: Array = shop.get("shelf_wood_meshes")
+    var material: ShaderMaterial = shop.get("shelf_wood_material") as ShaderMaterial
+    var plain: StandardMaterial3D = shop.get("shelf_wood_plain") as StandardMaterial3D
+    if boards.size() != 27 or material == null or plain == null or material.shader == null:
+        problems.append("Wood shader must reuse the original 27 board meshes and two shared resources")
+        return
+    var transforms: Array[Transform3D] = []
+    var ids: Array[int] = []
+    for board in boards:
+        var mesh: MeshInstance3D = board as MeshInstance3D
+        transforms.append(mesh.global_transform)
+        ids.append(mesh.get_instance_id())
+        if mesh.material_override != material or not (mesh.mesh is BoxMesh):
+            problems.append("Normal mode must share the single static board shader")
+    if not is_equal_approx(float(material.get_shader_parameter("grain_strength")), 0.09):
+        problems.append("Board grain must stay bounded")
+    for contrast in [true, false, true, false]:
+        shop.set("high_contrast", contrast)
+        shop.call("_apply_accessibility")
+        var expected: Material = plain if contrast else material
+        for i in range(boards.size()):
+            var board: MeshInstance3D = boards[i] as MeshInstance3D
+            if board.material_override != expected or board.get_instance_id() != ids[i] or board.global_transform != transforms[i]:
+                problems.append("Contrast fallback must preserve board identity and transform")
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2238,6 +2271,7 @@ func _run() -> void:
     _check_shelf_price_rails(shop, problems)
     _check_ledger_bookmark_transition(shop, problems)
     _check_shop_opening_transition(shop, problems)
+    _check_shelf_wood_shader(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

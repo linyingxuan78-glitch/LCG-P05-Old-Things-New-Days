@@ -342,6 +342,9 @@ var stock_motion_home: Vector3
 var stock_motion_tween: Tween
 var stock_motion_count: int = 0
 var price_tags: Array[Label3D] = []
+var shelf_wood_meshes: Array[MeshInstance3D] = []
+var shelf_wood_material: ShaderMaterial
+var shelf_wood_plain: StandardMaterial3D
 # A single non-flashing, camera-facing sign for the shelf matching the carried item.
 var stock_wayfinder: Label3D
 var display_elements: Array[Node3D] = []
@@ -1175,6 +1178,15 @@ func _create_weather_puddles() -> void:
         weather_puddles.append(puddle)
 
 func _create_shelves() -> void:
+    # Share one material across all 27 existing board meshes. Keep a
+    # conventional material for the high-contrast accessibility setting.
+    shelf_wood_material = ShaderMaterial.new()
+    shelf_wood_material.shader = preload("res://scripts/shelf_wood.gdshader")
+    shelf_wood_material.set_shader_parameter("wood_color", Color("bea16e"))
+    shelf_wood_material.set_shader_parameter("grain_strength", 0.09)
+    shelf_wood_plain = StandardMaterial3D.new()
+    shelf_wood_plain.albedo_color = Color("bea16e")
+    shelf_wood_plain.roughness = 0.78
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)
@@ -1193,7 +1205,10 @@ func _create_shelves() -> void:
         body.add_child(collider)
         _box(body, Vector3.ZERO, Vector3(2.06, 1.86, 0.73), Color("82917b"), "ShelfFrame")
         for h in [-0.69,-0.03,0.63]:
-            _box(body, Vector3(0, h, 0.45), Vector3(1.91, 0.09, 1.04), Color("bea16e"), "ShelfBoard")
+            var board: Node3D = _box(body, Vector3(0, h, 0.45), Vector3(1.91, 0.09, 1.04), Color("bea16e"), "ShelfBoard")
+            var board_mesh: MeshInstance3D = board.get_child(0) as MeshInstance3D
+            shelf_wood_meshes.append(board_mesh)
+            board_mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
         _box(body, Vector3(0, 0.95, 0.12), Vector3(2.05, 0.12, 0.75), Color("25302c"), "ShelfTop")
         var tag := Label3D.new()
         tag.name = "ProductSign"
@@ -4021,7 +4036,16 @@ func _toggle_accessibility(which: int) -> void:
     _refresh_ui()
     _save_audio_settings()
 
+func _sync_shelf_wood_material() -> void:
+    if shelf_wood_material == null or shelf_wood_plain == null:
+        return
+    var desired: Material = shelf_wood_plain if high_contrast else shelf_wood_material
+    for board in shelf_wood_meshes:
+        if is_instance_valid(board) and board.material_override != desired:
+            board.material_override = desired
+
 func _apply_visual_comfort() -> void:
+    _sync_shelf_wood_material()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:

@@ -7,6 +7,7 @@ on:
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
       - "scripts/shop.gd"
+      - "scripts/shelf_wood.gdshader"
       - "scripts/shop_ambient_motes.gd"
       - "scripts/ui_motion_profile.gd"
       - "scripts/ui_light_accent.gd"
@@ -103,6 +104,8 @@ jobs:
               ("day_report_transition_1280x720.png",(1280,720)),
               ("ledger_bookmark_1280x720.png",(1280,720)),
               ("shop_opening_transition_1280x720.png",(1280,720)),
+              ("shelf_wood_shader_1280x720.png",(1280,720)),
+              ("shelf_wood_plain_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
           ]:

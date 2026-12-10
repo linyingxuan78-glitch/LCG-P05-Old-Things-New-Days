@@ -2,7 +2,7 @@ extends Control
 ## Existing category rotation and observed closed-day sales, not demand forecasts.
 const LIMIT: int = 7
 const TOP: float = 106.0
-const ROW: float = 35.0
+const ROW: float = 32.0
 var records: Array[Dictionary] = []
 var featured_today: String = ""
 var featured_next: String = ""
@@ -49,8 +49,11 @@ func _ready() -> void:
         for lab in cells[i]:
             (lab as Label).hide()
     empty_label = _label("No completed days yet.", Vector2(0,140), Vector2(706,44), 19)
-    var footer: Label = _label("Closed days only. Featured sales are not total market demand.\nNo sales or missing data: no share shown.", Vector2(0,354), Vector2(706,51), 16)
-    footer.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+    # Keep each sentence in a separate generously sized single-line control.
+    # Godot may grow a wrapped Label beyond its nominal rect to fit the font.
+    # Seven rows end at y=330; footer ends at y=401 in the 405px chart.
+    _label("Closed days only. Featured sales are not total market demand.", Vector2(0,336), Vector2(706,32), 16)
+    _label("No sales or missing data: no share shown.", Vector2(0,369), Vector2(706,32), 16)
 
 func _count(value: Variant) -> int:
     if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 2147483647.0 and floorf(float(value)) == float(value):

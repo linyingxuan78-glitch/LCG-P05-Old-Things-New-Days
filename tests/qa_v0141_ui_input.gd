@@ -2836,7 +2836,7 @@ func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
         shop.call("_apply_accessibility")
         for child in chart.get_children():
             if child is Control and child.visible and not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
-                problems.append("Market label outside chart bounds")
+                problems.append("Market label outside chart bounds: %s rect=%s minimum=%s chart=%s large=%s" % [str((child as Label).text) if child is Label else str(child.name),child.get_rect(),child.get_combined_minimum_size(),chart.size,enlarged])
         if bool(chart.get("contrast")) != enlarged or chart.get_rect().intersects(market_tab.get_rect()):
             problems.append("Market contrast/layout mismatch")
     stock_tab.pressed.emit()

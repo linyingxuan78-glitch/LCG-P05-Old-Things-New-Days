@@ -233,6 +233,15 @@ func _capture_display_stock(shop: Node3D) -> bool:
     ok = (await _capture("ledger_display_stock_comfort_1280x720", Vector2i(1280,720))) and ok
     return ok
 
+func _market_labels_fit(chart: Control) -> bool:
+    var ok: bool = true
+    for child in chart.get_children():
+        if child is Control and child.visible:
+            if not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
+                print("MARKET RENDER BOUNDS: %s rect=%s minimum=%s chart=%s" % [str((child as Label).text) if child is Label else str(child.name), child.get_rect(), child.get_combined_minimum_size(), chart.size])
+                ok = false
+    return ok
+
 func _capture_market(shop: Node3D) -> bool:
     root.size = Vector2i(1280,720)
     shop.call("_new_game")
@@ -249,23 +258,27 @@ func _capture_market(shop: Node3D) -> bool:
     shop.call("_complete_sale")
     shop.call("_finish_day")
     shop.call("_close_report")
-    shop.call("_finish_day")
-    shop.call("_close_report")
+    # Exercise all seven visible rows with actual closed-day records.
+    for i in range(6):
+        shop.call("_finish_day")
+        shop.call("_close_report")
     shop.call("_toggle_desk")
     shop.call("_open_ledger")
     (shop.get("ledger_trend_button") as Button).pressed.emit()
     (shop.get("ledger_market_button") as Button).pressed.emit()
     var chart: Control = shop.get("ledger_market_chart") as Control
     var rows: Array = chart.get("records")
-    var ok: bool = chart.is_visible_in_tree() and rows.size() == 2
+    var ok: bool = chart.is_visible_in_tree() and rows.size() == 7
     if ok:
         ok = rows[0]["sales"] == 1 and rows[0]["hot_sales"] == 1 and rows[1]["sales"] == 0 and is_equal_approx(float(chart.call("share_for",0)),1.0) and float(chart.call("share_for",1)) == -1.0
     ok = (await _capture("ledger_market_1280x720", Vector2i(1280,720))) and ok
+    ok = _market_labels_fit(chart) and ok
     shop.set("large_text", true)
     shop.set("high_contrast", true)
     shop.set("reduced_motion", true)
     shop.call("_apply_accessibility")
     ok = (await _capture("ledger_market_comfort_1280x720", Vector2i(1280,720))) and ok
+    ok = _market_labels_fit(chart) and ok
     return ok
 
 func _run_capture() -> void:

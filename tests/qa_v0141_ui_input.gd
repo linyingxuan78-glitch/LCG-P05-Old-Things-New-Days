@@ -2028,6 +2028,104 @@ func _check_stock_opening_audio_sync(shop: Node, problems: Array[String]) -> voi
     shop.call("_apply_audio")
     shop.call("_new_game")
 
+func _check_checkout_achievement_audio_sync(shop: Node, problems: Array[String]) -> void:
+    var old_master: float = float(shop.get("master_volume"))
+    var old_ui: float = float(shop.get("ui_volume"))
+    var old_sfx: float = float(shop.get("sfx_volume"))
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    var manager: Node = shop.get("ui_vfx") as Node
+    var history: Array = shop.get("qa_cue_history")
+    var halo: Control = manager.get("keepsake_accent") as Control
+    var gold: Control = manager.get("gold_accent") as Control
+    var sweep: Control = manager.get("upgrade_accent") as Control
+    for mode in ["both", "ui_only", "world_only", "muted"]:
+        shop.call("_new_game")
+        shop.set("tutorial_active", false)
+        shop.set("master_volume", 0.0 if mode == "muted" else 1.0)
+        shop.set("ui_volume", 0.0 if mode == "world_only" else 1.0)
+        shop.set("sfx_volume", 0.0 if mode == "ui_only" else 1.0)
+        var stock: Array = shop.get("stock")
+        stock[0] = 1
+        shop.set("customer_target", 0)
+        shop.set("customer_agreed_price", -1)
+        shop.set("customer_budget", 999)
+        var before: int = history.size()
+        var sounds: int = int(shop.get("qa_sale_sound_count"))
+        var credits: int = int(manager.get("trigger_count"))
+        var gold_before: int = int(gold.get("trigger_count"))
+        var cash_before: int = int(shop.get("cash"))
+        shop.call("_complete_sale", false)
+        if history.size() != before or int(shop.get("qa_sale_sound_count")) != sounds or int(manager.get("trigger_count")) != credits or int(shop.get("cash")) != cash_before:
+            problems.append("Declined checkout must not route success audio or credit")
+        shop.call("_complete_sale")
+        var ui_enabled: bool = mode in ["both", "ui_only"]
+        var world_enabled: bool = mode == "world_only"
+        if history.size() != before + (1 if ui_enabled else 0) or int(shop.get("qa_sale_sound_count")) != sounds + (1 if world_enabled else 0):
+            problems.append("First sale must choose one success audio route: " + mode)
+        elif ui_enabled and history.back() != "achievement":
+            problems.append("First paid sale must use achievement cue")
+        if int(manager.get("trigger_count")) != credits + 1 or int(gold.get("trigger_count")) != gold_before + 1 or stock[0] != 0:
+            problems.append("First-sale visual and stock state must be independent of audio preferences")
+        # Isolate a normal repeat sale, away from the daily goal.
+        shop.set("total_sales", 6)
+        shop.set("day_sales", int(shop.call("_daily_sales_target")) + 1)
+        stock[0] = 1
+        before = history.size()
+        sounds = int(shop.get("qa_sale_sound_count"))
+        shop.call("_complete_sale")
+        var physical: bool = mode in ["both", "world_only"]
+        if history.size() != before + (1 if mode == "ui_only" else 0) or int(shop.get("qa_sale_sound_count")) != sounds + (1 if physical else 0):
+            problems.append("Ordinary checkout must choose physical or UI fallback independently: " + mode)
+        elif mode == "ui_only" and history.back() != "confirm":
+            problems.append("UI-only ordinary sale must use confirmation cue")
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("sfx_volume", 1.0)
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("total_sales", 8)
+    shop.set("day_sales", int(shop.call("_daily_sales_target")) - 1)
+    var discovered: Array = shop.get("discovered_keepsakes")
+    for i in range(8):
+        discovered.append(i)
+    var milestone_stock: Array = shop.get("stock")
+    milestone_stock[8] = 1
+    shop.set("customer_target", 8)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    var before_milestone: int = history.size()
+    var physical_before: int = int(shop.get("qa_sale_sound_count"))
+    var stars: int = int(halo.get("star_count"))
+    var burst: Control = manager.get("goal_accent") as Control
+    var bursts: int = int(burst.get("trigger_count"))
+    shop.call("_complete_sale")
+    if history.size() != before_milestone + 1 or history.back() != "achievement" or int(shop.get("qa_sale_sound_count")) != physical_before or int(halo.get("star_count")) != stars + 1 or int(burst.get("trigger_count")) != bursts + 1:
+        problems.append("Simultaneous collection milestone and daily goal must retain both visuals and one achievement cue")
+    shop.call("_toggle_desk")
+    shop.set("cash", 0)
+    var upgrade_count: int = int(sweep.get("trigger_count"))
+    var upgrade_before: int = history.size()
+    shop.call("_activate_ui_button", Callable(shop, "_buy_display_upgrade"))
+    if history.size() != upgrade_before + 1 or history.back() != "error" or int(sweep.get("trigger_count")) != upgrade_count:
+        problems.append("Unaffordable upgrade must not announce success")
+    shop.set("cash", 9999)
+    upgrade_before = history.size()
+    shop.call("_activate_ui_button", Callable(shop, "_buy_display_upgrade"))
+    if history.size() != upgrade_before + 1 or history.back() != "achievement" or int(sweep.get("trigger_count")) != upgrade_count + 1:
+        problems.append("Successful upgrade must emit one achievement and one sweep")
+    shop.set("display_level", 3)
+    upgrade_before = history.size()
+    shop.call("_activate_ui_button", Callable(shop, "_buy_display_upgrade"))
+    if history.size() != upgrade_before + 1 or history.back() != "notification" or int(sweep.get("trigger_count")) != upgrade_count + 1:
+        problems.append("Maximum-level upgrade must not emit new achievement feedback")
+    shop.set("master_volume", old_master)
+    shop.set("ui_volume", old_ui)
+    shop.set("sfx_volume", old_sfx)
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2602,6 +2700,7 @@ func _run() -> void:
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)
     _check_stock_opening_audio_sync(shop, problems)
+    _check_checkout_achievement_audio_sync(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

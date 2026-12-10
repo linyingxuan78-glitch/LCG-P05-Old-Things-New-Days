@@ -395,6 +395,7 @@ var ui_last_cue: String = ""
 var ui_last_cue_ms: int = -1000
 var qa_cue_history: Array[String] = []
 const UI_CUE_PRIORITIES = {"click":0,"transition":1,"panel_open":1,"panel_close":1,"cancel":1,"confirm":2,"notification":2,"error":3,"achievement":3}
+var qa_sale_sound_count: int = 0 # Accepted physical sale route, not playback evidence.
 var audio_sale: AudioStreamPlayer
 var audio_footstep: AudioStreamPlayer
 var audio_entry_bell: AudioStreamPlayer
@@ -2114,10 +2115,10 @@ func _activate_ui_button(action: Callable, button: Button = null) -> void:
     if ui_vfx != null:
         ui_vfx.call("finish_button_feedback", button, _active_alternate_menu(), previous_generation, outcome)
 
-func _sale_progress_cue(paid_total: int, paid_today: int, daily_target: int, new_neighbour_note: bool) -> String:
+func _sale_progress_cue(paid_total: int, paid_today: int, daily_target: int, new_neighbour_note: bool, collection_milestone: bool = false) -> String:
     # A completed sale may reach several milestones at once. Choose one
     # recognisable cue rather than stacking several celebratory sounds.
-    if paid_total == 1 or paid_total == 5 or new_neighbour_note:
+    if paid_total == 1 or paid_total == 5 or new_neighbour_note or collection_milestone:
         return "achievement"
     if daily_target > 0 and paid_today == daily_target:
         return "notification"
@@ -2130,10 +2131,16 @@ func _play_sale(progress_cue: String = "") -> void:
     if not progress_cue.is_empty() and _ui_sfx_enabled():
         _request_ui_cue(progress_cue)
         return
-    if audio_sale != null and not qa_mode and _sfx_enabled():
-        audio_sale.play()
-    if audio_wrap != null and audio_wrap.stream != null and not qa_mode and sfx_volume > 0.001 and master_volume > 0.001:
-        audio_wrap.play()
+    if audio_sale != null and audio_sale.stream != null and _sfx_enabled():
+        if qa_mode:
+            qa_sale_sound_count += 1
+        else:
+            audio_sale.play()
+            if audio_wrap != null and audio_wrap.stream != null:
+                audio_wrap.play()
+    else:
+        # A paid sale must remain distinguishable from navigation in UI-only mode.
+        _request_ui_cue("confirm")
 
 func _play_stock_sound() -> void:
     if audio_stock != null and audio_stock.stream != null and _sfx_enabled():
@@ -5631,6 +5638,7 @@ func _change_price(index: int, delta: int) -> void:
 
 func _buy_display_upgrade() -> void:
     if display_level >= DISPLAY_LEVEL_PRICES.size():
+        _request_ui_cue("notification")
         _message("Display upgrades are already at the prototype maximum.")
         return
     var cost: int = DISPLAY_LEVEL_PRICES[display_level]
@@ -7302,7 +7310,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
     var reached_daily_goal: bool = _daily_sales_target() > 0 and day_sales == _daily_sales_target()
-    _play_sale(_sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note))
+    _play_sale(_sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note, collection_milestone))
     _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:

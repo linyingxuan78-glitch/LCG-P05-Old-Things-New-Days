@@ -207,10 +207,26 @@ func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
     var skips: int = int(shop.get("qa_desk_idle_skips"))
     var layout_before: int = int(shop.get("tutorial_layout_passes"))
     var stats_before: String = status.text
+    var syncs_before: int = int(shop.get("qa_desk_hud_syncs"))
+    var day_before: float = float(shop.get("day_clock"))
+    var timer_before: float = float(shop.get("customer_timer"))
+    var notice_before: float = float(shop.get("message_time"))
+    for i in range(120):
+        shop.call("_process", 0.01)
+    if int(shop.get("qa_desk_hud_syncs")) - syncs_before != 120:
+        problems.append("Actual idle desk process must synchronize exactly once per frame")
+    if float(shop.get("day_clock")) != day_before or float(shop.get("customer_timer")) != timer_before or float(shop.get("message_time")) != notice_before:
+        problems.append("Idle desk process must preserve frozen day, customer and notice timers")
+    if int(shop.get("qa_world_hud_refreshes")) != before or int(shop.get("tutorial_layout_passes")) != layout_before or status.text != stats_before:
+        problems.append("Actual idle desk process must not refresh hidden world or change layout/finances")
+    skips = int(shop.get("qa_desk_idle_skips"))
+    syncs_before = int(shop.get("qa_desk_hud_syncs"))
     for i in range(120):
         shop.call("_refresh_ui", false)
     if int(shop.get("qa_world_hud_refreshes")) != before or int(shop.get("qa_desk_idle_skips")) - skips != 120:
         problems.append("Idle desk must skip all 120 hidden world HUD refreshes")
+    if int(shop.get("qa_desk_hud_syncs")) - syncs_before != 120:
+        problems.append("Explicit idle desk refresh must still synchronize each call")
     if int(shop.get("tutorial_layout_passes")) != layout_before or status.text != stats_before:
         problems.append("Idle desk must not invalidate layout or change financial state")
     shop.call("_message", "QA idle desk notice")
@@ -228,7 +244,7 @@ func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
     shop.call("_refresh_ui", false)
     if int(shop.get("qa_world_hud_refreshes")) != resume_before + 1 or not (shop.get("hud_ui") as Control).is_visible_in_tree():
         problems.append("World HUD frame updates must resume after closing the desk")
-    print("UI WORK QA: 120 idle desk refreshes skipped; explicit notices, financial updates and world resume checked")
+    print("UI WORK QA: 120 real desk process calls + 120 explicit idle refreshes; one sync per call; frozen timers, notices, finances and world resume checked")
     shop.call("_new_game")
 
 func _check_reading_modal_isolation(shop: Node, problems: Array[String]) -> void:

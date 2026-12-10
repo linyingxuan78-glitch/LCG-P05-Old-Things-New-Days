@@ -545,6 +545,7 @@ var tutorial_layout_passes: int = 0
 var qa_world_hud_refreshes: int = 0
 var qa_view_ray_queries: int = 0
 var qa_desk_idle_skips: int = 0
+var qa_desk_hud_syncs: int = 0
 var tutorial_icon: TextureRect
 var tutorial_keycap: Label
 var desk_tutorial_label: Label
@@ -4900,13 +4901,18 @@ func _sync_desk_hud() -> void:
     # and partly obscured notices beneath the desk. Keep world state intact.
     if hud_ui == null or desk_ui == null:
         return
-    _sync_ambient_particles(DisplayServer.window_is_focused())
-    _sync_stock_object_motion(DisplayServer.window_is_focused())
+    if qa_mode:
+        qa_desk_hud_syncs += 1
+    var window_focused: bool = DisplayServer.window_is_focused()
+    _sync_ambient_particles(window_focused)
+    _sync_stock_object_motion(window_focused)
     if ui_vfx != null:
-        ui_vfx.call("sync_press", _active_alternate_menu())
-        if _active_alternate_menu() != ledger_ui:
+        var active_menu: Control = _active_alternate_menu()
+        ui_vfx.call("sync_press", active_menu)
+        if active_menu != ledger_ui:
             ui_vfx.call("cancel_ledger_bookmark")
     var desk_open: bool = playing and desk_ui.visible
+    var world_blocked: bool = _world_ui_blocks_gameplay()
     # Settings and the daily report are self-contained reading surfaces.
     # Do not obscure them with old world notices or the crosshair. Other
     # trading dialogs keep their existing error/notice route.
@@ -4914,10 +4920,10 @@ func _sync_desk_hud() -> void:
     var world_visible: bool = playing and not desk_open and not reading_modal
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
-    if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or _world_ui_blocks_gameplay()):
+    if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or world_blocked):
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
-    if ui_vfx != null and (not world_visible or _world_ui_blocks_gameplay()):
+    if ui_vfx != null and (not world_visible or world_blocked):
         ui_vfx.call("cancel_shop_opening")
         for accent in [ui_vfx.get("keepsake_accent"), ui_vfx.get("goal_accent"), ui_vfx.get("gold_accent")]:
             if is_instance_valid(accent) and bool(accent.get("active")):
@@ -4926,16 +4932,16 @@ func _sync_desk_hud() -> void:
         var dust: Control = ui_vfx.get("dust_accent") as Control
         if is_instance_valid(dust) and bool(dust.get("active")):
             var expected_surface: Control = desk_ui if desk_open else hud_bottom_panel
-            if dust.get_parent() != expected_surface or _world_ui_blocks_gameplay() or not playing:
+            if dust.get_parent() != expected_surface or world_blocked or not playing:
                 ui_vfx.call("cancel_stock_dust")
     if ui_vfx != null:
         var notice_surface: Control = null
-        if playing and message_time > 0.0 and not last_status_message.is_empty() and not _world_ui_blocks_gameplay():
+        if playing and message_time > 0.0 and not last_status_message.is_empty() and not world_blocked:
             notice_surface = desk_ui if desk_open else hud_bottom_panel
         ui_vfx.call("sync_notice_slide", notice_surface)
     if desk_notice_label == null:
         return
-    if ui_vfx != null and (not desk_open or _world_ui_blocks_gameplay()):
+    if ui_vfx != null and (not desk_open or world_blocked):
         ui_vfx.call("cancel_confetti")
         var recommendation: Control = ui_vfx.get("recommendation_accent") as Control
         if is_instance_valid(recommendation) and bool(recommendation.get("active")):
@@ -6479,6 +6485,13 @@ func _process(delta: float) -> void:
     if control_practice_stage > 0:
         _hide_world_guides(true)
         _refresh_tutorial_ui()
+        return
+    if desk_ui.visible:
+        # The first sync above already updated all desk presentation state.
+        # No timers or world simulation run here. Direct UI refresh callers
+        # still run the full synchronization path independently.
+        if qa_mode:
+            qa_desk_idle_skips += 1
         return
     if memory_card_remaining > 0.0 and not relaxed_mode and not spoken_ui and not desk_ui.visible:
         memory_card_remaining = maxf(0.0, memory_card_remaining - delta)

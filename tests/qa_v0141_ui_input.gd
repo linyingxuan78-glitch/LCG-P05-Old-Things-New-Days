@@ -1519,6 +1519,80 @@ func _check_shelf_price_rails(shop: Node, problems: Array[String]) -> void:
         problems.append("Repricing must update text without moving label or modifying stock")
     shop.call("_new_game")
 
+func _check_ledger_bookmark_transition(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var bookmark: Control = manager.get("ledger_bookmark") as Control
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    var desk: Control = shop.get("desk_ui") as Control
+    if bookmark == null:
+        problems.append("Ledger transition needs one reusable bookmark")
+        return
+    var count: int = int(bookmark.get("trigger_count"))
+    var children: int = ledger.get_child_count()
+    var cash_before: int = int(shop.get("cash"))
+    var day_before: int = int(shop.get("day"))
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    if not ledger.is_visible_in_tree() or desk.visible or not bookmark.is_visible_in_tree() or int(bookmark.get("trigger_count")) != count + 1 or not summary.visible:
+        problems.append("Ledger must immediately show its content with one transition")
+    var content_rect: Rect2 = summary.get_rect()
+    var content_text: String = summary.text
+    var content_color: Color = summary.modulate
+    var anim: Tween = bookmark.get("effect_tween") as Tween
+    if anim == null:
+        problems.append("Ledger transition requires bounded motion")
+    else:
+        anim.pause()
+        anim.custom_step(0.13)
+        if absf(float(bookmark.get("progress")) - 0.875) > 0.015:
+            problems.append("Ledger bookmark cubic midpoint changed")
+    shop.call("_refresh_ledger")
+    if int(bookmark.get("trigger_count")) != count + 1 or summary.get_rect() != content_rect or summary.text != content_text or summary.modulate != content_color:
+        problems.append("Ledger refresh must not replay or alter readable geometry")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, ledger.size).encloses(bookmark.get_rect()):
+            problems.append("Bookmark must remain within ledger")
+        for child in ledger.get_children():
+            if child != bookmark and child is Control and child.visible and bookmark.get_rect().intersects(child.get_rect()):
+                problems.append("Bookmark overlaps ledger child: %s" % child.name)
+    if not bool(bookmark.get("static_mode")) or not is_zero_approx(float(bookmark.get("progress"))) or bookmark.mouse_filter != Control.MOUSE_FILTER_IGNORE or bookmark.focus_mode != Control.FOCUS_NONE:
+        problems.append("Comfort bookmark must be stationary and noninteractive")
+    shop.call("_toggle_notice_history")
+    if bookmark.visible or bookmark.get("effect_tween") != null:
+        problems.append("Notice tab must cancel prior entry transition")
+    shop.call("_toggle_notice_history")
+    if int(bookmark.get("trigger_count")) != count + 1:
+        problems.append("Returning from a tab must not replay entry")
+    shop.call("_close_ledger")
+    shop.call("_open_ledger")
+    if int(bookmark.get("trigger_count")) != count + 2 or not bookmark.visible or ledger.get_child_count() != children:
+        problems.append("Explicit re-entry must reuse the same bookmark once")
+    shop.call("_open_ledger")
+    if int(bookmark.get("trigger_count")) != count + 2 or bookmark.visible:
+        problems.append("Duplicate open must not replay entry")
+    shop.call("_close_ledger")
+    if ledger.visible or not desk.visible or bookmark.visible or bookmark.get("effect_tween") != null or int(shop.get("cash")) != cash_before or int(shop.get("day")) != day_before:
+        problems.append("Closing ledger must immediately return to desk without economy change")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2083,6 +2157,7 @@ func _run() -> void:
     _check_microinteraction_priority(shop, problems)
     _check_report_transition(shop, problems)
     _check_shelf_price_rails(shop, problems)
+    _check_ledger_bookmark_transition(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

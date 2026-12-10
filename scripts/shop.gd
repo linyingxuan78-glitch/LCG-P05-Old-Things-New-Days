@@ -3330,12 +3330,14 @@ func _create_ledger_ui(parent: Node) -> void:
     notice_history_tab = _button(ledger_ui, "NOTICES", Vector2(302, 507), Vector2(207, 42), _toggle_notice_history)
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
+    ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
     _refresh_keepsake_album()
     ledger_ui.visible = false
 
 func _open_ledger() -> void:
     if not playing or report_ui.visible or paused:
         return
+    var was_visible: bool = ledger_ui.is_visible_in_tree()
     desk_ui.visible = false
     ledger_ui.visible = true
     _request_ui_cue("transition")
@@ -3346,6 +3348,8 @@ func _open_ledger() -> void:
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(ledger_ui)
+    if not was_visible and ui_vfx != null and _active_alternate_menu() == ledger_ui:
+        ui_vfx.call("play_accent", "ledger_bookmark")
 
 func _close_ledger() -> void:
     ledger_ui.visible = false
@@ -3438,6 +3442,7 @@ func _refresh_keepsake_album() -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel_paper")
         ui_vfx.call("cancel_album_fade")
+        ui_vfx.call("cancel_ledger_bookmark")
     if keepsake_album_caption == null:
         return
     ledger_heading.text = "RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")
@@ -4723,6 +4728,8 @@ func _sync_desk_hud() -> void:
     _sync_stock_object_motion(DisplayServer.window_is_focused())
     if ui_vfx != null:
         ui_vfx.call("sync_press", _active_alternate_menu())
+        if _active_alternate_menu() != ledger_ui:
+            ui_vfx.call("cancel_ledger_bookmark")
     var desk_open: bool = playing and desk_ui.visible
     # Settings and the daily report are self-contained reading surfaces.
     # Do not obscure them with old world notices or the crosshair. Other

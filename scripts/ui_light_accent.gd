@@ -116,6 +116,8 @@ func _draw() -> void:
         _draw_album_fade(gold)
     elif kind == "report_reveal":
         _draw_report_reveal(gold)
+    elif kind == "ledger_bookmark":
+        _draw_ledger_bookmark(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -264,3 +266,9 @@ func _draw_report_reveal(gold: Color) -> void:
     # Local divider reveal; never mask text or move interactive controls.
     var reach: float = size.x if static_mode else lerpf(0.0, size.x, clampf(progress, 0.0, 1.0))
     draw_rect(Rect2(Vector2(0, 2), Vector2(reach, 3)), Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.76))
+
+func _draw_ledger_bookmark(gold: Color) -> void:
+    # Two narrow paper-like strokes in the left margin; no content moves.
+    var reach: float = size.y if static_mode else size.y * clampf(progress, 0.0, 1.0)
+    draw_rect(Rect2(Vector2(1, 0), Vector2(3, reach)), Color(gold.r, gold.g, gold.b, 1.0 if static_mode else 0.78))
+    draw_rect(Rect2(Vector2(6, 0), Vector2(1, reach * 0.68)), Color(gold.r, gold.g, gold.b, 0.65))

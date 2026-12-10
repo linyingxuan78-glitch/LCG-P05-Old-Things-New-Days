@@ -183,7 +183,27 @@ func _run_capture() -> void:
     player.position = old_position
     player.rotation = old_rotation
     head.rotation = old_head
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
     shop.call("_open_ledger")
+    var ledger_manager: Node = shop.get("ui_vfx") as Node
+    var ledger_bookmark: Control = ledger_manager.get("ledger_bookmark") as Control
+    var ledger_tween: Tween = ledger_bookmark.get("effect_tween") as Tween
+    var ledger_transition_ok: bool = ledger_bookmark.is_visible_in_tree() and ledger_tween != null
+    if ledger_transition_ok:
+        ledger_tween.pause()
+        ledger_tween.custom_step(0.13)
+        ledger_transition_ok = absf(float(ledger_bookmark.get("progress")) - 0.875) < 0.015
+        ledger_transition_ok = (await _capture("ledger_bookmark_1280x720", Vector2i(1280, 720))) and ledger_transition_ok
+        var ledger_panel: Control = shop.get("ledger_ui") as Control
+        for child in ledger_panel.get_children():
+            if child != ledger_bookmark and child is Control and child.visible and ledger_bookmark.get_rect().intersects(child.get_rect()):
+                ledger_transition_ok = false
+        ledger_tween.custom_step(0.34)
+        ledger_transition_ok = ledger_transition_ok and not ledger_bookmark.visible and ledger_bookmark.get("effect_tween") == null
+    if not ledger_transition_ok:
+        push_error("VISUAL QA FAILED: ledger entry bookmark")
     var discovered: Array = shop.get("discovered_keepsakes")
     var buyers: Array = shop.get("customer_last_purchase")
     var helped: Array = shop.get("customer_last_purchase_helped")
@@ -541,8 +561,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok:
-        print("VISUAL QA CAPTURE PASSED: 38 actual Godot PNGs including shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok:
+        print("VISUAL QA CAPTURE PASSED: 39 actual Godot PNGs including ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

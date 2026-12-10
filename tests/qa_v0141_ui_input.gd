@@ -2126,6 +2126,103 @@ func _check_checkout_achievement_audio_sync(shop: Node, problems: Array[String])
     shop.call("_apply_audio")
     shop.call("_new_game")
 
+func _check_keepsake_community_audio_sync(shop: Node, problems: Array[String]) -> void:
+    var old_master: float = float(shop.get("master_volume"))
+    var old_ui: float = float(shop.get("ui_volume"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("master_volume", 1.0)
+    shop.set("ui_volume", 1.0)
+    shop.set("high_contrast", false)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var manager: Node = shop.get("ui_vfx") as Node
+    var history: Array = shop.get("qa_cue_history")
+    var paper: Control = manager.get("paper_accent") as Control
+    var fade: Control = manager.get("album_fade") as Control
+    var confetti: Control = manager.get("confetti_accent") as Control
+    var discovered: Array = shop.get("discovered_keepsakes")
+    discovered.clear()
+    discovered.append(0)
+    discovered.append(1)
+    shop.set("last_keepsake_index", 0)
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var before: int = history.size()
+    var fade_count: int = int(fade.get("trigger_count"))
+    var tab: Button = shop.get("keepsake_album_tab") as Button
+    var next: Button = shop.get("keepsake_album_next") as Button
+    var prev: Button = shop.get("keepsake_album_prev") as Button
+    tab.pressed.emit()
+    if history.size() != before + 1 or history.back() != "transition" or int(fade.get("trigger_count")) != fade_count + 1:
+        problems.append("Discovered album opening needs one transition and one fade")
+    before = history.size()
+    var paper_count: int = int(paper.get("trigger_count"))
+    next.pressed.emit()
+    if history.size() != before + 1 or history.back() != "transition" or int(paper.get("trigger_count")) != paper_count + 1:
+        problems.append("Intentional discovered page turn needs one transition and one paper effect")
+    before = history.size()
+    next.pressed.emit()
+    if history.size() != before + 1 or history.back() != "click" or int(paper.get("trigger_count")) != paper_count + 1:
+        problems.append("Locked page navigation must not emit story transition or paper")
+    before = history.size()
+    shop.call("_refresh_keepsake_album")
+    if history.size() != before or int(paper.get("trigger_count")) != paper_count + 1:
+        problems.append("Album refresh must not emit audio or paper")
+    shop.set("ui_volume", 0.0)
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    prev.pressed.emit()
+    if history.size() != before or int(paper.get("trigger_count")) != paper_count + 2 or not bool(paper.get("static_mode")):
+        problems.append("Muted comfort mode must retain static story feedback")
+    shop.call("_close_ledger")
+    shop.set("ui_volume", 1.0)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.set("day", 4)
+    shop.set("total_sales", 8)
+    shop.set("display_level", 1)
+    var finale: Control = shop.get("community_finale_ui") as Control
+    var scenes: Array = shop.get_script().get_script_constant_map()["COMMUNITY_FINALE_SCENES"]
+    var finish: Button = shop.get("community_finale_next") as Button
+    var confetti_count: int = int(confetti.get("trigger_count"))
+    var cash_before: int = int(shop.get("cash"))
+    before = history.size()
+    shop.call("_open_community_finale")
+    if history.size() != before + 1 or history.back() != "transition" or not finale.visible:
+        problems.append("Eligible community opening must request transition")
+    for i in range(scenes.size() - 1):
+        before = history.size()
+        finish.pressed.emit()
+        if history.size() != before + 1 or history.back() != "transition" or int(confetti.get("trigger_count")) != confetti_count:
+            problems.append("Intermediate chapter must not celebrate completion")
+    shop.set("qa_force_save_failure", true)
+    before = history.size()
+    finish.pressed.emit()
+    if history.size() != before + 1 or history.back() != "error" or bool(shop.get("community_finale_seen")) or not finale.visible or finish.text != "RETRY SAVE" or int(confetti.get("trigger_count")) != confetti_count:
+        problems.append("Failed finale save must retain retry and not celebrate")
+    shop.set("qa_force_save_failure", false)
+    before = history.size()
+    finish.pressed.emit()
+    if history.size() != before + 1 or history.back() != "achievement" or not bool(shop.get("community_finale_seen")) or finale.visible or int(confetti.get("trigger_count")) != confetti_count + 1:
+        problems.append("First durable community completion must emit one achievement and confetti")
+    shop.call("_open_community_finale")
+    for i in range(scenes.size() - 1):
+        finish.pressed.emit()
+    before = history.size()
+    finish.pressed.emit()
+    if history.size() != before + 1 or history.back() != "confirm" or int(confetti.get("trigger_count")) != confetti_count + 1 or int(shop.get("cash")) != cash_before:
+        problems.append("Replayed community completion must confirm without celebration or new cash")
+    shop.set("master_volume", old_master)
+    shop.set("ui_volume", old_ui)
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_apply_audio")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2701,6 +2798,7 @@ func _run() -> void:
     _check_vfx_registry_lifecycle(shop, problems)
     _check_stock_opening_audio_sync(shop, problems)
     _check_checkout_achievement_audio_sync(shop, problems)
+    _check_keepsake_community_audio_sync(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

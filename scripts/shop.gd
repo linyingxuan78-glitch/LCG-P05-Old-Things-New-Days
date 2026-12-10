@@ -3236,6 +3236,7 @@ func _open_community_finale() -> void:
     _refresh_community_finale_page()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _request_ui_cue("transition")
 
 func _refresh_community_finale_page() -> void:
     var scene_data: Dictionary = COMMUNITY_FINALE_SCENES[community_finale_page]
@@ -3250,14 +3251,25 @@ func _advance_community_finale() -> void:
     if community_finale_page < COMMUNITY_FINALE_SCENES.size() - 1:
         community_finale_page += 1
         _refresh_community_finale_page()
+        _request_ui_cue("transition")
         return
     var first_completion: bool = not community_finale_seen
     community_finale_seen = true
-    _save_game()
+    if not _save_game():
+        # Do not announce a durable milestone on a failed save. Retain the
+        # last chapter and let the same button retry without duplicate rewards.
+        community_finale_seen = not first_completion
+        _refresh_community_finale_page()
+        community_finale_body.text += "\n\nSave failed. Check storage and retry."
+        community_finale_next.text = "RETRY SAVE"
+        _request_ui_cue("error")
+        if spoken_ui:
+            _speak_short("Save failed. Check storage and retry.")
+        return
     _close_community_finale()
     _message("Community Day complete. Your shop stays open; carry on whenever you like.")
-    # The existing saved completion flag prevents rewards or decorations on
-    # replays. Celebration is cosmetic and never delays returning to trading.
+    _request_ui_cue("achievement" if first_completion else "confirm")
+    # The saved completion flag prevents repeat celebration on replays.
     if first_completion and ui_vfx != null and playing and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
         ui_vfx.call("play_accent", "confetti")
 
@@ -3475,8 +3487,10 @@ func _toggle_keepsake_album() -> void:
         keepsake_album_index = maxi(0, last_keepsake_index)
     _refresh_keepsake_album()
     _focus_menu_controls(ledger_ui, "", true)
-    if ui_vfx != null and ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
-        ui_vfx.call("play_accent", "album_fade")
+    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
+        _request_ui_cue("transition")
+        if ui_vfx != null:
+            ui_vfx.call("play_accent", "album_fade")
     if spoken_ui and keepsake_album_mode:
         _speak_short(keepsake_album_caption.text)
 
@@ -3492,8 +3506,10 @@ func _turn_keepsake_page(direction: int) -> void:
     _refresh_keepsake_album()
     # Only an intentional page change to an already discovered story.
     # Ordinary refresh, locked pages and reopening the ledger are quiet.
-    if ui_vfx != null and ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
-        ui_vfx.call("play_accent", "paper")
+    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
+        _request_ui_cue("transition")
+        if ui_vfx != null:
+            ui_vfx.call("play_accent", "paper")
     if spoken_ui:
         _speak_short(keepsake_album_caption.text)
 

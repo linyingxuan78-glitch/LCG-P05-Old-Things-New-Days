@@ -982,6 +982,60 @@ func _check_window_ambient_motes(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_button_press_motion(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    shop.call("_toggle_desk")
+    var next: Button = shop.get("desk_next_button") as Button
+    var prev: Button = shop.get("desk_prev_button") as Button
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var feedback: Control = vfx.get("press_accent") as Control
+    if feedback == null:
+        problems.append("Button motion requires a reusable overlay")
+        return
+    var count: int = int(feedback.get("trigger_count"))
+    var target_rect: Rect2 = next.get_global_rect()
+    var target_min: Vector2 = next.custom_minimum_size
+    var focus_style: StyleBox = next.get_theme_stylebox("focus")
+    next.grab_focus()
+    next.button_down.emit()
+    next.button_up.emit()
+    if int(feedback.get("trigger_count")) != count:
+        problems.append("Cancelled button press must not animate")
+    next.pressed.emit()
+    if int(shop.get("desk_page")) != 1 or int(feedback.get("trigger_count")) != count + 1 or not feedback.is_visible_in_tree():
+        problems.append("Real next-page activation must execute once and animate once")
+    if not feedback.get_global_rect().is_equal_approx(target_rect) or not next.get_global_rect().is_equal_approx(target_rect) or next.scale != Vector2.ONE or next.custom_minimum_size != target_min or next.get_theme_stylebox("focus") != focus_style:
+        problems.append("Press motion must not alter button geometry or focus style")
+    if feedback.mouse_filter != Control.MOUSE_FILTER_IGNORE or feedback.focus_mode != Control.FOCUS_NONE or bool(feedback.get("static_mode")):
+        problems.append("Normal motion must be noninteractive")
+    prev.pressed.emit()
+    if int(shop.get("desk_page")) != 0 or int(feedback.get("trigger_count")) != count + 1 or feedback.visible:
+        problems.append("Disabled destination must not leave an overlay")
+    next.pressed.emit()
+    count = int(feedback.get("trigger_count"))
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    if not bool(feedback.get("static_mode")) or float(feedback.get("progress")) != 0.0 or int(feedback.get("trigger_count")) != count:
+        problems.append("Comfort switch must replace motion without replay")
+    shop.call("_toggle_desk")
+    shop.call("_sync_desk_hud")
+    if feedback.visible or feedback.get("effect_tween") != null:
+        problems.append("Closing menu must cancel button motion")
+    shop.call("_toggle_desk")
+    shop.call("_sync_desk_hud")
+    if feedback.visible or int(feedback.get("trigger_count")) != count:
+        problems.append("Reopening menu must not replay motion")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1538,6 +1592,7 @@ func _run() -> void:
     _check_album_paper(shop, problems)
     _check_community_confetti(shop, problems)
     _check_window_ambient_motes(shop, problems)
+    _check_button_press_motion(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -24,6 +24,8 @@ var gold_accent: Control
 var dust_accent: Control
 var paper_accent: Control
 var confetti_accent: Control
+var press_accent: Control
+var press_button: Button
 var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
@@ -51,6 +53,9 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         paper_accent = accent
     elif kind == "confetti":
         confetti_accent = accent
+    elif kind == "press":
+        press_accent = accent
+        press_accent.z_index = 5
 
 func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var accent: Control = null
@@ -80,6 +85,34 @@ func play_stock_dust(surface: Control, at: Vector2) -> void:
     dust_accent.position = at
     dust_accent.size = Vector2(10, 40)
     dust_accent.call("play", static_only)
+
+# Fixed root-owned slot; never reparent to a potentially freed button.
+# Only the visual overlay changes; the native Control remains untouched.
+func play_press(button: Button, menu: Control) -> void:
+    cancel_press()
+    if not is_instance_valid(press_accent) or not is_instance_valid(button) or not is_instance_valid(menu):
+        return
+    if button.disabled or not button.is_visible_in_tree() or not menu.is_ancestor_of(button) or button.size.x < 40.0 or button.size.y < 30.0:
+        return
+    press_button = button
+    press_accent.global_position = button.global_position
+    press_accent.size = button.size
+    press_accent.call("play", static_only)
+
+func sync_press(menu: Control) -> void:
+    if not is_instance_valid(press_accent) or not bool(press_accent.get("active")):
+        press_button = null
+        return
+    if not is_instance_valid(press_button) or not is_instance_valid(menu):
+        cancel_press()
+        return
+    if press_button.disabled or not press_button.is_visible_in_tree() or not menu.is_ancestor_of(press_button) or not press_button.get_global_rect().is_equal_approx(press_accent.get_global_rect()):
+        cancel_press()
+
+func cancel_press() -> void:
+    if is_instance_valid(press_accent) and bool(press_accent.get("active")):
+        press_accent.call("cancel")
+    press_button = null
 
 func cancel_confetti() -> void:
     if is_instance_valid(confetti_accent) and bool(confetti_accent.get("active")):
@@ -131,6 +164,7 @@ func cancel_recommendation() -> void:
     recommendation_page = -1
 
 func cancel_accents() -> void:
+    cancel_press()
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
@@ -217,7 +251,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

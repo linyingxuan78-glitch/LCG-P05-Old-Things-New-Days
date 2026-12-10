@@ -1952,7 +1952,7 @@ func _emit_ui_cue(kind: String) -> void:
         audio_ui_cue.pitch_scale = 1.0
         audio_ui_cue.play()
 
-func _activate_ui_button(action: Callable) -> void:
+func _activate_ui_button(action: Callable, button: Button = null) -> void:
     # Resolve the outcome first; play only its highest-priority cue.
     if ui_action_active:
         action.call()
@@ -1963,6 +1963,8 @@ func _activate_ui_button(action: Callable) -> void:
     ui_action_active = false
     _emit_ui_cue(ui_pending_cue)
     ui_pending_cue = ""
+    if ui_vfx != null:
+        ui_vfx.call("play_press", button, _active_alternate_menu())
 
 func _sale_progress_cue(paid_total: int, paid_today: int, daily_target: int, new_neighbour_note: bool) -> String:
     # A completed sale may reach several milestones at once. Choose one
@@ -2047,6 +2049,7 @@ func _create_ui() -> void:
     ui_vfx = preload("res://scripts/ui_vfx_manager.gd").new()
     add_child(ui_vfx)
     ui_vfx.call("configure", hud_credit)
+    ui_vfx.call("configure_accent", ui_root, "press", Vector2.ZERO, Vector2(40, 30))
     ui_vfx.call("configure_accent", top, "burst", Vector2(14, 96), Vector2(400, 4))
     var help := _panel(hud_ui, Vector2(16, 136), Vector2(400, 58), Color(0.12,0.095,0.064,0.82))
     hud_help_panel = help
@@ -2473,7 +2476,7 @@ func _button(parent: Node, label_text: String, at: Vector2, size_2d: Vector2, on
     b.pivot_offset = size_2d * 0.5
     b.mouse_entered.connect(_play_button_hover.bind(b))
     b.focus_entered.connect(_speak_button_focus.bind(b))
-    b.pressed.connect(_activate_ui_button.bind(on_press))
+    b.pressed.connect(_activate_ui_button.bind(on_press, b))
     return b
 
 func _hover_allowed(button: Button, now: int, primary_playing: bool) -> bool:
@@ -4643,6 +4646,8 @@ func _sync_desk_hud() -> void:
     if hud_ui == null or desk_ui == null:
         return
     _sync_ambient_particles(DisplayServer.window_is_focused())
+    if ui_vfx != null:
+        ui_vfx.call("sync_press", _active_alternate_menu())
     var desk_open: bool = playing and desk_ui.visible
     # Settings and the daily report are self-contained reading surfaces.
     # Do not obscure them with old world notices or the crosshair. Other

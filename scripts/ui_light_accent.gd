@@ -63,7 +63,9 @@ func play(use_static: bool, featured_discovery: bool = false, collection_milesto
     show()
     effect_tween = create_tween()
     if static_mode:
-        effect_tween.tween_interval(1.4)
+        effect_tween.tween_interval(0.24 if kind == "press" else 1.4)
+    elif kind == "press":
+        effect_tween.tween_property(self, "progress", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
     else:
         effect_tween.tween_property(self, "progress", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
         effect_tween.tween_interval(0.55)
@@ -76,7 +78,7 @@ func set_comfort(use_static: bool) -> void:
     static_mode = true
     progress = 0.0
     effect_tween = create_tween()
-    effect_tween.tween_interval(1.4)
+    effect_tween.tween_interval(0.24 if kind == "press" else 1.4)
     effect_tween.tween_callback(_finish)
 
 func _draw() -> void:
@@ -111,6 +113,8 @@ func _draw() -> void:
         _draw_album_paper()
     elif kind == "confetti":
         _draw_community_confetti()
+    elif kind == "press":
+        _draw_press_corners(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -223,3 +227,15 @@ func _draw_community_confetti() -> void:
         for offset in [Vector2(-1.5, -2.5), Vector2(1.5, -2.5), Vector2(1.5, 2.5), Vector2(-1.5, 2.5)]:
             corners.append(center + offset.rotated(angle))
         draw_colored_polygon(corners, tint)
+
+func _draw_press_corners(gold: Color) -> void:
+    # Only four short inset corner marks animate; never scale the button,
+    # touch its text/focus style, or expand beyond the native hit target.
+    var t: float = 0.0 if static_mode else progress
+    var inset: float = 6.0 + t * 2.0
+    var length: float = lerpf(5.0, 8.0, t)
+    var tint := Color(gold.r, gold.g, gold.b, 1.0 if static_mode else lerpf(0.85, 0.08, t))
+    for side in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+        var center := Vector2(inset if side.x > 0 else size.x - inset, inset if side.y > 0 else size.y - inset)
+        draw_line(center, center + Vector2(side.x * length, 0), tint, 1.5, true)
+        draw_line(center, center + Vector2(0, side.y * length), tint, 1.5, true)

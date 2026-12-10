@@ -312,6 +312,17 @@ func _run_capture() -> void:
     var upgrade_ok: bool = sweep != null and sweep.is_visible_in_tree() and bool(sweep.get("active"))
     upgrade_ok = (await _capture("display_upgrade_sweep_1280x720", Vector2i(1280, 720))) and upgrade_ok
 
+    # Native activation of a persistent catalogue navigation button.
+    var motion_next: Button = shop.get("desk_next_button") as Button
+    var press: Control = vfx.get("press_accent") as Control
+    var motion_rect: Rect2 = motion_next.get_global_rect()
+    motion_next.pressed.emit()
+    var motion_ok: bool = press != null and press.is_visible_in_tree() and press.get_global_rect().is_equal_approx(motion_rect) and motion_next.get_global_rect().is_equal_approx(motion_rect)
+    motion_ok = (await _capture("button_press_motion_1280x720", Vector2i(1280, 720))) and motion_ok
+    vfx.call("cancel_press")
+    if not motion_ok:
+        push_error("VISUAL QA FAILED: actual catalogue button feedback")
+
     # Real OpenGL readback is mandatory, not a substitute screenshot of
     # a headless simulation. Use the live shop's exact reusable batch.
     shop.call("_new_game")
@@ -345,6 +356,9 @@ func _run_capture() -> void:
         # cannot switch off decorations while a screenshot is being captured.
         shop.set_process(false)
         shop.set_physics_process(false)
+        shop.call("_refresh_tutorial_ui")
+        shop.call("_hide_world_guides")
+        shop.call("_sync_ambient_particles", true)
         player.position = Vector3(0, 0.12, 0)
         player.rotation = Vector3(0, PI, 0)
         head.rotation = Vector3(0.04, 0, 0)
@@ -365,8 +379,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok:
-        print("VISUAL QA CAPTURE PASSED: 29 actual Godot PNGs including ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok:
+        print("VISUAL QA CAPTURE PASSED: 30 actual Godot PNGs including button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

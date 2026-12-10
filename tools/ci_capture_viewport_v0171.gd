@@ -66,6 +66,105 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
     print("RESPONSIVE QA PNG: %s window=%s canvas=%s rendered=%s" % [label, root.size, ui_root.size, actual])
     return true
 
+# Deterministic frame evidence for the actual active particle controls.
+# Advance the real tween manually to avoid software-renderer timing drift.
+func _capture_particle_pair(shop: Node3D, accent: Control, label: String) -> bool:
+    if not is_instance_valid(accent) or not accent.is_visible_in_tree() or bool(accent.get("static_mode")):
+        push_error("VISUAL QA FAILED: missing animated particle: " + label)
+        return false
+    var count: int = int(accent.get("trigger_count"))
+    var motion: Tween = accent.get("effect_tween") as Tween
+    if motion == null:
+        return false
+    motion.pause()
+    motion.custom_step(0.30)
+    var t: float = float(accent.get("progress"))
+    var ok: bool = t > 0.0 and t < 1.0 and accent.mouse_filter == Control.MOUSE_FILTER_IGNORE and accent.focus_mode == Control.FOCUS_NONE
+    ok = (await _capture(label + "_normal_1280x720", Vector2i(1280, 720))) and ok
+    shop.set("reduced_motion", true)
+    shop.set("high_contrast", true)
+    shop.set("large_text", true)
+    shop.call("_apply_accessibility")
+    var still: Tween = accent.get("effect_tween") as Tween
+    if still == null:
+        return false
+    still.pause()
+    ok = ok and accent.is_visible_in_tree() and bool(accent.get("static_mode")) and is_zero_approx(float(accent.get("progress"))) and int(accent.get("trigger_count")) == count
+    ok = (await _capture(label + "_comfort_1280x720", Vector2i(1280, 720))) and ok
+    accent.call("cancel")
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    print("PARTICLE FRAME QA: %s progress=%.3f paired=%s" % [label, t, ok])
+    return ok
+
+func _capture_final_particle_evidence(shop: Node3D) -> bool:
+    root.size = Vector2i(1280, 720)
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.set("large_text", false)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var manager: Node = shop.get("ui_vfx") as Node
+    # Seed discovered stories and a near-goal day, then execute a real
+    # paid checkout. This is a QA fixture, not a naturally played save.
+    shop.set("total_sales", 8)
+    shop.set("day_sales", int(shop.call("_daily_sales_target")) - 1)
+    var discovered: Array = shop.get("discovered_keepsakes")
+    for i in range(8):
+        discovered.append(i)
+    var stock: Array = shop.get("stock")
+    stock[8] = 1
+    shop.set("customer_target", 8)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    shop.call("_complete_sale")
+    var halo: Control = manager.get("keepsake_accent") as Control
+    var burst: Control = manager.get("goal_accent") as Control
+    # Isolate the collection effect; the combined goal + collection route
+    # already has native coverage. Avoid capturing a second active Tween.
+    var sale_ok: bool = discovered.size() == 9 and bool(halo.get("star_active")) and burst.is_visible_in_tree()
+    burst.call("cancel")
+    var stars_ok: bool = await _capture_particle_pair(shop, halo, "collection_stars")
+    # Start a separate actual goal-reaching checkout for the HUD burst.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("day_sales", int(shop.call("_daily_sales_target")) - 1)
+    stock = shop.get("stock")
+    stock[0] = 1
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 999)
+    shop.set("customer_agreed_price", -1)
+    shop.call("_complete_sale")
+    var goal_ok: bool = await _capture_particle_pair(shop, burst, "daily_goal_burst")
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    discovered = shop.get("discovered_keepsakes")
+    discovered.append(0)
+    discovered.append(1)
+    shop.set("last_keepsake_index", 0)
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    shop.call("_toggle_keepsake_album")
+    shop.call("_turn_keepsake_page", 1)
+    var paper: Control = manager.get("paper_accent") as Control
+    var paper_ok: bool = await _capture_particle_pair(shop, paper, "album_paper")
+    shop.call("_close_ledger")
+    shop.set("day", 4)
+    shop.set("total_sales", 8)
+    shop.set("display_level", 1)
+    shop.call("_open_community_finale")
+    var scenes: Array = shop.get_script().get_script_constant_map()["COMMUNITY_FINALE_SCENES"]
+    for i in range(scenes.size()):
+        shop.call("_advance_community_finale")
+    var confetti: Control = manager.get("confetti_accent") as Control
+    var finale_ok: bool = bool(shop.get("community_finale_seen"))
+    var confetti_ok: bool = await _capture_particle_pair(shop, confetti, "community_confetti")
+    manager.call("reset_session_feedback")
+    return sale_ok and stars_ok and goal_ok and paper_ok and finale_ok and confetti_ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -765,6 +864,11 @@ func _run_capture() -> void:
         push_error("VISUAL QA FAILED: actual shelf price rail label pixel evidence")
     if not settle_ok:
         push_error("VISUAL QA FAILED: actual stock motion start/rest and crop evidence")
+    # Existing render suite temporarily disabled shop processing; keep that
+    # deterministic isolation for the final particle pairs as well.
+    var particle_pairs_ok: bool = await _capture_final_particle_evidence(shop)
+    if not particle_pairs_ok:
+        push_error("VISUAL QA FAILED: final particle pairs")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -775,8 +879,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok:
-        print("VISUAL QA CAPTURE PASSED: 50 actual Godot PNGs including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok:
+        print("VISUAL QA CAPTURE PASSED: 58 actual Godot PNGs including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

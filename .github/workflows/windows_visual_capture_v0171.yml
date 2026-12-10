@@ -123,6 +123,14 @@ jobs:
               ("rain_sidewalk_plain_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
+              ("collection_stars_normal_1280x720.png",(1280,720)),
+              ("collection_stars_comfort_1280x720.png",(1280,720)),
+              ("daily_goal_burst_normal_1280x720.png",(1280,720)),
+              ("daily_goal_burst_comfort_1280x720.png",(1280,720)),
+              ("album_paper_normal_1280x720.png",(1280,720)),
+              ("album_paper_comfort_1280x720.png",(1280,720)),
+              ("community_confetti_normal_1280x720.png",(1280,720)),
+              ("community_confetti_comfort_1280x720.png",(1280,720)),
           ]:
               path=root/name
               raw=path.read_bytes()

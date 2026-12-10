@@ -1899,6 +1899,64 @@ func _check_vfx_theme_library(shop: Node, problems: Array[String]) -> void:
     if not profile.AMBIENT.is_equal_approx(Color(0.91, 0.81, 0.64, 0.34)) or not profile.MILESTONE_GLOW.is_equal_approx(Color(0.91, 0.70, 0.34, 0.42)):
         problems.append("Ambient and milestone palette must preserve authored tint and alpha")
 
+func _check_vfx_registry_lifecycle(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var profile = preload("res://scripts/ui_vfx_theme.gd")
+    var slots: Dictionary = manager.get("accent_slots")
+    if slots.size() != profile.FAMILIES.size():
+        problems.append("Live VFX registry must contain every configured theme exactly once")
+    var initial_ids: Dictionary = {}
+    for kind in slots.keys():
+        var accent: Control = manager.call("accent_for", kind) as Control
+        if accent == null:
+            problems.append("Registry cannot contain a missing live slot")
+            continue
+        initial_ids[kind] = accent.get_instance_id()
+        var surface: Control = accent.get_parent() as Control
+        var children_before: int = surface.get_child_count()
+        manager.call("configure_accent", surface, kind, Vector2.ZERO, Vector2(40, 40))
+        manager.call("configure_accent", surface, "unknown_theme", Vector2.ZERO, Vector2(40, 40))
+        if surface.get_child_count() != children_before or manager.call("accent_for", kind) != accent:
+            problems.append("Duplicate and unknown VFX setup must not allocate controls")
+    if manager.call("accent_for", "unknown_theme") != null:
+        problems.append("Unknown VFX must not resolve to a live slot")
+    shop.call("_toggle_desk")
+    var before: int = int(manager.call("semantic_feedback_generation"))
+    var sweep: Control = manager.call("accent_for", "sweep") as Control
+    if sweep != null:
+        var sweep_count: int = int(sweep.get("trigger_count"))
+        manager.call("play_accent", "unknown_theme")
+        manager.call("play_accent", "press")
+        manager.call("play_accent", "border")
+        if int(manager.call("semantic_feedback_generation")) != before:
+            problems.append("Unknown or geometry-dependent dispatch must not create semantic feedback")
+        manager.call("play_accent", "sweep")
+        if not sweep.visible or int(sweep.get("trigger_count")) != sweep_count + 1 or int(manager.call("semantic_feedback_generation")) != before + 1:
+            problems.append("Achievement dispatch must resolve the existing slot and increment once")
+        shop.set("reduced_motion", true)
+        shop.call("_apply_accessibility")
+        if not bool(sweep.get("static_mode")) or int(sweep.get("trigger_count")) != sweep_count + 1:
+            problems.append("Changing comfort must not replay an active themed effect")
+    else:
+        problems.append("Achievement slot missing")
+    manager.call("cancel_accents")
+    manager.call("cancel_accents")
+    for kind in slots:
+        var accent: Control = manager.call("accent_for", kind) as Control
+        if accent == null or accent.visible or bool(accent.get("active")) or accent.get("effect_tween") != null or accent.get_instance_id() != int(initial_ids.get(kind, -1)):
+            problems.append("Repeated cleanup must retain idle original slot: " + str(kind))
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2471,6 +2529,7 @@ func _run() -> void:
     _check_vintage_cloth_shader(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
+    _check_vfx_registry_lifecycle(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

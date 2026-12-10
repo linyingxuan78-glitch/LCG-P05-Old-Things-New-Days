@@ -22,6 +22,12 @@ const FAMILIES: Dictionary = {
     "report_reveal": "records", "ledger_bookmark": "records"
 }
 
+# Geometry-dependent effects retain their dedicated entry points.
+const DIRECT_KINDS: Array[String] = ["sweep", "halo", "burst", "gold", "paper", "confetti", "album_fade", "report_reveal", "ledger_bookmark", "shop_opening"]
+
+static func is_semantic(kind: String) -> bool:
+    return FAMILIES.has(kind) and kind not in ["press", "border"]
+
 static func family(kind: String) -> String:
     return str(FAMILIES.get(kind, ""))
 

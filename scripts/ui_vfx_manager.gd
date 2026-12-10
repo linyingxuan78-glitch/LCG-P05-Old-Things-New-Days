@@ -38,13 +38,22 @@ var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
 var recommendation_page: int = -1
+# Live slot registry; named handles remain for layout.
+var accent_slots: Dictionary = {}
+
+func accent_for(kind: String) -> Control:
+    var slot = accent_slots.get(kind)
+    return slot as Control if is_instance_valid(slot) else null
 
 func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Vector2) -> void:
+    if ThemeProfile.family(kind).is_empty() or not is_instance_valid(parent) or accent_for(kind) != null:
+        return
     var accent: Control = preload("res://scripts/ui_light_accent.gd").new() as Control
     accent.position = at
     accent.size = dimensions
     parent.add_child(accent)
     accent.call("configure", kind)
+    accent_slots[kind] = accent
     if kind == "sweep":
         upgrade_accent = accent
     elif kind == "halo":
@@ -76,28 +85,9 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
         shop_opening = accent
 
 func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
-    var accent: Control = null
-    match kind:
-        "sweep":
-            accent = upgrade_accent
-        "halo":
-            accent = keepsake_accent
-        "burst":
-            accent = goal_accent
-        "gold":
-            accent = gold_accent
-        "paper":
-            accent = paper_accent
-        "confetti":
-            accent = confetti_accent
-        "album_fade":
-            accent = album_fade
-        "report_reveal":
-            accent = report_reveal
-        "ledger_bookmark":
-            accent = ledger_bookmark
-        "shop_opening":
-            accent = shop_opening
+    if kind not in ThemeProfile.DIRECT_KINDS:
+        return
+    var accent: Control = accent_for(kind)
     if is_instance_valid(accent):
         accent.call("play", static_only, featured_discovery and kind == "halo", collection_milestone and kind == "halo")
 
@@ -118,8 +108,9 @@ func play_stock_dust(surface: Control, at: Vector2) -> void:
 # animation must never suppress a new unrelated navigation action.
 func semantic_feedback_generation() -> int:
     var generation: int = trigger_count + milestone_count
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, notice_slide, album_fade, report_reveal, ledger_bookmark, shop_opening]:
-        if is_instance_valid(accent):
+    for kind in accent_slots:
+        var accent: Control = accent_for(str(kind))
+        if ThemeProfile.is_semantic(str(kind)) and is_instance_valid(accent):
             generation += int(accent.get("trigger_count"))
     return generation
 
@@ -255,7 +246,10 @@ func cancel_accents() -> void:
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, gold_accent, dust_accent, paper_accent, confetti_accent, album_fade, report_reveal, ledger_bookmark, shop_opening]:
+    for kind in accent_slots:
+        if kind in ["press", "notice_slide", "border"]:
+            continue # Already cancelled above, including associated state.
+        var accent: Control = accent_for(str(kind))
         if is_instance_valid(accent):
             accent.call("cancel")
 
@@ -340,7 +334,8 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide, album_fade, report_reveal, ledger_bookmark, shop_opening]:
+    for kind in accent_slots:
+        var accent: Control = accent_for(str(kind))
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

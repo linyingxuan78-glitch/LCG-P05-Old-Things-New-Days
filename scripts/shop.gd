@@ -308,6 +308,8 @@ var sunlight_light: DirectionalLight3D
 var shop_lamps: Array[OmniLight3D] = []
 var shop_environment: Environment
 var weather_window_materials: Array[StandardMaterial3D] = []
+var storefront_window_meshes: Array[MeshInstance3D] = []
+var storefront_glass_material: ShaderMaterial
 var weather_sidewalk_material: StandardMaterial3D
 var weather_puddles: Array[MeshInstance3D] = []
 var sorting_display_boxes: Array[Node3D] = []
@@ -870,7 +872,11 @@ func _create_world() -> void:
     _box(world, Vector3(0, 2.65, -8.45), Vector3(6.5, 0.65, 0.05), Color("25302c"), "BackFeature")
     _box(world, Vector3(-6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallLeft", true)
     _box(world, Vector3(6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallRight", true)
-    # Transparent panes create a recognizable storefront without real-world brands.
+    # Keep the two existing transparent panes and their original weather
+    # material fallbacks. Only the shared visual surface shader is new.
+    storefront_glass_material = ShaderMaterial.new()
+    storefront_glass_material.shader = preload("res://scripts/storefront_glass.gdshader")
+    storefront_glass_material.set_shader_parameter("edge_strength", 0.06)
     for x_coord in [-4.4, 4.4]:
         var pane := _box(world, Vector3(x_coord, 1.7, 8.59), Vector3(1.3, 2.9, 0.09), Color("afd5d5"), "Window")
         var mesh: MeshInstance3D = pane.get_child(0) as MeshInstance3D
@@ -878,8 +884,9 @@ func _create_world() -> void:
         mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
         mat.albedo_color = Color(0.55, 0.79, 0.79, 0.24)
         mat.roughness = 0.16
-        mesh.material_override = mat
         weather_window_materials.append(mat)
+        storefront_window_meshes.append(mesh)
+        mesh.material_override = mat if high_contrast else storefront_glass_material
     _box(world, Vector3(0, 2.65, 8.62), Vector3(3.2, 0.55, 0.14), Color("25302c"), "ShopSign")
     var store_sign := Label3D.new()
     store_sign.name = "StorefrontName"
@@ -4044,8 +4051,18 @@ func _sync_shelf_wood_material() -> void:
         if is_instance_valid(board) and board.material_override != desired:
             board.material_override = desired
 
+func _sync_storefront_glass_material() -> void:
+    if storefront_glass_material == null:
+        return
+    for i in range(storefront_window_meshes.size()):
+        var pane: MeshInstance3D = storefront_window_meshes[i]
+        var desired: Material = weather_window_materials[i] if high_contrast else storefront_glass_material
+        if is_instance_valid(pane) and pane.material_override != desired:
+            pane.material_override = desired
+
 func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
+    _sync_storefront_glass_material()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:
@@ -4067,8 +4084,11 @@ func _apply_day_atmosphere() -> void:
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82
         shop_environment.background_color = Color("a3b5bb") if rainy else COZY_PALETTE[7]
+    var window_tint := Color(0.47, 0.62, 0.69, 0.34) if rainy else Color(0.55, 0.79, 0.79, 0.24)
     for material in weather_window_materials:
-        material.albedo_color = Color(0.47, 0.62, 0.69, 0.34) if rainy else Color(0.55, 0.79, 0.79, 0.24)
+        material.albedo_color = window_tint
+    if storefront_glass_material != null and storefront_glass_material.get_shader_parameter("pane_tint") != window_tint:
+        storefront_glass_material.set_shader_parameter("pane_tint", window_tint)
     if weather_sidewalk_material != null:
         weather_sidewalk_material.albedo_color = Color("a2aaa9") if rainy else Color("c6beb0")
     for puddle in weather_puddles:

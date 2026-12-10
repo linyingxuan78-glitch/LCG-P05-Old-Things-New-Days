@@ -1705,6 +1705,40 @@ func _check_shelf_wood_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_storefront_glass_shader(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_event: String = str(shop.get("day_event_id"))
+    var panes: Array = shop.get("storefront_window_meshes")
+    var fallbacks: Array = shop.get("weather_window_materials")
+    var glass: ShaderMaterial = shop.get("storefront_glass_material") as ShaderMaterial
+    if panes.size() != 2 or fallbacks.size() != 2 or glass == null or glass.shader == null:
+        problems.append("Glass must reuse two storefront panes and the existing fallbacks")
+        return
+    var identities: Array[int] = []
+    var transforms: Array[Transform3D] = []
+    for pane in panes:
+        identities.append(pane.get_instance_id())
+        transforms.append(pane.global_transform)
+    for weather in ["", "rain", ""]:
+        shop.set("day_event_id", weather)
+        var tint := Color(0.47, 0.62, 0.69, 0.34) if weather == "rain" else Color(0.55, 0.79, 0.79, 0.24)
+        for contrast in [false, true, false]:
+            shop.set("high_contrast", contrast)
+            shop.call("_apply_accessibility")
+            if not (glass.get_shader_parameter("pane_tint") as Color).is_equal_approx(tint) or not is_equal_approx(float(glass.get_shader_parameter("edge_strength")), 0.06):
+                problems.append("Shared glass tint must follow existing day weather")
+            for i in range(panes.size()):
+                var pane: MeshInstance3D = panes[i] as MeshInstance3D
+                var fallback: StandardMaterial3D = fallbacks[i] as StandardMaterial3D
+                var expected: Material = fallback if contrast else glass
+                if pane.material_override != expected or pane.global_transform != transforms[i] or pane.get_instance_id() != identities[i] or not fallback.albedo_color.is_equal_approx(tint) or fallback.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA:
+                    problems.append("Glass mode switch must preserve weather, pane geometry and identity")
+    shop.set("day_event_id", old_event)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2272,6 +2306,7 @@ func _run() -> void:
     _check_ledger_bookmark_transition(shop, problems)
     _check_shop_opening_transition(shop, problems)
     _check_shelf_wood_shader(shop, problems)
+    _check_storefront_glass_shader(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

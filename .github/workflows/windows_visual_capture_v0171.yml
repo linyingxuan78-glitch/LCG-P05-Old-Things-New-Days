@@ -8,6 +8,7 @@ on:
       - "tools/ci_capture_viewport_v0171.gd"
       - "scripts/shop.gd"
       - "scripts/shelf_wood.gdshader"
+      - "scripts/storefront_glass.gdshader"
       - "scripts/shop_ambient_motes.gd"
       - "scripts/ui_motion_profile.gd"
       - "scripts/ui_light_accent.gd"
@@ -106,6 +107,8 @@ jobs:
               ("shop_opening_transition_1280x720.png",(1280,720)),
               ("shelf_wood_shader_1280x720.png",(1280,720)),
               ("shelf_wood_plain_1280x720.png",(1280,720)),
+              ("storefront_glass_shader_1280x720.png",(1280,720)),
+              ("storefront_glass_plain_1280x720.png",(1280,720)),
               ("picture_first_sorting_1280x720.png",(1280,720)),
               ("picture_first_sorting_result_1280x720.png",(1280,720)),
           ]:

@@ -497,6 +497,7 @@ func _run_capture() -> void:
     var settle_tween: Tween = shop.get("stock_motion_tween") as Tween
     var price_rail_ok: bool = false
     var wood_shader_ok: bool = false
+    var glass_shader_ok: bool = false
     var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
     if settle_ok:
         settle_tween.pause()
@@ -598,7 +599,45 @@ func _run_capture() -> void:
                             grain_changed += 1
                 wood_shader_ok = wood_shader_ok and grain_changed >= 100
                 print("WOOD OPENGL QA: boards=%d changed=%d pass=%s" % [wood_boards.size(), grain_changed, wood_shader_ok])
+        # Isolate the existing storefront pane with a fixed inside view.
+        var glass_panes: Array = shop.get("storefront_window_meshes")
+        var glass_fallbacks: Array = shop.get("weather_window_materials")
+        var glass_material: ShaderMaterial = shop.get("storefront_glass_material") as ShaderMaterial
+        glass_shader_ok = glass_panes.size() == 2 and glass_fallbacks.size() == 2 and glass_material != null
+        if glass_shader_ok:
+            var target_pane: MeshInstance3D = glass_panes[0] as MeshInstance3D
+            var pane_center: Vector3 = target_pane.global_position
+            player.position = Vector3(pane_center.x, 0.12, pane_center.z - 3.0)
+            player.rotation = Vector3(0, PI, 0)
+            head.rotation = Vector3.ZERO
+            settle_camera.look_at(pane_center, Vector3.UP)
+            var pane_screen: Vector2 = settle_camera.unproject_position(pane_center)
+            var glass_camera: Transform3D = settle_camera.global_transform
+            glass_shader_ok = not settle_camera.is_position_behind(pane_center)
+            for pane in glass_panes:
+                (pane as MeshInstance3D).material_override = glass_material
+            glass_shader_ok = (await _capture("storefront_glass_shader_1280x720", Vector2i(1280, 720))) and glass_shader_ok
+            for i in range(glass_panes.size()):
+                (glass_panes[i] as MeshInstance3D).material_override = glass_fallbacks[i]
+            glass_shader_ok = (await _capture("storefront_glass_plain_1280x720", Vector2i(1280, 720))) and glass_shader_ok
+            shop.call("_sync_storefront_glass_material")
+            glass_shader_ok = glass_shader_ok and settle_camera.global_transform.is_equal_approx(glass_camera)
+            var glass_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("storefront_glass_shader_1280x720.png")))
+            var plain_glass_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("storefront_glass_plain_1280x720.png")))
+            var pane_crop := Rect2i(Vector2i(roundi(pane_screen.x) - 160, roundi(pane_screen.y) - 240), Vector2i(320, 480))
+            if glass_image == null or plain_glass_image == null or glass_image.is_empty() or plain_glass_image.is_empty() or not Rect2i(Vector2i.ZERO, glass_image.get_size()).encloses(pane_crop):
+                glass_shader_ok = false
+            else:
+                var glass_changed: int = 0
+                for y in range(pane_crop.position.y, pane_crop.end.y):
+                    for x in range(pane_crop.position.x, pane_crop.end.x):
+                        if glass_image.get_pixel(x, y) != plain_glass_image.get_pixel(x, y):
+                            glass_changed += 1
+                glass_shader_ok = glass_shader_ok and glass_changed >= 100
+                print("GLASS OPENGL QA: panes=%d changed=%d pass=%s" % [glass_panes.size(), glass_changed, glass_shader_ok])
         settle_camera.rotation = Vector3.ZERO
+    if not glass_shader_ok:
+        push_error("VISUAL QA FAILED: static storefront glass shader evidence")
     if not wood_shader_ok:
         push_error("VISUAL QA FAILED: static shelf wood shader evidence")
     if not price_rail_ok:
@@ -615,8 +654,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok:
-        print("VISUAL QA CAPTURE PASSED: 42 actual Godot PNGs including shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok:
+        print("VISUAL QA CAPTURE PASSED: 44 actual Godot PNGs including storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

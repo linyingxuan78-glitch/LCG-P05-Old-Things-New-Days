@@ -2733,6 +2733,60 @@ func _check_ledger_cash_flow(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CASH FLOW QA: empty, seven-day bound, signed bars, missing values, contrast, navigation, immutable business data")
 
+func _check_display_stock_visualization(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var stock: Array = shop.get("stock")
+    # Two different SKUs on the same shared shelf, with one reserved slot.
+    stock[1] = 2
+    stock[10] = 3
+    shop.set("carrying", 19)
+    stock[2] = 6
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var before: Dictionary = shop.call("_build_save_payload")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var cash_tab: Button = shop.get("ledger_trend_button") as Button
+    var stock_tab: Button = shop.get("ledger_stock_button") as Button
+    var chart: Control = shop.get("ledger_stock_chart") as Control
+    var cash_chart: Control = shop.get("ledger_trend_chart") as Control
+    cash_tab.pressed.emit()
+    stock_tab.pressed.emit()
+    var rows: Array = chart.get("records")
+    if rows.size() != 9 or rows[1] != {"stock":5,"reserved":1,"free":0} or rows[2] != {"stock":6,"reserved":0,"free":0} or rows[0] != {"stock":0,"reserved":0,"free":6}:
+        problems.append("Stock graph must aggregate shared SKUs and reserve carried space")
+    if not chart.is_visible_in_tree() or cash_chart.visible or chart.is_processing() or chart.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+        problems.append("Stock graph must isolate read-only display from cash flow")
+    var updates: int = int(chart.get("data_updates"))
+    shop.call("_refresh_ledger")
+    if int(chart.get("data_updates")) != updates:
+        problems.append("Unchanged stock must not redraw")
+    for enlarged in [false,true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        for child in chart.get_children():
+            if child is Control and child.visible and not Rect2(Vector2.ZERO,chart.size).encloses(child.get_rect()):
+                problems.append("Stock graph label outside bounds")
+        if bool(chart.get("contrast")) != enlarged or chart.get_rect().intersects(stock_tab.get_rect()):
+            problems.append("Stock graph contrast/layout mismatch")
+    stock_tab.pressed.emit()
+    if chart.visible or not cash_chart.is_visible_in_tree():
+        problems.append("Stock navigation must restore cash graph")
+    cash_tab.pressed.emit()
+    if stock_tab.visible or chart.visible or not (shop.get("ledger_text") as Label).visible:
+        problems.append("Ledger navigation must restore summary")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash","stock","carrying","prices","supplier_remaining","version"]:
+        if before[key] != after[key]:
+            problems.append("Stock visualization changed business data: " + key)
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("DISPLAY STOCK QA: nine shared shelves, capacity, reservation, immutable data and accessibility checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3315,6 +3369,7 @@ func _run() -> void:
     _check_particle_geometry_buffers(shop, problems)
     _check_integrated_vfx_save_resume(shop, problems)
     _check_ledger_cash_flow(shop, problems)
+    _check_display_stock_visualization(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

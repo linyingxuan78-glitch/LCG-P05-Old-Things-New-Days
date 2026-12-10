@@ -439,6 +439,9 @@ var ledger_trend_button: Button
 var ledger_stock_mode: bool = false
 var ledger_stock_chart: Control
 var ledger_stock_button: Button
+var ledger_market_mode: bool = false
+var ledger_market_chart: Control
+var ledger_market_button: Button
 var ledger_heading: Label
 var notice_history: Array[String] = []
 var notice_history_mode: bool = false
@@ -3477,6 +3480,14 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_ui.add_child(ledger_stock_chart)
     ledger_stock_chart.hide()
     ledger_stock_button.hide()
+    ledger_market_button = _button(ledger_ui, "MARKET", Vector2(32, 507), Vector2(250, 42), _toggle_ledger_market)
+    ledger_market_button.tooltip_text = "Scheduled featured categories and actual featured sales in completed days."
+    ledger_market_chart = preload("res://scripts/ledger_market.gd").new() as Control
+    ledger_market_chart.position = Vector2(32, 88)
+    ledger_market_chart.size = Vector2(706, 405)
+    ledger_ui.add_child(ledger_market_chart)
+    ledger_market_chart.hide()
+    ledger_market_button.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3494,6 +3505,7 @@ func _open_ledger() -> void:
     notice_history_mode = false
     ledger_trend_mode = false
     ledger_stock_mode = false
+    ledger_market_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3518,6 +3530,7 @@ func _toggle_ledger_trend() -> void:
         return
     ledger_trend_mode = not ledger_trend_mode
     ledger_stock_mode = false
+    ledger_market_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3528,13 +3541,26 @@ func _toggle_ledger_stock() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or keepsake_album_mode or notice_history_mode:
         return
     ledger_stock_mode = not ledger_stock_mode
+    ledger_market_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
 
+func _toggle_ledger_market() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or keepsake_album_mode or notice_history_mode:
+        return
+    ledger_market_mode = not ledger_market_mode
+    ledger_stock_mode = false
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
 func _toggle_keepsake_album() -> void:
+    ledger_market_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3576,6 +3602,7 @@ func _turn_keepsake_page(direction: int) -> void:
         _speak_short(keepsake_album_caption.text)
 
 func _toggle_notice_history() -> void:
+    ledger_market_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -3625,10 +3652,15 @@ func _refresh_keepsake_album() -> void:
         ui_vfx.call("cancel_ledger_bookmark")
     if keepsake_album_caption == null:
         return
-    ledger_heading.text = "DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")))
+    ledger_heading.text = "MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER"))))
     ledger_text.visible = not keepsake_album_mode and not ledger_trend_mode
     if ledger_trend_chart != null:
-        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode
+        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode
+    if ledger_market_chart != null:
+        ledger_market_chart.visible = ledger_trend_mode and ledger_market_mode
+    if ledger_market_button != null:
+        ledger_market_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
+        ledger_market_button.text = "CASH FLOW" if ledger_market_mode else "MARKET"
     if ledger_stock_chart != null:
         ledger_stock_chart.visible = ledger_trend_mode and ledger_stock_mode
     if ledger_stock_button != null:
@@ -3673,6 +3705,15 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_market_mode and ledger_market_chart != null:
+        var featured: int = _featured_category()
+        var units: int = 0
+        for i in range(PRODUCTS.size()):
+            if int(PRODUCT_CATEGORIES[i]) == featured:
+                units += stock[i]
+        ledger_market_chart.call("set_snapshot", str(CATEGORY_NAMES[featured]), str(CATEGORY_NAMES[_featured_category(day + 1)]), units, daily_history, high_contrast)
+        ledger_text.text = str(ledger_market_chart.call("readable_summary"))
         return
     if ledger_trend_mode and ledger_stock_mode and ledger_stock_chart != null:
         var snapshot: Array[Dictionary] = []
@@ -4314,6 +4355,8 @@ func _apply_accessibility() -> void:
         ledger_trend_chart.call("set_contrast", high_contrast)
     if ledger_stock_chart != null:
         ledger_stock_chart.call("set_contrast", high_contrast)
+    if ledger_market_chart != null:
+        ledger_market_chart.call("set_contrast", high_contrast)
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()

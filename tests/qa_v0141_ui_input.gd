@@ -2787,6 +2787,80 @@ func _check_display_stock_visualization(shop: Node, problems: Array[String]) -> 
     shop.call("_new_game")
     print("DISPLAY STOCK QA: nine shared shelves, capacity, reservation, immutable data and accessibility checked")
 
+func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("day", 2)
+    var stock: Array = shop.get("stock")
+    stock[1] = 2
+    stock[2] = 1
+    stock[0] = 4
+    var history: Array = shop.get("daily_history")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var cash_tab: Button = shop.get("ledger_trend_button") as Button
+    var market_tab: Button = shop.get("ledger_market_button") as Button
+    var stock_tab: Button = shop.get("ledger_stock_button") as Button
+    var chart: Control = shop.get("ledger_market_chart") as Control
+    var cash_chart: Control = shop.get("ledger_trend_chart") as Control
+    var stock_chart: Control = shop.get("ledger_stock_chart") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    cash_tab.pressed.emit()
+    market_tab.pressed.emit()
+    if not chart.is_visible_in_tree() or not summary.text.contains("No completed days yet") or int(chart.get("featured_units")) != 3 or chart.get("featured_today") != "Home & Books" or chart.get("featured_next") != "Kitchen Finds":
+        problems.append("Market view must use actual rotation and stock, not imagined demand")
+    for d in range(1, 10):
+        history.append({"day":d,"trend":"Vintage Tech","sales":4,"hot_sales":2})
+    history[3]["sales"] = 0
+    history[3]["hot_sales"] = 0
+    history[4].erase("hot_sales")
+    history[5]["hot_sales"] = 9
+    history[6]["hot_sales"] = 0
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    shop.call("_refresh_ledger")
+    var rows: Array = chart.get("records")
+    if rows.size() != 7 or rows[0]["day"] != 3 or rows[6]["day"] != 9:
+        problems.append("Market history must be limited to latest seven records")
+    elif not is_equal_approx(float(chart.call("share_for",0)),0.5) or float(chart.call("share_for",1)) != -1.0 or float(chart.call("share_for",2)) != -1.0 or float(chart.call("share_for",3)) != -1.0 or float(chart.call("share_for",4)) != 0.0:
+        problems.append("Market sales shares must distinguish zero, missing and invalid denominators")
+    var updates: int = int(chart.get("data_updates"))
+    shop.call("_refresh_ledger")
+    if int(chart.get("data_updates")) != updates or chart.is_processing() or chart.mouse_filter != Control.MOUSE_FILTER_IGNORE or chart.focus_mode != Control.FOCUS_NONE:
+        problems.append("Market visualization must be read-only and not redraw unchanged data")
+    for enlarged in [false,true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.call("_apply_accessibility")
+        for child in chart.get_children():
+            if child is Control and child.visible and not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
+                problems.append("Market label outside chart bounds")
+        if bool(chart.get("contrast")) != enlarged or chart.get_rect().intersects(market_tab.get_rect()):
+            problems.append("Market contrast/layout mismatch")
+    stock_tab.pressed.emit()
+    if chart.visible or not stock_chart.is_visible_in_tree():
+        problems.append("Market to stock navigation must isolate charts")
+    market_tab.pressed.emit()
+    market_tab.pressed.emit()
+    if chart.visible or stock_chart.visible or not cash_chart.is_visible_in_tree():
+        problems.append("Market return must restore cash flow")
+    cash_tab.pressed.emit()
+    if chart.visible or market_tab.visible or not summary.visible:
+        problems.append("Market return to ledger must restore summary")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash","stock","prices","daily_history","version","total_sales","day"]:
+        if before[key] != after[key]:
+            problems.append("Market visualization changed business data: " + key)
+    if (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("Viewing market must not consume economy RNG")
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("MARKET QA: actual rotation, stock, closed-day sales, missing/zero/invalid shares, navigation and immutable economy checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3370,6 +3444,7 @@ func _run() -> void:
     _check_integrated_vfx_save_resume(shop, problems)
     _check_ledger_cash_flow(shop, problems)
     _check_display_stock_visualization(shop, problems)
+    _check_market_visualization(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

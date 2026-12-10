@@ -63,9 +63,12 @@ func play(use_static: bool, featured_discovery: bool = false, collection_milesto
     show()
     effect_tween = create_tween()
     if static_mode:
-        effect_tween.tween_interval(0.24 if kind == "press" else 1.4)
+        effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else 1.4))
     elif kind == "press":
         effect_tween.tween_property(self, "progress", 1.0, 0.24).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+    elif kind == "notice_slide":
+        effect_tween.tween_property(self, "progress", 1.0, 0.22).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+        effect_tween.tween_interval(0.50)
     else:
         effect_tween.tween_property(self, "progress", 1.0, 0.85).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
         effect_tween.tween_interval(0.55)
@@ -78,7 +81,7 @@ func set_comfort(use_static: bool) -> void:
     static_mode = true
     progress = 0.0
     effect_tween = create_tween()
-    effect_tween.tween_interval(0.24 if kind == "press" else 1.4)
+    effect_tween.tween_interval(0.24 if kind == "press" else (0.72 if kind == "notice_slide" else 1.4))
     effect_tween.tween_callback(_finish)
 
 func _draw() -> void:
@@ -115,6 +118,8 @@ func _draw() -> void:
         _draw_community_confetti()
     elif kind == "press":
         _draw_press_corners(gold)
+    elif kind == "notice_slide":
+        _draw_notice_slide(gold)
     elif kind == "border":
         # Draw within the card itself, beneath its sibling labels/buttons.
         # Only the edge receives light; the actual focus style stays intact.
@@ -239,3 +244,9 @@ func _draw_press_corners(gold: Color) -> void:
         var center := Vector2(inset if side.x > 0 else size.x - inset, inset if side.y > 0 else size.y - inset)
         draw_line(center, center + Vector2(side.x * length, 0), tint, 1.5, true)
         draw_line(center, center + Vector2(0, side.y * length), tint, 1.5, true)
+
+func _draw_notice_slide(gold: Color) -> void:
+    # A small marker slides downward eight pixels into its resting location.
+    # The label, clickable tooltip, notice lifetime and reading order do not move.
+    var y: float = 12.0 if static_mode else lerpf(4.0, 12.0, progress)
+    draw_rect(Rect2(Vector2(3, y), Vector2(4, 8)), Color(gold.r, gold.g, gold.b, 0.9 if not static_mode else 1.0))

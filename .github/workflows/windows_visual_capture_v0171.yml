@@ -85,6 +85,7 @@ jobs:
               ("shop_1280x720.png",(1280,720)),
               ("shop_1920x1080.png",(1920,1080)),
               ("button_press_motion_1280x720.png",(1280,720)),
+              ("notice_slide_1280x720.png",(1280,720)),
               ("window_ambient_1280x720.png",(1280,720)),
               ("window_ambient_disabled_1280x720.png",(1280,720)),
               ("desk_focus_1280x720.png",(1280,720)),

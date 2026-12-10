@@ -2061,6 +2061,7 @@ func _create_ui() -> void:
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_message = _text(bottom, Vector2(13, 6), Vector2(636, 38), 16, COZY_PALETTE[13])
     ui_vfx.call("configure_accent", bottom, "dust", Vector2(1, 5), Vector2(10, 40))
+    ui_vfx.call("configure_accent", bottom, "notice_slide", Vector2(649, 9), Vector2(10, 32))
     _create_first_sale_feedback(hud_ui)
     _create_memory_card(hud_ui)
     var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
@@ -4669,6 +4670,11 @@ func _sync_desk_hud() -> void:
             var expected_surface: Control = desk_ui if desk_open else hud_bottom_panel
             if dust.get_parent() != expected_surface or _world_ui_blocks_gameplay() or not playing:
                 ui_vfx.call("cancel_stock_dust")
+    if ui_vfx != null:
+        var notice_surface: Control = null
+        if playing and message_time > 0.0 and not last_status_message.is_empty() and not _world_ui_blocks_gameplay():
+            notice_surface = desk_ui if desk_open else hud_bottom_panel
+        ui_vfx.call("sync_notice_slide", notice_surface)
     if desk_notice_label == null:
         return
     if ui_vfx != null and (not desk_open or _world_ui_blocks_gameplay()):
@@ -5140,9 +5146,12 @@ func _save_button() -> void:
         _request_ui_cue("error")
 
 func _message(message_text: String) -> void:
+    var fresh_notice: bool = not message_text.is_empty() and (message_text != last_status_message or message_time <= 0.0)
     if ui_vfx != null:
         ui_vfx.call("cancel_stock_dust")
         ui_vfx.call("cancel_confetti")
+        if fresh_notice or message_text.is_empty():
+            ui_vfx.call("cancel_notice_slide")
     last_status_message = message_text
     if notice_history.is_empty() or notice_history.back() != message_text:
         notice_history.append(message_text)
@@ -5152,6 +5161,12 @@ func _message(message_text: String) -> void:
         hud_message.text = message_text
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
     _sync_desk_hud()
+    # Play once for a new readable notice, not on refresh, replay, or modal.
+    if fresh_notice and ui_vfx != null and playing and desk_ui != null and not _world_ui_blocks_gameplay():
+        if desk_ui.is_visible_in_tree():
+            ui_vfx.call("play_notice_slide", desk_ui, Vector2(918, 646))
+        elif hud_bottom_panel != null and hud_bottom_panel.is_visible_in_tree():
+            ui_vfx.call("play_notice_slide", hud_bottom_panel, Vector2(649, 9))
 
 func _is_stranded() -> bool:
     # Player cannot buy any unlocked stock, has nothing displayed and carries nothing.

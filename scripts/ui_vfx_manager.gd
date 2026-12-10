@@ -26,6 +26,7 @@ var paper_accent: Control
 var confetti_accent: Control
 var press_accent: Control
 var press_button: Button
+var notice_slide: Control
 var recommendation_day: int = -1
 var recommendation_pages: Dictionary = {}
 var recommendation_item: int = -1
@@ -56,6 +57,8 @@ func configure_accent(parent: Control, kind: String, at: Vector2, dimensions: Ve
     elif kind == "press":
         press_accent = accent
         press_accent.z_index = 5
+    elif kind == "notice_slide":
+        notice_slide = accent
 
 func play_accent(kind: String, featured_discovery: bool = false, collection_milestone: bool = false) -> void:
     var accent: Control = null
@@ -114,6 +117,27 @@ func cancel_press() -> void:
         press_accent.call("cancel")
     press_button = null
 
+# Fixed-size decorative marker, separate from notice text and the dust slot.
+func play_notice_slide(surface: Control, at: Vector2) -> void:
+    cancel_notice_slide()
+    if not is_instance_valid(notice_slide) or not is_instance_valid(surface) or not surface.is_visible_in_tree():
+        return
+    if notice_slide.get_parent() != surface:
+        notice_slide.reparent(surface, false)
+    notice_slide.position = at
+    notice_slide.size = Vector2(10, 32)
+    notice_slide.call("play", static_only)
+
+func sync_notice_slide(surface: Control) -> void:
+    if not is_instance_valid(notice_slide) or not bool(notice_slide.get("active")):
+        return
+    if not is_instance_valid(surface) or notice_slide.get_parent() != surface or not surface.is_visible_in_tree():
+        cancel_notice_slide()
+
+func cancel_notice_slide() -> void:
+    if is_instance_valid(notice_slide) and bool(notice_slide.get("active")):
+        notice_slide.call("cancel")
+
 func cancel_confetti() -> void:
     if is_instance_valid(confetti_accent) and bool(confetti_accent.get("active")):
         confetti_accent.call("cancel")
@@ -165,6 +189,7 @@ func cancel_recommendation() -> void:
 
 func cancel_accents() -> void:
     cancel_press()
+    cancel_notice_slide()
     cancel_recommendation()
     recommendation_day = -1
     recommendation_pages.clear()
@@ -251,7 +276,7 @@ func layout_credit(home: Vector2, dimensions: Vector2) -> void:
 
 func set_comfort(use_static: bool) -> void:
     static_only = use_static
-    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent]:
+    for accent in [upgrade_accent, keepsake_accent, goal_accent, recommendation_accent, gold_accent, dust_accent, paper_accent, confetti_accent, press_accent, notice_slide]:
         if is_instance_valid(accent):
             accent.call("set_comfort", use_static)
     if static_only and active:

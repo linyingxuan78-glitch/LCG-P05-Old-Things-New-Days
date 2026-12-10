@@ -320,6 +320,15 @@ func _run_capture() -> void:
     var motion_ok: bool = press != null and press.is_visible_in_tree() and press.get_global_rect().is_equal_approx(motion_rect) and motion_next.get_global_rect().is_equal_approx(motion_rect)
     motion_ok = (await _capture("button_press_motion_1280x720", Vector2i(1280, 720))) and motion_ok
     vfx.call("cancel_press")
+    shop.call("_message", "Community shelf ready for a new day.")
+    var notice_marker: Control = vfx.get("notice_slide") as Control
+    var notice_label: Label = shop.get("desk_notice_label") as Label
+    var notice_rect: Rect2 = notice_label.get_rect()
+    var notice_motion_ok: bool = notice_marker != null and notice_marker.is_visible_in_tree() and not notice_marker.get_rect().intersects(notice_rect)
+    notice_motion_ok = (await _capture("notice_slide_1280x720", Vector2i(1280, 720))) and notice_motion_ok and notice_label.get_rect() == notice_rect
+    vfx.call("cancel_notice_slide")
+    if not notice_motion_ok:
+        push_error("VISUAL QA FAILED: actual notice slide")
     if not motion_ok:
         push_error("VISUAL QA FAILED: actual catalogue button feedback")
 
@@ -379,8 +388,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok:
-        print("VISUAL QA CAPTURE PASSED: 30 actual Godot PNGs including button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok:
+        print("VISUAL QA CAPTURE PASSED: 31 actual Godot PNGs including notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

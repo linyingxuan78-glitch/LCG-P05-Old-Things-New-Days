@@ -1036,6 +1036,77 @@ func _check_button_press_motion(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_notice_slide(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_large: bool = bool(shop.get("large_text"))
+    shop.set("reduced_motion", false)
+    shop.set("high_contrast", false)
+    shop.call("_apply_accessibility")
+    var vfx: Node = shop.get("ui_vfx") as Node
+    var marker: Control = vfx.get("notice_slide") as Control
+    if marker == null:
+        problems.append("Notice slide requires a reusable marker")
+        return
+    var count: int = int(marker.get("trigger_count"))
+    var hud: Control = shop.get("hud_bottom_panel") as Control
+    var label: Label = shop.get("hud_message") as Label
+    var rect_before: Rect2 = label.get_rect()
+    var cash_before: int = int(shop.get("cash"))
+    var dust: Control = vfx.get("dust_accent") as Control
+    shop.call("_message", "A new world notice")
+    count += 1
+    if int(marker.get("trigger_count")) != count or marker.get_parent() != hud or not marker.is_visible_in_tree() or bool(marker.get("static_mode")):
+        problems.append("Fresh world notice must play once on world HUD")
+    if label.text != "A new world notice" or label.get_rect() != rect_before or marker.get_rect().intersects(label.get_rect()) or (dust.get_parent() == hud and marker.get_rect().intersects(dust.get_rect())):
+        problems.append("Notice marker must never move or overlap text or dust")
+    shop.call("_message", "A new world notice")
+    if int(marker.get("trigger_count")) != count:
+        problems.append("Repeated notice must not restart animation")
+    shop.call("_toggle_desk")
+    shop.call("_sync_desk_hud")
+    if marker.visible or marker.get("effect_tween") != null:
+        problems.append("Changing notice surface must cancel without replay")
+    var desk: Control = shop.get("desk_ui") as Control
+    var desk_label: Label = shop.get("desk_notice_label") as Label
+    shop.call("_message", "A fresh desk notice")
+    count += 1
+    if int(marker.get("trigger_count")) != count or marker.get_parent() != desk or not marker.is_visible_in_tree():
+        problems.append("Fresh desk notice must use the same marker")
+    for enlarged in [false, true]:
+        shop.set("large_text", enlarged)
+        shop.set("high_contrast", enlarged)
+        shop.set("reduced_motion", enlarged)
+        shop.call("_apply_accessibility")
+        if not Rect2(Vector2.ZERO, desk.size).encloses(marker.get_rect()) or marker.get_rect().intersects(desk_label.get_rect()):
+            problems.append("Notice marker must remain inside its reserved margin")
+        for child in desk.get_children():
+            if child != marker and child is Control and child.visible and marker.get_rect().intersects(child.get_rect()):
+                problems.append("Notice marker overlaps visible desk content")
+    if not bool(marker.get("static_mode")) or float(marker.get("progress")) != 0.0 or marker.mouse_filter != Control.MOUSE_FILTER_IGNORE or marker.focus_mode != Control.FOCUS_NONE or int(marker.get("trigger_count")) != count:
+        problems.append("Comfort mode must keep a stationary noninteractive marker")
+    shop.call("_open_ledger")
+    shop.call("_message", "Notice during ledger")
+    if marker.visible or marker.get("effect_tween") != null or int(marker.get("trigger_count")) != count:
+        problems.append("Reading modal must suppress notice motion")
+    shop.call("_close_ledger")
+    shop.call("_sync_desk_hud")
+    if marker.visible or int(marker.get("trigger_count")) != count or int(shop.get("cash")) != cash_before:
+        problems.append("Returning to desk must not replay or change cash")
+    shop.call("_message", "Fresh notice after ledger")
+    count += 1
+    shop.set("message_time", 0.0)
+    shop.call("_sync_desk_hud")
+    if marker.visible or int(marker.get("trigger_count")) != count:
+        problems.append("Expired notice must cancel marker")
+    shop.set("reduced_motion", old_motion)
+    shop.set("high_contrast", old_contrast)
+    shop.set("large_text", old_large)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1593,6 +1664,7 @@ func _run() -> void:
     _check_community_confetti(shop, problems)
     _check_window_ambient_motes(shop, problems)
     _check_button_press_motion(shop, problems)
+    _check_notice_slide(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

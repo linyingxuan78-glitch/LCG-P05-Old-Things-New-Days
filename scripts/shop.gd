@@ -1207,11 +1207,18 @@ func _create_shelves() -> void:
         visuals.name = "StockVisuals"
         body.add_child(visuals)
         product_visuals.append(visuals)
+        # The middle board extends to z=0.97. Mount the price on a
+        # physical front rail, not inside the board or in merchandise.
+        # Visual-only backing; the existing shelf collider is unchanged.
+        _box(body, Vector3(0, -0.03, 0.985), Vector3(1.62, 0.14, 0.03), Color("3a3028"), "ShelfPriceRail")
         var placard := Label3D.new()
         placard.name = "PriceAndStock"
-        placard.position = Vector3(0, 0.03, 0.91)
-        placard.font_size = 28
-        placard.pixel_size = 0.006
+        placard.position = Vector3(0, -0.03, 1.025)
+        placard.font_size = 26
+        placard.pixel_size = 0.004
+        placard.outline_size = 4
+        placard.outline_modulate = Color("241d18")
+        placard.no_depth_test = false
         placard.modulate = Color("f6f0d5")
         body.add_child(placard)
         price_tags.append(placard)

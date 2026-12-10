@@ -1476,6 +1476,49 @@ func _check_report_transition(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_shelf_price_rails(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var shelves: Array = shop.get("shelves")
+    var tags: Array = shop.get("price_tags")
+    if shelves.size() != 9 or tags.size() != 9:
+        problems.append("Price rails require all nine existing shelf groups")
+        return
+    for i in range(shelves.size()):
+        var shelf: Node3D = shelves[i] as Node3D
+        var tag: Label3D = tags[i] as Label3D
+        var rail: Node3D = shelf.get_node_or_null("ShelfPriceRail") as Node3D
+        if rail == null or tag == null:
+            problems.append("Shelf must have its own price rail and label: %d" % i)
+            continue
+        var mesh_instance: MeshInstance3D = rail.get_child(0) as MeshInstance3D
+        var mesh: BoxMesh = mesh_instance.mesh as BoxMesh if mesh_instance != null else null
+        if mesh == null:
+            problems.append("Price rail backing must be a visual box")
+            continue
+        var rail_front: float = rail.position.z + mesh.size.z * 0.5
+        if not is_equal_approx(rail.position.z - mesh.size.z * 0.5, 0.97) or tag.position.z < rail_front + 0.02 or not is_equal_approx(tag.position.y, rail.position.y) or tag.get_parent() != shelf or tag.no_depth_test or rail is CollisionObject3D:
+            problems.append("Price tag must face the aisle ahead of the existing middle board: %d" % i)
+        if tag.visible or not tag.text.is_empty():
+            problems.append("Empty shelf must not display a price")
+        if rail.get_child_count() != 1 or mesh.size.x > 1.91 or tag.font_size != 26 or not is_equal_approx(tag.pixel_size, 0.004):
+            problems.append("Price rail must stay bounded and visual-only")
+    var stock: Array = shop.get("stock")
+    var prices: Array = shop.get("prices")
+    shop.set("cash", 9999)
+    shop.call("_buy_product", 0)
+    shop.call("_stock_from_desk", 0)
+    var first: Label3D = tags[0] as Label3D
+    var initial_transform: Transform3D = first.transform
+    var before_price: int = int(prices[0])
+    var first_id: int = first.get_instance_id()
+    if not first.visible or not first.text.contains("$%d" % before_price):
+        problems.append("Stocked rail must show the actual selling price")
+    shop.call("_change_price", 0, 1)
+    if first.get_instance_id() != first_id or first.transform != initial_transform or not first.text.contains("$%d" % int(prices[0])) or int(prices[0]) != before_price + 1 or int(stock[0]) != 1:
+        problems.append("Repricing must update text without moving label or modifying stock")
+    shop.call("_new_game")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -2039,6 +2082,7 @@ func _run() -> void:
     _check_stock_object_motion(shop, problems)
     _check_microinteraction_priority(shop, problems)
     _check_report_transition(shop, problems)
+    _check_shelf_price_rails(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

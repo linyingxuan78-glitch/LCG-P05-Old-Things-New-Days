@@ -458,6 +458,7 @@ func _run_capture() -> void:
     shop.call("_stock_from_desk", 0)
     var settled_visual: Node3D = shop.get("stock_motion_target") as Node3D
     var settle_tween: Tween = shop.get("stock_motion_tween") as Tween
+    var price_rail_ok: bool = false
     var settle_ok: bool = DisplayServer.get_name() != "headless" and settled_visual != null and settle_tween != null
     if settle_ok:
         settle_tween.pause()
@@ -497,7 +498,37 @@ func _run_capture() -> void:
                     var rest_crop: Image = rest_image.get_region(crop)
                     settle_ok = start_crop.get_data() != rest_crop.get_data()
         print("STOCK OPENGL QA: start=%s rest=%s projected_delta=%s pixel_crop_changed=%s" % [start_screen, rest_screen, start_screen.distance_to(rest_screen), settle_ok])
+        # Check the actual priced shelf from the aisle, with depth testing.
+        # Hide only the label in the second QA frame to isolate rendered
+        # label pixels; the wooden rail, camera and products stay identical.
+        var placard: Label3D = (shop.get("price_tags") as Array)[0] as Label3D
+        if placard != null and placard.is_visible_in_tree() and not placard.no_depth_test:
+            settle_camera.look_at(placard.global_position, Vector3.UP)
+            var label_screen: Vector2 = settle_camera.unproject_position(placard.global_position)
+            var label_camera: Transform3D = settle_camera.global_transform
+            price_rail_ok = not settle_camera.is_position_behind(placard.global_position) and Rect2(Vector2.ZERO, Vector2(1280, 720)).has_point(label_screen)
+            price_rail_ok = (await _capture("shelf_price_rail_1280x720", Vector2i(1280, 720))) and price_rail_ok
+            placard.visible = false
+            price_rail_ok = (await _capture("shelf_price_rail_hidden_1280x720", Vector2i(1280, 720))) and price_rail_ok
+            placard.visible = true
+            price_rail_ok = price_rail_ok and settle_camera.global_transform.is_equal_approx(label_camera)
+            if price_rail_ok:
+                var with_price: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_price_rail_1280x720.png")))
+                var without_price: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_price_rail_hidden_1280x720.png")))
+                var label_crop := Rect2i(Vector2i(roundi(label_screen.x) - 160, roundi(label_screen.y) - 50), Vector2i(320, 100))
+                if with_price == null or without_price == null or with_price.is_empty() or without_price.is_empty() or not Rect2i(Vector2i.ZERO, with_price.get_size()).encloses(label_crop):
+                    price_rail_ok = false
+                else:
+                    var changed_pixels: int = 0
+                    for y in range(label_crop.position.y, label_crop.end.y):
+                        for x in range(label_crop.position.x, label_crop.end.x):
+                            if with_price.get_pixel(x, y) != without_price.get_pixel(x, y):
+                                changed_pixels += 1
+                    price_rail_ok = changed_pixels >= 100
+                    print("SHELF PRICE OPENGL QA: visible label pixels=%d pass=%s" % [changed_pixels, price_rail_ok])
         settle_camera.rotation = Vector3.ZERO
+    if not price_rail_ok:
+        push_error("VISUAL QA FAILED: actual shelf price rail label pixel evidence")
     if not settle_ok:
         push_error("VISUAL QA FAILED: actual stock motion start/rest and crop evidence")
     shop.set_process(true)
@@ -510,8 +541,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok:
-        print("VISUAL QA CAPTURE PASSED: 36 actual Godot PNGs including report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok:
+        print("VISUAL QA CAPTURE PASSED: 38 actual Godot PNGs including shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

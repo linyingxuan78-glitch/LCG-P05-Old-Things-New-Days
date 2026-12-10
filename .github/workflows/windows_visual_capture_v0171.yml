@@ -93,6 +93,8 @@ jobs:
               ("stock_semantic_feedback_1280x720.png",(1280,720)),
               ("stock_motion_start_1280x720.png",(1280,720)),
               ("stock_motion_rest_1280x720.png",(1280,720)),
+              ("shelf_price_rail_1280x720.png",(1280,720)),
+              ("shelf_price_rail_hidden_1280x720.png",(1280,720)),
               ("window_ambient_1280x720.png",(1280,720)),
               ("window_ambient_disabled_1280x720.png",(1280,720)),
               ("desk_focus_1280x720.png",(1280,720)),

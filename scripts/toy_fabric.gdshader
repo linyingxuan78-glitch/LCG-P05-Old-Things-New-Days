@@ -17,10 +17,24 @@ void fragment() {
         n=sin(p.x*82.0+p.z*25.0)*sin(p.y*85.0+p.z*29.0);
     } else if (fabric_kind==2) {
         n=sin(p.y*55.0)*0.75+sin(p.x*84.0)*0.25;
-    } else {
+    } else if (fabric_kind==3) {
         n=sin(p.x*53.0+p.z*43.0)*sin(p.y*53.0);
     }
-    ALBEDO=clamp(fabric_color.rgb*(1.0+n*detail_strength),vec3(0.0),vec3(1.0));
+    float stitch=0.0;
+    if (fabric_kind==3) {
+        float r=length(p.xy);
+        float a=atan(p.y,p.x+0.00001);
+        stitch=(1.0-smoothstep(0.012,0.028,abs(r-0.36)))*smoothstep(0.05,0.5,cos(a*14.0))*smoothstep(0.0,0.18,p.z);
+    }
+    float button_holes=0.0;
+    if (fabric_kind==4) {
+        float holes=min(length(p.xy-vec2(-0.14,0.0)),length(p.xy-vec2(0.14,0.0)));
+        button_holes=(1.0-smoothstep(0.055,0.09,holes))*smoothstep(0.05,0.22,p.z);
+    }
+    vec3 shaded=fabric_color.rgb*(1.0+n*detail_strength);
+    shaded=mix(shaded,vec3(0.72,0.61,0.48),stitch*0.62);
+    shaded*=1.0-button_holes*0.58;
+    ALBEDO=clamp(shaded,vec3(0.0),vec3(1.0));
     ROUGHNESS=clamp(fabric_roughness+n*0.025,0.0,1.0);
     METALLIC=0.0;
     SPECULAR=0.25;

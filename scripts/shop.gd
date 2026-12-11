@@ -404,6 +404,12 @@ var product_finish_cache: Dictionary = {}
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
+# Three intentionally global, cosmetic retail finishes. The backroom is independent.
+const RETAIL_FINISH_NAMES = ["HONEY OAK","WARM WALNUT","LIGHT BIRCH"]
+const RETAIL_FINISH_COLORS = [Color("bea16e"),Color("927052"),Color("d5bc90")]
+var retail_finish_index: int = 0
+var retail_finish_board: StaticBody3D
+var retail_finish_sign: Label3D
 var shelf_wood_material: ShaderMaterial
 var shelf_wood_plain: StandardMaterial3D
 # A single non-flashing, camera-facing sign for the shelf matching the carried item.
@@ -723,6 +729,7 @@ func _reset_model() -> void:
     paused = false
     display_level = 0
     retail_raised_slots.clear()
+    retail_finish_index=0
     carrying = -1
     sold_milestone = false
     community_finale_seen = false
@@ -1947,6 +1954,7 @@ func _create_world() -> void:
         for off in [-0.55,0,0.55]:
             _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
+    _create_retail_finish_board()
     _create_sorting_display()
     _create_community_note_board()
     _create_shop_personality()
@@ -3791,7 +3799,7 @@ func _refresh_world_wayfinder() -> void:
         stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
         stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
 
-func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_reserve: bool = false, reserve_action: String = "BACKROOM") -> void:
+func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_reserve: bool = false, reserve_action: String = "BACKROOM", at_finish: bool = false) -> void:
     if context_action_panel == null:
         return
     _refresh_world_wayfinder()
@@ -3806,12 +3814,17 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         at_counter = _counter_from_view_collider(collider)
         at_reserve = _backroom_from_collider(collider) and not tutorial_active
         reserve_action = _reserve_action_label(collider) if at_reserve else "BACKROOM"
+        at_finish=collider!=null and collider==retail_finish_board and _can_change_retail_finish()
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
-    if at_reserve:
+    if at_finish:
+        icon_number=1
+        key_line=use_key+"   SHELF FINISH"
+        detail="Cycle wood finishes for free"
+    elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
         detail = "Store the paid item without extra cost" if reserve_action=="STORE ITEM" else ("Inspect stored electronics" if reserve_action.contains("CABINET") else "Manage paid reserve stock")
@@ -6105,6 +6118,49 @@ func _toggle_accessibility(which: int) -> void:
     _refresh_ui()
     _save_audio_settings()
 
+# Wall-mounted selector on the existing front-left wall. No aisle furniture.
+func _create_retail_finish_board() -> void:
+    retail_finish_board = _box(world,Vector3(-6.65,1.65,8.48),Vector3(1.85,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
+    retail_finish_board.rotation.y=PI
+    retail_finish_board.set_meta("kind","retail_finish")
+    retail_finish_sign=Label3D.new()
+    retail_finish_sign.position=Vector3(0,0.10,0.075)
+    retail_finish_sign.font_size=32
+    retail_finish_sign.pixel_size=0.0027
+    retail_finish_sign.outline_size=2
+    retail_finish_sign.modulate=Color("fff1ce")
+    retail_finish_board.add_child(retail_finish_sign)
+    for i in range(RETAIL_FINISH_COLORS.size()):
+        var sample: Node3D = _box(retail_finish_board,Vector3(-0.50+float(i)*0.50,-0.20,0.075),Vector3(0.40,0.13,0.025),RETAIL_FINISH_COLORS[i],"WoodSample%d" % i)
+        var mesh: MeshInstance3D = sample.get_child(0) as MeshInstance3D
+        var material: StandardMaterial3D = mesh.material_override as StandardMaterial3D
+        material.roughness=0.78
+    _sync_retail_finish()
+
+func _sync_retail_finish() -> void:
+    if shelf_wood_material==null or shelf_wood_plain==null:
+        return
+    var tint: Color = RETAIL_FINISH_COLORS[retail_finish_index]
+    shelf_wood_material.set_shader_parameter("wood_color",tint)
+    shelf_wood_plain.albedo_color=tint
+    if retail_finish_sign!=null:
+        retail_finish_sign.text="SHELF FINISH\n%s\nE / A · CHANGE" % RETAIL_FINISH_NAMES[retail_finish_index]
+    _sync_shelf_wood_material()
+
+func _can_change_retail_finish() -> bool:
+    return carrying<0 and not tutorial_active and control_practice_stage==0 and _world_guides_available()
+
+func _cycle_retail_finish() -> bool:
+    if not _can_change_retail_finish():
+        return false
+    retail_finish_index=(retail_finish_index+1)%RETAIL_FINISH_NAMES.size()
+    _sync_retail_finish()
+    _message("Shelf finish: %s. No charge." % RETAIL_FINISH_NAMES[retail_finish_index])
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _sync_shelf_wood_material() -> void:
     if shelf_wood_material == null or shelf_wood_plain == null:
         return
@@ -7799,6 +7855,7 @@ func _buy_display_upgrade() -> void:
         ui_vfx.call("play_accent", "sweep")
 
 func _recreate_shelf_views() -> void:
+    _sync_retail_finish()
     _set_reserve_cabinet_open(false)
     _refresh_backroom_room()
     for i in range(SHELF_POINTS.size()):
@@ -7920,10 +7977,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var at_counter: bool = _counter_from_view_collider(collider)
     var at_reserve: bool = _backroom_from_collider(collider) and not tutorial_active
     var reserve_action: String = _reserve_action_label(collider) if at_reserve else "BACKROOM"
-    _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action)
+    var at_finish: bool = collider!=null and collider==retail_finish_board and _can_change_retail_finish()
+    _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action, at_finish)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
-    if at_reserve:
+    if at_finish:
+        hud_hint.text = "[%s] CHANGE SHELF FINISH · %s" % [use_key,RETAIL_FINISH_NAMES[retail_finish_index]]
+    elif at_reserve:
         hud_hint.text = "[%s] %s  ·  %d/%d" % [use_key,reserve_action,_backroom_total(),BACKROOM_CAPACITY]
     elif _near_matching_shelf() and not at_counter:
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
@@ -8155,6 +8215,9 @@ func _interact_shelf() -> void:
     if control_practice_stage > 0:
         return
     var reserve_hit: Object = _query_view_collider()
+    if reserve_hit!=null and reserve_hit==retail_finish_board and _can_change_retail_finish():
+        _cycle_retail_finish()
+        return
     if _backroom_from_collider(reserve_hit) and not tutorial_active:
         _use_backroom_fixture(reserve_hit)
         return
@@ -9713,6 +9776,7 @@ func _build_save_payload() -> Dictionary:
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
         "backroom_stock":backroom_stock.duplicate(),
         "retail_raised_slots":retail_raised_slots.duplicate(),
+        "retail_finish_index":retail_finish_index,
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -9904,6 +9968,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_goal_awarded = bool(data.get("day_goal_awarded",false))
     display_level = clampi(int(data.get("display_level",0)),0,DISPLAY_LEVEL_PRICES.size())
     retail_raised_slots.clear()
+    var saved_finish: Variant = data.get("retail_finish_index",0)
+    retail_finish_index=0
+    if _valid_save_number(saved_finish) and float(saved_finish)==floorf(float(saved_finish)) and float(saved_finish)>=0.0 and float(saved_finish)<float(RETAIL_FINISH_NAMES.size()):
+        retail_finish_index=int(saved_finish)
     var saved_layout: Variant = data.get("retail_raised_slots",[])
     if saved_layout is Array:
         for value in saved_layout:

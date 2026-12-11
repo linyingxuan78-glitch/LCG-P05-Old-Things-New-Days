@@ -4139,10 +4139,12 @@ func _condition_label(record: int) -> String:
 func _condition_asking_price(sku: int, record: int) -> int:
     if sku<0 or sku>=prices.size():
         return 0
-    var asking: int=prices[sku]
-    if record>=3 and _valid_condition_record(record) and consignment_stock[sku]==0:
-        asking+=int([-2,0,5][posmod(record,3)])
-    return clampi(asking,1,999)
+    return clampi(prices[sku]+_condition_price_adjustment(sku,record),1,999)
+
+func _condition_price_adjustment(sku: int, record: int) -> int:
+    if sku<0 or sku>=prices.size() or record<3 or not _valid_condition_record(record) or consignment_stock[sku]>0:
+        return 0
+    return int([-2,0,5][posmod(record,3)])
 
 func _unit_asking_price(sku: int, ordinal: int) -> int:
     if sku<0 or sku>=prices.size():
@@ -11706,7 +11708,7 @@ func _can_recover_customer_request() -> bool:
         return false
     var i: int = customer_target
     if stock[i] > 0:
-        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else _condition_asking_price(i,int(_condition_sequence(condition_shelf,i,stock[i])[stock[i]-1]))-prices[i]+1
+        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else 1+_condition_price_adjustment(i,int(_condition_sequence(condition_shelf,i,stock[i])[stock[i]-1]))
         return customer_budget >= maxi(1,minimum)
     if _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY:
         return false
@@ -12385,6 +12387,8 @@ func _refresh_checkout_caption() -> void:
     if shopper_speech == null or customer_target < 0 or customer_target >= PRODUCTS.size():
         return
     if stock[customer_target] <= 0:
+        shopper_speech.text = "Checking item."
+    elif _basket_sale_ordinal(customer_target,customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null)<0:
         shopper_speech.text = "Checking item."
     elif _customer_checkout_price() > customer_budget:
         shopper_speech.text = "Checking price."

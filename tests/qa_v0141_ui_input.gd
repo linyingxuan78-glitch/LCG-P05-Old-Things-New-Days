@@ -1786,6 +1786,63 @@ func _check_storefront_metal_shader(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
 
 # The imported garment rack is a sample fixture, never a second inventory.
+# Actual imported mesh contact, clearance and capacity across every SKU.
+func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var holders: Array = shop.get("product_visuals")
+    var stock: Array = shop.get("stock")
+    var world: Node3D = shop.get("world") as Node3D
+    var receiving: Node3D = world.get_node_or_null("ReceivingRack") as Node3D
+    if receiving == null or not bool(receiving.get_meta("non_sellable_fixture",false)):
+        problems.append("Imported receiving fixture missing")
+    elif not receiving.find_children("bag*","MeshInstance3D",true,false).is_empty():
+        problems.append("Receiving fixture retained nonexistent bag merchandise")
+    var checked: int = 0
+    for sku in range(27):
+        var shelf: int = int(shop.call("_product_shelf",sku))
+        var holder: Node3D = holders[shelf]
+        stock[sku] = 6
+        var before: Dictionary = shop.call("_build_save_payload")
+        shop.call("_refresh_shelf",sku)
+        var positions: Array[int] = []
+        var ids: Array[int] = []
+        for node in holder.get_children():
+            var visual: Node3D = node as Node3D
+            var offset: int = int(visual.get_meta("fixture_slot",-1))
+            var support: float = float(visual.get_meta("fixture_support_y",-99.0))
+            if offset < 0 or offset > 5 or offset in positions:
+                problems.append("Fixture slot invalid or duplicate at SKU %d" % sku)
+                continue
+            positions.append(offset)
+            ids.append(visual.get_instance_id())
+            var bounds: AABB = shop.call("_preview_mesh_bounds",visual,visual.transform)
+            var center_x: float = -0.57+float(offset%3)*0.57
+            var low: bool = shelf in [2,5,6,8]
+            var expected_y: float = (-0.845 if low else -0.645) if offset >= 3 else 0.015
+            var height: float = (0.78 if low else 0.56) if offset >= 3 else (0.56 if shelf in [1,4] else 0.86)
+            if bounds.size.length_squared() <= 0.000001 or absf(support-expected_y)>0.001 or absf(bounds.position.y-support)>0.002 or bounds.size.y>height+0.002 or bounds.position.x<center_x-0.267 or bounds.end.x>center_x+0.267 or bounds.position.z<0.058 or bounds.end.z>0.902:
+                problems.append("Fixture contact/clearance mismatch: SKU %d slot %d" % [sku,offset])
+            if low and sku in [15,17,20,23,24,26] and positions.size() <= 3 and offset < 3:
+                problems.append("Large goods did not use lower plinth first: SKU %d" % sku)
+            checked += 1
+        if positions.size()!=6 or holder.get_child_count()!=6:
+            problems.append("Fixture capacity changed at SKU %d" % sku)
+        shop.call("_refresh_shelf",sku)
+        var repeated: Array[int] = []
+        for node in holder.get_children():
+            repeated.append(node.get_instance_id())
+        if repeated!=ids or before!=shop.call("_build_save_payload"):
+            problems.append("Fixture refresh rebuilt merchandise or changed business state: SKU %d" % sku)
+        stock[sku] = 0
+        shop.call("_refresh_shelf",sku)
+        if holder.get_child_count()!=0:
+            problems.append("Sold/removed merchandise remained on fixture")
+    if checked!=162:
+        problems.append("Fixture geometry did not cover all 162 placements")
+    shop.call("_new_game")
+    print("FIXTURE GEOMETRY QA: 27 SKUs, 162 placements, surface contact, clearance, low plinth priority and mesh reuse checked")
+
 func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4021,6 +4078,7 @@ func _run() -> void:
     _check_storefront_metal_shader(shop, problems)
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
+    _check_fixture_geometry(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

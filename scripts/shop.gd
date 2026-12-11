@@ -391,6 +391,8 @@ var furniture_finish_cache: Dictionary = {}
 var lamp_cloth_cache: Dictionary = {}
 var floor_lamp_metal_cache: Dictionary = {}
 var luggage_finish_cache: Dictionary = {}
+# A separate cached finish per original resource and restoration profile.
+var restored_surface_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
@@ -3180,6 +3182,49 @@ func _register_luggage_finish(mesh: MeshInstance3D, kind: int, tint: Color, roug
     var pair: Array=luggage_finish_cache[key]
     mesh.material_override=pair[1] if high_contrast else pair[0]
 
+func _restored_surface(base: Material, profile: String, restored: bool) -> Material:
+    if not restored or high_contrast or base==null:
+        return base
+    var key: String="%d:%s" % [base.get_instance_id(),profile]
+    if restored_surface_cache.has(key):
+        return restored_surface_cache[key] as Material
+    var finish: Material=base.duplicate() as Material
+    if finish is ShaderMaterial:
+        var shader_finish: ShaderMaterial=finish as ShaderMaterial
+        match profile:
+            "leather","metal_luggage","hard_shell","fabric_luggage":
+                var rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
+                var amount: float=0.10 if profile in ["leather","metal_luggage"] else 0.035
+                shader_finish.set_shader_parameter("finish_roughness",maxf(0.16,rough-amount))
+            "ceramic":
+                var rough: float=float(shader_finish.get_shader_parameter("glaze_roughness"))
+                # Preserve authored glaze crazing, speckles and pigments.
+                shader_finish.set_shader_parameter("glaze_roughness",maxf(0.16,rough-0.06))
+            "textile":
+                var crease: float=float(shader_finish.get_shader_parameter("crease_strength"))
+                shader_finish.set_shader_parameter("crease_strength",crease*0.72)
+            "toy":
+                var rough: float=float(shader_finish.get_shader_parameter("fabric_roughness"))
+                shader_finish.set_shader_parameter("fabric_roughness",maxf(0.82,rough-0.035))
+            _:
+                return base
+    elif finish is StandardMaterial3D and profile=="metal":
+        var metal: StandardMaterial3D=finish as StandardMaterial3D
+        metal.roughness=maxf(0.20,metal.roughness-0.10)
+    else:
+        return base
+    restored_surface_cache[key]=finish
+    return finish
+
+func _sync_one_luggage_finish(mesh: MeshInstance3D) -> void:
+    var key: String=str(mesh.get_meta("luggage_finish_key",""))
+    if not luggage_finish_cache.has(key):
+        return
+    var pair: Array=luggage_finish_cache[key]
+    var kind: int=int(mesh.get_meta("luggage_finish_kind",-1))
+    var profile: String="leather" if kind==0 else ("metal_luggage" if kind==3 else ("fabric_luggage" if kind==1 else "hard_shell"))
+    mesh.material_override=_restored_surface(pair[1] if high_contrast else pair[0],profile,bool(mesh.get_meta("condition_restored_finish",false)))
+
 func _sync_luggage_finishes() -> void:
     if not is_inside_tree():
         return
@@ -3187,10 +3232,7 @@ func _sync_luggage_finishes() -> void:
         if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
             continue
         var mesh: MeshInstance3D=node as MeshInstance3D
-        var key: String=str(mesh.get_meta("luggage_finish_key",""))
-        if luggage_finish_cache.has(key):
-            var pair: Array=luggage_finish_cache[key]
-            mesh.material_override=pair[1] if high_contrast else pair[0]
+        _sync_one_luggage_finish(mesh)
     for node in get_tree().get_nodes_in_group("luggage_stitch_detail"):
         if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
             (node as MeshInstance3D).visible=not high_contrast
@@ -3654,7 +3696,7 @@ func _sync_one_ceramic_mesh(mesh: MeshInstance3D) -> void:
     for surface in mesh.get_meta("ceramic_surfaces",[]):
         var desired: Material=null
         if style>0:
-            desired=_ceramic_finish(sku,style,bounds)
+            desired=_restored_surface(_ceramic_finish(sku,style,bounds),"ceramic",bool(mesh.get_meta("condition_restored_finish",false)))
         elif not high_contrast:
             desired=original_finishes.get(surface,null) as Material
         if mesh.get_surface_override_material(int(surface))!=desired:
@@ -3724,8 +3766,16 @@ func _sync_toy_finishes() -> void:
         var mesh: MeshInstance3D=node as MeshInstance3D
         var key: String=str(mesh.get_meta("toy_finish_key",""))
         if toy_material_cache.has(key):
-            var pair: Array=toy_material_cache[key]
-            mesh.material_override=pair[1] if high_contrast else pair[0]
+            _sync_one_toy_finish(mesh)
+
+func _sync_one_toy_finish(mesh: MeshInstance3D) -> void:
+    var key: String=str(mesh.get_meta("toy_finish_key",""))
+    if not toy_material_cache.has(key):
+        return
+    var pair: Array=toy_material_cache[key]
+    var kind: int=int(mesh.get_meta("toy_finish_kind",-1))
+    var restored: bool=bool(mesh.get_meta("condition_restored_finish",false)) and kind in [0,1,2,3]
+    mesh.material_override=_restored_surface(pair[1] if high_contrast else pair[0],"toy",restored)
 
 func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,TOY_APPEARANCE_COUNT-1)
@@ -3912,7 +3962,7 @@ func _sync_one_merchandise_lamp(mesh: MeshInstance3D) -> void:
         for surface in surfaces:
             var desired: Material=null
             if style>0:
-                desired=_lamp_cloth_finish(shades[style-1],style) if surfaces[surface]=="lamp" else _floor_lamp_metal_finish(style)
+                desired=_lamp_cloth_finish(shades[style-1],style) if surfaces[surface]=="lamp" else _restored_surface(_floor_lamp_metal_finish(style),"metal",bool(mesh.get_meta("condition_restored_finish",false)))
             mesh.set_surface_override_material(int(surface),desired)
     elif style>0 and mesh.has_meta("merchandise_lamp_tint"):
         mesh.material_override=_lamp_cloth_finish(mesh.get_meta("merchandise_lamp_tint"),style)
@@ -4316,16 +4366,25 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
         (mark as Node3D).visible=not restored
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
-        if not mesh.has_meta("furniture_wood_surfaces"):
-            continue
-        var style: int=int(mesh.get_meta("furniture_style",0))
         if bool(mesh.get_meta("condition_restored_finish",false))==restored:
             continue
         mesh.set_meta("condition_restored_finish",restored)
-        var wood_bounds: Dictionary=mesh.get_meta("furniture_wood_bounds",{})
-        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
-            var bounds: AABB=wood_bounds.get(surface,AABB())
-            mesh.set_surface_override_material(int(surface),_furniture_finish(style,bounds,restored))
+        if mesh.has_meta("furniture_wood_surfaces"):
+            var style: int=int(mesh.get_meta("furniture_style",0))
+            var wood_bounds: Dictionary=mesh.get_meta("furniture_wood_bounds",{})
+            for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+                var bounds: AABB=wood_bounds.get(surface,AABB())
+                mesh.set_surface_override_material(int(surface),_furniture_finish(style,bounds,restored))
+        if mesh.has_meta("luggage_finish_key"):
+            _sync_one_luggage_finish(mesh)
+        if mesh.has_meta("ceramic_surfaces"):
+            _sync_one_ceramic_mesh(mesh)
+        if mesh.has_meta("toy_finish_key"):
+            _sync_one_toy_finish(mesh)
+        if mesh.has_meta("floor_lamp_surfaces"):
+            _sync_one_merchandise_lamp(mesh)
+        if mesh.has_meta("display_textile_finishes"):
+            _sync_one_display_textile(mesh)
 
 func _refresh_held_condition_metadata() -> void:
     if held_item==null or carrying<0:
@@ -4476,6 +4535,7 @@ func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
             mesh.set_surface_override_material(int(surface),null if high_contrast else finishes[surface])
         if not finishes.is_empty():
             mesh.set_meta("display_textile_finishes",finishes)
+            _sync_one_display_textile(mesh)
         if mesh.has_meta("vintage_cloth_index"):
             var color_index: int=int(mesh.get_meta("vintage_cloth_index"))
             var key: String="folded:%d:%d" % [color_index,variant]
@@ -4500,9 +4560,14 @@ func _sync_display_textiles() -> void:
         var mesh: MeshInstance3D=node as MeshInstance3D
         if mesh==null:
             continue
-        var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
-        for i in finishes:
-            mesh.set_surface_override_material(int(i),null if high_contrast else finishes[i])
+        _sync_one_display_textile(mesh)
+
+func _sync_one_display_textile(mesh: MeshInstance3D) -> void:
+    var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+    for i in finishes:
+        var base: Material=finishes[i] as Material
+        var desired: Material=null if high_contrast else _restored_surface(base,"textile",bool(mesh.get_meta("condition_restored_finish",false)))
+        mesh.set_surface_override_material(int(i),desired)
 
 # Retain the original decorative model and original floor location.
 # Palette columns are an art interpretation of the imported mannequin.

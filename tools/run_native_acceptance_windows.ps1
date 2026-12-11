@@ -102,21 +102,7 @@ try {
         'qa_v0167_brand_intro_and_exit' = '(?m)^QA BRAND 0167 PASSED:'
         'qa_v0168_safe_desktop_exit_and_intro' = '(?m)^QA 0168 PASSED:'
         'qa_v0155_resident_trade_ins' = '(?m)^QA 0155 PASSED:'
-        'qa_tr15_capacity_contract' = '(?m)^TR15 CAPACITY CONTRACT PASS: [0-9]+ checks
-    }
-    $failed = 0
-    foreach ($test in $tests) {
-        if (-not (Run-Stage $test @('--headless','--path', $root, '--script', ('res://tests/'+$test+'.gd')) $expectedMarkers[$test])) {$failed++}
-    }
-    if ($failed -gt 0) {Add-Status "FAILED: $failed QA suites did not pass";exit 1}
-    Add-Status 'PASSED: Godot import, scene startup and all 24 headless QA suites'
-    Add-Status 'NOT TESTED: interactive graphics/audio on a real computer, Windows EXE export or release readiness'
-    exit 0
-} catch {
-    Add-Status ('FAILED: ' + $_.Exception.Message)
-    exit 1
-}
-
+        'qa_tr15_capacity_contract' = '(?m)^TR15 CAPACITY CONTRACT PASS: [0-9]+ checks$'
     }
     $failed = 0
     foreach ($test in $tests) {

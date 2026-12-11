@@ -3159,34 +3159,50 @@ func _apply_furniture_variant(root: Node3D, variant: int) -> void:
         if mesh.mesh==null:
             continue
         var wood_surfaces: Array[int]=[]
+        var wood_bounds: Dictionary={}
         for i in range(mesh.mesh.get_surface_count()):
             var original: Material=mesh.mesh.surface_get_material(i)
             if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
                 wood_surfaces.append(i)
-                mesh.set_surface_override_material(i,_furniture_finish(style) if style>0 else null)
+                var bounds: AABB=_textile_surface_bounds(mesh.mesh,i)
+                wood_bounds[i]=bounds
+                mesh.set_surface_override_material(i,_furniture_finish(style,bounds))
         if not wood_surfaces.is_empty():
             mesh.set_meta("furniture_wood_surfaces",wood_surfaces)
+            mesh.set_meta("furniture_wood_bounds",wood_bounds)
             mesh.set_meta("furniture_style",style)
             if not mesh.is_in_group("furniture_variant_surface"):
                 mesh.add_to_group("furniture_variant_surface")
 
 # Five shared static finishes, with plain colour fallbacks for visual comfort.
 # Oak/pine/walnut are stylized appearances, not botanical identification.
-func _furniture_finish(style: int) -> Material:
+func _furniture_finish(style: int, bounds: AABB) -> Material:
     if style<=0 or style>5:
         return null
-    if not furniture_finish_cache.has(style):
+    var center: Vector3=bounds.get_center()
+    var extent: Vector3=bounds.size*0.5
+    var key: String="%d:%.5f:%.5f:%.5f:%.5f:%.5f:%.5f" % [style,center.x,center.y,center.z,extent.x,extent.y,extent.z]
+    if not furniture_finish_cache.has(key):
         var colors: Array[Color]=[Color("c19a68"),Color("75513c"),Color("d8bb85"),Color("d9d5c5"),Color("839783")]
         var grain: Array[float]=[0.10,0.12,0.08,0.025,0.035]
+        var frequency: Array[float]=[68.0,92.0,52.0,68.0,68.0]
+        var roughness: Array[float]=[0.74,0.62,0.82,0.70,0.76]
+        var wear: Array[float]=[0.0,0.0,0.0,0.28,0.38]
         var finish:=ShaderMaterial.new()
-        finish.shader=preload("res://scripts/shelf_wood.gdshader")
+        finish.shader=preload("res://scripts/furniture_aged_wood.gdshader")
         finish.set_shader_parameter("wood_color",colors[style-1])
         finish.set_shader_parameter("grain_strength",grain[style-1])
+        finish.set_shader_parameter("grain_frequency",frequency[style-1])
+        finish.set_shader_parameter("finish_roughness",roughness[style-1])
+        finish.set_shader_parameter("paint_wear",wear[style-1])
+        finish.set_shader_parameter("exposed_wood",Color("ad895f"))
+        finish.set_shader_parameter("surface_center",center)
+        finish.set_shader_parameter("half_extent",extent)
         var plain:=StandardMaterial3D.new()
         plain.albedo_color=colors[style-1]
         plain.roughness=0.78
-        furniture_finish_cache[style]=[finish,plain]
-    var pair: Array=furniture_finish_cache[style]
+        furniture_finish_cache[key]=[finish,plain]
+    var pair: Array=furniture_finish_cache[key]
     return pair[1] if high_contrast else pair[0]
 
 func _sync_furniture_variant_finishes() -> void:
@@ -3199,8 +3215,10 @@ func _sync_furniture_variant_finishes() -> void:
         if mesh==null:
             continue
         var style: int=int(mesh.get_meta("furniture_style",0))
-        var desired: Material=_furniture_finish(style)
+        var wood_bounds: Dictionary=mesh.get_meta("furniture_wood_bounds",{})
         for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            var bounds: AABB=wood_bounds.get(surface,AABB())
+            var desired: Material=_furniture_finish(style,bounds)
             if mesh.get_surface_override_material(int(surface))!=desired:
                 mesh.set_surface_override_material(int(surface),desired)
 

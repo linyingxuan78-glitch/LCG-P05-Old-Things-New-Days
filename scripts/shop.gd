@@ -434,6 +434,10 @@ var backroom_cleaning: StaticBody3D
 var backroom_cleaning_sign: Label3D
 var backroom_repair: StaticBody3D
 var backroom_repair_sign: Label3D
+var restoration_feedback_sign: Label3D
+var restoration_feedback_remaining: float=0.0
+const RESTORATION_FEEDBACK_HOME: Vector3=Vector3(0,0.565,0.468)
+const RESTORATION_FEEDBACK_SECONDS: float=0.35
 var textile_variant_rng:=RandomNumberGenerator.new()
 var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
@@ -1743,9 +1747,71 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     var monitor: Node3D = _model(worktop,"computerScreen",Vector3.ZERO,1.0)
     monitor.name = "ReceivingMonitor"
     _fit_reserve_model(monitor,Vector3(0.48,0.44,0.38),Vector3(0.36,0.04,0.0))
+    _create_restoration_details(backroom_receiving)
     _create_packing_supplies(backroom_receiving)
     _create_backroom_cabinet(room,steel,board)
     _create_backroom_dispatch(room,steel,board)
+
+# Decorative preparation mat and status strip stay inside the receiving bench footprint.
+# They are never stock, interaction targets, or additional collision bodies.
+func _create_restoration_details(bench: Node3D) -> void:
+    var details:=Node3D.new()
+    details.name="RestorationDetails"
+    bench.add_child(details)
+    _box(details,Vector3(0,1.087,0.25),Vector3(0.19,0.014,0.16),Color("889782"),"CareMat")
+    _box(details,Vector3(-0.035,1.102,0.25),Vector3(0.085,0.016,0.10),Color("d5c5a8"),"FoldedCareCloth")
+    _box(details,Vector3(0.052,1.099,0.26),Vector3(0.056,0.010,0.079),Color("b89b74"),"SmallCarePad")
+    _box(details,Vector3(0,0.565,0.41),Vector3(1.10,0.18,0.06),Color("35463b"),"CareStatusBacking")
+    restoration_feedback_sign=Label3D.new()
+    restoration_feedback_sign.name="RestorationFeedback"
+    restoration_feedback_sign.position=RESTORATION_FEEDBACK_HOME
+    restoration_feedback_sign.font_size=23
+    restoration_feedback_sign.pixel_size=0.0018
+    restoration_feedback_sign.outline_size=2
+    restoration_feedback_sign.modulate=Color("fff1ce")
+    details.add_child(restoration_feedback_sign)
+    _refresh_restoration_feedback()
+
+func _refresh_restoration_feedback() -> void:
+    if restoration_feedback_sign==null:
+        return
+    var record: int=_held_condition_record()
+    var status: String="CARE · BRING AN ITEM"
+    if carrying>=0:
+        if record<3:
+            status="CARE · INSPECT"
+        elif record<6:
+            status="CHECKED · CLEAN NEXT"
+        elif record==ITEM_REPAIRED_RECORD:
+            status="RESTORED · READY TO STOCK"
+        elif record==8:
+            status="CLEANED · READY TO STOCK"
+        else:
+            status="CLEANED · REPAIR OPTIONAL"
+    restoration_feedback_sign.text=status
+
+func _stop_restoration_feedback() -> void:
+    restoration_feedback_remaining=0.0
+    if restoration_feedback_sign!=null:
+        restoration_feedback_sign.position=RESTORATION_FEEDBACK_HOME
+
+# A single small label accent, not an extra transaction or a timed repair.
+func _play_restoration_feedback() -> void:
+    _stop_restoration_feedback()
+    if restoration_feedback_sign==null or reduced_motion or high_contrast:
+        return
+    restoration_feedback_remaining=RESTORATION_FEEDBACK_SECONDS
+    restoration_feedback_sign.position=RESTORATION_FEEDBACK_HOME+Vector3(0,0.018,0)
+
+func _advance_restoration_feedback(delta: float) -> void:
+    if restoration_feedback_remaining<=0.0:
+        return
+    if restoration_feedback_sign==null or reduced_motion or high_contrast or not DisplayServer.window_is_focused() or not _world_guides_available() or tutorial_active or control_practice_stage>0:
+        _stop_restoration_feedback()
+        return
+    restoration_feedback_remaining=maxf(0.0,restoration_feedback_remaining-maxf(0.0,delta))
+    var fraction: float=restoration_feedback_remaining/RESTORATION_FEEDBACK_SECONDS
+    restoration_feedback_sign.position=RESTORATION_FEEDBACK_HOME+Vector3(0,0.018*fraction*fraction,0)
 
 # A preparation module on the existing lower shelf, not extra stock.
 # The receiving interaction still transfers one already-paid item.
@@ -1937,6 +2003,7 @@ func _take_reserve_item(sku: int) -> bool:
 
 func _refresh_receiving_status() -> void:
     _refresh_packing_status()
+    _refresh_restoration_feedback()
     if backroom_repair_sign!=null:
         backroom_repair_sign.text="RESTORATION\n"+_repair_action_label()
     if backroom_cleaning_sign!=null:
@@ -3196,6 +3263,9 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
                 var rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 var amount: float=0.10 if profile in ["leather","metal_luggage"] else 0.035
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.16,rough-amount))
+            "book_cover":
+                var book_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
+                shader_finish.set_shader_parameter("finish_roughness",maxf(0.50,book_rough-0.08))
             "ceramic":
                 var rough: float=float(shader_finish.get_shader_parameter("glaze_roughness"))
                 # Preserve authored glaze crazing, speckles and pigments.
@@ -3491,10 +3561,16 @@ func _sync_book_finishes() -> void:
         if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
             continue
         var mesh: MeshInstance3D=node as MeshInstance3D
-        var key: String=str(mesh.get_meta("book_finish_key",""))
-        if book_finish_cache.has(key):
-            var pair: Array=book_finish_cache[key]
-            mesh.material_override=pair[1] if high_contrast else pair[0]
+        _sync_one_book_finish(mesh)
+
+func _sync_one_book_finish(mesh: MeshInstance3D) -> void:
+    var key: String=str(mesh.get_meta("book_finish_key",""))
+    if not book_finish_cache.has(key):
+        return
+    var pair: Array=book_finish_cache[key]
+    var role: int=int(mesh.get_meta("book_finish_role",-1))
+    var restored: bool=bool(mesh.get_meta("condition_restored_finish",false)) and role in [1,2,3]
+    mesh.material_override=_restored_surface(pair[1] if high_contrast else pair[0],"book_cover",restored)
 
 # Short fictional in-world titles. No cover scans or external font files.
 func _add_book_title(book: Node3D, sku: int, style: int, unit: int, thickness: float, h: float, w: float) -> void:
@@ -4276,12 +4352,13 @@ func _inspect_held_condition() -> bool:
         return false
     _refresh_held_condition_metadata()
     _refresh_receiving_status()
+    _play_restoration_feedback()
     _message("Inspected: %s · %s." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition)])
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
 
-# Cleaning is a single cosmetic care step, not a repair or price increase.
+# Cleaning is a single care step, not a repair; the derived unit price follows the grade.
 # One level of improvement only for Well-Loved items. Other grades stay the same.
 func _clean_held_condition() -> bool:
     if carrying<0 or tutorial_active or control_practice_stage>0 or not _world_guides_available():
@@ -4303,6 +4380,7 @@ func _clean_held_condition() -> bool:
         return false
     _refresh_held_condition_metadata()
     _refresh_receiving_status()
+    _play_restoration_feedback()
     _message("Cleaned: %s · %s." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition)])
     _request_ui_cue("confirm")
     _refresh_ui()
@@ -4327,7 +4405,7 @@ func _repair_action_label() -> String:
     return "E / A · REPAIR $%d" % ITEM_REPAIR_COST
 
 # Abstract minor restoration, not a simulation of real appliance repair.
-# A cleaned Good unit may be restored once; pricing is deliberately unchanged.
+# A cleaned Good unit may be restored once; its base SKU price is unchanged.
 func _repair_held_condition() -> bool:
     if carrying<0 or tutorial_active or control_practice_stage>0 or not _world_guides_available():
         return false
@@ -4351,6 +4429,7 @@ func _repair_held_condition() -> bool:
         return false
     _refresh_held_condition_metadata()
     _refresh_receiving_status()
+    _play_restoration_feedback()
     _message("Restored: %s · %s. Cost $%d." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition),ITEM_REPAIR_COST])
     _request_ui_cue("confirm")
     _refresh_ui()
@@ -4381,6 +4460,8 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
             _sync_one_ceramic_mesh(mesh)
         if mesh.has_meta("toy_finish_key"):
             _sync_one_toy_finish(mesh)
+        if mesh.has_meta("book_finish_key"):
+            _sync_one_book_finish(mesh)
         if mesh.has_meta("floor_lamp_surfaces"):
             _sync_one_merchandise_lamp(mesh)
         if mesh.has_meta("display_textile_finishes"):
@@ -9096,6 +9177,8 @@ func _sync_storefront_metal_material() -> void:
             metal_mesh.material_override = desired
 
 func _apply_visual_comfort() -> void:
+    if reduced_motion or high_contrast:
+        _stop_restoration_feedback()
     _sync_shelf_wood_material()
     _sync_pallet_wood_material()
     _sync_backroom_surface_materials()
@@ -10638,6 +10721,7 @@ func _buy_product(index: int) -> void:
         _focus_desk_product(index, "stock")
 
 func _set_carried_model(index: int) -> void:
+    _stop_restoration_feedback()
     for item in held_item.get_children():
         held_item.remove_child(item)
         item.queue_free()
@@ -11650,6 +11734,7 @@ func _advance_day_clock(delta: float) -> bool:
     return day_clock >= DAY_SECONDS
 
 func _process(delta: float) -> void:
+    _advance_restoration_feedback(delta)
     _sync_desk_hud()
     _sync_shop_ambience(DisplayServer.window_is_focused())
     if splash_ui != null and splash_ui.visible and DisplayServer.window_is_focused():

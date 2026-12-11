@@ -442,6 +442,9 @@ var ledger_stock_button: Button
 var ledger_market_mode: bool = false
 var ledger_market_chart: Control
 var ledger_market_button: Button
+var ledger_customer_mode: bool = false
+var ledger_customer_chart: Control
+var ledger_customer_button: Button
 var ledger_heading: Label
 var notice_history: Array[String] = []
 var notice_history_mode: bool = false
@@ -3488,6 +3491,14 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_ui.add_child(ledger_market_chart)
     ledger_market_chart.hide()
     ledger_market_button.hide()
+    ledger_customer_button = _button(ledger_ui, "SHOPPER", Vector2(392,507), Vector2(165,42), _toggle_ledger_customer)
+    ledger_customer_button.tooltip_text = "Current shopper snapshot; does not advance or change their decision."
+    ledger_customer_chart = preload("res://scripts/ledger_customer.gd").new() as Control
+    ledger_customer_chart.position = Vector2(32,88)
+    ledger_customer_chart.size = Vector2(706,405)
+    ledger_ui.add_child(ledger_customer_chart)
+    ledger_customer_chart.hide()
+    ledger_customer_button.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3506,6 +3517,7 @@ func _open_ledger() -> void:
     ledger_trend_mode = false
     ledger_stock_mode = false
     ledger_market_mode = false
+    ledger_customer_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3531,6 +3543,7 @@ func _toggle_ledger_trend() -> void:
     ledger_trend_mode = not ledger_trend_mode
     ledger_stock_mode = false
     ledger_market_mode = false
+    ledger_customer_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3542,6 +3555,7 @@ func _toggle_ledger_stock() -> void:
         return
     ledger_stock_mode = not ledger_stock_mode
     ledger_market_mode = false
+    ledger_customer_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -3553,14 +3567,76 @@ func _toggle_ledger_market() -> void:
         return
     ledger_market_mode = not ledger_market_mode
     ledger_stock_mode = false
+    ledger_customer_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
 
+func _toggle_ledger_customer() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or keepsake_album_mode or notice_history_mode:
+        return
+    ledger_customer_mode = not ledger_customer_mode
+    ledger_stock_mode = false
+    ledger_market_mode = false
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui, ledger_customer_button.text, true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _layout_ledger_analytics_buttons() -> void:
+    if ledger_customer_button == null:
+        return
+    if ledger_trend_mode:
+        var buttons: Array[Button] = [ledger_market_button, ledger_stock_button, ledger_customer_button, ledger_trend_button]
+        for i in range(buttons.size()):
+            var b: Button = buttons[i]
+            b.position = Vector2(32.0 + float(i) * 180.0,507)
+            b.custom_minimum_size = Vector2(165,42)
+            b.set_size(Vector2(165,42))
+            b.pivot_offset = b.size * 0.5
+    else:
+        ledger_trend_button.position = Vector2(529,507)
+        ledger_trend_button.custom_minimum_size = Vector2(208,42)
+        ledger_trend_button.set_size(Vector2(208,42))
+        ledger_trend_button.pivot_offset = ledger_trend_button.size * 0.5
+
+func _customer_insight_snapshot() -> Dictionary:
+    if not is_instance_valid(customer) or customer_phase == "idle":
+        return {"active":false}
+    var shopper_name: String = str(SHOPPER_NAMES[last_customer_appearance]) if last_customer_appearance >= 0 and last_customer_appearance < SHOPPER_NAMES.size() else "A shopper"
+    var result: Dictionary = {"active":true, "name":shopper_name, "phase":customer_phase}
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
+        return result
+    result["item"] = str(PRODUCTS[customer_target]["name"])
+    # The reaction state can follow a failed checkout; exit can follow either outcome.
+    # Do not infer a sale from these states, or treat post-checkout stock as a refusal.
+    if customer_phase in ["paid_reaction","decline","exit"]:
+        result["condition"] = "Visit ending. Check the shop ledger for completed sales."
+        return result
+    result["budget"] = customer_budget
+    result["price"] = prices[customer_target]
+    result["stock"] = stock[customer_target]
+    if customer_agreed_price >= 0:
+        result["quote"] = _customer_checkout_price()
+    var effective_price: int = _customer_checkout_price()
+    if stock[customer_target] <= 0:
+        result["condition"] = "Requested item is out of stock."
+    elif effective_price > customer_budget:
+        result["condition"] = "Current checkout price exceeds budget."
+    else:
+        result["condition"] = "In stock and within budget; purchase not guaranteed."
+    if customer_phase == "needs_help":
+        result["assistance"] = "Help: " + _customer_help_recovery_hint()
+    elif customer_phase == "negotiating" and customer_bargain_offer >= 0:
+        result["assistance"] = "Current offer: $%d" % customer_bargain_offer
+    return result
+
 func _toggle_keepsake_album() -> void:
     ledger_market_mode = false
+    ledger_customer_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3603,6 +3679,7 @@ func _turn_keepsake_page(direction: int) -> void:
 
 func _toggle_notice_history() -> void:
     ledger_market_mode = false
+    ledger_customer_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -3652,10 +3729,15 @@ func _refresh_keepsake_album() -> void:
         ui_vfx.call("cancel_ledger_bookmark")
     if keepsake_album_caption == null:
         return
-    ledger_heading.text = "MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER"))))
+    ledger_heading.text = "CUSTOMER INSIGHT" if ledger_customer_mode else ("MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")))))
     ledger_text.visible = not keepsake_album_mode and not ledger_trend_mode
     if ledger_trend_chart != null:
-        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode
+        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode and not ledger_customer_mode
+    if ledger_customer_chart != null:
+        ledger_customer_chart.visible = ledger_trend_mode and ledger_customer_mode
+    if ledger_customer_button != null:
+        ledger_customer_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
+        ledger_customer_button.text = "CASH FLOW" if ledger_customer_mode else "SHOPPER"
     if ledger_market_chart != null:
         ledger_market_chart.visible = ledger_trend_mode and ledger_market_mode
     if ledger_market_button != null:
@@ -3669,6 +3751,7 @@ func _refresh_keepsake_album() -> void:
     if ledger_trend_button != null:
         ledger_trend_button.visible = not keepsake_album_mode and not notice_history_mode
         ledger_trend_button.text = "LEDGER" if ledger_trend_mode else "CASH FLOW"
+    _layout_ledger_analytics_buttons()
     keepsake_album_tab.visible = not ledger_trend_mode
     keepsake_album_scroll.visible = keepsake_album_mode
     keepsake_album_caption.visible = keepsake_album_mode
@@ -3705,6 +3788,10 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_customer_mode and ledger_customer_chart != null:
+        ledger_customer_chart.call("set_snapshot", _customer_insight_snapshot(), high_contrast)
+        ledger_text.text = str(ledger_customer_chart.call("readable_summary"))
         return
     if ledger_trend_mode and ledger_market_mode and ledger_market_chart != null:
         var featured: int = _featured_category()
@@ -4358,6 +4445,10 @@ func _apply_accessibility() -> void:
     if ledger_market_chart != null:
         ledger_market_chart.call("set_contrast", high_contrast)
         ledger_market_chart.call("layout_footer")
+    if ledger_customer_chart != null:
+        ledger_customer_chart.call("set_contrast", high_contrast)
+        ledger_customer_chart.call("layout_content")
+    _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()

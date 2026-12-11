@@ -12,6 +12,7 @@ on:
       - "scripts/ledger_cash_flow.gd"
       - "scripts/ledger_display_stock.gd"
       - "scripts/ledger_market.gd"
+      - "scripts/ledger_customer.gd"
       - "scripts/shelf_wood.gdshader"
       - "scripts/storefront_glass.gdshader"
       - "scripts/storefront_metal.gdshader"
@@ -141,6 +142,9 @@ jobs:
               ("ledger_display_stock_comfort_1280x720.png",(1280,720)),
               ("ledger_market_1280x720.png",(1280,720)),
               ("ledger_market_comfort_1280x720.png",(1280,720)),
+              ("ledger_customer_1280x720.png",(1280,720)),
+              ("ledger_customer_comfort_1280x720.png",(1280,720)),
+              ("ledger_customer_empty_1280x720.png",(1280,720)),
           ]:
               path=root/name
               raw=path.read_bytes()

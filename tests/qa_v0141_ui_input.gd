@@ -2872,6 +2872,102 @@ func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("MARKET QA: actual rotation, stock, closed-day sales, missing/zero/invalid shares, navigation and immutable economy checked")
 
+func _check_customer_insight(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var cash_tab: Button = shop.get("ledger_trend_button") as Button
+    var customer_tab: Button = shop.get("ledger_customer_button") as Button
+    var market_tab: Button = shop.get("ledger_market_button") as Button
+    var stock_tab: Button = shop.get("ledger_stock_button") as Button
+    var chart: Control = shop.get("ledger_customer_chart") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    cash_tab.pressed.emit()
+    customer_tab.pressed.emit()
+    if not chart.is_visible_in_tree() or not summary.text.contains("No shopper inside") or int(chart.get("active_group")) != -1:
+        problems.append("Customer insight idle must not show the previous shopper")
+    shop.call("_close_ledger")
+    shop.call("_toggle_desk")
+    shop.call("_spawn_customer")
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 20)
+    shop.set("customer_phase", "needs_help")
+    var stock: Array = shop.get("stock")
+    var prices: Array = shop.get("prices")
+    stock[0] = 0
+    prices[0] = 30
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    cash_tab.pressed.emit()
+    customer_tab.pressed.emit()
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    var visit: Dictionary = chart.get("snapshot")
+    if not visit.get("active", false) or visit.get("item") != "Retro Radio" or visit.get("budget") != 20 or visit.get("price") != 30 or visit.get("stock") != 0 or visit.get("condition") != "Requested item is out of stock." or int(chart.get("active_group")) != 2:
+        problems.append("Customer insight must reflect actual active request and stock")
+    var updates: int = int(chart.get("data_updates"))
+    shop.call("_refresh_ledger")
+    if int(chart.get("data_updates")) != updates or chart.is_processing() or chart.mouse_filter != Control.MOUSE_FILTER_IGNORE:
+        problems.append("Customer snapshot must not redraw unchanged data or capture input")
+    var expected_groups: Dictionary = {"enter":0,"face_shelf":1,"browse":1,"needs_help":2,"negotiating":2,"pickup":3,"checkout":3,"face_checkout":3,"place_basket":3,"pay":3,"paid_reaction":3,"decline":4,"exit":4}
+    for phase in expected_groups:
+        shop.set("customer_phase", phase)
+        shop.call("_refresh_ledger")
+        if int(chart.get("active_group")) != int(expected_groups[phase]):
+            problems.append("Customer phase mapping wrong: " + str(phase))
+        if phase in ["paid_reaction","decline","exit"] and (chart.get("snapshot") as Dictionary).has("budget"):
+            problems.append("Ending visit must not infer a purchase or active affordability")
+    shop.set("customer_phase", "needs_help")
+    shop.call("_refresh_ledger")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash","stock","prices","daily_history","version","total_sales","day"]:
+        if before[key] != after[key]:
+            problems.append("Viewing shopper changed saved economy: " + key)
+    if (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("Customer insight must not consume simulation RNG")
+    stock[0] = 1
+    shop.set("customer_phase", "pay")
+    shop.set("customer_agreed_price", 18)
+    shop.call("_refresh_ledger")
+    visit = chart.get("snapshot")
+    if visit.get("quote") != 18 or not str(visit.get("condition","")).contains("within budget"):
+        problems.append("Checkout insight must use actual agreed-price rule")
+    for font_choice in [0,1]:
+        shop.set("font_mode", font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text", enlarged)
+            shop.set("high_contrast", enlarged)
+            shop.call("_apply_accessibility")
+            if not bool(chart.call("content_fits")) or bool(chart.get("contrast")) != enlarged:
+                problems.append("Customer insight text bounds or contrast mismatch")
+            var buttons: Array[Button] = [market_tab,stock_tab,customer_tab,cash_tab]
+            for i in range(buttons.size()):
+                if not Rect2(Vector2.ZERO,(shop.get("ledger_ui") as Control).size).encloses(buttons[i].get_rect()) or chart.get_rect().intersects(buttons[i].get_rect()):
+                    problems.append("Analytics navigation bounds mismatch")
+                if i > 0 and buttons[i-1].get_rect().intersects(buttons[i].get_rect()):
+                    problems.append("Analytics navigation overlap")
+    market_tab.pressed.emit()
+    if chart.visible or not (shop.get("ledger_market_chart") as Control).visible:
+        problems.append("Customer-to-market navigation mismatch")
+    customer_tab.pressed.emit()
+    shop.call("_dismiss_customer")
+    shop.call("_refresh_ledger")
+    if (chart.get("snapshot") as Dictionary).get("active",false) or not summary.text.contains("No shopper inside"):
+        problems.append("Dismissed shopper must clear snapshot")
+    cash_tab.pressed.emit()
+    if chart.visible or customer_tab.visible or not summary.visible:
+        problems.append("Returning to ledger must restore original navigation")
+    shop.set("font_mode", old_font)
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("CUSTOMER INSIGHT QA: idle, 13 active phases, request, agreed price, RNG, navigation and two fonts checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3456,6 +3552,7 @@ func _run() -> void:
     _check_ledger_cash_flow(shop, problems)
     _check_display_stock_visualization(shop, problems)
     _check_market_visualization(shop, problems)
+    _check_customer_insight(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

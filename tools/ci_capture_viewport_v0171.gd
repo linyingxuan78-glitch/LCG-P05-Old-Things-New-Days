@@ -283,6 +283,41 @@ func _capture_market(shop: Node3D) -> bool:
     ok = _market_labels_fit(chart) and ok
     return ok
 
+func _capture_customer_insight(shop: Node3D) -> bool:
+    root.size = Vector2i(1280,720)
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("large_text", false)
+    shop.set("high_contrast", false)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.call("_spawn_customer")
+    # Use the real spawned visitor and request; force the help condition
+    # in this isolated QA fixture rather than waiting for random selection.
+    var target: int = int(shop.get("customer_target"))
+    var stock: Array = shop.get("stock")
+    stock[target] = 0
+    shop.call("_start_customer_help")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    var chart: Control = shop.get("ledger_customer_chart") as Control
+    var snap: Dictionary = chart.get("snapshot")
+    var ok: bool = chart.is_visible_in_tree() and snap.get("active",false) and snap.get("phase") == "needs_help" and snap.get("stock") == 0 and int(chart.get("active_group")) == 2
+    ok = (await _capture("ledger_customer_1280x720", Vector2i(1280,720))) and ok
+    ok = bool(chart.call("content_fits")) and ok
+    shop.set("large_text", true)
+    shop.set("high_contrast", true)
+    shop.set("reduced_motion", true)
+    shop.call("_apply_accessibility")
+    ok = (await _capture("ledger_customer_comfort_1280x720", Vector2i(1280,720))) and ok
+    ok = bool(chart.call("content_fits")) and ok
+    shop.call("_dismiss_customer")
+    shop.call("_refresh_ledger")
+    ok = (await _capture("ledger_customer_empty_1280x720", Vector2i(1280,720))) and ok
+    return ok and not (chart.get("snapshot") as Dictionary).get("active",false) and bool(chart.call("content_fits"))
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -996,6 +1031,9 @@ func _run_capture() -> void:
     var market_ok: bool = await _capture_market(shop)
     if not market_ok:
         push_error("VISUAL QA FAILED: market overview chart")
+    var customer_insight_ok: bool = await _capture_customer_insight(shop)
+    if not customer_insight_ok:
+        push_error("VISUAL QA FAILED: customer insight")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1006,8 +1044,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok:
-        print("VISUAL QA CAPTURE PASSED: 65 actual Godot PNGs including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok:
+        print("VISUAL QA CAPTURE PASSED: 68 actual Godot PNGs including three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

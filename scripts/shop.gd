@@ -6120,8 +6120,8 @@ func _toggle_accessibility(which: int) -> void:
 
 # Wall-mounted selector on the existing front-left wall. No aisle furniture.
 func _create_retail_finish_board() -> void:
-    retail_finish_board = _box(world,Vector3(-6.65,1.65,8.48),Vector3(1.85,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
-    retail_finish_board.rotation.y=PI
+    retail_finish_board = _box(world,Vector3(-8.46,1.65,7.60),Vector3(1.85,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
+    retail_finish_board.rotation.y=PI/2.0
     retail_finish_board.set_meta("kind","retail_finish")
     retail_finish_sign=Label3D.new()
     retail_finish_sign.position=Vector3(0,0.10,0.075)

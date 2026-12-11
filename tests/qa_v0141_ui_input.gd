@@ -4193,8 +4193,24 @@ func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
                         wood_count+=1
                         if style==0 and applied!=null:
                             problems.append("Original furniture finish not restored")
-                        if style>0 and not applied is ShaderMaterial:
-                            problems.append("Wood surface missing variant shader")
+                        if style>0:
+                            if not applied is ShaderMaterial:
+                                problems.append("Wood surface missing variant shader")
+                            else:
+                                var finish: ShaderMaterial=applied as ShaderMaterial
+                                var wear: float=float(finish.get_shader_parameter("paint_wear"))
+                                if (style>=4 and wear<=0.0) or (style<4 and not is_zero_approx(wear)):
+                                    problems.append("Furniture paint wear applied to wrong profile")
+                                if float(finish.get_shader_parameter("grain_frequency"))<=0.0:
+                                    problems.append("Furniture grain frequency invalid")
+                                var bounds: AABB=shop.call("_textile_surface_bounds",mesh.mesh,surface)
+                                var center: Vector3=finish.get_shader_parameter("surface_center")
+                                var extent: Vector3=finish.get_shader_parameter("half_extent")
+                                if not center.is_equal_approx(bounds.get_center()) or not extent.is_equal_approx(bounds.size*0.5):
+                                    problems.append("Furniture aging not aligned to original wood bounds")
+                                var cached: Material=shop.call("_furniture_finish",style,bounds) as Material
+                                if cached!=finish:
+                                    problems.append("Furniture finish cache not reused")
                     elif applied!=null:
                         problems.append("Non-wood furniture surface changed")
             if wood_count==0:
@@ -4212,7 +4228,7 @@ func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
     holder.queue_free()
     shop.set("high_contrast",prior_contrast)
     shop.call("_sync_furniture_variant_finishes")
-    print("FURNITURE ASSORTMENT QA: wood-only material variants, unchanged AABB and contrast fallback")
+    print("FURNITURE ASSORTMENT QA: wood-only grain, paint wear, surface bounds, cache and contrast fallback")
 
 func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()

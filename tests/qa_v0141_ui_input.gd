@@ -2930,7 +2930,9 @@ func _check_size_aware_and_product_finish(shop: Node, problems: Array[String]) -
     var old_contrast: bool = bool(shop.get("high_contrast"))
     var before: Dictionary = shop.call("_build_save_payload")
     shop.set("high_contrast",false)
-    var keys: Array = ["expanded/computerKeyboard","expanded/computerKeyboard","kitchenCoffeeMachine"]
+    var keys: Array = ["expanded/computerKeyboard","expanded/computerKeyboard","kitchenCoffeeMachine","pottedPlant","pottedPlant","kitchenBlender","kitchenBlender"]
+    var expected_counts: Dictionary = {"expanded/computerKeyboard":2,"kitchenCoffeeMachine":1,"pottedPlant":2,"kitchenBlender":1}
+    var expected_roughness: Dictionary = {"expanded/computerKeyboard":0.52,"kitchenCoffeeMachine":0.24,"pottedPlant":0.32,"kitchenBlender":0.60}
     var shared: Dictionary = {}
     var finish_nodes: Array[MeshInstance3D] = []
     for file in keys:
@@ -2954,15 +2956,21 @@ func _check_size_aware_and_product_finish(shop: Node, problems: Array[String]) -
                     continue
                 if original==refined or not is_equal_approx(original.roughness,1.0) or original.albedo_color!=refined.albedo_color:
                     problems.append("Product finish modified original GLB material or color")
-                if not is_equal_approx(refined.roughness,0.52 if file=="expanded/computerKeyboard" else 0.24) or not is_zero_approx(refined.metallic):
+                if not is_equal_approx(refined.roughness,float(expected_roughness[file])) or not is_zero_approx(refined.metallic):
                     problems.append("Incorrect plastic or ceramic finish")
+                if file=="pottedPlant" and original.resource_name.to_lower() not in ["wood","wooddark"]:
+                    problems.append("Ceramic pot finish leaked onto plant foliage")
+                if file=="kitchenBlender" and (str(mesh.name).to_lower()!="blendertop" or original.resource_name.to_lower()!="metalmedium"):
+                    problems.append("Blender finish leaked outside lid")
+                if file in ["pottedPlant","kitchenBlender"] and refined.shading_mode!=BaseMaterial3D.SHADING_MODE_PER_PIXEL:
+                    problems.append("New material must respond to lighting")
                 if mesh.get_surface_override_material(i)!=refined:
                     problems.append("Product finish not applied to audited slot")
                 var key: String = file+":"+original.resource_name
                 if shared.has(key) and shared[key]!=refined:
                     problems.append("Repeated product model should reuse surface finish")
                 shared[key]=refined
-        if surface_count!=(2 if file=="expanded/computerKeyboard" else 1):
+        if surface_count!=int(expected_counts[file]):
             problems.append("Unexpected audited surface coverage for "+file)
     for contrast in [true,false]:
         shop.set("high_contrast",contrast)

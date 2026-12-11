@@ -4359,6 +4359,8 @@ func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
 func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
     var sizes: Array[Vector3]=[]
     var shared: Mesh=null
     for style in range(6):
@@ -4385,13 +4387,44 @@ func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
                     shared=part.mesh
                 elif part.mesh!=shared:
                     problems.append("Procedural toy failed to share geometry resource")
-                if not part.material_override is StandardMaterial3D:
-                    problems.append("Toy static material missing")
+                var label: String=str(part.name)
+                var kind: int=0
+                if label.begins_with("Eye_"):
+                    kind=4
+                elif label=="Nose":
+                    kind=-1
+                elif label=="RepairPatch":
+                    kind=3
+                elif label.begins_with("Bow"):
+                    kind=2
+                elif label=="BellyPatch" or label=="Muzzle" or label.begins_with("InnerEar_") or label.begins_with("PawPatch_"):
+                    kind=1
+                if int(part.get_meta("toy_finish_kind",-2))!=kind:
+                    problems.append("Toy finish role mismatch")
+                if kind<0:
+                    if not part.material_override is StandardMaterial3D:
+                        problems.append("Toy nose material missing")
+                else:
+                    var finish: ShaderMaterial=part.material_override as ShaderMaterial
+                    if finish==null or int(finish.get_shader_parameter("fabric_kind"))!=kind:
+                        problems.append("Toy fabric finish mismatch")
+                var cache: Dictionary=shop.get("toy_material_cache")
+                var key: String=str(part.get_meta("toy_finish_key",""))
+                if not cache.has(key) or cache[key][0]!=part.material_override:
+                    problems.append("Toy material cache inconsistent")
             if style==5 and model.find_children("RepairPatch","MeshInstance3D",true,false).is_empty():
                 problems.append("Vintage toy repair patch missing")
+    shop.set("high_contrast",true)
+    shop.call("_sync_toy_finishes")
+    for node in holder.find_children("*","MeshInstance3D",true,false):
+        var part: MeshInstance3D=node as MeshInstance3D
+        if part.has_meta("toy_finish_key") and not part.material_override is StandardMaterial3D:
+            problems.append("Toy plain contrast fallback missing")
+    shop.set("high_contrast",previous)
+    shop.call("_sync_toy_finishes")
     shop.remove_child(holder)
     holder.queue_free()
-    print("TOY ASSORTMENT QA: proportions, body components, mesh reuse and wear detail")
+    print("TOY ASSORTMENT QA: proportions, shared mesh, plush roles, patch and button details, contrast")
 
 func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()

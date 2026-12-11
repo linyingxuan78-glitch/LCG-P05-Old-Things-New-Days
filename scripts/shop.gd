@@ -3593,8 +3593,8 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_events_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
     ledger_ui.add_child(ledger_events_panel)
     for i in range(8):
-        var y: float = 368.0 if i == 7 else float(i)*40.0
-        var h: float = 120.0 if i == 6 else 36.0
+        var y: float = 352.0 if i == 7 else float(i)*40.0
+        var h: float = 104.0 if i == 6 else 40.0
         var lab: Label = _text(ledger_events_panel, Vector2(0,y), Vector2(706,h), 18 if i == 6 else 19, Color("eee8d8"))
         lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if i == 6 else TextServer.AUTOWRAP_OFF
         lab.clip_text = i != 6
@@ -3721,7 +3721,8 @@ func _toggle_ledger_events() -> void:
 func _layout_ledger_events() -> void:
     for i in range(ledger_events_labels.size()):
         var lab: Label = ledger_events_labels[i]
-        lab.set_size(Vector2(706,120 if i == 6 else 36))
+        lab.position = Vector2(0,352.0 if i == 7 else float(i)*40.0)
+        lab.set_size(Vector2(706,104 if i == 6 else 40))
 
 func _refresh_ledger_events() -> void:
     if secondhand_events == null:

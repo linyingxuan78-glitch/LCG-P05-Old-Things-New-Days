@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,22,25,26]:
+    for sku in [0,2,11,22,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3841,6 +3841,15 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
             var radio: Node3D=lot.get("model") as Node3D
             if radio==null or not radio.visible or int(radio.get_meta("textile_display_variant",0))!=variant:
                 problems.append("Radio cabinet sample differs from stored FIFO appearance")
+        if sku in [2,11]:
+            var matched_label: bool=false
+            var labels: Array=shop.get("backroom_slot_labels")
+            var cells: Array=shop.get("backroom_slots")
+            for i in range(cells.size()):
+                if cells[i].visible and int(cells[i].get_meta("reserve_sku",-1))==sku:
+                    matched_label=int(cells[i].get_meta("lamp_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("L%d" % variant)
+            if not matched_label:
+                problems.append("Packed lamp label does not preserve purchased style")
         if sku==25:
             var found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3871,6 +3880,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched=true
             if not matched:
                 problems.append("Radio shelf geometry does not match purchased appearance")
+        if sku in [2,11]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("lamp_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Lamp shelf geometry does not match purchased appearance")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -3905,6 +3924,36 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
     shop.remove_child(holder)
     holder.queue_free()
     print("RADIO ASSORTMENT QA: six real silhouettes, metadata and visual-only geometry")
+
+func _check_lamp_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    for sku in [2,11]:
+        var silhouettes: Array[Vector3]=[]
+        for style in range(6):
+            var model: Node3D=shop.call("_make_lamp_variant",holder,sku,Vector3.ZERO,1.0,style) as Node3D
+            if model==null:
+                problems.append("Lamp profile missing")
+                continue
+            var bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if bounds.size.x<=0.0 or bounds.size.y<=0.0 or bounds.size.z<=0.0:
+                problems.append("Lamp profile has empty geometry")
+            if int(model.get_meta("lamp_style",-1))!=style:
+                problems.append("Lamp style metadata mismatch")
+            if bool(shop.call("_stock_visual_has_collision",model)):
+                problems.append("Lamp merchandise contains unexpected collision")
+            if not model.find_children("*","Light3D",true,false).is_empty():
+                problems.append("Merchandise lamp unexpectedly emits light")
+            if style>0:
+                var size: Vector3=bounds.size.snapped(Vector3(0.001,0.001,0.001))
+                if size in silhouettes:
+                    problems.append("Lamp styles repeat the same dimensions")
+                silhouettes.append(size)
+                if model.find_children("LampShade","Node3D",true,false).is_empty():
+                    problems.append("Lamp shade geometry missing")
+    shop.remove_child(holder)
+    holder.queue_free()
+    print("LAMP ASSORTMENT QA: round and square profiles, shade geometry, no lights or collisions")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6297,6 +6346,7 @@ func _run() -> void:
     _check_saved_textile_arrivals(shop, problems)
     _check_textile_transfer_persistence(shop, problems)
     _check_radio_assortment(shop, problems)
+    _check_lamp_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

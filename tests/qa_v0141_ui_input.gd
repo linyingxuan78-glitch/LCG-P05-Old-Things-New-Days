@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]:
+    for sku in [0,1,2,4,5,6,8,10,11,13,15,16,19,20,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3842,6 +3842,15 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
         var ledger: Dictionary=shop.get("textile_reserve_variants")
         if ledger.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
             problems.append("Reserve transfer did not preserve purchased appearance")
+        if sku in [5,6,8]:
+            var kitchen_found: bool=false
+            var labels: Array=shop.get("backroom_slot_labels")
+            var cells: Array=shop.get("backroom_slots")
+            for i in range(cells.size()):
+                if cells[i].visible and int(cells[i].get_meta("reserve_sku",-1))==sku:
+                    kitchen_found=int(cells[i].get_meta("kitchen_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("K%d" % variant)
+            if not kitchen_found:
+                problems.append("Packed kitchen label lost appearance")
         if sku==0:
             var lots: Dictionary=shop.get("backroom_cabinet_lots")
             var lot: Dictionary=lots.get(0,{})
@@ -3921,6 +3930,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
         var shelf: Dictionary=shop.get("textile_stock_variants")
         if shelf.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
             problems.append("Shelf transfer did not preserve purchased appearance")
+        if sku in [5,6,8]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("kitchen_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Kitchen shelf finish differs from purchased appearance")
         if sku==0:
             var slot: int=int(shop.call("_product_shelf",sku))
             var visuals: Array=shop.get("product_visuals")
@@ -4016,6 +4035,77 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
 
 # Confirm that all six radio styles are real, non-colliding merchandise
 # geometry. The imported legacy radio remains variant zero.
+func _check_kitchen_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    for sku in [5,6,8]:
+        if int(shop.call("_appearance_variant_count",sku))!=6:
+            problems.append("Kitchen appearance count must be six")
+        var bounds:=AABB()
+        var palette: Array[Color]=[]
+        for style in range(6):
+            var model: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,style) as Node3D
+            var after: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if style==0:
+                bounds=after
+            if bounds!=after or int(model.get_meta("kitchen_style",-1))!=style:
+                problems.append("Kitchen variant changed bounds or lost style")
+            var found: int=0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                var finishes: Dictionary=mesh.get_meta("kitchen_variant_finishes",{})
+                for surface in range(mesh.mesh.get_surface_count()):
+                    var source: Material=mesh.mesh.surface_get_material(surface)
+                    if source==null:
+                        continue
+                    var is_shell: bool=source.resource_name.to_lower()=="metalmedium"
+                    if style>0 and is_shell:
+                        found+=1
+                        var finish: StandardMaterial3D=mesh.get_surface_override_material(surface) as StandardMaterial3D
+                        if not finishes.has(surface) or finish==null or finish==source:
+                            problems.append("Kitchen shell finish missing")
+                        elif str(mesh.name).to_lower()!="blendertop":
+                            if finish.albedo_color in palette:
+                                problems.append("Kitchen color repeated")
+                            palette.append(finish.albedo_color)
+                    elif finishes.has(surface):
+                        problems.append("Kitchen finish leaked onto glass or trim")
+            if style>0 and found!=(2 if sku==8 else 1):
+                problems.append("Unexpected kitchen finish surface count")
+        shop.set("high_contrast",true)
+        shop.call("_sync_kitchen_variant_finishes")
+        for node in holder.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            for surface in mesh.get_meta("kitchen_variant_finishes",{}):
+                if mesh.get_surface_override_material(int(surface))!=null:
+                    problems.append("Kitchen contrast fallback missing")
+        shop.set("high_contrast",false)
+        shop.call("_sync_kitchen_variant_finishes")
+        for child in holder.get_children():
+            holder.remove_child(child)
+            child.queue_free()
+        shop.call("_new_game")
+        var stock: Array=shop.get("stock")
+        stock[sku]=2
+        var key: String=str(sku)
+        shop.call("_restore_textile_variants",{})
+        if int(shop.call("_textile_variant_for_unit",sku,1))!=0:
+            problems.append("Legacy kitchen stock must retain imported appearance")
+        shop.call("_restore_textile_variants",{key:[0,5]})
+        if (shop.get("textile_stock_variants") as Dictionary).get(key,[])!=[0,5]:
+            problems.append("Kitchen save appearance IDs rejected")
+        shop.call("_restore_textile_variants",{key:[0,6]})
+        if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+            problems.append("Invalid kitchen appearance ID accepted")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_new_game")
+    shop.call("_apply_accessibility")
+    print("KITCHEN QA: three SKUs, six profiles, unchanged geometry, selective finishes, legacy stock and contrast")
+
 func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -7082,6 +7172,7 @@ func _run() -> void:
     _check_layered_textile_display(shop, problems)
     _check_saved_textile_arrivals(shop, problems)
     _check_textile_transfer_persistence(shop, problems)
+    _check_kitchen_assortment(shop, problems)
     _check_radio_assortment(shop, problems)
     _check_lamp_assortment(shop, problems)
     _check_luggage_assortment(shop, problems)

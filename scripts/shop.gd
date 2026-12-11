@@ -409,6 +409,9 @@ var textile_contact_mesh: PlaneMesh
 var textile_contact_material: ShaderMaterial
 var textile_contact_shadows: Array[MeshInstance3D] = []
 var textile_shelf_shadows: Dictionary = {}
+var rug_display_supports: Array[Node3D] = []
+var rug_support_side_mesh: BoxMesh
+var rug_support_back_mesh: BoxMesh
 
 var stock_motion_target: Node3D
 var stock_motion_home: Vector3
@@ -2836,6 +2839,47 @@ func _create_textile_shelf_shadows(body: Node3D, slot: int) -> void:
         body.add_child(mask)
         masks.append(mask)
     textile_shelf_shadows[slot]=masks
+    if slot==_product_shelf(26):
+        _create_rug_display_supports(body)
+
+# A small open-front cradle for each potential roll location. It is a
+# visual fixture, not merchandise, a collider or a new storage cell.
+func _create_rug_display_supports(body: Node3D) -> void:
+    rug_support_side_mesh=BoxMesh.new()
+    rug_support_side_mesh.size=Vector3(0.025,0.10,0.23)
+    rug_support_back_mesh=BoxMesh.new()
+    rug_support_back_mesh.size=Vector3(0.235,0.10,0.025)
+    for cell in range(SHELF_CAPACITY):
+        var cradle:=Node3D.new()
+        cradle.name="RolledRugCradle%d" % cell
+        body.add_child(cradle)
+        cradle.visible=false
+        for part in range(3):
+            var rail:=MeshInstance3D.new()
+            rail.name="RearRail" if part==2 else ("LeftRail" if part==0 else "RightRail")
+            rail.mesh=rug_support_back_mesh if part==2 else rug_support_side_mesh
+            rail.position=Vector3(0,0.05,-0.105) if part==2 else Vector3(-0.105 if part==0 else 0.105,0.05,0)
+            rail.material_override=retail_support_plain if high_contrast else retail_support_material
+            cradle.add_child(rail)
+        rug_display_supports.append(cradle)
+
+func _refresh_rug_display_supports(slot: int) -> void:
+    if slot!=_product_shelf(26):
+        return
+    for cradle in rug_display_supports:
+        cradle.visible=false
+    for visual in product_visuals[slot].get_children():
+        if int(visual.get_meta("stock_sku",-1))!=26 or not bool(visual.get_meta("rolled_rug_display",false)):
+            continue
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if cell<0 or cell>=rug_display_supports.size():
+            continue
+        var fitted: AABB=visual.transform*_fixture_stock_bounds(visual)
+        var center: Vector3=fitted.get_center()
+        var cradle: Node3D=rug_display_supports[cell]
+        cradle.position=Vector3(center.x,float(visual.get_meta("fixture_support_y",fitted.position.y)),center.z)
+        cradle.scale=Vector3.ONE*visual.scale.x
+        cradle.visible=true
 
 func _refresh_textile_shelf_shadows(slot: int) -> void:
     if not textile_shelf_shadows.has(slot):
@@ -3058,6 +3102,10 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.visible = true
 
 func _sync_retail_slot_finish() -> void:
+    for cradle in rug_display_supports:
+        if is_instance_valid(cradle):
+            for rail in cradle.get_children():
+                rail.material_override=retail_support_plain if high_contrast else retail_support_material
     for mesh in retail_divider_meshes:
         if is_instance_valid(mesh):
             mesh.material_override=retail_divider_plain if high_contrast else retail_divider_material
@@ -3334,6 +3382,12 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
         visual.position = Vector3(center_x,surface_y,center_z)
         return
     var factor: float = _fixture_fit_scale(bounds,height)
+    # Two depth layers within each original cell. A narrowed depth envelope
+    # leaves room for the offset, without crossing into another cell.
+    if int(visual.get_meta("stock_sku",-1))==22:
+        var style: int=int(visual.get_meta("cushion_display_style",0))
+        factor=minf(factor,0.60/maxf(bounds.size.z,0.001))
+        center_z+=(-0.12 if style%2==0 else 0.12)
     visual.scale = Vector3.ONE*factor
     var center: Vector3 = bounds.get_center()
     visual.position = Vector3(center_x-center.x*factor,surface_y-bounds.position.y*factor,center_z-center.z*factor)
@@ -3411,6 +3465,7 @@ func _refresh_shelf(index: int) -> Node3D:
         holder.remove_child(item)
         item.queue_free()
     _refresh_textile_shelf_shadows(slot)
+    _refresh_rug_display_supports(slot)
     _refresh_retail_slot_labels(slot)
     return added_visual
 

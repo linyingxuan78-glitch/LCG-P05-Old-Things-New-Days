@@ -416,6 +416,12 @@ var retail_target_board: StaticBody3D
 var retail_local_board: StaticBody3D
 var retail_target_sign: Label3D
 var retail_local_sign: Label3D
+var retail_divided_slots: Array[int] = []
+var retail_divider_board: StaticBody3D
+var retail_divider_sign: Label3D
+var retail_divider_material: StandardMaterial3D
+var retail_divider_plain: StandardMaterial3D
+var retail_divider_meshes: Array[MeshInstance3D] = []
 var retail_finish_board: StaticBody3D
 var retail_finish_sign: Label3D
 var shelf_wood_material: ShaderMaterial
@@ -739,6 +745,7 @@ func _reset_model() -> void:
     retail_raised_slots.clear()
     retail_finish_index=0
     retail_local_finishes.fill(-1)
+    retail_divided_slots.clear()
     retail_finish_target=0
     carrying = -1
     sold_milestone = false
@@ -2452,6 +2459,9 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.visible = true
 
 func _sync_retail_slot_finish() -> void:
+    for mesh in retail_divider_meshes:
+        if is_instance_valid(mesh):
+            mesh.material_override=retail_divider_plain if high_contrast else retail_divider_material
     for mesh in retail_support_meshes:
         if is_instance_valid(mesh):
             mesh.material_override = retail_support_plain if high_contrast else retail_support_material
@@ -2500,6 +2510,7 @@ func _sync_adjustable_fixture(slot: int) -> void:
     guide.position.y = support-0.045
     guide.text = "E / A · LOWER SHELF" if raised else "E / A · RAISE SHELF"
     guide.visible = _shelf_inventory_count(slot)==0
+    _sync_retail_dividers(slot)
 
 func _can_adjust_empty_fixture(slot: int) -> bool:
     return slot>=0 and slot<SHELF_POINTS.size() and str(SHELF_FIXTURE_PROFILES[slot])=="open_display" and carrying<0 and not tutorial_active and control_practice_stage==0 and _shelf_inventory_count(slot)==0 and _world_guides_available()
@@ -2560,6 +2571,13 @@ func _create_shelves() -> void:
     retail_support_plain = StandardMaterial3D.new()
     retail_support_plain.albedo_color = Color("665c4c")
     retail_support_plain.roughness = 0.78
+    retail_divider_material=StandardMaterial3D.new()
+    retail_divider_material.albedo_color=Color("89765d")
+    retail_divider_material.metallic=0.35
+    retail_divider_material.roughness=0.62
+    retail_divider_plain=StandardMaterial3D.new()
+    retail_divider_plain.albedo_color=Color("89765d")
+    retail_divider_plain.roughness=0.78
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)
@@ -2607,6 +2625,7 @@ func _create_shelves() -> void:
         price_tags.append(placard)
         _create_retail_slot_rails(body,str(SHELF_FIXTURE_PROFILES[i]))
         shelves.append(body)
+        _create_retail_dividers(body)
         if str(SHELF_FIXTURE_PROFILES[i])=="open_display":
             _create_adjustable_fixture_parts(body)
         if i == _product_shelf(25):
@@ -3842,7 +3861,7 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     if at_finish:
         icon_number=1
         key_line=use_key+"   "+finish_action
-        detail="Choose a shelf" if finish_action=="NEXT SHELF" else "Cycle wood finishes for free"
+        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else "Cycle wood finishes for free")
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -6138,6 +6157,52 @@ func _toggle_accessibility(which: int) -> void:
     _save_audio_settings()
 
 # Wall-mounted selector on the existing front-left wall. No aisle furniture.
+# Removable visual separators fit the 40 mm gap between merchandise cells.
+# No new collision shapes, storage capacity or ledger entries.
+func _create_retail_dividers(body: Node3D) -> void:
+    var group := Node3D.new()
+    group.name="RetailDividers"
+    body.add_child(group)
+    for tier in range(2):
+        var rail := Node3D.new()
+        rail.name="DividerTier%d" % tier
+        group.add_child(rail)
+        for x in [-0.285,0.285]:
+            var divider: Node3D = _box(rail,Vector3(x,0.08,0.48),Vector3(0.024,0.16,0.70),Color("89765d"),"CellDivider")
+            var mesh: MeshInstance3D = divider.get_child(0) as MeshInstance3D
+            mesh.material_override=retail_divider_plain if high_contrast else retail_divider_material
+            retail_divider_meshes.append(mesh)
+    group.visible=false
+
+func _sync_retail_dividers(slot: int) -> void:
+    if slot<0 or slot>=shelves.size():
+        return
+    var body: Node3D = shelves[slot]
+    var group: Node3D = body.get_node_or_null("RetailDividers") as Node3D
+    if group==null:
+        return
+    var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
+    for tier in range(2):
+        var cell: Vector3 = _fixture_cell_layout(profile,tier*3,slot in retail_raised_slots)
+        (group.get_node("DividerTier%d" % tier) as Node3D).position.y=cell.y
+    group.visible=slot in retail_divided_slots
+
+func _toggle_retail_dividers() -> bool:
+    if not _can_change_retail_finish():
+        return false
+    if retail_finish_target in retail_divided_slots:
+        retail_divided_slots.erase(retail_finish_target)
+    else:
+        retail_divided_slots.append(retail_finish_target)
+        retail_divided_slots.sort()
+    _sync_retail_dividers(retail_finish_target)
+    _sync_local_finish_signs()
+    _message("Shelf %02d: dividers %s. No charge." % [retail_finish_target+1,"installed" if retail_finish_target in retail_divided_slots else "removed"])
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _create_retail_finish_board() -> void:
     retail_finish_board = _box(world,Vector3(-8.46,1.65,7.65),Vector3(1.65,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
     retail_finish_board.rotation.y=PI/2.0
@@ -6160,6 +6225,9 @@ func _create_retail_finish_board() -> void:
     retail_local_board.rotation.y=PI/2.0
     retail_target_sign=_make_finish_control_label(retail_target_board)
     retail_local_sign=_make_finish_control_label(retail_local_board)
+    retail_divider_board=_box(world,Vector3(-8.46,2.40,6.30),Vector3(1.05,0.64,0.12),Color("35463b"),"RetailDividerBoard",true) as StaticBody3D
+    retail_divider_board.rotation.y=PI/2.0
+    retail_divider_sign=_make_finish_control_label(retail_divider_board)
     _sync_retail_finish()
 
 func _make_finish_control_label(body: Node3D) -> Label3D:
@@ -6181,6 +6249,9 @@ func _sync_local_finish_signs() -> void:
         retail_target_sign.text="SHELF %02d\nE / A · NEXT" % (retail_finish_target+1)
     if retail_local_sign!=null:
         retail_local_sign.text="SHELF %02d\n%s\nE / A · CHANGE" % [retail_finish_target+1,_local_finish_name()]
+
+    if retail_divider_sign!=null:
+        retail_divider_sign.text="SHELF %02d\nDIVIDERS %s\nE / A · TOGGLE" % [retail_finish_target+1,"ON" if retail_finish_target in retail_divided_slots else "OFF"]
 
 func _next_retail_finish_target() -> bool:
     if not _can_change_retail_finish():
@@ -6211,6 +6282,8 @@ func _finish_control_action(collider: Object) -> String:
         return "NEXT SHELF"
     if collider==retail_local_board:
         return "SHELF FINISH"
+    if collider==retail_divider_board:
+        return "DIVIDERS"
     return ""
 
 func _sync_retail_finish() -> void:
@@ -6223,6 +6296,8 @@ func _sync_retail_finish() -> void:
         retail_finish_sign.text="SHELF FINISH\n%s\nE / A · CHANGE" % RETAIL_FINISH_NAMES[retail_finish_index]
     _sync_local_finish_signs()
     _sync_shelf_wood_material()
+    for slot in range(shelves.size()):
+        _sync_retail_dividers(slot)
 
 func _can_change_retail_finish() -> bool:
     return carrying<0 and not tutorial_active and control_practice_stage==0 and _world_guides_available()
@@ -8306,6 +8381,7 @@ func _interact_shelf() -> void:
             "SHOP FINISH": _cycle_retail_finish()
             "NEXT SHELF": _next_retail_finish_target()
             "SHELF FINISH": _cycle_local_retail_finish()
+            "DIVIDERS": _toggle_retail_dividers()
         return
     if _backroom_from_collider(reserve_hit) and not tutorial_active:
         _use_backroom_fixture(reserve_hit)
@@ -9867,6 +9943,7 @@ func _build_save_payload() -> Dictionary:
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),
+        "retail_divided_slots":retail_divided_slots.duplicate(),
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -10070,6 +10147,13 @@ func _apply_save_payload(data: Dictionary) -> bool:
             var entry: Variant = saved_local[i]
             if _valid_save_number(entry) and float(entry)==floorf(float(entry)) and float(entry)>=-1.0 and float(entry)<=2.0:
                 retail_local_finishes[i]=int(entry)
+    retail_divided_slots.clear()
+    var saved_dividers: Variant = data.get("retail_divided_slots",[])
+    if saved_dividers is Array:
+        for entry in saved_dividers:
+            if _valid_save_number(entry) and float(entry)==floorf(float(entry)) and float(entry)>=0.0 and float(entry)<float(SHELF_POINTS.size()) and int(entry) not in retail_divided_slots:
+                retail_divided_slots.append(int(entry))
+        retail_divided_slots.sort()
     var saved_layout: Variant = data.get("retail_raised_slots",[])
     if saved_layout is Array:
         for value in saved_layout:

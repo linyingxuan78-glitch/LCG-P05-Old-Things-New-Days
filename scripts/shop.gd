@@ -398,6 +398,10 @@ var clothing_rack_label: Label3D
 var clothing_rack_frame: MeshInstance3D
 var clothing_rack_frame_finish: BaseMaterial3D
 var display_textile_cache: Dictionary = {}
+var textile_variant_cache: Dictionary = {}
+# Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
+const TEXTILE_VARIANT_COLORS = [Color("ffffff"),Color("829d9f"),Color("b49b68"),Color("8e9e79"),Color("a67f89"),Color("c5bca8")]
+const TEXTILE_VARIANT_PATTERNS = [0,1,2,0,3,1]
 var mannequin_display: Node3D
 var mannequin_surface: MeshInstance3D
 var textile_contact_mesh: PlaneMesh
@@ -1034,6 +1038,10 @@ func _sync_vintage_cloth_materials() -> void:
         if color_index < 0 or color_index >= vintage_cloth_materials.size():
             continue
         var desired: Material = vintage_cloth_plain[color_index] if high_contrast else vintage_cloth_materials[color_index]
+        var key: String=str(mesh.get_meta("folded_variant_key",""))
+        if textile_variant_cache.has(key):
+            var pair: Array=textile_variant_cache[key]
+            desired=pair[1] if high_contrast else pair[0]
         if mesh.material_override != desired:
             mesh.material_override = desired
 
@@ -2582,6 +2590,48 @@ func _apply_imported_textile(node: Node, filename: String) -> void:
     for child in node.get_children():
         _apply_imported_textile(child,filename)
 
+# Clone only the finished material, never imported geometry or the source atlas.
+# Fixed ordinal assortment stays stable through repricing and old-save rebuilds.
+func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
+    if variant<=0 or variant>=TEXTILE_VARIANT_COLORS.size():
+        return
+    root.set_meta("textile_display_variant",variant)
+    var nodes: Array[Node]=root.find_children("*","MeshInstance3D",true,false)
+    if root is MeshInstance3D:
+        nodes.push_front(root)
+    for node in nodes:
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+        for surface in finishes:
+            var base: ShaderMaterial=finishes[surface] as ShaderMaterial
+            if base==null:
+                continue
+            var key: String="imported:%d:%d" % [base.get_instance_id(),variant]
+            if not textile_variant_cache.has(key):
+                var finish: ShaderMaterial=base.duplicate() as ShaderMaterial
+                finish.set_shader_parameter("variant_color",TEXTILE_VARIANT_COLORS[variant])
+                finish.set_shader_parameter("variant_mix",0.82)
+                finish.set_shader_parameter("variant_pattern",TEXTILE_VARIANT_PATTERNS[variant])
+                textile_variant_cache[key]=finish
+            finishes[surface]=textile_variant_cache[key]
+            mesh.set_surface_override_material(int(surface),null if high_contrast else finishes[surface])
+        if not finishes.is_empty():
+            mesh.set_meta("display_textile_finishes",finishes)
+        if mesh.has_meta("vintage_cloth_index"):
+            var color_index: int=int(mesh.get_meta("vintage_cloth_index"))
+            var key: String="folded:%d:%d" % [color_index,variant]
+            if not textile_variant_cache.has(key):
+                var cloth: ShaderMaterial=vintage_cloth_materials[color_index].duplicate() as ShaderMaterial
+                var tint: Color=TEXTILE_VARIANT_COLORS[posmod(variant+color_index-1,5)+1]
+                cloth.set_shader_parameter("cloth_color",tint)
+                cloth.set_shader_parameter("variant_pattern",mini(2,int(TEXTILE_VARIANT_PATTERNS[variant])))
+                var plain: StandardMaterial3D=vintage_cloth_plain[color_index].duplicate() as StandardMaterial3D
+                plain.albedo_color=tint
+                textile_variant_cache[key]=[cloth,plain]
+            mesh.set_meta("folded_variant_key",key)
+            var pair: Array=textile_variant_cache[key]
+            mesh.material_override=pair[1] if high_contrast else pair[0]
+
 func _sync_display_textiles() -> void:
     if not is_inside_tree():
         return
@@ -2625,6 +2675,7 @@ func _create_mannequin_display(parent: Node3D) -> void:
                 resin.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
                 mannequin_surface.set_meta("display_textile_finishes",{0:resin})
             _register_display_textile(mannequin_surface,1,0)
+            _apply_textile_display_variant(mannequin_surface,4)
     _add_textile_contact_shadow(mannequin_display,Vector3(0,-0.001,0),Vector2(0.30,0.30))
 
 func _add_textile_contact_shadow(parent: Node3D, at: Vector3, footprint: Vector2) -> void:
@@ -2791,6 +2842,7 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
         if separated!=null:
             sample.mesh=separated
             _register_display_textile(sample,1,0)
+        _apply_textile_display_variant(sample,i+1)
         sample.visible = false
         rack.add_child(sample)
         clothing_rack_samples.append(sample)
@@ -3209,6 +3261,8 @@ func _refresh_shelf(index: int) -> Node3D:
                 var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
                 visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
                 visual.set_meta("stock_sku", sku)
+                if sku in [22,25,26]:
+                    _apply_textile_display_variant(visual,posmod(unit,6))
                 if sku == index:
                     added_visual = visual
             if slot in retail_raised_slots and str(SHELF_FIXTURE_PROFILES[slot])=="open_display":

@@ -3288,6 +3288,84 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
+func _check_accessory_presets(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var mat: StandardMaterial3D=shop.get("accessory_mat_material")
+    var frames: Array=shop.get("accessory_poster_frames")
+    var papers: Array=shop.get("accessory_poster_papers")
+    var labels: Array=shop.get("accessory_poster_labels")
+    var stripes: Array=shop.get("accessory_stripes")
+    var board: StaticBody3D=shop.get("interior_accessory_board")
+    if mat==null or frames.size()!=2 or papers.size()!=2 or labels.size()!=2 or stripes.size()!=4 or board==null:
+        problems.append("Accessory preset fixtures missing")
+        return
+    var original_color: Color=mat.albedo_color
+    var original: Dictionary=shop.call("_build_save_payload")
+    var colors: Array[Color]=[original_color,Color("788f79"),Color("a77c65"),Color("718b99")]
+    var texts: Array[String]=["OLD THINGS\nNEW DAYS","GROW SLOWLY","FOUND & LOVED","A LITTLE\nFRESH START"]
+    var player: CharacterBody3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var previous_position: Vector3=player.position
+    var previous_rotation: Vector3=player.rotation
+    var previous_head: Vector3=head.rotation
+    player.position=Vector3(6.65,0.12,board.position.z)
+    player.rotation=Vector3(0,-PI/2.0,0)
+    head.rotation=Vector3.ZERO
+    await physics_frame
+    await physics_frame
+    if shop.call("_query_view_collider")!=board:
+        problems.append("Accessory selector not reachable by view ray")
+    else:
+        shop.call("_interact_shelf")
+    player.position=previous_position
+    player.rotation=previous_rotation
+    head.rotation=previous_head
+    for preset in [1,2,3,0]:
+        if int(shop.get("decoration_draft_accessory"))!=preset or mat.albedo_color!=colors[preset] or (labels[0] as Label3D).text!=texts[preset]:
+            problems.append("Accessory material or poster text mismatch")
+        for stripe in stripes:
+            if stripe.visible!=(preset!=0) or bool(shop.call("_stock_visual_has_collision",stripe)):
+                problems.append("Accessory mat border state or collision mismatch")
+        if int(shop.get("interior_accessory_index"))!=0:
+            problems.append("Unconfirmed accessory changed committed index")
+        shop.call("_preview_decoration_finish","accessory")
+    if original!=shop.call("_build_save_payload"):
+        problems.append("Accessory draft leaked into saved business state")
+    shop.call("_cancel_decoration_preview")
+    if mat.albedo_color!=original_color or bool(shop.get("decoration_preview_active")):
+        problems.append("Accessory cancellation did not restore original")
+    shop.call("_preview_decoration_finish","accessory")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_apply_decoration_preview")) or int(shop.get("interior_accessory_index"))!=0 or int(shop.get("decoration_draft_accessory"))!=1:
+        problems.append("Accessory save failure lost draft or changed committed state")
+    shop.set("qa_force_save_failure",false)
+    if not bool(shop.call("_apply_decoration_preview")):
+        problems.append("Accessory apply retry failed")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    if int(saved.get("interior_accessory_index",-1))!=1:
+        problems.append("Accessory committed preset not stored")
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Accessory save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if mat.albedo_color!=colors[1] or int(shop.get("interior_accessory_index"))!=1:
+            problems.append("Accessory save not restored")
+    saved.erase("interior_accessory_index")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Legacy accessory save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if mat.albedo_color!=original_color:
+            problems.append("Legacy accessory did not restore default")
+    saved["interior_accessory_index"]=99
+    if not bool(shop.call("_apply_save_payload",saved)) or int(shop.get("interior_accessory_index"))!=0:
+        problems.append("Invalid accessory preset not sanitized")
+    shop.call("_new_game")
+    print("TR-18 ACCESSORY QA: four presets, ray interaction, preview, cancel, retry, migration and visual-only geometry")
+
 func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7678,6 +7756,7 @@ func _run() -> void:
     await _check_retail_finish_presets(shop, problems)
     await _check_interior_finishes(shop, problems)
     _check_decoration_preview(shop, problems)
+    await _check_accessory_presets(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

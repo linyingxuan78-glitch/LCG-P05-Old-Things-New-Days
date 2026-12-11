@@ -3191,8 +3191,8 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
             problems.append("Interior control is not reachable by view ray")
         else:
             shop.call("_interact_shelf")
-    if int(shop.get("interior_wall_index"))!=1 or int(shop.get("interior_floor_index"))!=1:
-        problems.append("Interior controls did not independently cycle")
+    if not bool(shop.call("_apply_decoration_preview")) or int(shop.get("interior_wall_index"))!=1 or int(shop.get("interior_floor_index"))!=1:
+        problems.append("Interior controls did not independently preview and apply")
     player.position=original_position
     player.rotation=original_rotation
     head.rotation=original_head
@@ -3244,6 +3244,49 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
             problems.append("Legacy or invalid interior preset did not default")
     shop.call("_new_game")
     print("TR-18 INTERIOR QA: independent wall/floor controls, 42 architecture meshes, shared finishes, rollback and legacy save")
+
+func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var materials: Dictionary=shop.get("interior_finish_materials")
+    var wood: StandardMaterial3D=shop.get("shelf_wood_plain")
+    var original: Dictionary=shop.call("_build_save_payload")
+    if not bool(shop.call("_preview_decoration_finish","wall")) or not bool(shop.call("_preview_decoration_finish","floor")) or not bool(shop.call("_cycle_retail_finish")):
+        problems.append("Decoration preview did not start or cycle all three finishes")
+    if not bool(shop.get("decoration_preview_active")) or (materials["wall"] as StandardMaterial3D).albedo_color!=Color("c5d0bd") or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=Color("bca078") or wood.albedo_color!=Color("927052"):
+        problems.append("Decoration draft did not update world materials")
+    if original!=shop.call("_build_save_payload") or not bool(shop.call("_save_game")) or original!=shop.call("_build_save_payload"):
+        problems.append("Unconfirmed decoration leaked into save payload")
+    if not bool(shop.call("_cancel_decoration_preview")) or bool(shop.get("decoration_preview_active")) or wood.albedo_color!=Color("bea16e") or (materials["wall"] as StandardMaterial3D).albedo_color!=Color("efe8dc") or original!=shop.call("_build_save_payload"):
+        problems.append("Cancelling decoration did not restore saved finishes")
+    shop.call("_preview_decoration_finish","wall")
+    shop.call("_preview_decoration_finish","floor")
+    shop.call("_preview_decoration_finish","wood")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_apply_decoration_preview")) or not bool(shop.get("decoration_preview_active")) or int(shop.get("interior_wall_index"))!=0 or int(shop.get("interior_floor_index"))!=0 or int(shop.get("retail_finish_index"))!=0:
+        problems.append("Failed decoration commit did not preserve draft and saved state")
+    shop.set("qa_force_save_failure",false)
+    if not bool(shop.call("_apply_decoration_preview")) or bool(shop.get("decoration_preview_active")):
+        problems.append("Decoration commit retry failed")
+    var committed: Dictionary=shop.call("_build_save_payload")
+    if int(committed.get("interior_wall_index",-1))!=1 or int(committed.get("interior_floor_index",-1))!=1 or int(committed.get("retail_finish_index",-1))!=1:
+        problems.append("Confirmed decoration not saved")
+    var normalized: Dictionary=committed.duplicate(true)
+    for key in ["interior_wall_index","interior_floor_index","retail_finish_index","notice_history"]:
+        normalized.erase(key)
+        original.erase(key)
+    if original!=normalized:
+        problems.append("Decoration transaction changed business state")
+    shop.call("_preview_decoration_finish","wall")
+    if not bool(shop.call("_apply_save_payload",committed)):
+        problems.append("Decoration save rejected on reload")
+    else:
+        shop.call("_recreate_shelf_views")
+        if bool(shop.get("decoration_preview_active")) or (materials["wall"] as StandardMaterial3D).albedo_color!=Color("c5d0bd") or wood.albedo_color!=Color("927052"):
+            problems.append("Reload retained unconfirmed decoration")
+    shop.call("_new_game")
+    print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
 func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -7634,6 +7677,7 @@ func _run() -> void:
     _check_route_and_lamp_finish(shop, problems)
     await _check_retail_finish_presets(shop, problems)
     await _check_interior_finishes(shop, problems)
+    _check_decoration_preview(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

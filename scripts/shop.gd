@@ -392,6 +392,7 @@ var lamp_cloth_cache: Dictionary = {}
 var floor_lamp_metal_cache: Dictionary = {}
 var luggage_finish_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
+var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 var showroom_shadow_mesh: PlaneMesh
@@ -3224,6 +3225,61 @@ func _sync_furniture_variant_finishes() -> void:
 
 # Original book asset plus five curated collections for each of the two
 # existing book SKUs. Covers use original geometric ornament, no third-party art.
+# A single reusable material pair for matching book surfaces.
+# Local-coordinate motifs remain deterministic across stock transfers.
+func _book_finish_box(parent: Node3D, location: Vector3, dimensions: Vector3, tint: Color, label: String, role: int, motif: int, accent: Color, rough: float) -> Node3D:
+    var holder: Node3D=_box(parent,location,dimensions,tint,label)
+    var mesh: MeshInstance3D=holder.get_child(0) as MeshInstance3D
+    var key: String="%d:%d:%s:%s:%.3f:%.5f:%.5f:%.5f" % [role,motif,tint.to_html(),accent.to_html(),rough,dimensions.x,dimensions.y,dimensions.z]
+    if not book_finish_cache.has(key):
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/book_surface.gdshader")
+        finish.set_shader_parameter("tint",tint)
+        finish.set_shader_parameter("ornament",accent)
+        finish.set_shader_parameter("book_role",role)
+        finish.set_shader_parameter("motif_id",motif)
+        finish.set_shader_parameter("finish_roughness",rough)
+        finish.set_shader_parameter("half_extent",dimensions*0.5)
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=tint
+        plain.roughness=rough
+        book_finish_cache[key]=[finish,plain]
+    mesh.set_meta("book_finish_key",key)
+    mesh.set_meta("book_finish_role",role)
+    mesh.add_to_group("book_finish_surface")
+    var pair: Array=book_finish_cache[key]
+    mesh.material_override=pair[1] if high_contrast else pair[0]
+    return holder
+
+func _sync_book_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("book_finish_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        var key: String=str(mesh.get_meta("book_finish_key",""))
+        if book_finish_cache.has(key):
+            var pair: Array=book_finish_cache[key]
+            mesh.material_override=pair[1] if high_contrast else pair[0]
+
+# Short fictional in-world titles. No cover scans or external font files.
+func _add_book_title(book: Node3D, sku: int, style: int, unit: int, thickness: float, h: float, w: float) -> void:
+    var old_titles: Array[String]=["Quiet Days","Moss & Rain","Little Roads","Old Garden","Winter Tea","Maple Lane","Blue Hour","Paper Skies","Fern House","Slow Mornings","Harbor Notes","Evening Light","Cedar Walk","Small Seasons","Soft Horizons"]
+    var comic_titles: Array[String]=["Cloud Club","Tiny Town","Moon Cart","Acorn Post","Milo's Kite","Puddle Crew","Pocket Star","Sunny Lane","Doodle Bus","Fox Parade","Bun & Bean","Pebble Quest","Pip's Picnic","Sprout Squad","Little Comet","Moss Mates","Hill Club","Rainy Ride","Star Parcel","Leaf Patrol"]
+    var title_text: String=old_titles[(style-1)*3+unit] if sku==1 else comic_titles[(style-1)*4+unit]
+    book.set_meta("book_title",title_text)
+    var label:=Label3D.new()
+    label.name="OriginalCoverTitle"
+    label.text=title_text
+    label.font_size=32
+    label.pixel_size=minf(w*0.53/(32.0*maxf(1.0,float(title_text.length()))),h*0.15/32.0)
+    label.outline_size=0
+    label.modulate=Color("40352c")
+    label.position=Vector3(thickness*0.53+0.001,h*0.13,0)
+    label.rotation.y=PI*0.5
+    book.add_child(label)
+
 func _make_book_variant(parent: Node3D, sku: int, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,5)
     if style==0:
@@ -3269,17 +3325,18 @@ func _make_book_variant(parent: Node3D, sku: int, location: Vector3, size_factor
             book.position=Vector3(offset+thickness*0.5,h*0.5,0)
             offset+=thickness
         var page_size: Vector3=Vector3(thickness*0.78,h*0.93,w*0.94)
-        _box(book,Vector3.ZERO,page_size,edge,"PageBlock")
-        for x in [-thickness*0.46,thickness*0.46]:
-            _box(book,Vector3(x,0,0),Vector3(thickness*0.10,h,w),cover,"BookCover")
-        _box(book,Vector3(0,0,w*0.49),Vector3(thickness,h,0.004),cover.darkened(0.12),"BookSpine")
         var accent: Color=Color("d0b277") if sku==1 else cover.lightened(0.44)
+        _book_finish_box(book,Vector3.ZERO,page_size,edge,"PageBlock",0,style,edge,0.94)
+        for x in [-thickness*0.46,thickness*0.46]:
+            _book_finish_box(book,Vector3(x,0,0),Vector3(thickness*0.10,h,w),cover,"BookCover",1,style,accent,0.84 if sku==1 else 0.62)
+        _book_finish_box(book,Vector3(0,0,w*0.49),Vector3(thickness,h,0.004),cover.darkened(0.12),"BookSpine",2,style,accent,0.86 if sku==1 else 0.66)
         for y in [-h*0.35,h*0.35]:
             _box(book,Vector3(0,y,w*0.52),Vector3(thickness*0.80,0.003,0.002),accent,"SpineBand")
         _box(book,Vector3(0,h*0.10,w*0.52),Vector3(thickness*0.66,h*0.18,0.002),accent,"SpineTitlePanel")
         _box(book,Vector3(thickness*0.53,h*0.13,0),Vector3(0.001,h*0.26,w*0.65),accent,"CoverTitlePanel")
-        if sku==10:
-            _box(book,Vector3(thickness*0.54,-h*0.18,0),Vector3(0.001,h*0.24,w*0.58),cover.lightened(0.22),"ComicArtPanel")
+        var art_name: String="ComicArtPanel" if sku==10 else "BookEmblem"
+        _book_finish_box(book,Vector3(thickness*0.54,-h*0.18,0),Vector3(0.001,h*0.24,w*0.58),cover.lightened(0.12),art_name,3,style,accent,0.78)
+        _add_book_title(book,sku,style,i,thickness,h,w)
     return anchor
 
 # Only authored pot surfaces are replaced; foliage and original geometry
@@ -7996,6 +8053,7 @@ func _apply_visual_comfort() -> void:
     _sync_merchandise_lamp_finishes()
     _sync_luggage_finishes()
     _sync_radio_finishes()
+    _sync_book_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.

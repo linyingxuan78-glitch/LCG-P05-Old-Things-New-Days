@@ -3864,8 +3864,12 @@ func _apply_tech_variant(root: Node3D, sku: int, variant: int) -> void:
     root.set_meta("tech_sku",sku)
     root.set_meta("textile_display_variant",style)
     var wood: bool=sku in [3,7]
-    var colors: Array[Color]=[Color("b38a60"),Color("76513c"),Color("55463a"),Color("c9b89b"),Color("8b9a83")] if wood else [Color("d9ccb5"),Color("8c9d97"),Color("71869b"),Color("7e6f68"),Color("b3a9a0")]
-    var roughness: Array[float]=[0.68,0.60,0.75,0.73,0.66] if wood else [0.52,0.55,0.40,0.62,0.46]
+    # Explicit typed assignments avoid Godot 4.4 returning an untyped Array from a ternary.
+    var colors: Array[Color]=[Color("d9ccb5"),Color("8c9d97"),Color("71869b"),Color("7e6f68"),Color("b3a9a0")]
+    var roughness: Array[float]=[0.52,0.55,0.40,0.62,0.46]
+    if wood:
+        colors.assign([Color("b38a60"),Color("76513c"),Color("55463a"),Color("c9b89b"),Color("8b9a83")])
+        roughness.assign([0.68,0.60,0.75,0.73,0.66])
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
         if mesh.mesh==null:

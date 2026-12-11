@@ -1025,6 +1025,27 @@ func _refresh_furniture_showroom(slot: int) -> void:
 # Bulk quantities use the same reserve array and 24-unit limit.
 # One real-sized representative per stocked SKU, with the exact lot count,
 # keeps large goods off the shelves without inventing additional stock.
+# One shared pallet resource: seven deck planks and three runners.
+# Retain the old platform envelope and collision so the aisle and stock
+# sample contact points remain unchanged. No process-loop updates.
+func _make_bulk_pallet_mesh(board: Color) -> MultiMesh:
+    var plank := BoxMesh.new()
+    plank.size = Vector3.ONE
+    var material := StandardMaterial3D.new()
+    material.albedo_color = board
+    material.roughness = 0.92
+    plank.material = material
+    var batch := MultiMesh.new()
+    batch.transform_format = MultiMesh.TRANSFORM_3D
+    batch.mesh = plank
+    batch.instance_count = 10
+    for i in range(7):
+        batch.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3(0.184,0.04,1.42)),Vector3(-0.606+float(i)*0.202,0.025,0)))
+    for i in range(3):
+        batch.set_instance_transform(7+i,Transform3D(Basis.IDENTITY.scaled(Vector3(1.42,0.05,0.14)),Vector3(0,-0.020,-0.58+float(i)*0.58)))
+    batch.custom_aabb = AABB(Vector3(-0.71,-0.045,-0.71),Vector3(1.42,0.09,1.42))
+    return batch
+
 func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board: Color) -> void:
     var annex := Node3D.new()
     annex.name = "BulkStorageAnnex"
@@ -1045,6 +1066,7 @@ func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board:
         sign.modulate = Color("fff1d7")
         room.add_child(sign)
     var heights: Array[float] = [0.76,1.12,1.60,1.65,0.98,0.25]
+    var pallet_mesh: MultiMesh = _make_bulk_pallet_mesh(board)
     for i in range(BACKROOM_BULK_SKUS.size()):
         var sku: int = BACKROOM_BULK_SKUS[i]
         var front: bool = i>=3
@@ -1052,6 +1074,13 @@ func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board:
         var body: StaticBody3D = _box(annex,Vector3(-5.60+float(i%3)*1.80,0.055,-9.65 if front else -13.45),Vector3(1.42,0.09,1.42),board,"BulkBay_%02d" % sku,true) as StaticBody3D
         body.set_meta("kind","reserve_bulk")
         body.set_meta("reserve_sku",sku)
+        # Replace only the old solid plinth visual, not its physics body.
+        var old_visual: MeshInstance3D = body.get_child(1) as MeshInstance3D
+        old_visual.free()
+        var pallet := MultiMeshInstance3D.new()
+        pallet.name = "WoodenPallet"
+        pallet.multimesh = pallet_mesh
+        body.add_child(pallet)
         var model: Node3D = _model(body,str(PRODUCTS[sku]["model"]),Vector3.ZERO,1.0)
         model.name = "BulkLotModel"
         _fit_reserve_model(model,Vector3(1.24,heights[i],1.16),Vector3(0,0.045,-facing*0.08))
@@ -1095,7 +1124,7 @@ func _refresh_bulk_lots() -> void:
         if model.visible != (quantity>0):
             model.visible = quantity>0
             collision.set_deferred("disabled",quantity<=0)
-        (bay["label"] as Label3D).text = "%s\nLOT · %d RESERVE" % [str(PRODUCTS[sku]["name"]),quantity]
+        (bay["label"] as Label3D).text = "%s\nPALLET · %d RESERVE" % [str(PRODUCTS[sku]["name"]),quantity]
 
 # Modular open-front insert; lazily allocated once per shared reserve slot.
 # A bin represents one paid unit, never an additional storage entitlement.

@@ -3056,6 +3056,82 @@ func _check_customer_memory_view(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CUSTOMER MEMORY QA: six shoppers, empty and legacy records, bounds, navigation and immutable data checked")
 
+func _check_day_overview(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_relaxed: bool = bool(shop.get("relaxed_mode"))
+    shop.set("relaxed_mode", false)
+    shop.set("day_clock", 70.0)
+    shop.set("day_sales", 1)
+    shop.set("day_visitors", 3)
+    var snap: Dictionary = shop.call("_day_overview_snapshot")
+    var target: int = shop.call("_daily_sales_target")
+    if snap["remaining"] != 70 or not is_equal_approx(float(snap["clock_fraction"]),0.5) or snap["target"] != target or snap["visitors"] != 3:
+        problems.append("Day overview must use the actual simulation clock, goal and visitor count")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var trend: Button = shop.get("ledger_trend_button") as Button
+    var tab: Button = shop.get("ledger_day_button") as Button
+    var panel: Control = shop.get("ledger_day_panel") as Control
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    var bars: Array = shop.get("ledger_day_bars")
+    trend.pressed.emit()
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    tab.pressed.emit()
+    if not panel.is_visible_in_tree() or (shop.get("ledger_trend_chart") as Control).visible or not summary.text.contains("70 seconds") or not summary.text.contains("Trading paused") or not is_equal_approx(float(bars[0].value),0.5):
+        problems.append("Day overview must show paused trading and actual progress")
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility")
+            var heading: Label = shop.get("ledger_heading") as Label
+            if not Rect2(Vector2.ZERO,ledger.size).encloses(tab.get_rect()) or heading.get_rect().intersects(tab.get_rect()):
+                problems.append("Day button overlaps heading or exceeds ledger")
+            for child in panel.get_children():
+                var control: Control = child as Control
+                if not Rect2(Vector2.ZERO,panel.size).encloses(control.get_rect()):
+                    problems.append("Day overview control exceeds panel")
+                if child is Label:
+                    var lab: Label = child as Label
+                    var font: Font = lab.get_theme_font("font")
+                    var fs: int = lab.get_theme_font_size("font_size")
+                    if font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x > lab.size.x or font.get_height(fs) > lab.size.y:
+                        problems.append("Day overview text exceeds bounds: " + lab.text)
+    tab.pressed.emit()
+    if panel.visible or not (shop.get("ledger_trend_chart") as Control).visible:
+        problems.append("Day overview must return to cash flow")
+    tab.pressed.emit()
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    if panel.visible or tab.visible:
+        problems.append("Switching to shopper must clear day subpage")
+    var after: Dictionary = shop.call("_build_save_payload")
+    if before != after or (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("Day overview viewing must not change save payload or simulation RNG")
+    shop.set("day_clock", 140.0)
+    shop.set("day_sales", target + 1)
+    shop.set("relaxed_mode", true)
+    snap = shop.call("_day_overview_snapshot")
+    if snap["remaining"] != 0 or snap["goal_fraction"] != 1.0 or not snap["relaxed"]:
+        problems.append("Day overview must clamp progress and distinguish relaxed play")
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    tab.pressed.emit()
+    if bars[0].visible or not summary.text.contains("close manually") or not summary.text.contains("reward at close"):
+        problems.append("Relaxed day should hide the timer and retain accurate goal status")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.set("relaxed_mode",old_relaxed)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("DAY OVERVIEW QA: real clock, relaxed mode, goal progress, layout, navigation and read-only state checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3642,6 +3718,7 @@ func _run() -> void:
     _check_market_visualization(shop, problems)
     _check_customer_insight(shop, problems)
     _check_customer_memory_view(shop, problems)
+    _check_day_overview(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -1053,7 +1053,7 @@ func _create_world() -> void:
     # Nine display slots persist, with a 27-SKU catalogue added in v0.15.3.
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/mannequin.glb", Vector3(-5.2, 0.02, 5.85), 2.3)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shopping-basket.glb", Vector3(-4.0, 0.02, 5.5), 0.85)
-    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shelf-bags.glb", Vector3(7.80, 0.02, -6.6), 2.0)
+    _create_receiving_rack()
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/hand-truck.glb", Vector3(7.8, 0.02, -5.15), 2.4)
     _third_party_decoration(world, "res://assets/curated_v0147/furniture/coatRackStanding.glb", Vector3(-7.65, 0.02, 2.85), 2.2)
     # v0.15.0: single storefront canopy; no game logic attached to decoration.
@@ -1296,7 +1296,8 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
         finish = Color("756c5b")
     # Preserve both stock support surfaces and the existing interaction body.
     # Open-top fixtures replace the overhead board with a rear sign header.
-    _fixture_board(body, Vector3(0,-0.69,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardLower")
+    var lower_y: float = -0.89 if profile == "open_display" else -0.69
+    _fixture_board(body, Vector3(0,lower_y,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardLower")
     _fixture_board(body, Vector3(0,-0.03,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardUpper")
     if profile == "bookcase":
         _box(body, Vector3(0,0,-0.29), Vector3(2.06,1.86,0.15),finish,"ShelfBack")
@@ -1541,6 +1542,56 @@ func _shelf_focus(slot: int) -> int:
             return i
     return slot
 
+# The source retail fixture includes eight separate merchandise nodes.
+# There is no handbag SKU: remove those meshes rather than imply free stock.
+func _create_receiving_rack() -> void:
+    var packed: PackedScene = load("res://assets/curated_v0147/mini_shop/shelf-bags.glb") as PackedScene
+    if packed == null:
+        return
+    var rack: Node3D = packed.instantiate() as Node3D
+    if rack == null:
+        return
+    var bag_nodes: Array[Node] = []
+    for child in rack.find_children("*","MeshInstance3D",true,false):
+        if str(child.name).to_lower().begins_with("bag"):
+            bag_nodes.append(child)
+    if bag_nodes.size() != 8:
+        rack.free()
+        push_warning("Receiving rack import differs; omit fixed bag merchandise")
+        return
+    for bag in bag_nodes:
+        bag.free()
+    rack.name = "ReceivingRack"
+    rack.position = Vector3(7.80,0.02,-6.6)
+    rack.scale = Vector3.ONE*2.0
+    world.add_child(rack)
+    rack.set_meta("non_sellable_fixture",true)
+
+# Fit actual imported geometry, including models with off-centre origins.
+# Cache local bounds per instance so repricing/refreshes do not reload meshes.
+func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
+    var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
+    var lower: bool = offset >= 3
+    var surface_y: float = (-0.845 if profile == "open_display" else -0.645) if lower else 0.015
+    var height: float = (0.78 if profile == "open_display" else 0.56) if lower else (0.56 if profile == "bookcase" else 0.86)
+    var center_x: float = -0.57+float(offset%3)*0.57
+    var center_z: float = 0.48
+    var bounds: AABB
+    if visual.has_meta("fixture_model_bounds"):
+        bounds = visual.get_meta("fixture_model_bounds")
+    else:
+        bounds = _preview_mesh_bounds(visual,Transform3D.IDENTITY)
+        visual.set_meta("fixture_model_bounds",bounds)
+    if bounds.size.length_squared() <= 0.000001:
+        visual.position = Vector3(center_x,surface_y,center_z)
+        return
+    var factor: float = minf(1.0,minf(0.53/maxf(bounds.size.x,0.001),minf(0.84/maxf(bounds.size.z,0.001),height/maxf(bounds.size.y,0.001))))
+    visual.scale = Vector3.ONE*factor
+    var center: Vector3 = bounds.get_center()
+    visual.position = Vector3(center_x-center.x*factor,surface_y-bounds.position.y*factor,center_z-center.z*factor)
+    visual.set_meta("fixture_slot",offset)
+    visual.set_meta("fixture_support_y",surface_y)
+
 func _refresh_shelf(index: int) -> Node3D:
     var slot: int = _product_shelf(index)
     if slot < 0 or slot >= product_visuals.size():
@@ -1564,13 +1615,21 @@ func _refresh_shelf(index: int) -> Node3D:
     for sku in range(PRODUCTS.size()):
         if _product_shelf(sku) == slot and not sku in ordered_skus:
             ordered_skus.append(sku)
+    var occupied: Array[int] = []
     for sku in ordered_skus:
         for unit in range(stock[sku]):
             if offset >= SHELF_CAPACITY:
                 break
-            var x: float = -0.57 + float(offset % 3) * 0.57
-            var y: float = (-0.62 if offset >= 3 else 0.04)
-            var location := Vector3(x, y, 0.71)
+            var display_offset: int = offset
+            if str(SHELF_FIXTURE_PROFILES[slot]) == "open_display":
+                # Bulky goods take the low plinth first, small goods the top.
+                var preference: Array[int] = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
+                for candidate_offset in preference:
+                    if not candidate_offset in occupied:
+                        display_offset = candidate_offset
+                        break
+            occupied.append(display_offset)
+            var location := Vector3.ZERO
             var visual: Node3D = null
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -1585,6 +1644,7 @@ func _refresh_shelf(index: int) -> Node3D:
                 visual.set_meta("stock_sku", sku)
                 if sku == index:
                     added_visual = visual
+            _fit_fixture_stock(visual,slot,display_offset)
             holder.move_child(visual, offset)
             offset += 1
     # Remove obsolete models from the rendered tree immediately, even

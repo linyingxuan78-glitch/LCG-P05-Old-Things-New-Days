@@ -10,6 +10,9 @@ uniform vec3 surface_origin = vec3(0.0);
 uniform vec3 surface_extent = vec3(1.0);
 uniform float seam_strength : hint_range(0.0, 0.16) = 0.0;
 uniform float crease_strength : hint_range(0.0, 0.12) = 0.0;
+uniform vec4 variant_color : source_color = vec4(1.0);
+uniform float variant_mix : hint_range(0.0, 1.0) = 0.0;
+uniform int variant_pattern = 0;
 varying vec3 local_position;
 varying vec3 local_normal;
 void vertex() {
@@ -71,7 +74,22 @@ void fragment() {
     }
     float shade = clamp(1.0 + detail_strength * (weave * 0.35 + folds * 0.65)
         - seam_strength * seam - crease_strength * crease, 0.72, 1.10);
-    ALBEDO = base * shade;
+    // Broad motifs remain legible at shelf distance, unlike micro-weave.
+    vec2 motif_uv = textile_profile == 2 ? q.xz : vec2(mix(q.x,q.z,w.x),q.y);
+    float stripe_x = filtered_wave(motif_uv.x * 37.6991);
+    float stripe_y = filtered_wave(motif_uv.y * 31.4159);
+    float motif = 0.0;
+    if (variant_pattern == 1) {
+        motif = stripe_y * 0.12;
+    } else if (variant_pattern == 2) {
+        motif = (stripe_x + stripe_y + stripe_x * stripe_y) * 0.065;
+    } else if (variant_pattern == 3) {
+        motif = filtered_wave(length((motif_uv - vec2(0.5)) * 2.0) * 25.1327) * 0.13;
+    }
+    float value = dot(base, vec3(0.2126,0.7152,0.0722));
+    vec3 recolor = variant_color.rgb * clamp(0.65 + value * 0.55,0.65,1.10);
+    base = mix(base,recolor,variant_mix);
+    ALBEDO = base * shade * (1.0 + motif);
     ROUGHNESS = rough;
     METALLIC = 0.0;
     SPECULAR = 0.22;

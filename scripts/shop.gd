@@ -348,6 +348,8 @@ var ray: RayCast3D
 var held_item: Node3D
 var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
+# Samples reflect the existing stock; no additional saleable units.
+var furniture_showroom: Dictionary = {}
 var clothing_rack_samples: Array[MeshInstance3D] = []
 var clothing_rack_label: Label3D
 var clothing_rack_frame: MeshInstance3D
@@ -919,6 +921,78 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     var fitting: Node3D = _box(world, position_3d + Vector3(0, 0.20, 0), Vector3(0.66, 0.11, 0.46), Color("8b634b"), "CeilingLampFitting")
     _box(fitting, Vector3(0, -0.067, 0), Vector3(0.54, 0.05, 0.34), Color("f1dfba"), "WarmLampShade")
 
+# Five floor-level sample bays replace the old decorative coffee-table
+# corner. Their bounded footprint stays inside the existing left-aisle
+# detour (x=-4.9, z=2.0); stock ownership and shopper routes are unchanged.
+func _create_furniture_showroom() -> void:
+    var zone := Node3D.new()
+    zone.name = "FurnitureShowroom"
+    world.add_child(zone)
+    var layout: Array[Dictionary] = [
+        {"sku":20,"x":-3.60,"z":3.00,"height":1.60},
+        {"sku":23,"x":-2.45,"z":3.00,"height":1.65},
+        {"sku":24,"x":-1.30,"z":3.00,"height":0.96},
+        {"sku":17,"x":-3.60,"z":4.25,"height":1.10},
+        {"sku":15,"x":-2.45,"z":4.25,"height":0.70}
+    ]
+    for entry in layout:
+        var sku: int = int(entry["sku"])
+        var body: StaticBody3D = _box(zone,Vector3(float(entry["x"]),0.055,float(entry["z"])),Vector3(0.95,0.09,0.95),Color("927452"),"FurnitureBay_%02d" % sku,true) as StaticBody3D
+        body.set_meta("showroom_sku",sku)
+        body.set_meta("kind","furniture_sample")
+        var visual: Node3D = _model(body,str(PRODUCTS[sku]["model"]),Vector3.ZERO,1.0)
+        visual.name = "StockSample"
+        var bounds: AABB = _preview_mesh_bounds(visual,Transform3D.IDENTITY)
+        if bounds.size.length_squared() <= 0.000001:
+            body.free()
+            continue
+        # Fit to a generous floor bay instead of the legacy small shelf.
+        # Preserve actual model proportions and align feet to the plinth.
+        var factor: float = minf(0.82/maxf(bounds.size.x,0.001),minf(0.82/maxf(bounds.size.z,0.001),float(entry["height"])/maxf(bounds.size.y,0.001)))
+        var center: Vector3 = bounds.get_center()
+        visual.scale = Vector3.ONE*factor
+        visual.position = Vector3(-center.x*factor,0.045-bounds.position.y*factor,-center.z*factor)
+        visual.visible = false
+        var fitted: AABB = _preview_mesh_bounds(visual,visual.transform)
+        var collision := CollisionShape3D.new()
+        var box := BoxShape3D.new()
+        box.size = fitted.size
+        collision.shape = box
+        collision.position = fitted.get_center()
+        collision.disabled = true
+        body.add_child(collision)
+        # Physical sign backing with actual product name and count.
+        # No additional independent stock or fabricated merchandise.
+        _box(body,Vector3(0.475,0.12,0),Vector3(0.05,0.24,0.89),Color("3a3028"),"FurnitureSampleSign")
+        var sign := Label3D.new()
+        sign.name = "FurnitureSampleLabel"
+        sign.position = Vector3(0.507,0.12,0)
+        sign.rotation.y = PI/2.0
+        sign.font_size = 24
+        sign.pixel_size = 0.0027
+        sign.outline_size = 0
+        sign.modulate = Color("f6f0d5")
+        body.add_child(sign)
+        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision}
+    _refresh_furniture_showroom(-1)
+
+func _refresh_furniture_showroom(slot: int) -> void:
+    for key in furniture_showroom:
+        var sku: int = int(key)
+        if slot >= 0 and _product_shelf(sku) != slot:
+            continue
+        var bay: Dictionary = furniture_showroom[sku]
+        var visual: Node3D = bay["visual"]
+        var sign: Label3D = bay["sign"]
+        var collision: CollisionShape3D = bay["collision"]
+        var quantity: int = stock[sku]
+        var available: bool = quantity > 0
+        if visual.visible != available:
+            visual.visible = available
+            collision.set_deferred("disabled",not available)
+        var title: String = str(PRODUCTS[sku]["name"])
+        sign.text = "%s\nSAMPLE · %d STOCK · $%d" % [title,quantity,prices[sku]] if available else "%s\nOUT OF STOCK" % title
+
 func _create_world() -> void:
     world = Node3D.new()
     world.name = "ShopEnvironment"
@@ -1025,9 +1099,7 @@ func _create_world() -> void:
     _box(world, Vector3(4.0, 1.38, 5.3), Vector3(3.33, 0.13, 1.36), Color("f0e5d2"), "CounterTop")
     _model(world, "computerScreen", Vector3(4.2, 1.51, 5.15), 1.5)
     _model(world, "pottedPlant", Vector3(5.1, 0, 3.0), 1.65)
-    _model(world, "tableCoffee", Vector3(-2.6, 0, 3.6), 2.8)
-    _model(world, "chair", Vector3(-1.7, 0, 3.9), 1.95)
-    _model(world, "rugRectangle", Vector3(-2.8, 0.015, 3.6), 1.9)
+    _create_furniture_showroom()
     # v0.14.4: reuse already bundled Kenney CC0 props for a lived-in resale shop.
     # Visual-only dressings are kept near walls, away from the central customer aisle.
     _model(world, "bookcaseOpen", Vector3(-7.95, 0.0, -8.03), 1.9)
@@ -1743,6 +1815,7 @@ func _sync_stock_object_motion(window_focused: bool) -> void:
 
 # Repricing only changes the placard; never rebuild unchanged stock meshes.
 func _refresh_shelf_price_tag(slot: int) -> void:
+    _refresh_furniture_showroom(slot)
     if slot == _product_shelf(25):
         _refresh_clothing_sample_rack()
     if slot < 0 or slot >= price_tags.size():
@@ -6855,6 +6928,8 @@ func _query_view_collider() -> Object:
     return ray.get_collider() if ray.is_colliding() else null
 
 func _shelf_from_view_collider(collider: Object) -> int:
+    if collider is StaticBody3D and (collider as StaticBody3D).has_meta("showroom_sku"):
+        return int((collider as StaticBody3D).get_meta("showroom_sku"))
     if collider is StaticBody3D and (collider as StaticBody3D).has_meta("item_index"):
         var display_slot: int = int((collider as StaticBody3D).get_meta("item_index"))
         return _world_shelf_product(display_slot)

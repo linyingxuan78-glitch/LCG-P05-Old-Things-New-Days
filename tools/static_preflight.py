@@ -58,7 +58,8 @@ if missing:errors.append('missing explicit resources: '+','.join(missing))
 models=sorted((BASE/'assets/models').glob('*.glb'))
 for model in models:
     if model.read_bytes()[:4]!=b'glTF':errors.append(f'invalid GLB header {model.name}')
-if len(models)!=20:errors.append('expected 20 3D GLB assets, found '+str(len(models)))
+if len(models)!=21:errors.append('expected 21 3D GLB assets, found '+str(len(models)))
+if not (BASE/'assets/models/cardboardBoxOpen.glb').is_file():errors.append('missing receiving open carton')
 audio=sorted((BASE/'assets/audio').glob('*.ogg'))
 for sound in audio:
     if sound.read_bytes()[:4]!=b'OggS':errors.append(f'invalid OGG header {sound.name}')

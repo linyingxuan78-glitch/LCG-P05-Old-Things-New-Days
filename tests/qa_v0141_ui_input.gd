@@ -3538,6 +3538,89 @@ func _check_restoration_valuation_and_materials(shop: Node, problems: Array[Stri
     shop.call("_new_game")
     print("RESTORATION QA: advisory valuation, actual price isolation, reversible wear, cached wood finish and contrast")
 
+func _check_condition_pricing(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var prices: Array=shop.get("prices")
+    prices[0]=18
+    for pair in [[0,18],[1,18],[2,18],[3,16],[4,18],[5,23],[7,18],[8,23],[11,23]]:
+        if int(shop.call("_condition_asking_price",0,pair[0]))!=int(pair[1]):
+            problems.append("Unit asking price incorrect")
+    prices[0]=1
+    if int(shop.call("_condition_asking_price",0,3))!=1:
+        problems.append("Condition price below legal game minimum")
+    prices[0]=999
+    if int(shop.call("_condition_asking_price",0,11))!=999:
+        problems.append("Condition price above game maximum")
+    prices[0]=18
+    var consignment: Array=shop.get("consignment_stock")
+    consignment[0]=1
+    if int(shop.call("_condition_asking_price",0,3))!=18 or int(shop.call("_condition_asking_price",0,11))!=18:
+        problems.append("Condition price changed consignment rule")
+    consignment[0]=0
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Unit pricing QA purchase unavailable")
+        return
+    shop.set("held_condition",3)
+    shop.call("_stock_from_desk",0)
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Second unit pricing QA purchase unavailable")
+        return
+    shop.set("held_condition",11)
+    shop.call("_stock_from_desk",0)
+    if int(shop.call("_unit_asking_price",0,0))!=16 or int(shop.call("_unit_asking_price",0,1))!=23:
+        problems.append("Same SKU cannot preserve two unit prices")
+    var slot: int=int(shop.call("_product_shelf",0))
+    var labels: Array=(shop.get("retail_slot_labels") as Array)[slot]
+    var found: Array[String]=[]
+    for label in labels:
+        if label.visible and int(label.get_meta("stock_sku",-1))==0:
+            found.append(label.text)
+    if not "#01  $16" in found or not "#01  $23" in found:
+        problems.append("Unit price labels do not match condition records")
+    if int(shop.call("min_price_at_shelf",slot))!=16 or int(shop.call("_max_price_at_shelf",slot))!=23:
+        problems.append("Shelf price range incorrect")
+    shop.set("customer_target",0)
+    shop.set("customer_agreed_price",-1)
+    shop.set("customer_budget",22)
+    if bool(shop.call("_requested_item_available")) or int(shop.call("_customer_checkout_price"))!=23:
+        problems.append("Shopper budget ignored actual unit price")
+    var before_cash: int=int(shop.get("cash"))
+    shop.call("_complete_sale")
+    if int(shop.get("cash"))!=before_cash or int((shop.get("stock") as Array)[0])!=2:
+        problems.append("Over-budget unit was sold")
+    var basket:=Node3D.new()
+    basket.set_meta("preview_product",0)
+    basket.set_meta("preview_ordinal",1)
+    basket.set_meta("preview_appearance",int(shop.call("_textile_variant_for_unit",0,1)))
+    basket.set_meta("preview_condition",11)
+    if int(shop.call("_basket_sale_ordinal",0,basket))!=1:
+        problems.append("Basket did not resolve selected condition")
+    basket.set_meta("preview_condition",8)
+    if int(shop.call("_basket_sale_ordinal",0,basket))!=-1:
+        problems.append("Basket substituted a different condition")
+    basket.free()
+    shop.set("customer_budget",23)
+    shop.set("customer_agreed_price",-1)
+    if not bool(shop.call("_requested_item_available")):
+        problems.append("Affordable restored unit unavailable")
+    shop.call("_complete_sale")
+    if int(shop.get("cash"))!=before_cash+23 or (shop.get("condition_shelf") as Dictionary).get("0",[])!=[3] or int(prices[0])!=18:
+        problems.append("Restored unit checkout did not settle exact price and condition")
+    shop.set("customer_budget",15)
+    shop.set("customer_agreed_price",15)
+    if int(shop.call("_customer_checkout_price"))!=15:
+        problems.append("Condition price ignored negotiated discount")
+    shop.call("_complete_sale")
+    if int(shop.get("cash"))!=before_cash+38 or int((shop.get("stock") as Array)[0])!=0:
+        problems.append("Negotiated condition price did not settle correctly")
+    shop.call("_new_game")
+    print("CONDITION PRICING QA: bounds, consignment, two unit labels, shopper budget, basket matching and settlement")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8086,6 +8169,7 @@ func _run() -> void:
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)
     _check_restoration_valuation_and_materials(shop, problems)
+    _check_condition_pricing(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

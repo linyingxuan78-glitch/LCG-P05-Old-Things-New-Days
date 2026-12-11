@@ -403,6 +403,7 @@ var mannequin_surface: MeshInstance3D
 var textile_contact_mesh: PlaneMesh
 var textile_contact_material: ShaderMaterial
 var textile_contact_shadows: Array[MeshInstance3D] = []
+var textile_shelf_shadows: Dictionary = {}
 
 var stock_motion_target: Node3D
 var stock_motion_home: Vector3
@@ -2619,6 +2620,43 @@ func _add_textile_contact_shadow(parent: Node3D, at: Vector3, footprint: Vector2
     textile_contact_shadows.append(contact)
     _sync_textile_contact_shadows()
 
+# Fixed visual-only masks live beside, not inside, the merchandise holder.
+# A mask never contributes to stock bounds, quantity, physics or stock motion.
+func _create_textile_shelf_shadows(body: Node3D, slot: int) -> void:
+    var masks: Array[MeshInstance3D]=[]
+    for cell in range(SHELF_CAPACITY):
+        var mask:=MeshInstance3D.new()
+        mask.name="TextileCellContact%d" % cell
+        mask.mesh=textile_contact_mesh
+        mask.material_override=textile_contact_material
+        mask.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        mask.visible=false
+        mask.set_meta("occupied_textile",false)
+        body.add_child(mask)
+        masks.append(mask)
+    textile_shelf_shadows[slot]=masks
+
+func _refresh_textile_shelf_shadows(slot: int) -> void:
+    if not textile_shelf_shadows.has(slot):
+        return
+    var masks: Array=textile_shelf_shadows[slot]
+    for mask in masks:
+        mask.set_meta("occupied_textile",false)
+        mask.visible=false
+    for visual in product_visuals[slot].get_children():
+        if int(visual.get_meta("stock_sku",-1)) not in [22,25,26]:
+            continue
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if cell<0 or cell>=masks.size():
+            continue
+        var fitted: AABB=visual.transform*_fixture_stock_bounds(visual)
+        var mask: MeshInstance3D=masks[cell]
+        var center: Vector3=fitted.get_center()
+        mask.position=Vector3(center.x,float(visual.get_meta("fixture_support_y",fitted.position.y))+0.002,center.z)
+        mask.scale=Vector3(clampf(fitted.size.x+0.03,0.10,0.55),1.0,clampf(fitted.size.z+0.03,0.10,0.87))
+        mask.set_meta("occupied_textile",true)
+        mask.visible=not high_contrast
+
 func _sync_textile_contact_shadows() -> void:
     if textile_contact_material==null:
         return
@@ -2626,6 +2664,9 @@ func _sync_textile_contact_shadows() -> void:
     for contact in textile_contact_shadows:
         if is_instance_valid(contact):
             contact.visible=not high_contrast
+    for masks in textile_shelf_shadows.values():
+        for mask in masks:
+            mask.visible=bool(mask.get_meta("occupied_textile",false)) and not high_contrast
 
 func _split_clothing_rack(mesh: Mesh) -> Array[ArrayMesh]:
     var result: Array[ArrayMesh] = []
@@ -2963,6 +3004,8 @@ func _create_shelves() -> void:
         visuals.name = "StockVisuals"
         body.add_child(visuals)
         product_visuals.append(visuals)
+        if i in [_product_shelf(22),_product_shelf(25),_product_shelf(26)]:
+            _create_textile_shelf_shadows(body,i)
         # The middle board extends to z=0.97. Mount the price on a
         # physical front rail, not inside the board or in merchandise.
         # Visual-only backing; the existing shelf collider is unchanged.
@@ -3157,6 +3200,7 @@ func _refresh_shelf(index: int) -> Node3D:
     for item in unused:
         holder.remove_child(item)
         item.queue_free()
+    _refresh_textile_shelf_shadows(slot)
     _refresh_retail_slot_labels(slot)
     return added_visual
 

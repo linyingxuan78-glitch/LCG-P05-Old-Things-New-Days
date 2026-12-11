@@ -520,6 +520,73 @@ func _run() -> void:
         all_stock[sku] = 0
     shop.call("_dismiss_customer")
 
+    # Exercise all six appearance IDs for every participating SKU.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    var appearance_actor: Node3D=shop.get("customer")
+    var appearance_stock: Array=shop.get("stock")
+    var appearance_ledger: Dictionary=shop.get("textile_stock_variants")
+    var appearance_cash: int=int(shop.get("cash"))
+    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+        for style in range(6):
+            appearance_stock[sku]=2
+            appearance_ledger[str(sku)]=[0,style]
+            shop.set("customer_target",sku)
+            shop.call("_show_checkout_basket")
+            var basket: Node3D=appearance_actor.get_node_or_null("CheckoutBasket") as Node3D
+            var preview: Node3D=basket.get_node_or_null("SelectedItemPreview") as Node3D if basket!=null else null
+            if preview==null:
+                failures.append("Missing appearance preview for SKU %d style %d" % [sku,style])
+                continue
+            _assert_true(int(basket.get_meta("preview_appearance",-1))==style and int(preview.get_meta("textile_display_variant",-1))==style,"Checkout appearance mismatch for SKU %d style %d" % [sku,style],failures)
+            var bounds: AABB=shop.call("_preview_mesh_bounds",preview,preview.transform)
+            _assert_true(bounds.position.x>=-0.146 and bounds.end.x<=0.146 and bounds.position.z>=-0.101 and bounds.end.z<=0.101 and absf(bounds.position.y+0.034)<0.002 and bounds.end.y<=0.267,"Appearance exceeds basket bounds for SKU %d style %d" % [sku,style],failures)
+            _assert_true(appearance_stock[sku]==2 and appearance_ledger[str(sku)]==[0,style] and int(shop.get("cash"))==appearance_cash,"Appearance preview altered stock or cash",failures)
+        appearance_stock[sku]=0
+        appearance_ledger.erase(str(sku))
+    shop.call("_dismiss_customer")
+
+    # A new supplier unit arriving during checkout must not replace the
+    # selected appearance or be removed instead of the selected one.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    shop.set("customer_target",16)
+    shop.set("customer_budget",1000)
+    var variant_stock: Array=shop.get("stock")
+    var variant_ledger: Dictionary=shop.get("textile_stock_variants")
+    variant_stock[16]=2
+    variant_ledger["16"]=[1,4]
+    shop.call("_show_checkout_basket")
+    variant_stock[16]=3
+    variant_ledger["16"]=[1,4,5]
+    var variant_cash: int=int(shop.get("cash"))
+    var variant_price: int=int(shop.call("_customer_checkout_price"))
+    shop.call("_complete_sale")
+    var variant_actor: Node3D=shop.get("customer")
+    var variant_parcel: Node3D=variant_actor.get_node_or_null("PurchasedParcel") as Node3D
+    _assert_true(variant_stock[16]==2 and variant_ledger.get("16",[])==[1,5],"Sale removed wrong appearance after restock",failures)
+    _assert_true(variant_parcel!=null and int(variant_parcel.get_meta("sold_appearance",-1))==4 and int(variant_parcel.get_meta("sold_product",-1))==16,"Paid parcel did not retain purchased appearance",failures)
+    _assert_true(int(shop.get("cash"))==variant_cash+variant_price and int(shop.get("total_sales"))==1,"Appearance settlement altered economy",failures)
+    shop.call("_dismiss_customer")
+
+    # If the chosen appearance disappears, do not silently swap another.
+    shop.call("_new_game")
+    shop.call("_spawn_customer")
+    shop.set("customer_target",19)
+    shop.set("customer_budget",1000)
+    var changed_stock: Array=shop.get("stock")
+    var changed_ledger: Dictionary=shop.get("textile_stock_variants")
+    changed_stock[19]=2
+    changed_ledger["19"]=[2,5]
+    shop.call("_show_checkout_basket")
+    changed_stock[19]=1
+    changed_ledger["19"]=[2]
+    var changed_cash: int=int(shop.get("cash"))
+    shop.call("_complete_sale")
+    var changed_actor: Node3D=shop.get("customer")
+    _assert_true(changed_stock[19]==1 and changed_ledger.get("19",[])==[2] and int(shop.get("cash"))==changed_cash and int(shop.get("total_sales"))==0 and not changed_actor.has_node("PurchasedParcel"),"Missing appearance caused a silent substitution or charge",failures)
+    shop.call("_dismiss_customer")
+
     # Closing with a basket already on the counter must remove the visual
     # immediately, and cannot silently charge the unpaid shopper.
     shop.call("_new_game")

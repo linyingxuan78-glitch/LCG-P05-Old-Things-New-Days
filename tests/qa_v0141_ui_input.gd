@@ -2701,6 +2701,81 @@ func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("RETAIL PLANOGRAM QA: 54 positions, 18 strips, mixed SKU prices, contrast, repricing, removal and stock preservation")
 
+func _check_adjustable_fixture(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var shelves: Array = shop.get("shelves")
+    var stock: Array = shop.get("stock")
+    var holders: Array = shop.get("product_visuals")
+    var supports: Array = shop.get("retail_support_meshes")
+    var finish: StandardMaterial3D = shop.get("retail_support_material")
+    var plain: StandardMaterial3D = shop.get("retail_support_plain")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    if supports.size()!=8 or finish==null or plain==null:
+        problems.append("Adjustable fixtures must share eight riser meshes and finish")
+        return
+    var body: Node3D = shelves[2]
+    var board: Node3D = body.get_node("ShelfBoardUpper")
+    var rail: Node3D = body.get_node("SlotPriceStrip0")
+    var risers: Node3D = body.get_node("RaisedShelfSupports")
+    var guide: Label3D = body.get_node("EmptyLayoutGuide")
+    var saved_before: Dictionary = shop.call("_build_save_payload")
+    if risers.visible or not guide.visible:
+        problems.append("Fresh empty open display has wrong default layout")
+    if not bool(shop.call("_toggle_empty_fixture",2)):
+        problems.append("Could not raise an empty open display")
+        return
+    var raised: Dictionary = shop.call("_build_save_payload")
+    if raised.get("retail_raised_slots")!=[2] or not risers.visible or not is_equal_approx(board.position.y,0.12) or not is_equal_approx(rail.position.y,0.01):
+        problems.append("Raised shelf board, strip, saved preset or supports out of sync")
+    saved_before.erase("retail_raised_slots")
+    saved_before.erase("notice_history")
+    var after: Dictionary = raised.duplicate(true)
+    after.erase("retail_raised_slots")
+    after.erase("notice_history")
+    if after!=saved_before:
+        problems.append("Free height change modified business state")
+    if bool(shop.call("_toggle_empty_fixture",0)):
+        problems.append("Non-adjustable tech bench accepted layout change")
+    stock[20]=1
+    shop.call("_refresh_shelf",20)
+    if guide.visible or bool(shop.call("_toggle_empty_fixture",2)):
+        problems.append("Occupied display must not change its height")
+    for visual in holders[2].get_children():
+        var offset: int = int(visual.get_meta("fixture_slot",-1))
+        var cell: Vector3 = shop.call("_fixture_cell_layout","open_display",offset,true)
+        var bounds: AABB = shop.call("_preview_mesh_bounds",visual,visual.transform)
+        if absf(bounds.position.y-cell.y)>0.002 or bounds.size.y>cell.z+0.002:
+            problems.append("Raised layout lost merchandise contact or clearance")
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_retail_slot_finish")
+        for support in supports:
+            if support.material_override!=(plain if contrast else finish):
+                problems.append("Adjustable support comfort finish failed")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_retail_slot_finish")
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.call("_new_game")
+    if risers.visible or not is_equal_approx(board.position.y,-0.03):
+        problems.append("New game did not restore standard layout")
+    if not bool(shop.call("_apply_save_payload",snapshot)):
+        problems.append("Raised layout save could not be applied")
+    else:
+        shop.call("_recreate_shelf_views")
+        if not risers.visible or not is_equal_approx(board.position.y,0.12) or (shop.get("stock") as Array)[20]!=1:
+            problems.append("Saved raised display or its stock not restored")
+    snapshot.erase("retail_raised_slots")
+    if not bool(shop.call("_apply_save_payload",snapshot)):
+        problems.append("Legacy save missing optional layout rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if risers.visible or not is_equal_approx(board.position.y,-0.03):
+            problems.append("Legacy save did not restore default shelf")
+    shop.call("_new_game")
+    print("ADJUSTABLE FIXTURE QA: free empty-only height change, geometry, shared risers, comfort, save and legacy default")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5019,6 +5094,7 @@ func _run() -> void:
     _check_clothing_sample_rack(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
+    _check_adjustable_fixture(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

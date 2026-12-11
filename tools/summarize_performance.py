@@ -27,9 +27,31 @@ def scenario_map(report):
         require(row["p50_frame_ms"] <= row["p95_frame_ms"] <= row["max_frame_ms"], label + ": invalid percentiles")
     return result
 
+LEDGER_SCENARIOS = {f"{w}x{h}_{page}" for w,h in ((1280,720),(1920,1080))
+                    for page in ("ledger_memory_panel","ledger_events_panel")}
+
+def ledger_scenario_map(report):
+    # Older schema-2 reports remain readable; the current CI requires all four.
+    if "ledger_samples" not in report:
+        return {}
+    rows = report["ledger_samples"]
+    result = {r["scenario"]: r for r in rows}
+    require(len(rows) == 4 and set(result) == LEDGER_SCENARIOS, "Invalid ledger scenario set")
+    for label, row in result.items():
+        require(row["mode"] == "ledger" and label == f'{row["width"]}x{row["height"]}_{row["ledger_page"]}', label + ": invalid ledger mode")
+        require(row["frames"] == 60 and row["warmup_frames"] == 20, label + ": invalid ledger sample size")
+        require(row["node_count_before"] == row["node_count_after"], label + ": ledger node count changed")
+        require(not row["ambient_visible"] and not row["ambient_processing"] and row["ambient_updates"] == 0, label + ": ambient effect not suspended")
+        require(row["registered_accent_slots"] == 14 and row["ambient_capacity"] == 12, label + ": unexpected pool capacity")
+        for k in ("observed_fps","mean_frame_ms","p50_frame_ms","p95_frame_ms","max_frame_ms"):
+            require(math.isfinite(row[k]) and row[k] > 0, label + ": invalid " + k)
+        require(row["p50_frame_ms"] <= row["p95_frame_ms"] <= row["max_frame_ms"], label + ": invalid percentiles")
+    return result
+
 def summarize(report):
     require(report["schema"] == 2, "Stability report schema 2 required")
     scenarios = scenario_map(report)
+    ledger = ledger_scenario_map(report)
     s = report["stability"]
     require((s["cycles"], s["warmup_cycles"], s["measured_cycles"]) == (32,4,28), "Invalid stability cycle counts")
     require(s["transactions"] == 32 and s["day_rollovers"] == 32 and s["rendered_frames"] >= 288, "Incomplete stability workload")
@@ -63,6 +85,10 @@ def summarize(report):
                          ("observed_fps","p95_frame_ms","p95_engine_process_ms","p50_draw_calls",
                           "node_count_before","node_count_after","window_focused","ambient_updates")}
                       for label,row in scenarios.items()},
+        "ledger_scenarios": {label:{k:row[k] for k in
+                               ("observed_fps","p95_frame_ms","p95_engine_process_ms","p50_draw_calls",
+                                "node_count_before","node_count_after","ambient_updates","window_focused")}
+                             for label,row in ledger.items()},
         "limitations": ["Engine memory counters are not process RSS or hardware VRAM residency.",
                         "Object and memory variation is observational, not a leak certification.",
                         "Hosted renderer measurements do not certify player-device performance."]
@@ -99,6 +125,16 @@ def self_test(report):
     changed = deepcopy(report)
     changed["samples"][0]["window_focused"] = not changed["samples"][0]["window_focused"]
     require(compare(report, changed)["status"] == "not_comparable", "Focus mismatch accepted")
+    if "ledger_samples" in report:
+        for metric in ("ambient_updates","node_count_after"):
+            changed = deepcopy(report)
+            changed["ledger_samples"][0][metric] += 1
+            try:
+                summarize(changed)
+            except ValueError:
+                pass
+            else:
+                raise ValueError("Ledger negative self-test accepted: " + metric)
     for metric in ("orphans","registered_tweens","nodes"):
         changed = deepcopy(report)
         changed["stability"]["samples"][-1][metric] += 1

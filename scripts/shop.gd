@@ -445,6 +445,11 @@ var ledger_market_button: Button
 var ledger_customer_mode: bool = false
 var ledger_customer_chart: Control
 var ledger_customer_button: Button
+var ledger_day_mode: bool = false
+var ledger_day_button: Button
+var ledger_day_panel: Control
+var ledger_day_labels: Array[Label] = []
+var ledger_day_bars: Array[ProgressBar] = []
 var ledger_memory_mode: bool = false
 var ledger_memory_button: Button
 var ledger_memory_panel: Control
@@ -3521,6 +3526,35 @@ func _create_ledger_ui(parent: Node) -> void:
             ledger_memory_labels.append(lab)
     _layout_ledger_memory()
     ledger_memory_panel.hide()
+    ledger_day_button = _button(ledger_ui, "DAY", Vector2(380,20), Vector2(145,41), _toggle_ledger_day, "navigation")
+    ledger_day_button.tooltip_text = "Read the current business day, clock and sales target."
+    ledger_day_button.hide()
+    ledger_day_panel = Control.new()
+    ledger_day_panel.position = Vector2(32,88)
+    ledger_day_panel.size = Vector2(706,405)
+    ledger_day_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_ui.add_child(ledger_day_panel)
+    for i in range(7):
+        var y: float = [0.0,44.0,100.0,184.0,268.0,310.0,352.0][i]
+        var lab: Label = _text(ledger_day_panel, Vector2(0,y), Vector2(706,40), 20, Color("eee8d8"))
+        lab.clip_text = true
+        lab.autowrap_mode = TextServer.AUTOWRAP_OFF
+        lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        ledger_day_labels.append(lab)
+    for y in [149.0,233.0]:
+        var bar := ProgressBar.new()
+        bar.position = Vector2(0,y)
+        bar.size = Vector2(706,16)
+        bar.show_percentage = false
+        bar.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        bar.focus_mode = Control.FOCUS_NONE
+        bar.min_value = 0.0
+        bar.max_value = 1.0
+        bar.step = 0.0
+        ledger_day_panel.add_child(bar)
+        ledger_day_bars.append(bar)
+    _style_ledger_day_bars()
+    ledger_day_panel.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3541,6 +3575,7 @@ func _open_ledger() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3568,6 +3603,7 @@ func _toggle_ledger_trend() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3581,6 +3617,7 @@ func _toggle_ledger_stock() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -3594,6 +3631,7 @@ func _toggle_ledger_market() -> void:
     ledger_stock_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
@@ -3605,6 +3643,7 @@ func _toggle_ledger_customer() -> void:
         return
     ledger_customer_mode = not ledger_customer_mode
     ledger_memory_mode = false
+    ledger_day_mode = false
     ledger_stock_mode = false
     ledger_market_mode = false
     _refresh_keepsake_album()
@@ -3612,6 +3651,63 @@ func _toggle_ledger_customer() -> void:
     _focus_menu_controls(ledger_ui, ledger_customer_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
+
+func _toggle_ledger_day() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or ledger_customer_mode or ledger_stock_mode or ledger_market_mode or keepsake_album_mode or notice_history_mode:
+        return
+    ledger_day_mode = not ledger_day_mode
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui, ledger_day_button.text, true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _day_overview_snapshot() -> Dictionary:
+    var duration: float = DAY_SECONDS
+    var elapsed: float = clampf(day_clock, 0.0, duration)
+    var target: int = _daily_sales_target()
+    return {"day":day, "relaxed":relaxed_mode, "elapsed":elapsed, "duration":duration,
+        "remaining":ceili(duration-elapsed), "clock_fraction":elapsed/duration,
+        "sales":day_sales, "target":target, "goal_fraction":clampf(float(day_sales)/float(target),0.0,1.0),
+        "goal_awarded":day_goal_awarded, "visitors":day_visitors,
+        "featured":str(CATEGORY_NAMES[_featured_category()])}
+
+func _style_ledger_day_bars() -> void:
+    for bar in ledger_day_bars:
+        var track := StyleBoxFlat.new()
+        track.bg_color = Color("202c28") if not high_contrast else Color.BLACK
+        track.border_color = Color("cbb99f") if not high_contrast else Color.WHITE
+        track.set_border_width_all(1)
+        track.set_corner_radius_all(3)
+        var fill := StyleBoxFlat.new()
+        fill.bg_color = Color("a7c6a2") if not high_contrast else Color.WHITE
+        fill.set_corner_radius_all(3)
+        bar.add_theme_stylebox_override("background",track)
+        bar.add_theme_stylebox_override("fill",fill)
+
+func _layout_ledger_day() -> void:
+    if ledger_day_panel == null:
+        return
+    for lab in ledger_day_labels:
+        lab.set_size(Vector2(706,40))
+    _style_ledger_day_bars()
+
+func _refresh_ledger_day() -> void:
+    var snap: Dictionary = _day_overview_snapshot()
+    ledger_day_labels[0].text = "DAY %d | Shop open" % snap["day"]
+    ledger_day_labels[1].text = "Trading paused while reading this ledger."
+    ledger_day_labels[2].text = "Relaxed day: close manually" if snap["relaxed"] else "Trading time left: %d seconds" % snap["remaining"]
+    ledger_day_bars[0].visible = not bool(snap["relaxed"])
+    ledger_day_bars[0].set_value_no_signal(float(snap["clock_fraction"]))
+    ledger_day_labels[3].text = "Daily goal: %d / %d sales" % [snap["sales"],snap["target"]]
+    ledger_day_bars[1].set_value_no_signal(float(snap["goal_fraction"]))
+    ledger_day_labels[4].text = "Goal reward recorded" if snap["goal_awarded"] else ("Goal reached; reward at close" if snap["sales"] >= snap["target"] else "Goal in progress")
+    ledger_day_labels[5].text = "Visitors today: %d" % snap["visitors"]
+    ledger_day_labels[6].text = "Today's feature: " + str(snap["featured"])
+    var spoken: PackedStringArray = []
+    for lab in ledger_day_labels:
+        spoken.append(lab.text)
+    ledger_text.text = ". ".join(spoken)
 
 func _toggle_ledger_memory() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_customer_mode:
@@ -3724,6 +3820,7 @@ func _toggle_keepsake_album() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3768,6 +3865,7 @@ func _toggle_notice_history() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
     ledger_memory_mode = false
+    ledger_day_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -3818,7 +3916,15 @@ func _refresh_keepsake_album() -> void:
     if keepsake_album_caption == null:
         return
     ledger_heading.text = ("SHOPPER MEMORY" if ledger_memory_mode else "CUSTOMER INSIGHT") if ledger_customer_mode else ("MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")))))
-    ledger_heading.set_size(Vector2(345 if ledger_customer_mode else 495,53))
+    var day_navigation: bool = ledger_trend_mode and not ledger_customer_mode and not ledger_stock_mode and not ledger_market_mode and not keepsake_album_mode and not notice_history_mode
+    if day_navigation:
+        ledger_heading.text = "DAY OVERVIEW" if ledger_day_mode else "CASH FLOW"
+    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation else 495,53))
+    if ledger_day_button != null:
+        ledger_day_button.visible = day_navigation
+        ledger_day_button.text = "CASH FLOW" if ledger_day_mode else "DAY"
+    if ledger_day_panel != null:
+        ledger_day_panel.visible = day_navigation and ledger_day_mode
     if ledger_memory_button != null:
         ledger_memory_button.visible = ledger_trend_mode and ledger_customer_mode
         ledger_memory_button.text = "INSIGHT" if ledger_memory_mode else "MEMORY"
@@ -3826,7 +3932,7 @@ func _refresh_keepsake_album() -> void:
         ledger_memory_panel.visible = ledger_trend_mode and ledger_customer_mode and ledger_memory_mode
     ledger_text.visible = not keepsake_album_mode and not ledger_trend_mode
     if ledger_trend_chart != null:
-        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode and not ledger_customer_mode
+        ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode and not ledger_customer_mode and not ledger_day_mode
     if ledger_customer_chart != null:
         ledger_customer_chart.visible = ledger_trend_mode and ledger_customer_mode and not ledger_memory_mode
     if ledger_customer_button != null:
@@ -3882,6 +3988,9 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_day_mode:
+        _refresh_ledger_day()
         return
     if ledger_trend_mode and ledger_customer_mode and ledger_memory_mode:
         _refresh_ledger_memory()
@@ -4546,6 +4655,7 @@ func _apply_accessibility() -> void:
         ledger_customer_chart.call("set_contrast", high_contrast)
         ledger_customer_chart.call("layout_content")
     _layout_ledger_memory()
+    _layout_ledger_day()
     _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)

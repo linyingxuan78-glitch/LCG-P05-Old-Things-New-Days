@@ -3711,6 +3711,29 @@ func _check_textile_assortment(shop: Node, problems: Array[String]) -> void:
             ids.append(visual.get_instance_id())
             if int(visual.get_meta("textile_display_variant",0))!=unit:
                 problems.append("Textile assortment ordinal mismatch")
+            if sku==22:
+                var cushion: Node3D=visual.get_child(0) as Node3D
+                if int(visual.get_meta("cushion_display_style",-1))!=unit or cushion==null:
+                    problems.append("Cushion display style missing")
+                elif unit>0 and is_zero_approx(cushion.rotation.z):
+                    problems.append("Alternate cushion should have a distinct display tilt")
+            if sku==26:
+                var rolled: bool=bool(visual.get_meta("rolled_rug_display",false))
+                if rolled!=(unit%2==1):
+                    problems.append("Rug shelf must alternate flat and rolled geometry")
+                elif rolled:
+                    var roll: MeshInstance3D=visual.get_child(0) as MeshInstance3D
+                    if roll==null or roll.mesh!=shop.get("rolled_rug_mesh") or not roll.mesh is CylinderMesh:
+                        problems.append("Rolled rug must reuse the actual shared cylinder geometry")
+                    else:
+                        var finish: ShaderMaterial=roll.get_surface_override_material(0) as ShaderMaterial
+                        if finish==null or int(finish.get_shader_parameter("textile_profile"))!=3:
+                            problems.append("Rolled rug must use the layered end textile profile")
+            if sku in [22,26]:
+                var local_bounds: AABB=shop.call("_fixture_stock_bounds",visual)
+                var fitted: AABB=visual.transform*local_bounds
+                if not is_equal_approx(fitted.position.y,float(visual.get_meta("fixture_support_y"))) or fitted.size.x>0.53001 or fitted.size.z>0.84001:
+                    problems.append("Textile geometry must remain fitted to its original support cell")
             var meshes: Array[Node]=visual.find_children("*","MeshInstance3D",true,false)
             if meshes.is_empty():
                 problems.append("Textile variant has no mesh")

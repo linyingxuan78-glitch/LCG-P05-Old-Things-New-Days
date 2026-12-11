@@ -2628,6 +2628,24 @@ func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
             problems.append("Each fixture must expose six price positions")
         for label in row:
             ids.append(label.get_instance_id())
+    var tech_panels: Array = shop.get("retail_tech_panels")
+    var tech_painted: StandardMaterial3D = shop.get("retail_tech_painted")
+    var tech_plain: StandardMaterial3D = shop.get("retail_tech_plain")
+    if tech_panels.size()!=12 or tech_painted==null or tech_plain==null:
+        problems.append("Expected shared finish on twelve tech bench panels")
+    elif not is_equal_approx(tech_painted.roughness,0.62) or not is_zero_approx(tech_painted.metallic):
+        problems.append("Tech bench painted finish must remain dielectric")
+    for slot in range(holders.size()):
+        var body: Node3D = holders[slot].get_parent() as Node3D
+        var profile: String = str(body.get_meta("fixture_profile",""))
+        for tier in range(2):
+            var board: Node3D = body.get_node_or_null("ShelfBoardUpper" if tier==0 else "ShelfBoardLower") as Node3D
+            var cell: Vector3 = shop.call("_fixture_cell_layout",profile,tier*3)
+            if board==null or absf(board.position.y+0.045-cell.y)>0.001:
+                problems.append("Modular board must follow the corresponding support datum")
+            var strip: Node3D = body.get_node_or_null("SlotPriceStrip%d" % tier) as Node3D
+            if strip==null or absf(strip.position.y-(cell.y-(0.155 if tier==0 else 0.045)))>0.001:
+                problems.append("Retail strip does not follow module datum")
     var seen: Array[int] = []
     var visual_ids: Array[int] = []
     for visual in holders[0].get_children():
@@ -2649,6 +2667,9 @@ func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
         for rail in rails:
             if rail.material_override!=(plain if contrast else paper):
                 problems.append("Retail paper comfort switch failed")
+        for panel in tech_panels:
+            if panel.material_override!=(tech_plain if contrast else tech_painted):
+                problems.append("Tech panel comfort switch failed")
     shop.set("high_contrast",old_contrast)
     shop.call("_sync_retail_slot_finish")
     if before!=shop.call("_build_save_payload"):

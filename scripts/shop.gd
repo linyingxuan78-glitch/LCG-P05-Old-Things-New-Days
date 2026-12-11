@@ -397,6 +397,7 @@ const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 const LUGGAGE_APPEARANCE_COUNT: int=10
 const FLOOR_LAMP_APPEARANCE_COUNT: int=10
+const TOY_APPEARANCE_COUNT: int=10
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -3505,7 +3506,7 @@ func _sync_toy_finishes() -> void:
             mesh.material_override=pair[1] if high_contrast else pair[0]
 
 func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
-    var style: int=clampi(variant,0,5)
+    var style: int=clampi(variant,0,TOY_APPEARANCE_COUNT-1)
     if style==0:
         var original: Node3D=_model(parent,"expanded/bear",location,size_factor)
         original.set_meta("textile_display_variant",0)
@@ -3519,36 +3520,41 @@ func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, va
     var body:=Node3D.new()
     anchor.add_child(body)
     body.scale=Vector3.ONE*size_factor
-    var colors: Array[Color]=[Color("a77956"),Color("d4c5aa"),Color("8c9d85"),Color("b88f99"),Color("77685f")]
-    var contrast: Array[Color]=[Color("e0c6a0"),Color("efe2cc"),Color("c8d3b5"),Color("e9c6bf"),Color("cbb7a5")]
-    var heights: Array[float]=[0.25,0.31,0.23,0.29,0.34]
-    var widths: Array[float]=[0.17,0.16,0.20,0.18,0.15]
+    var colors: Array[Color]=[Color("a77956"),Color("d4c5aa"),Color("8c9d85"),Color("b88f99"),Color("77685f"),Color("c48b50"),Color("a0a0a0"),Color("e1cdb0"),Color("705244")]
+    var contrast: Array[Color]=[Color("e0c6a0"),Color("efe2cc"),Color("c8d3b5"),Color("e9c6bf"),Color("cbb7a5"),Color("f0d9b3"),Color("d8d5cc"),Color("f6e8ce"),Color("b99b7b")]
+    var heights: Array[float]=[0.25,0.31,0.23,0.29,0.34,0.27,0.35,0.21,0.32]
+    var widths: Array[float]=[0.17,0.16,0.20,0.18,0.15,0.23,0.14,0.24,0.21]
     var h: float=heights[style-1]
     var w: float=widths[style-1]
     var fur: Color=colors[style-1]
     var trim: Color=contrast[style-1]
     var dark: Color=Color("3d3430")
-    _toy_part(body,"Torso",Vector3(0,h*0.39,0),Vector3(w*0.69,h*0.52,w*0.58),fur)
-    _toy_part(body,"BellyPatch",Vector3(0,h*0.38,w*0.245),Vector3(w*0.46,h*0.32,w*0.10),trim)
+    var torso_width: float=0.83 if style==6 else (0.60 if style==7 else 0.69)
+    var torso_depth: float=0.76 if style==8 else 0.58
+    _toy_part(body,"Torso",Vector3(0,h*0.39,0),Vector3(w*torso_width,h*0.52,w*torso_depth),fur)
+    _toy_part(body,"BellyPatch",Vector3(0,h*0.38,w*(torso_depth*0.5-0.045)),Vector3(w*0.46,h*0.32,w*0.10),trim)
     _toy_part(body,"Head",Vector3(0,h*0.78,0),Vector3(w*0.80,h*0.40,w*0.68),fur)
     _toy_part(body,"Muzzle",Vector3(0,h*0.72,w*0.315),Vector3(w*0.38,h*0.15,w*0.20),trim)
     _toy_part(body,"Nose",Vector3(0,h*0.75,w*0.417),Vector3(w*0.105,h*0.045,w*0.065),dark,0.72)
-    var ear_h: float=h*(0.15 if style in [2,5] else 0.11)
+    var ear_h: float=h*(0.18 if style==9 else (0.15 if style in [2,5] else 0.11))
     for side in [-1,1]:
         var suffix: String="L" if side<0 else "R"
         var x: float=float(side)
         _toy_part(body,"Ear_"+suffix,Vector3(x*w*0.30,h*0.91,0),Vector3(w*0.29,ear_h,w*0.23),fur)
         _toy_part(body,"InnerEar_"+suffix,Vector3(x*w*0.30,h*0.91,w*0.103),Vector3(w*0.16,ear_h*0.65,w*0.05),trim)
         _toy_part(body,"Eye_"+suffix,Vector3(x*w*0.16,h*0.81,w*0.325),Vector3(w*0.075,h*0.045,w*0.055),dark,0.65)
-        var arm: MeshInstance3D=_toy_part(body,"Arm_"+suffix,Vector3(x*w*0.40,h*0.42,0),Vector3(w*0.24,h*(0.30 if style!=3 else 0.22),w*0.28),fur)
-        arm.rotation.z=x*0.24
-        _toy_part(body,"Foot_"+suffix,Vector3(x*w*0.24,h*0.09,w*0.15),Vector3(w*0.34,h*0.18,w*0.47),fur)
-        _toy_part(body,"PawPatch_"+suffix,Vector3(x*w*0.24,h*0.09,w*0.36),Vector3(w*0.20,h*0.10,w*0.08),trim)
-    if style in [1,4]:
+        var arm_length: float=0.42 if style==7 else (0.22 if style==3 else 0.30)
+        var arm: MeshInstance3D=_toy_part(body,"Arm_"+suffix,Vector3(x*w*(0.46 if style==6 else 0.40),h*0.42,0),Vector3(w*0.24,h*arm_length,w*0.28),fur)
+        arm.rotation.z=x*(0.65 if style==9 else (0.42 if style==6 else 0.24))
+        var foot_depth: float=0.65 if style==8 else 0.47
+        var foot_z: float=0.22 if style==8 else 0.15
+        _toy_part(body,"Foot_"+suffix,Vector3(x*w*0.24,h*0.09,w*foot_z),Vector3(w*0.34,h*0.18,w*foot_depth),fur)
+        _toy_part(body,"PawPatch_"+suffix,Vector3(x*w*0.24,h*0.09,w*(foot_z+foot_depth*0.5-0.025)),Vector3(w*0.20,h*0.10,w*0.08),trim)
+    if style in [1,4,9]:
         for side in [-1,1]:
             _toy_part(body,"Bow_"+("L" if side<0 else "R"),Vector3(float(side)*w*0.12,h*0.57,w*0.29),Vector3(w*0.25,h*0.08,w*0.09),Color("8b5350"))
         _toy_part(body,"BowKnot",Vector3(0,h*0.57,w*0.34),Vector3(w*0.11,h*0.07,w*0.10),Color("8b5350"))
-    if style==5:
+    if style in [5,7]:
         _toy_part(body,"RepairPatch",Vector3(w*0.17,h*0.32,w*0.26),Vector3(w*0.16,h*0.10,w*0.035),Color("a2937a"))
     return anchor
 
@@ -3732,6 +3738,8 @@ func _appearance_variant_count(sku: int) -> int:
         return LUGGAGE_APPEARANCE_COUNT
     if sku==20:
         return FLOOR_LAMP_APPEARANCE_COUNT
+    if sku==19:
+        return TOY_APPEARANCE_COUNT
     return 6 if sku in APPEARANCE_VARIANT_SKUS else 0
 
 func _textile_variant_for_unit(sku: int, unit: int) -> int:

@@ -334,6 +334,9 @@ var soft_lighting: bool = true
 var mouse_speed_mode: int = 1  # 0 slow, 1 standard (old saved-game default), 2 fast.
 var sunlight_light: DirectionalLight3D
 var shop_lamps: Array[OmniLight3D] = []
+var shop_lamp_shades: Array[MeshInstance3D] = []
+var shop_lamp_shade_finish: StandardMaterial3D
+var shop_lamp_shade_plain: StandardMaterial3D
 var shop_environment: Environment
 var weather_window_materials: Array[StandardMaterial3D] = []
 var storefront_window_meshes: Array[MeshInstance3D] = []
@@ -1050,6 +1053,7 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     light.light_color = Color("fff0d8")
     light.light_energy = energy_value
     light.omni_range = range_value
+    light.omni_attenuation = 1.10
     light.shadow_enabled = false
     light.name = "WarmShopLamp"
     light.set_meta("normal_energy", energy_value)
@@ -1058,7 +1062,23 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     # A small visible ceiling fitting explains the existing light source.
     # No extra light, shadow caster, texture or collision body is introduced.
     var fitting: Node3D = _box(world, position_3d + Vector3(0, 0.20, 0), Vector3(0.66, 0.11, 0.46), Color("8b634b"), "CeilingLampFitting")
-    _box(fitting, Vector3(0, -0.067, 0), Vector3(0.54, 0.05, 0.34), Color("f1dfba"), "WarmLampShade")
+    var shade: Node3D = _box(fitting, Vector3(0, -0.067, 0), Vector3(0.54, 0.05, 0.34), Color("f1dfba"), "WarmLampShade")
+    if shop_lamp_shade_finish==null:
+        shop_lamp_shade_plain = StandardMaterial3D.new()
+        shop_lamp_shade_plain.albedo_color=Color("f1dfba")
+        shop_lamp_shade_plain.roughness=0.78
+        shop_lamp_shade_finish=shop_lamp_shade_plain.duplicate() as StandardMaterial3D
+        shop_lamp_shade_finish.roughness=0.62
+        shop_lamp_shade_finish.metallic=0.0
+        shop_lamp_shade_finish.metallic_specular=0.35
+    var visual: MeshInstance3D = shade.get_child(0) as MeshInstance3D
+    visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
+    shop_lamp_shades.append(visual)
+
+func _sync_shop_lamp_shades() -> void:
+    for visual in shop_lamp_shades:
+        if is_instance_valid(visual):
+            visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
 
 # Five floor-level sample bays replace the old decorative coffee-table
 # corner. Their bounded footprint stays inside the existing left-aisle
@@ -6121,6 +6141,7 @@ func _apply_visual_comfort() -> void:
     _sync_storefront_metal_material()
     _sync_vintage_cloth_materials()
     _sync_product_surface_finishes()
+    _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:
@@ -8815,6 +8836,29 @@ func _customer_shelf_arrival(slot: int) -> Vector3:
     arrival.y = 0.0
     return arrival
 
+# Remove duplicate and forward-collinear waypoints only. Keep every
+# bend and reversal, including the showroom detour; never cut a corner.
+func _compact_shop_route(start: Vector3, points: Array[Vector3]) -> Array[Vector3]:
+    var chain: Array[Vector3] = [start]
+    for point in points:
+        if chain.back().distance_squared_to(point)<=0.00000001:
+            continue
+        while chain.size()>=2:
+            var a: Vector3 = chain[chain.size()-2]
+            var b: Vector3 = chain.back()
+            var first: Vector3 = b-a
+            var next: Vector3 = point-b
+            if first.dot(next)<=0.0 or first.normalized().cross(next.normalized()).length_squared()>0.0000000001:
+                break
+            chain.pop_back()
+        chain.append(point)
+    chain.pop_front()
+    return chain
+
+func _compact_customer_route() -> void:
+    if is_instance_valid(customer):
+        customer_route = _compact_shop_route(customer.position,customer_route)
+
 func _route_customer_to_shelf(previous_shelf: int = -1) -> void:
     customer_route.clear()
     customer_waypoint = 0
@@ -8841,6 +8885,7 @@ func _route_customer_to_shelf(previous_shelf: int = -1) -> void:
     else:
         customer_route.append(Vector3(0.0, 0.0, arrival.z))
     customer_route.append(arrival)
+    _compact_customer_route()
 
 func _route_customer_to_checkout() -> void:
     customer_route.clear()
@@ -8853,6 +8898,7 @@ func _route_customer_to_checkout() -> void:
         customer_route.append(Vector3(0.0, 0.0, customer.position.z))
     customer_route.append(Vector3(0.0, 0.0, customer_checkout.z))
     customer_route.append(customer_checkout)
+    _compact_customer_route()
     customer_phase = "checkout"
     _show_checkout_basket()
     if shopper_speech != null:
@@ -8871,6 +8917,7 @@ func _route_customer_to_exit() -> void:
     else:
         customer_route.append(Vector3(0.0, 0.0, customer.position.z))
     customer_route.append(customer_entry)
+    _compact_customer_route()
     customer_phase = "exit"
     # Retain the actual purchase or refusal caption as the shopper leaves.
     # Do not overwrite it in the same frame with a generic farewell.

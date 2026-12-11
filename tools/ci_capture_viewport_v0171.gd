@@ -318,6 +318,65 @@ func _capture_customer_insight(shop: Node3D) -> bool:
     ok = (await _capture("ledger_customer_empty_1280x720", Vector2i(1280,720))) and ok
     return ok and not (chart.get("snapshot") as Dictionary).get("active",false) and bool(chart.call("content_fits"))
 
+func _capture_memory_and_day(shop: Node3D) -> bool:
+    root.size = Vector2i(1280,720)
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.set("reduced_motion",false)
+    shop.set("relaxed_mode",false)
+    shop.call("_apply_accessibility")
+    # Deterministic QA fixture, not production shopper history.
+    var visits: Array = shop.get("customer_visit_counts")
+    var buys: Array = shop.get("customer_purchase_counts")
+    var last: Array = shop.get("customer_last_purchase")
+    var prefs: Array = shop.get("customer_favourite_categories")
+    var helped: Array = shop.get("customer_last_purchase_helped")
+    visits[0] = 5
+    buys[0] = 3
+    last[0] = 0
+    prefs[0] = 0
+    helped[0] = true
+    visits[1] = 2
+    prefs[1] = 1
+    shop.set("day_clock",70.0)
+    shop.set("day_sales",1)
+    shop.set("day_visitors",3)
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    (shop.get("ledger_memory_button") as Button).pressed.emit()
+    var memory: Control = shop.get("ledger_memory_panel") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    var ok: bool = memory.is_visible_in_tree() and summary.text.contains("Retro Radio") and summary.text.contains("5 visits")
+    ok = (await _capture("ledger_memory_1280x720",Vector2i(1280,720))) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.set("reduced_motion",true)
+    shop.call("_apply_accessibility")
+    ok = (await _capture("ledger_memory_comfort_1280x720",Vector2i(1280,720))) and ok
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.set("reduced_motion",false)
+    shop.call("_apply_accessibility")
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    (shop.get("ledger_day_button") as Button).pressed.emit()
+    var day_panel: Control = shop.get("ledger_day_panel") as Control
+    var bars: Array = shop.get("ledger_day_bars")
+    ok = day_panel.is_visible_in_tree() and not memory.visible and summary.text.contains("70 seconds") and is_equal_approx(float(bars[0].value),0.5) and ok
+    ok = (await _capture("ledger_day_1280x720",Vector2i(1280,720))) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.set("reduced_motion",true)
+    shop.set("relaxed_mode",true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ledger")
+    ok = not bars[0].visible and summary.text.contains("close manually") and ok
+    ok = (await _capture("ledger_day_relaxed_comfort_1280x720",Vector2i(1280,720))) and ok
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1034,6 +1093,9 @@ func _run_capture() -> void:
     var customer_insight_ok: bool = await _capture_customer_insight(shop)
     if not customer_insight_ok:
         push_error("VISUAL QA FAILED: customer insight")
+    var memory_day_ok: bool = await _capture_memory_and_day(shop)
+    if not memory_day_ok:
+        push_error("VISUAL QA FAILED: shopper memory or day overview")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1044,8 +1106,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok:
-        print("VISUAL QA CAPTURE PASSED: 68 actual Godot PNGs including three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok:
+        print("VISUAL QA CAPTURE PASSED: 72 actual Godot PNGs including two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

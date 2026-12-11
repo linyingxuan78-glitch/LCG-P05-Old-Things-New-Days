@@ -390,6 +390,7 @@ var furniture_showroom: Dictionary = {}
 var furniture_finish_cache: Dictionary = {}
 var lamp_cloth_cache: Dictionary = {}
 var floor_lamp_metal_cache: Dictionary = {}
+var luggage_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 var showroom_shadow_mesh: PlaneMesh
@@ -2948,6 +2949,77 @@ func _lamp_frustum(parent: Node3D, at: Vector3, top: float, bottom: float, heigh
 
 # Luggage variants are curated, valid combinations, not an unrestricted
 # Cartesian product of sizes, materials, handles and wheels. Keep SKU 16.
+# A shared material pair per authored finish and dimensions.
+# A plain fallback preserves base colour and avoids texture detail in high contrast.
+func _register_luggage_finish(mesh: MeshInstance3D, kind: int, tint: Color, rough: float, metal: float, extent: Vector3) -> void:
+    var key: String="%d:%s:%.3f:%.3f:%.4f:%.4f:%.4f" % [kind,tint.to_html(),rough,metal,extent.x,extent.y,extent.z]
+    if not luggage_finish_cache.has(key):
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/luggage_surface.gdshader")
+        finish.set_shader_parameter("base_tint",tint)
+        finish.set_shader_parameter("finish_kind",kind)
+        finish.set_shader_parameter("finish_roughness",rough)
+        finish.set_shader_parameter("finish_metallic",metal)
+        finish.set_shader_parameter("half_extent",extent)
+        finish.set_shader_parameter("detail_strength",0.07 if kind in [0,1] else 0.045)
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=tint
+        plain.roughness=rough
+        plain.metallic=0.0
+        luggage_finish_cache[key]=[finish,plain]
+    mesh.set_meta("luggage_finish_key",key)
+    mesh.set_meta("luggage_finish_kind",kind)
+    mesh.add_to_group("luggage_finish_surface")
+    var pair: Array=luggage_finish_cache[key]
+    mesh.material_override=pair[1] if high_contrast else pair[0]
+
+func _sync_luggage_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("luggage_finish_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        var key: String=str(mesh.get_meta("luggage_finish_key",""))
+        if luggage_finish_cache.has(key):
+            var pair: Array=luggage_finish_cache[key]
+            mesh.material_override=pair[1] if high_contrast else pair[0]
+    for node in get_tree().get_nodes_in_group("luggage_stitch_detail"):
+        if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
+            (node as MeshInstance3D).visible=not high_contrast
+
+# Batch stitch strips in one surface, avoiding a node/draw call per stitch.
+func _make_luggage_stitches(parent: Node3D, w: float, h: float, lift: float, front: float, style: int) -> void:
+    var surface:=SurfaceTool.new()
+    surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+    var stitch_color: Color=Color("c6a37d") if style==1 else Color("9aaa9c")
+    var half_width: float=0.0012
+    var dash: float=0.006
+    var z: float=front+0.0075
+    for side in [-1,1]:
+        var x: float=float(side)*w*0.42
+        for i in range(12):
+            var y: float=lift+h*(0.11+float(i)*0.07)
+            var a:=Vector3(x-half_width,y-dash*0.5,z)
+            var b:=Vector3(x+half_width,y-dash*0.5,z)
+            var c:=Vector3(x+half_width,y+dash*0.5,z)
+            var d:=Vector3(x-half_width,y+dash*0.5,z)
+            for p in [a,c,b,a,d,c]:
+                surface.set_normal(Vector3.BACK)
+                surface.add_vertex(p)
+    var detail:=MeshInstance3D.new()
+    detail.name="LuggageStitches"
+    detail.mesh=surface.commit()
+    var mat:=StandardMaterial3D.new()
+    mat.albedo_color=stitch_color
+    mat.roughness=0.95
+    mat.cull_mode=BaseMaterial3D.CULL_DISABLED
+    detail.material_override=mat
+    detail.set_meta("stitch_count",24)
+    parent.add_child(detail)
+    detail.add_to_group("luggage_stitch_detail")
+    detail.visible=not high_contrast
+
 func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,5)
     if style==0:
@@ -2980,8 +3052,8 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
     var metal: float=0.65 if style==4 else 0.0
     var rough: float=0.42 if style==4 else (0.88 if style in [1,2] else 0.58)
     var shell: Node3D=_box(body,Vector3(0,lift+h*0.5,0),Vector3(w,h,d),tint,"LuggageShell",false,metal)
-    var shell_mat: StandardMaterial3D=(shell.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
-    shell_mat.roughness=rough
+    var shell_mesh: MeshInstance3D=shell.get_child(0) as MeshInstance3D
+    _register_luggage_finish(shell_mesh,style-1,tint,rough,metal,Vector3(w,h,d)*0.5)
     var front: float=d*0.5
     # Raised perimeter panels read as seams rather than a painted outline.
     for side in [-1,1]:
@@ -2989,10 +3061,13 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
         _box(body,Vector3(0,lift+h*(0.5+float(side)*0.46),front+0.003),Vector3(w,0.016,0.007),trim,"EdgeBinding",false,metal)
     if style==1:
         for x in [-w*0.32,w*0.32]:
-            _box(body,Vector3(x,lift+h*0.5,front+0.009),Vector3(0.032,h,0.009),Color("69452f"),"LeatherStrap")
-            _box(body,Vector3(x,lift+h*0.72,front+0.017),Vector3(0.045,0.032,0.012),trim,"BrassClasp",false,0.50)
+            var strap: Node3D=_box(body,Vector3(x,lift+h*0.5,front+0.009),Vector3(0.032,h,0.009),Color("69452f"),"LeatherStrap")
+            _register_luggage_finish(strap.get_child(0) as MeshInstance3D,0,Color("69452f"),0.85,0.0,Vector3(0.016,h*0.5,0.0045))
+            var clasp: Node3D=_box(body,Vector3(x,lift+h*0.72,front+0.017),Vector3(0.045,0.032,0.012),trim,"BrassClasp",false,0.50)
+            _register_luggage_finish(clasp.get_child(0) as MeshInstance3D,3,trim,0.48,0.50,Vector3(0.0225,0.016,0.006))
     elif style==2:
-        _box(body,Vector3(0,lift+h*0.45,front+0.012),Vector3(w*0.78,h*0.48,0.024),tint.darkened(0.10),"FabricPocket")
+        var pocket: Node3D=_box(body,Vector3(0,lift+h*0.45,front+0.012),Vector3(w*0.78,h*0.48,0.024),tint.darkened(0.10),"FabricPocket")
+        _register_luggage_finish(pocket.get_child(0) as MeshInstance3D,1,tint.darkened(0.10),0.91,0.0,Vector3(w*0.39,h*0.24,0.012))
         _box(body,Vector3(0,lift+h*0.67,front+0.026),Vector3(w*0.69,0.009,0.005),trim,"PocketZipper")
     else:
         for i in range(5):
@@ -3000,6 +3075,10 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
         if style==4:
             for x in [-w*0.30,w*0.30]:
                 _box(body,Vector3(x,lift+h*0.89,front+0.016),Vector3(0.047,0.028,0.014),trim,"FrameLatch",false,0.65)
+    # A single batched mesh for actual raised stitch dashes on soft cases.
+    # Keep all stitches inside the existing front trim depth.
+    if style in [1,2]:
+        _make_luggage_stitches(body,w,h,lift,front,style)
     # Edge guards and restrained, non-emissive scuff accents.
     for x in [-w*0.45,w*0.45]:
         for y in [lift+h*0.06,lift+h*0.94]:
@@ -7857,6 +7936,7 @@ func _apply_visual_comfort() -> void:
     _sync_furniture_variant_finishes()
     _sync_ceramic_variant_finishes()
     _sync_merchandise_lamp_finishes()
+    _sync_luggage_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.

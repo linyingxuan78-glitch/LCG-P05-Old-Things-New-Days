@@ -4385,6 +4385,100 @@ func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
     shop.call("_sync_ceramic_variant_finishes")
     print("CERAMIC ASSORTMENT QA: pot-only crackle, pooling, flecks, patterns, bounds and contrast")
 
+func _check_extended_ceramic_geometry(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    for sku in [4,13]:
+        if int(shop.call("_appearance_variant_count",sku))!=10:
+            problems.append("Ceramic appearance count must be ten")
+        var filename: String="pottedPlant" if sku==4 else "expanded/plantSmall2"
+        var model: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
+        shop.call("_apply_ceramic_variant",model,sku,0)
+        var seen: Array[Mesh]=[]
+        for style in range(6,10):
+            shop.call("_apply_ceramic_variant",model,sku,style)
+            if int(model.get_meta("ceramic_style",-1))!=style:
+                problems.append("Extended ceramic ID lost")
+            var changed: bool=false
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                if not mesh.has_meta("ceramic_source_mesh"):
+                    continue
+                var source: ArrayMesh=mesh.get_meta("ceramic_source_mesh") as ArrayMesh
+                var bounds: AABB=mesh.get_meta("ceramic_bounds")
+                var surfaces: Array=mesh.get_meta("ceramic_surfaces")
+                if source==mesh.mesh or mesh.mesh in seen:
+                    problems.append("Ceramic silhouettes must use distinct geometry")
+                seen.append(mesh.mesh)
+                for surface in range(source.get_surface_count()):
+                    var old_arrays: Array=source.surface_get_arrays(surface)
+                    var new_arrays: Array=mesh.mesh.surface_get_arrays(surface)
+                    var old_vertices: PackedVector3Array=old_arrays[Mesh.ARRAY_VERTEX]
+                    var new_vertices: PackedVector3Array=new_arrays[Mesh.ARRAY_VERTEX]
+                    if old_vertices.size()!=new_vertices.size() or old_arrays[Mesh.ARRAY_INDEX]!=new_arrays[Mesh.ARRAY_INDEX]:
+                        problems.append("Ceramic sculpt changed topology")
+                        continue
+                    if not surface in surfaces:
+                        if old_vertices!=new_vertices:
+                            problems.append("Ceramic sculpt changed foliage")
+                        continue
+                    var indices: PackedInt32Array=old_arrays[Mesh.ARRAY_INDEX] if old_arrays[Mesh.ARRAY_INDEX]!=null else PackedInt32Array()
+                    for j in range(old_vertices.size()):
+                        if not indices.is_empty() and not j in indices:
+                            continue
+                        var a: Vector3=old_vertices[j]
+                        var b: Vector3=new_vertices[j]
+                        if not a.is_equal_approx(b):
+                            changed=true
+                        if not is_equal_approx(a.y,b.y) or (a.y>=bounds.position.y+bounds.size.y*0.85 and not a.is_equal_approx(b)):
+                            problems.append("Ceramic sculpt changed rim or height")
+                    var finish: ShaderMaterial=mesh.get_surface_override_material(surface) as ShaderMaterial
+                    if finish==null or int(finish.get_shader_parameter("pattern_id"))!=1+posmod(style-1,5):
+                        problems.append("Extended ceramic finish missing")
+                var cached: Mesh=mesh.mesh
+                shop.call("_apply_ceramic_variant",model,sku,style)
+                if mesh.mesh!=cached:
+                    problems.append("Ceramic geometry cache not reused")
+            if not changed:
+                problems.append("Extended ceramic style did not move any used vertices")
+        shop.set("high_contrast",true)
+        shop.call("_sync_ceramic_variant_finishes")
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            for surface in mesh.get_meta("ceramic_surfaces",[]):
+                if not mesh.get_surface_override_material(int(surface)) is StandardMaterial3D:
+                    problems.append("Extended ceramic contrast fallback missing")
+        shop.set("high_contrast",false)
+        shop.call("_apply_ceramic_variant",model,sku,0)
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            if mesh.has_meta("ceramic_source_mesh") and mesh.mesh!=mesh.get_meta("ceramic_source_mesh"):
+                problems.append("Legacy ceramic geometry not restored")
+        shop.call("_new_game")
+        var stock: Array=shop.get("stock")
+        var reserve: Array=shop.get("backroom_stock")
+        stock[sku]=2
+        reserve[sku]=2
+        shop.set("carrying",sku)
+        var key: String=str(sku)
+        shop.call("_restore_textile_variants",{key:[6,9]})
+        shop.call("_restore_textile_transfer_variants",{key:[7,8]},9)
+        if (shop.get("textile_stock_variants") as Dictionary).get(key,[])!=[6,9] or (shop.get("textile_reserve_variants") as Dictionary).get(key,[])!=[7,8] or int(shop.get("held_textile_variant"))!=9:
+            problems.append("Extended ceramic IDs rejected")
+        if int(shop.call("_choose_textile_variant",sku,[0,1,2,3,4],[5,6,7,8]))!=9:
+            problems.append("Ceramic selection excludes high ID")
+        shop.call("_restore_textile_variants",{key:[0,10]})
+        if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+            problems.append("Invalid ceramic save ID accepted")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_new_game")
+    shop.call("_sync_ceramic_variant_finishes")
+    print("EXTENDED CERAMIC QA: cached silhouettes, original foliage/rim, glaze, contrast, high IDs")
+
 func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -6995,6 +7089,7 @@ func _run() -> void:
     _check_furniture_assortment(shop, problems)
     _check_book_assortment(shop, problems)
     _check_ceramic_assortment(shop, problems)
+    _check_extended_ceramic_geometry(shop, problems)
     _check_toy_assortment(shop, problems)
     _check_floor_lamp_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)

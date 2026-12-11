@@ -528,7 +528,7 @@ func _run() -> void:
     var appearance_ledger: Dictionary=shop.get("textile_stock_variants")
     var appearance_cash: int=int(shop.get("cash"))
     for sku in [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]:
-        for style in range(6):
+        for style in range(int(shop.call("_appearance_variant_count",sku))):
             appearance_stock[sku]=2
             appearance_ledger[str(sku)]=[0,style]
             shop.set("customer_target",sku)
@@ -555,17 +555,17 @@ func _run() -> void:
     var variant_stock: Array=shop.get("stock")
     var variant_ledger: Dictionary=shop.get("textile_stock_variants")
     variant_stock[16]=2
-    variant_ledger["16"]=[1,4]
+    variant_ledger["16"]=[1,9]
     shop.call("_show_checkout_basket")
     variant_stock[16]=3
-    variant_ledger["16"]=[1,4,5]
+    variant_ledger["16"]=[1,9,5]
     var variant_cash: int=int(shop.get("cash"))
     var variant_price: int=int(shop.call("_customer_checkout_price"))
     shop.call("_complete_sale")
     var variant_actor: Node3D=shop.get("customer")
     var variant_parcel: Node3D=variant_actor.get_node_or_null("PurchasedParcel") as Node3D
     _assert_true(variant_stock[16]==2 and variant_ledger.get("16",[])==[1,5],"Sale removed wrong appearance after restock",failures)
-    _assert_true(variant_parcel!=null and int(variant_parcel.get_meta("sold_appearance",-1))==4 and int(variant_parcel.get_meta("sold_product",-1))==16,"Paid parcel did not retain purchased appearance",failures)
+    _assert_true(variant_parcel!=null and int(variant_parcel.get_meta("sold_appearance",-1))==9 and int(variant_parcel.get_meta("sold_product",-1))==16,"Paid parcel did not retain purchased appearance",failures)
     _assert_true(int(shop.get("cash"))==variant_cash+variant_price and int(shop.get("total_sales"))==1,"Appearance settlement altered economy",failures)
     shop.call("_dismiss_customer")
 

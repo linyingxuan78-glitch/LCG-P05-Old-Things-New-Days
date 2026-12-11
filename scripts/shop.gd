@@ -386,6 +386,10 @@ var stock_motion_home: Vector3
 var stock_motion_tween: Tween
 var stock_motion_count: int = 0
 var price_tags: Array[Label3D] = []
+var retail_slot_labels: Array[Array] = []
+var retail_slot_rails: Array[MeshInstance3D] = []
+var retail_slot_paper: ShaderMaterial
+var retail_slot_plain: StandardMaterial3D
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -1483,7 +1487,7 @@ func _refresh_receiving_status() -> void:
     if backroom_receiving_sign==null:
         return
     if carrying>=0 and carrying<PRODUCTS.size():
-        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),str(PRODUCTS[carrying]["condition"]),_backroom_total(),BACKROOM_CAPACITY]
+        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),str(PRODUCTS[carrying].get("condition","Good")),_backroom_total(),BACKROOM_CAPACITY]
     else:
         backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
@@ -2280,6 +2284,62 @@ func _refresh_clothing_sample_rack() -> void:
     # Hanging examples do not add units: the purchasable SKU stays folded.
     clothing_rack_label.text = "HANGING SAMPLES\n%d FOLDED BUNDLES · $%d" % [quantity,prices[25]] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
 
+# The six physical cells on each fixture have a common layout descriptor.
+# This remains derived presentation data, not an additional stock ledger.
+func _fixture_cell_layout(profile: String, offset: int) -> Vector3:
+    var lower: bool = offset>=3
+    var support_y: float = (-0.845 if profile=="open_display" else -0.645) if lower else 0.015
+    var height: float = (0.78 if profile=="open_display" else 0.56) if lower else (0.56 if profile in ["bookcase","collectibles_case"] else 0.86)
+    return Vector3(-0.57+float(offset%3)*0.57,support_y,height)
+
+func _create_retail_slot_rails(body: Node3D, profile: String) -> void:
+    var labels: Array[Label3D] = []
+    for tier in range(2):
+        # Upper strip meets the existing aggregate price rail; the lower
+        # strip sits at the original board edge, above floor level.
+        var rail_y: float = -0.14 if tier==0 else _fixture_cell_layout(profile,3).y-0.045
+        var rail: Node3D = _box(body,Vector3(0,rail_y,0.985),Vector3(1.62,0.08,0.03),Color("e5d5b6"),"SlotPriceStrip%d" % tier)
+        var surface: MeshInstance3D = rail.get_child(0) as MeshInstance3D
+        surface.material_override = retail_slot_plain if high_contrast else retail_slot_paper
+        retail_slot_rails.append(surface)
+        for column in range(3):
+            var offset: int = tier*3+column
+            var label := Label3D.new()
+            label.name = "CellPrice%d" % offset
+            label.position = Vector3(_fixture_cell_layout(profile,offset).x,rail_y,1.006)
+            label.font_size = 24
+            label.pixel_size = 0.0019
+            label.outline_size = 0
+            label.modulate = Color("332c25")
+            label.visible = false
+            label.set_meta("stock_sku",-1)
+            body.add_child(label)
+            labels.append(label)
+    retail_slot_labels.append(labels)
+
+func _refresh_retail_slot_labels(slot: int) -> void:
+    if slot<0 or slot>=retail_slot_labels.size() or slot>=product_visuals.size():
+        return
+    var labels: Array = retail_slot_labels[slot]
+    for label in labels:
+        label.visible = false
+        label.text = ""
+        label.set_meta("stock_sku",-1)
+    for visual in product_visuals[slot].get_children():
+        var offset: int = int(visual.get_meta("fixture_slot",-1))
+        var sku: int = int(visual.get_meta("stock_sku",-1))
+        if offset<0 or offset>=labels.size() or sku<0 or sku>=PRODUCTS.size():
+            continue
+        var label: Label3D = labels[offset]
+        label.text = "#%02d  $%d" % [sku+1,prices[sku]]
+        label.set_meta("stock_sku",sku)
+        label.visible = true
+
+func _sync_retail_slot_finish() -> void:
+    for surface in retail_slot_rails:
+        if is_instance_valid(surface):
+            surface.material_override = retail_slot_plain if high_contrast else retail_slot_paper
+
 func _create_shelves() -> void:
     # Share one material across all 27 fixture wood surfaces. Keep a
     # conventional material for the high-contrast accessibility setting.
@@ -2290,6 +2350,15 @@ func _create_shelves() -> void:
     shelf_wood_plain = StandardMaterial3D.new()
     shelf_wood_plain.albedo_color = Color("bea16e")
     shelf_wood_plain.roughness = 0.78
+    retail_slot_paper = ShaderMaterial.new()
+    retail_slot_paper.shader = preload("res://scripts/reserve_paper.gdshader")
+    retail_slot_paper.set_shader_parameter("paper_color",Color("e5d5b6"))
+    retail_slot_paper.set_shader_parameter("fibre_strength",0.015)
+    retail_slot_plain = StandardMaterial3D.new()
+    retail_slot_plain.albedo_color = Color("e5d5b6")
+    retail_slot_plain.roughness = 0.94
+    retail_slot_plain.metallic = 0.0
+    retail_slot_plain.metallic_specular = 0.27
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)
@@ -2335,6 +2404,7 @@ func _create_shelves() -> void:
         placard.modulate = Color("f6f0d5")
         body.add_child(placard)
         price_tags.append(placard)
+        _create_retail_slot_rails(body,str(SHELF_FIXTURE_PROFILES[i]))
         shelves.append(body)
         if i == _product_shelf(25):
             _create_clothing_sample_rack(body)
@@ -2405,10 +2475,10 @@ func _create_receiving_rack() -> void:
 # Cache local bounds per instance so repricing/refreshes do not reload meshes.
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
-    var lower: bool = offset >= 3
-    var surface_y: float = (-0.845 if profile == "open_display" else -0.645) if lower else 0.015
-    var height: float = (0.78 if profile == "open_display" else 0.56) if lower else (0.56 if profile in ["bookcase","collectibles_case"] else 0.86)
-    var center_x: float = -0.57+float(offset%3)*0.57
+    var cell: Vector3 = _fixture_cell_layout(profile,offset)
+    var center_x: float = cell.x
+    var surface_y: float = cell.y
+    var height: float = cell.z
     var center_z: float = 0.48
     var bounds: AABB
     if visual.has_meta("fixture_model_bounds"):
@@ -2486,6 +2556,7 @@ func _refresh_shelf(index: int) -> Node3D:
     for item in unused:
         holder.remove_child(item)
         item.queue_free()
+    _refresh_retail_slot_labels(slot)
     return added_visual
 
 # Stocking animation is limited to visual-only merchandise anchors.
@@ -2547,6 +2618,7 @@ func _refresh_shelf_price_tag(slot: int) -> void:
     else:
         price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
     price_tags[slot].visible = total > 0
+    _refresh_retail_slot_labels(slot)
 
 func min_price_at_shelf(slot: int) -> int:
     var lowest: int = 999
@@ -5857,6 +5929,7 @@ func _apply_visual_comfort() -> void:
     _sync_pallet_wood_material()
     _sync_backroom_surface_materials()
     _sync_reserve_paper_materials()
+    _sync_retail_slot_finish()
     _sync_collectible_case_glass()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()

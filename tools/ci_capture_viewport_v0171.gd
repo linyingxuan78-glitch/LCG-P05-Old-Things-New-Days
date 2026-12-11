@@ -234,7 +234,9 @@ func _capture_display_stock(shop: Node3D) -> bool:
     return ok
 
 func _market_labels_fit(chart: Control) -> bool:
-    var ok: bool = true
+    var ok: bool = bool(chart.call("footer_fits"))
+    if not ok:
+        print("MARKET RENDER BOUNDS: footer text exceeds lane or labels overlap")
     for child in chart.get_children():
         if child is Control and child.visible:
             if not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):

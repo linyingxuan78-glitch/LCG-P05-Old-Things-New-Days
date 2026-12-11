@@ -2792,6 +2792,7 @@ func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
     shop.set("tutorial_active", false)
     var old_large: bool = bool(shop.get("large_text"))
     var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_font: int = int(shop.get("font_mode"))
     shop.set("day", 2)
     var stock: Array = shop.get("stock")
     stock[1] = 2
@@ -2830,15 +2831,24 @@ func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
     shop.call("_refresh_ledger")
     if int(chart.get("data_updates")) != updates or chart.is_processing() or chart.mouse_filter != Control.MOUSE_FILTER_IGNORE or chart.focus_mode != Control.FOCUS_NONE:
         problems.append("Market visualization must be read-only and not redraw unchanged data")
-    for enlarged in [false,true]:
-        shop.set("large_text", enlarged)
-        shop.set("high_contrast", enlarged)
-        shop.call("_apply_accessibility")
-        for child in chart.get_children():
-            if child is Control and child.visible and not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
-                problems.append("Market label outside chart bounds: %s rect=%s minimum=%s chart=%s large=%s" % [str((child as Label).text) if child is Label else str(child.name),child.get_rect(),child.get_combined_minimum_size(),chart.size,enlarged])
-        if bool(chart.get("contrast")) != enlarged or chart.get_rect().intersects(market_tab.get_rect()):
-            problems.append("Market contrast/layout mismatch")
+    var footer: Array = chart.get("footer_labels")
+    for font_choice in [0,1]:
+        shop.set("font_mode", font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text", enlarged)
+            shop.set("high_contrast", enlarged)
+            # Reproduce stale retained Control height before applying settings.
+            for lab in footer:
+                (lab as Label).size.y = 64.0
+            shop.call("_apply_accessibility")
+            for child in chart.get_children():
+                if child is Control and child.visible and not Rect2(Vector2.ZERO, chart.size).encloses(child.get_rect()):
+                    problems.append("Market label outside chart bounds: %s rect=%s minimum=%s chart=%s large=%s font=%s" % [str((child as Label).text) if child is Label else str(child.name),child.get_rect(),child.get_combined_minimum_size(),chart.size,enlarged,font_choice])
+            if not bool(chart.call("footer_fits")):
+                problems.append("Market footer must fit without text clipping or overlap: font=%s large=%s" % [font_choice,enlarged])
+            if bool(chart.get("contrast")) != enlarged or chart.get_rect().intersects(market_tab.get_rect()):
+                problems.append("Market contrast/layout mismatch")
+            print("MARKET FOOTER QA: font=%s large=%s first=%s second=%s" % [font_choice,enlarged,(footer[0] as Label).get_rect(),(footer[1] as Label).get_rect()])
     stock_tab.pressed.emit()
     if chart.visible or not stock_chart.is_visible_in_tree():
         problems.append("Market to stock navigation must isolate charts")
@@ -2855,6 +2865,7 @@ func _check_market_visualization(shop: Node, problems: Array[String]) -> void:
             problems.append("Market visualization changed business data: " + key)
     if (shop.get("rng") as RandomNumberGenerator).state != rng_before:
         problems.append("Viewing market must not consume economy RNG")
+    shop.set("font_mode", old_font)
     shop.set("large_text", old_large)
     shop.set("high_contrast", old_contrast)
     shop.call("_apply_accessibility")

@@ -2,7 +2,7 @@ extends Control
 ## Existing category rotation and observed closed-day sales, not demand forecasts.
 const LIMIT: int = 7
 const TOP: float = 106.0
-const ROW: float = 32.0
+const ROW: float = 35.0
 var records: Array[Dictionary] = []
 var featured_today: String = ""
 var featured_next: String = ""
@@ -13,12 +13,11 @@ var today_label: Label
 var next_label: Label
 var empty_label: Label
 var cells: Array[Array] = []
+var footer_labels: Array[Label] = []
 
 func _label(value: String, at: Vector2, dimensions: Vector2, font_size: int = 17) -> Label:
     var lab := Label.new()
     lab.text = value
-    lab.position = at
-    lab.size = dimensions
     lab.clip_text = true
     lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     lab.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -28,6 +27,9 @@ func _label(value: String, at: Vector2, dimensions: Vector2, font_size: int = 17
     lab.set_meta("ui_original_font_size", font_size)
     lab.set_meta("ui_original_color", Color("eee8d8"))
     add_child(lab)
+    # Apply the requested rectangle after the font and tree theme are available.
+    lab.position = at
+    lab.size = dimensions
     return lab
 
 func _ready() -> void:
@@ -49,11 +51,32 @@ func _ready() -> void:
         for lab in cells[i]:
             (lab as Label).hide()
     empty_label = _label("No completed days yet.", Vector2(0,140), Vector2(706,44), 19)
-    # Keep each sentence in a separate generously sized single-line control.
-    # Godot may grow a wrapped Label beyond its nominal rect to fit the font.
-    # Seven rows end at y=330; footer ends at y=401 in the 405px chart.
-    _label("Closed days only. Featured sales are not total market demand.", Vector2(0,336), Vector2(706,32), 16)
-    _label("No sales or missing data: no share shown.", Vector2(0,369), Vector2(706,32), 16)
+    # Two independent single-line labels share a full-height footer lane.
+    # The last row ends at y=351. Footer y=357..405 fits even the 48px
+    # retained initialization height observed by native QA.
+    footer_labels.append(_label("Closed days. Sales are not demand.", Vector2(0,357), Vector2(350,48), 16))
+    footer_labels.append(_label("No share: zero or missing sales.", Vector2(356,357), Vector2(350,48), 16))
+    layout_footer()
+
+func layout_footer() -> void:
+    # Reapply the intended rectangle after the real font/size overrides.
+    # This is layout work on a settings change, not a frame update.
+    for i in range(footer_labels.size()):
+        var lab: Label = footer_labels[i]
+        lab.position = Vector2(float(i) * 356.0, 357.0)
+        lab.set_size(Vector2(350.0, 48.0))
+
+func footer_fits() -> bool:
+    if footer_labels.size() != 2:
+        return false
+    for lab in footer_labels:
+        if not Rect2(Vector2.ZERO, size).encloses(lab.get_rect()):
+            return false
+        var font: Font = lab.get_theme_font("font")
+        var width: float = font.get_string_size(lab.text, HORIZONTAL_ALIGNMENT_LEFT, -1, lab.get_theme_font_size("font_size")).x
+        if width > lab.size.x:
+            return false
+    return not footer_labels[0].get_rect().intersects(footer_labels[1].get_rect())
 
 func _count(value: Variant) -> int:
     if (value is int or value is float) and is_finite(float(value)) and float(value) >= 0.0 and float(value) <= 2147483647.0 and floorf(float(value)) == float(value):

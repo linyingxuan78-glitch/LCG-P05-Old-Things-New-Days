@@ -4357,6 +4357,7 @@ func _apply_accessibility() -> void:
         ledger_stock_chart.call("set_contrast", high_contrast)
     if ledger_market_chart != null:
         ledger_market_chart.call("set_contrast", high_contrast)
+        ledger_market_chart.call("layout_footer")
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()

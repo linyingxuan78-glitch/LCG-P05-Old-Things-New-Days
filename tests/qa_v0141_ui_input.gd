@@ -4486,6 +4486,39 @@ func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
                     problems.append("Floor lamp original finish not restored")
         if shade_count!=1 or metal_count!=1:
             problems.append("Unexpected floor lamp surface roles")
+    var expected: Dictionary={6:"FloorRoundBase",7:"FloorCeramicBody",8:"FloorTripodFoot",9:"FloorArcSegment"}
+    for style in range(6,10):
+        shop.call("_apply_floor_lamp_variant",model,style)
+        var modular: Node3D=model.get_node_or_null("FloorLampModular") as Node3D
+        if modular==null:
+            problems.append("Extended floor lamp model missing")
+            continue
+        if int(model.get_meta("lamp_style",-1))!=style or int(model.get_meta("textile_display_variant",-1))!=style:
+            problems.append("Extended floor lamp appearance ID changed")
+        if modular.find_child(str(expected[style]),true,false)==null or modular.find_child("LampShade",true,false)==null:
+            problems.append("Extended floor lamp distinctive geometry missing")
+        var fitted: AABB=shop.call("_preview_mesh_bounds",modular,modular.transform)
+        if not before.grow(0.001).encloses(fitted) or not is_equal_approx(fitted.position.y,before.position.y):
+            problems.append("Extended floor lamp exceeds original collision envelope")
+        if not modular.find_children("*","Light3D",true,false).is_empty() or bool(shop.call("_stock_visual_has_collision",modular)):
+            problems.append("Extended floor lamp introduced light or physics")
+        for child in model.get_children():
+            if child is Node3D and child!=modular and (child as Node3D).visible:
+                problems.append("Original floor lamp visible behind modular model")
+        shop.set("high_contrast",true)
+        shop.call("_sync_merchandise_lamp_finishes")
+        for node in modular.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            if mesh.has_meta("merchandise_lamp_tint") and not mesh.material_override is StandardMaterial3D:
+                problems.append("Modular shade contrast fallback missing")
+        shop.set("high_contrast",false)
+        shop.call("_sync_merchandise_lamp_finishes")
+    shop.call("_apply_floor_lamp_variant",model,5)
+    if model.get_node_or_null("FloorLampModular")!=null:
+        problems.append("Modular lamp not removed on legacy style restoration")
+    for child in model.get_children():
+        if child is Node3D and not (child as Node3D).visible:
+            problems.append("Original lamp not restored")
     var table: Node3D=shop.call("_make_lamp_variant",holder,2,Vector3.ZERO,1.0,2) as Node3D
     var table_shade: Node3D=table.find_child("LampShade",true,false) as Node3D
     if not table_shade is MeshInstance3D or not (table_shade as MeshInstance3D).material_override is ShaderMaterial:
@@ -4504,7 +4537,7 @@ func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
     holder.queue_free()
     shop.set("high_contrast",previous)
     shop.call("_sync_merchandise_lamp_finishes")
-    print("FLOOR LAMP QA: six finishes, unchanged bounds, cloth and contrast fallbacks")
+    print("FLOOR LAMP QA: six legacy finishes, four modular silhouettes, envelope and contrast")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

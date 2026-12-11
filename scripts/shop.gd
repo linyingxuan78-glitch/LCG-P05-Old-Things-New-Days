@@ -417,6 +417,14 @@ var textile_variant_cache: Dictionary = {}
 var textile_stock_variants: Dictionary = {}
 var textile_reserve_variants: Dictionary = {}
 var held_textile_variant: int = -1
+# Condition records are per unit and parallel the appearance ordinal.
+# 0..2 = uninspected grade; 3..5 = inspected grade; -1 = legacy fallback.
+const ITEM_CONDITION_NAMES = ["Well-Loved","Good","Excellent"]
+var condition_shelf: Dictionary={}
+var condition_reserve: Dictionary={}
+var held_condition: int=-1
+var backroom_inspection: StaticBody3D
+var backroom_inspection_sign: Label3D
 var textile_variant_rng:=RandomNumberGenerator.new()
 var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
@@ -854,6 +862,9 @@ func _reset_model() -> void:
     textile_stock_variants.clear()
     textile_reserve_variants.clear()
     held_textile_variant=-1
+    condition_shelf.clear()
+    condition_reserve.clear()
+    held_condition=-1
     textile_variant_rng.randomize()
     carrying = -1
     sold_milestone = false
@@ -1695,6 +1706,11 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     backroom_receiving_sign.outline_size = 0
     backroom_receiving_sign.modulate = Color("fff1d7")
     backroom_receiving.add_child(backroom_receiving_sign)
+    backroom_inspection=_box(backroom_receiving,Vector3(0,1.98,-0.31),Vector3(1.30,0.39,0.07),Color("35463b"),"InspectionControl",true) as StaticBody3D
+    backroom_inspection.set_meta("kind","reserve_inspection")
+    backroom_inspection_sign=_make_finish_control_label(backroom_inspection)
+    backroom_inspection_sign.pixel_size=0.0022
+    backroom_inspection_sign.position.z=0.047
     var carton: Node3D = _model(worktop,"cardboardBoxOpen",Vector3.ZERO,1.0)
     carton.name = "ReceivingOpenCarton"
     _fit_reserve_model(carton,Vector3(0.60,0.40,0.49),Vector3(-0.35,0.04,0.02))
@@ -1884,6 +1900,7 @@ func _take_reserve_item(sku: int) -> bool:
         return false
     backroom_stock[sku]-=1
     held_textile_variant=_take_textile_reserve_variant(sku)
+    held_condition=_condition_remove(condition_reserve,sku,backroom_stock[sku],0)
     carrying = sku
     _set_carried_model(sku)
     _refresh_backroom_room()
@@ -1895,10 +1912,12 @@ func _take_reserve_item(sku: int) -> bool:
 
 func _refresh_receiving_status() -> void:
     _refresh_packing_status()
+    if backroom_inspection_sign!=null:
+        backroom_inspection_sign.text="INSPECT ITEM\nE / A · CHECK" if carrying>=0 and _held_condition_record()<3 else ("CHECKED · "+_condition_label(_held_condition_record()) if carrying>=0 else "INSPECTION\nBRING AN ITEM")
     if backroom_receiving_sign==null:
         return
     if carrying>=0 and carrying<PRODUCTS.size():
-        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),str(PRODUCTS[carrying].get("condition","Good")),_backroom_total(),BACKROOM_CAPACITY]
+        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),_condition_label(_held_condition_record()),_backroom_total(),BACKROOM_CAPACITY]
     else:
         backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
@@ -1945,6 +1964,8 @@ func _set_reserve_cabinet_open(open: bool) -> void:
     _refresh_backroom_workstations()
 
 func _reserve_action_label(collider: Object) -> String:
+    if collider==backroom_inspection and backroom_inspection!=null:
+        return "INSPECT ITEM" if carrying>=0 else "NO ITEM"
     if collider is StaticBody3D and str(collider.get_meta("kind",""))=="reserve_bulk":
         var sku: int = int(collider.get_meta("reserve_sku",-1))
         if sku in BACKROOM_BULK_SKUS and backroom_stock[sku]>0:
@@ -1960,7 +1981,9 @@ func _reserve_action_label(collider: Object) -> String:
 func _use_backroom_fixture(collider: Object) -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
         return
-    if collider==backroom_cabinet:
+    if collider==backroom_inspection:
+        _inspect_held_condition()
+    elif collider==backroom_cabinet:
         _set_reserve_cabinet_open(not backroom_cabinet_open)
         _request_ui_cue("panel_open" if backroom_cabinet_open else "panel_close")
         _refresh_ui()
@@ -2181,7 +2204,7 @@ func _refresh_backroom_room() -> void:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
 func _backroom_from_collider(collider: Object) -> bool:
-    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch"]
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection"]
 
 func _open_world_backroom() -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
@@ -4048,6 +4071,79 @@ func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
             available.append(variant)
     return available[textile_variant_rng.randi_range(0,available.size()-1)]
 
+func _baseline_condition(sku: int) -> int:
+    return maxi(0,ITEM_CONDITION_NAMES.find(str(PRODUCTS[sku].get("condition","Good"))))
+
+func _new_condition(sku: int, ordinal: int=0) -> int:
+    # Deterministic variation, independent of the appearance RNG and economy.
+    return clampi(_baseline_condition(sku)+posmod(total_wholesale+sku+day+ordinal,3)-1,0,2)
+
+func _held_condition_record() -> int:
+    return held_condition if held_condition>=0 else (_baseline_condition(carrying) if carrying>=0 and carrying<PRODUCTS.size() else 0)
+
+func _condition_label(record: int) -> String:
+    return ITEM_CONDITION_NAMES[posmod(record,3)] if record>=3 else "NOT INSPECTED"
+
+func _condition_sequence(ledger: Dictionary, sku: int, count: int) -> Array:
+    var raw: Array=ledger.get(str(sku),[])
+    var sequence: Array=[]
+    for i in range(maxi(0,count)):
+        sequence.append(int(raw[i]) if i<raw.size() else _baseline_condition(sku))
+    return sequence
+
+func _condition_arrival(ledger: Dictionary, sku: int, count: int, amount: int, fixed: int=-1) -> void:
+    var sequence: Array=_condition_sequence(ledger,sku,count-amount)
+    for i in range(amount):
+        sequence.append(fixed if fixed>=0 else _new_condition(sku,i))
+    ledger[str(sku)]=sequence
+
+func _condition_remove(ledger: Dictionary, sku: int, count: int, ordinal: int) -> int:
+    var sequence: Array=_condition_sequence(ledger,sku,count+1)
+    var record: int=int(sequence.pop_at(clampi(ordinal,0,sequence.size()-1)))
+    if sequence.is_empty():
+        ledger.erase(str(sku))
+    else:
+        ledger[str(sku)]=sequence
+    return record
+
+func _restore_condition_ledger(raw: Variant, counts: Array) -> Dictionary:
+    var result: Dictionary={}
+    if not raw is Dictionary:
+        return result
+    for sku in range(PRODUCTS.size()):
+        var values: Variant=raw.get(str(sku),[])
+        if not values is Array or values.is_empty() or values.size()!=int(counts[sku]):
+            continue
+        var sequence: Array=[]
+        for value in values:
+            if not _valid_save_number(value) or float(value)!=floorf(float(value)) or float(value)<0.0 or float(value)>5.0:
+                break
+            sequence.append(int(value))
+        if sequence.size()==values.size():
+            result[str(sku)]=sequence
+    return result
+
+func _inspect_held_condition() -> bool:
+    if carrying<0 or tutorial_active or control_practice_stage>0 or not _world_guides_available():
+        return false
+    var old: int=held_condition
+    var record: int=_held_condition_record()
+    if record>=3:
+        _message("Already inspected: %s." % _condition_label(record))
+        return false
+    held_condition=record+3
+    if not _save_game():
+        held_condition=old
+        _message("Inspection not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_receiving_status()
+        return false
+    _refresh_receiving_status()
+    _message("Inspected: %s · %s." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition)])
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _current_textile_shelf(sku: int, count: int) -> Array:
     var sequence: Array=[]
     for unit in range(clampi(count,0,SHELF_CAPACITY)):
@@ -4981,6 +5077,7 @@ func _refresh_shelf(index: int) -> Node3D:
                 if preferred_cell>=0:
                     display_offset=preferred_cell
             occupied.append(display_offset)
+            visual.set_meta("condition_record",_condition_sequence(condition_shelf,sku,stock[sku])[unit])
             _fit_fixture_stock(visual,slot,display_offset,active_groups>1 and stock[sku]<=2 and not slot in retail_raised_slots)
             holder.move_child(visual, offset)
             offset += 1
@@ -6831,6 +6928,7 @@ func _accept_resident_offer() -> void:
     total_wholesale += paid
     carrying = index
     held_textile_variant=_new_textile_purchase(index)
+    held_condition=_new_condition(index)
     resident_offer_decided = true
     resident_purchases_total += 1
     resident_purchase_spending += paid
@@ -10006,6 +10104,7 @@ func _buy_bulk(index: int) -> void:
     total_wholesale += cost
     stock[index] += 3
     _record_textile_arrival(index,3)
+    _condition_arrival(condition_shelf,index,stock[index],3)
     supplier_remaining[index] -= 3
     _refresh_shelf(index)
     _save_game()
@@ -10069,6 +10168,7 @@ func _request_consignment() -> void:
     stock[index] += 1
     consignment_stock[index] += 1
     _record_textile_arrival(index,1,0)
+    _condition_arrival(condition_shelf,index,stock[index],1,_baseline_condition(index))
     _refresh_shelf(index)
     _save_game()
     _play_click()
@@ -10162,6 +10262,7 @@ func _buy_to_backroom(index: int) -> bool:
     supplier_remaining[index] -= 1
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index)
+    _condition_arrival(condition_reserve,index,backroom_stock[index],1)
     _refresh_backroom_room()
     _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),BACKROOM_CAPACITY])
     _save_game()
@@ -10180,6 +10281,8 @@ func _store_carried_backroom(index: int) -> bool:
         return false
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index,held_textile_variant)
+    _condition_arrival(condition_reserve,index,backroom_stock[index],1,_held_condition_record())
+    held_condition=-1
     held_textile_variant=-1
     _refresh_backroom_room()
     carrying = -1
@@ -10204,9 +10307,11 @@ func _refill_from_backroom(index: int) -> bool:
         return false
     backroom_stock[index] -= 1
     var variant: int=_take_textile_reserve_variant(index)
+    var record: int=_condition_remove(condition_reserve,index,backroom_stock[index],0)
     _refresh_backroom_room()
     stock[index] += 1
     _record_textile_arrival(index,1,variant)
+    _condition_arrival(condition_shelf,index,stock[index],1,record)
     _refresh_shelf(index)
     _message("Refilled: %s. One paid reserve item is now on sale." % str(PRODUCTS[index]["name"]))
     _save_game()
@@ -10251,6 +10356,7 @@ func _buy_product(index: int) -> void:
     supplier_remaining[index] -= 1
     carrying = index
     held_textile_variant=_new_textile_purchase(index)
+    held_condition=_new_condition(index)
     _tutorial_event("buy")
     _set_carried_model(index)
     _request_ui_cue("confirm")
@@ -10361,6 +10467,8 @@ func _stock_from_desk(index: int) -> void:
         return
     stock[index] += 1
     _record_textile_arrival(index,1,held_textile_variant)
+    _condition_arrival(condition_shelf,index,stock[index],1,_held_condition_record())
+    held_condition=-1
     held_textile_variant=-1
     carrying = -1
     _tutorial_event("stock")
@@ -12164,6 +12272,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         sold_appearance=int(sequence[sold_ordinal])
     stock[customer_target] -= 1
     _record_textile_sale(customer_target,sold_ordinal)
+    _condition_remove(condition_shelf,customer_target,stock[customer_target],sold_ordinal)
     var supplier_settlement: int = 0
     if consignment_stock[customer_target] > 0:
         consignment_stock[customer_target] -= 1
@@ -12402,6 +12511,9 @@ func _build_save_payload() -> Dictionary:
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
         "held_textile_variant":held_textile_variant if carrying in APPEARANCE_VARIANT_SKUS else -1,
+        "condition_shelf":condition_shelf.duplicate(true),
+        "condition_reserve":condition_reserve.duplicate(true),
+        "held_condition":held_condition if carrying>=0 else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "interior_wall_index":interior_wall_index,
@@ -12777,6 +12889,12 @@ func _apply_save_payload(data: Dictionary) -> bool:
             room -= stock[i]
     _restore_textile_variants(data.get("textile_stock_variants",{}))
     _restore_textile_transfer_variants(data.get("textile_reserve_variants",{}),data.get("held_textile_variant",-1))
+    condition_shelf=_restore_condition_ledger(data.get("condition_shelf",{}),stock)
+    condition_reserve=_restore_condition_ledger(data.get("condition_reserve",{}),backroom_stock)
+    held_condition=-1
+    var saved_condition: Variant=data.get("held_condition",-1)
+    if carrying>=0 and _valid_save_number(saved_condition) and float(saved_condition)==floorf(float(saved_condition)) and float(saved_condition)>=0.0 and float(saved_condition)<=5.0:
+        held_condition=int(saved_condition)
     # Prefer separate audio preferences; v0.9 saves can still restore legacy values.
     if not FileAccess.file_exists(SETTINGS_PATH):
         music_volume = clampf(float(data.get("music_volume",0.5)),0.0,1.0)

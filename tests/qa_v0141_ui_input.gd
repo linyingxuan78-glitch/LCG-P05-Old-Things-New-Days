@@ -1829,6 +1829,83 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
 
 # Floor samples reference real SKU counts; no second inventory.
 # Paid reserve inventory is never counted as stock available to shoppers.
+# Real scene geometry, deterministic reserve counts and physical entry.
+func _check_backroom_room(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var slots: Array = shop.get("backroom_slots")
+    var labels: Array = shop.get("backroom_slot_labels")
+    var sign: Label3D = shop.get("backroom_count_sign")
+    var player: CharacterBody3D = shop.get("player")
+    var reserve: Array = shop.get("backroom_stock")
+    if slots.size()!=24 or labels.size()!=24 or sign==null:
+        problems.append("Backroom must contain 24 reusable physical slots and a count sign")
+        return
+    var ids: Array[int] = []
+    for cell in slots:
+        ids.append(cell.get_instance_id())
+        if cell.visible:
+            problems.append("Fresh backroom displayed phantom reserve stock")
+    for amount in [0,1,4,12,23,24,13,0]:
+        reserve.fill(0)
+        for i in range(amount):
+            reserve[i%27]+=1
+        var snapshot: Dictionary = shop.call("_build_save_payload")
+        shop.call("_refresh_backroom_room")
+        var counted: Array[int] = []
+        counted.resize(27)
+        counted.fill(0)
+        var occupied: int = 0
+        for i in range(slots.size()):
+            var cell: Node3D = slots[i]
+            if cell.get_instance_id()!=ids[i]:
+                problems.append("Backroom rebuilt its fixed physical slots")
+            if cell.visible:
+                occupied+=1
+                var sku: int = int(cell.get_meta("reserve_sku",-1))
+                if sku<0 or sku>=27:
+                    problems.append("Reserve package has no real SKU")
+                else:
+                    counted[sku]+=1
+                    if not (labels[i] as Label3D).text.contains("SKU %02d" % (sku+1)):
+                        problems.append("Reserve package label mismatched SKU")
+            elif int(cell.get_meta("reserve_sku",-1))!=-1:
+                problems.append("Empty reserve location retained a product")
+        if occupied!=amount or not sign.text.contains("%d/24" % amount):
+            problems.append("Physical reserve occupancy or sign mismatch at %d" % amount)
+        for i in range(27):
+            if counted[i]!=reserve[i]:
+                problems.append("Physical reserve count did not match SKU %d" % i)
+        if snapshot!=shop.call("_build_save_payload"):
+            problems.append("Rendering backroom altered business state")
+    # Check actual player capsule movement against collision shapes.
+    await physics_frame
+    await physics_frame
+    var entry: Transform3D = Transform3D(Basis.IDENTITY,Vector3(2.25,0.12,-4.8))
+    if player.test_move(entry,Vector3(0,0,-5.7)):
+        problems.append("Staff doorway is not traversable with the player capsule")
+    var inside: Transform3D = Transform3D(Basis.IDENTITY,Vector3(2.25,0.12,-10.5))
+    if player.test_move(inside,Vector3(0,0,5.7)):
+        problems.append("Stockroom return path is blocked")
+    var wall: Transform3D = Transform3D(Basis.IDENTITY,Vector3(-2.25,0.12,-7.5))
+    if not player.test_move(wall,Vector3(0,0,-2.0)):
+        problems.append("Back wall outside staff doorway lost collision")
+    # Aim the real camera toward a reserve rack from the room aisle.
+    player.position=Vector3(0.70,0.12,-11.5)
+    player.rotation=Vector3.ZERO
+    (shop.get("head") as Node3D).rotation=Vector3.ZERO
+    await physics_frame
+    var hit: Object = shop.call("_query_view_collider")
+    if not bool(shop.call("_backroom_from_collider",hit)):
+        problems.append("Actual camera ray did not identify reserve rack")
+    else:
+        shop.call("_interact_shelf")
+        if not (shop.get("desk_ui") as Control).visible or not bool(shop.get("desk_backroom_mode")):
+            problems.append("World interaction did not open reserve catalogue")
+    shop.call("_new_game")
+    print("BACKROOM ROOM QA: 24 persistent slots, 8 occupancy states, exact SKU counts, capsule entry and exit, wall and real ray interaction")
+
 func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4291,6 +4368,7 @@ func _run() -> void:
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)
+    await _check_backroom_room(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

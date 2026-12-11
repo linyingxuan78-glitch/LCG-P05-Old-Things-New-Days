@@ -467,6 +467,25 @@ var collectible_glass_material: ShaderMaterial
 const RETAIL_FINISH_NAMES = ["HONEY OAK","WARM WALNUT","LIGHT BIRCH"]
 const RETAIL_FINISH_COLORS = [Color("bea16e"),Color("927052"),Color("d5bc90")]
 var retail_finish_index: int = 0
+# Independent shop architecture finishes; the backroom and stock are excluded.
+const INTERIOR_WALL_NAMES = ["IVORY","SOFT SAGE","DUSTY ROSE","MIST BLUE"]
+const INTERIOR_FLOOR_NAMES = ["WARM WALNUT","NATURAL OAK","PALE BIRCH","DARK CHESTNUT"]
+const INTERIOR_WALL_COLORS = [Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
+const INTERIOR_INSET_COLORS = [Color("82917b"),Color("788f79"),Color("a67f79"),Color("778e9a")]
+const INTERIOR_FLOOR_COLORS = [
+    [Color("a57754"),Color("ad805e"),Color("bd8a63")],
+    [Color("aa8b63"),Color("bca078"),Color("c7ae86")],
+    [Color("c2ad8d"),Color("d0bda1"),Color("dcc9aa")],
+    [Color("6f5040"),Color("805e4b"),Color("916e55")]
+]
+var interior_wall_index: int=0
+var interior_floor_index: int=0
+var interior_surfaces: Dictionary={}
+var interior_finish_materials: Dictionary={}
+var interior_wall_board: StaticBody3D
+var interior_floor_board: StaticBody3D
+var interior_wall_sign: Label3D
+var interior_floor_sign: Label3D
 var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
 var retail_finish_target: int = 0
 var retail_local_materials: Array[ShaderMaterial] = []
@@ -803,6 +822,8 @@ func _reset_model() -> void:
     display_level = 0
     retail_raised_slots.clear()
     retail_finish_index=0
+    interior_wall_index=0
+    interior_floor_index=0
     retail_local_finishes.fill(-1)
     retail_divided_slots.clear()
     showroom_layout_index=0
@@ -2175,24 +2196,24 @@ func _create_world() -> void:
     sunlight_light = sunlight
     world.add_child(sunlight)
     # Warm walnut plank floor, ivory wall panels and green display niches.
-    _box(world, Vector3(0, -0.17, 0), Vector3(17.6, 0.34, 17.6), Color("a57754"), "Floor", true)
+    _register_interior_surface(_box(world, Vector3(0, -0.17, 0), Vector3(17.6, 0.34, 17.6), Color("a57754"), "Floor", true), "floor_base")
     for n in range(31):
         var z_value := -8.5 + float(n) * 0.55
         var brown := Color("ad805e") if n % 4 != 0 else Color("bd8a63")
-        _box(world, Vector3(0, 0.006, z_value), Vector3(17.2, 0.014, 0.53), brown, "FloorPlank")
-    _box(world, Vector3(-8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "LeftWall", true)
-    _box(world, Vector3(8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "RightWall", true)
+        _register_interior_surface(_box(world, Vector3(0, 0.006, z_value), Vector3(17.2, 0.014, 0.53), brown, "FloorPlank"),"floor_light" if n%4==0 else "floor_dark")
+    _register_interior_surface(_box(world, Vector3(-8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "LeftWall", true), "wall")
+    _register_interior_surface(_box(world, Vector3(8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "RightWall", true), "wall")
     # Preserve the wall except for a 1.50m staff doorway between shelf rows.
-    _box(world, Vector3(-3.625,1.65,-8.65),Vector3(10.25,3.3,0.24),Color("efe8dc"),"BackWallLeft",true)
-    _box(world, Vector3(5.875,1.65,-8.65),Vector3(5.75,3.3,0.24),Color("efe8dc"),"BackWallRight",true)
-    _box(world, Vector3(2.25,2.85,-8.65),Vector3(1.50,0.90,0.24),Color("efe8dc"),"BackroomLintel",true)
+    _register_interior_surface(_box(world, Vector3(-3.625,1.65,-8.65),Vector3(10.25,3.3,0.24),Color("efe8dc"),"BackWallLeft",true), "wall")
+    _register_interior_surface(_box(world, Vector3(5.875,1.65,-8.65),Vector3(5.75,3.3,0.24),Color("efe8dc"),"BackWallRight",true), "wall")
+    _register_interior_surface(_box(world, Vector3(2.25,2.85,-8.65),Vector3(1.50,0.90,0.24),Color("efe8dc"),"BackroomLintel",true), "wall")
     _create_backroom_room()
     _box(world, Vector3(0, 3.35, 0), Vector3(17.6, 0.16, 17.6), Color("f7f2e9"), "Ceiling")
     for n in range(3):
-        _box(world, Vector3(-7.6, 1.75, -5.8 + float(n) * 5.3), Vector3(0.08, 2.75, 3.6), Color("82917b"), "GreenInset")
+        _register_interior_surface(_box(world, Vector3(-7.6, 1.75, -5.8 + float(n) * 5.3), Vector3(0.08, 2.75, 3.6), Color("82917b"), "GreenInset"), "inset")
     _box(world, Vector3(0, 2.65, -8.45), Vector3(6.5, 0.65, 0.05), Color("25302c"), "BackFeature")
-    _box(world, Vector3(-6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallLeft", true)
-    _box(world, Vector3(6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallRight", true)
+    _register_interior_surface(_box(world, Vector3(-6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallLeft", true), "wall")
+    _register_interior_surface(_box(world, Vector3(6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallRight", true), "wall")
     # Keep the two existing transparent panes and their original weather
     # material fallbacks. Only the shared visual surface shader is new.
     storefront_glass_material = ShaderMaterial.new()
@@ -2317,6 +2338,7 @@ func _create_world() -> void:
             _sphere(world, Vector3(xpos+off, 3.2, 13.8), 0.85, COZY_PALETTE[6])
     _create_shelves()
     _create_retail_finish_board()
+    _create_interior_finish_controls()
     _create_sorting_display()
     _create_community_note_board()
     _create_shop_personality()
@@ -5993,7 +6015,7 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     if at_finish:
         icon_number=1
         key_line=use_key+"   "+finish_action
-        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
+        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle interior colours for free" if finish_action in ["WALL FINISH","FLOOR FINISH"] else "Cycle wood finishes for free"))
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -8367,6 +8389,63 @@ func _create_retail_finish_board() -> void:
     _sync_showroom_layout()
     _sync_retail_finish()
 
+# Register only explicit sales-room architecture. One material per surface kind.
+func _register_interior_surface(holder: Node3D, kind: String) -> void:
+    var mesh: MeshInstance3D=holder.get_child(holder.get_child_count()-1) as MeshInstance3D
+    if mesh==null:
+        return
+    if not interior_finish_materials.has(kind):
+        interior_finish_materials[kind]=mesh.material_override
+        interior_surfaces[kind]=[]
+    mesh.material_override=interior_finish_materials[kind]
+    (interior_surfaces[kind] as Array).append(mesh)
+
+func _create_interior_finish_controls() -> void:
+    interior_wall_board=_box(world,Vector3(8.46,1.65,6.65),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorWallBoard",true) as StaticBody3D
+    interior_wall_board.rotation.y=-PI/2.0
+    interior_floor_board=_box(world,Vector3(8.46,1.65,7.85),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorFloorBoard",true) as StaticBody3D
+    interior_floor_board.rotation.y=-PI/2.0
+    interior_wall_sign=_make_finish_control_label(interior_wall_board)
+    interior_floor_sign=_make_finish_control_label(interior_floor_board)
+    _sync_interior_finish()
+
+func _sync_interior_finish() -> void:
+    var palette: Array=INTERIOR_FLOOR_COLORS[interior_floor_index]
+    var colors: Dictionary={"wall":INTERIOR_WALL_COLORS[interior_wall_index],"inset":INTERIOR_INSET_COLORS[interior_wall_index],"floor_base":palette[0],"floor_dark":palette[1],"floor_light":palette[2]}
+    for kind in colors:
+        if interior_finish_materials.has(kind):
+            var material: StandardMaterial3D=interior_finish_materials[kind]
+            material.albedo_color=colors[kind]
+    if interior_wall_sign!=null:
+        interior_wall_sign.text="WALL FINISH\n%s\nE / A · CHANGE" % INTERIOR_WALL_NAMES[interior_wall_index]
+    if interior_floor_sign!=null:
+        interior_floor_sign.text="FLOOR FINISH\n%s\nE / A · CHANGE" % INTERIOR_FLOOR_NAMES[interior_floor_index]
+
+func _cycle_interior_finish(wall: bool) -> bool:
+    if not _can_change_retail_finish():
+        return false
+    var previous: int=interior_wall_index if wall else interior_floor_index
+    if wall:
+        interior_wall_index=(interior_wall_index+1)%INTERIOR_WALL_NAMES.size()
+    else:
+        interior_floor_index=(interior_floor_index+1)%INTERIOR_FLOOR_NAMES.size()
+    _sync_interior_finish()
+    if not _save_game():
+        if wall:
+            interior_wall_index=previous
+        else:
+            interior_floor_index=previous
+        _sync_interior_finish()
+        _message("Finish not saved. Previous colour restored.")
+        _request_ui_cue("error")
+        _refresh_ui()
+        return false
+    var name: String=INTERIOR_WALL_NAMES[interior_wall_index] if wall else INTERIOR_FLOOR_NAMES[interior_floor_index]
+    _message("Interior finish: %s. No charge." % name)
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _make_finish_control_label(body: Node3D) -> Label3D:
     var label := Label3D.new()
     label.position=Vector3(0,0,0.075)
@@ -8413,6 +8492,10 @@ func _cycle_local_retail_finish() -> bool:
 func _finish_control_action(collider: Object) -> String:
     if collider==null or not _can_change_retail_finish():
         return ""
+    if collider==interior_wall_board:
+        return "WALL FINISH"
+    if collider==interior_floor_board:
+        return "FLOOR FINISH"
     if collider==retail_finish_board:
         return "SHOP FINISH"
     if collider==retail_target_board:
@@ -8426,6 +8509,7 @@ func _finish_control_action(collider: Object) -> String:
     return ""
 
 func _sync_retail_finish() -> void:
+    _sync_interior_finish()
     if shelf_wood_material==null or shelf_wood_plain==null:
         return
     var tint: Color = RETAIL_FINISH_COLORS[retail_finish_index]
@@ -10556,6 +10640,8 @@ func _interact_shelf() -> void:
     var finish_action: String = _finish_control_action(reserve_hit)
     if not finish_action.is_empty():
         match finish_action:
+            "WALL FINISH": _cycle_interior_finish(true)
+            "FLOOR FINISH": _cycle_interior_finish(false)
             "SHOP FINISH": _cycle_retail_finish()
             "NEXT SHELF": _next_retail_finish_target()
             "SHELF FINISH": _cycle_local_retail_finish()
@@ -12156,6 +12242,8 @@ func _build_save_payload() -> Dictionary:
         "held_textile_variant":held_textile_variant if carrying in APPEARANCE_VARIANT_SKUS else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
+        "interior_wall_index":interior_wall_index,
+        "interior_floor_index":interior_floor_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),
         "retail_divided_slots":retail_divided_slots.duplicate(),
         "showroom_layout_index":showroom_layout_index,
@@ -12350,6 +12438,14 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_goal_awarded = bool(data.get("day_goal_awarded",false))
     display_level = clampi(int(data.get("display_level",0)),0,DISPLAY_LEVEL_PRICES.size())
     retail_raised_slots.clear()
+    interior_wall_index=0
+    interior_floor_index=0
+    var saved_wall: Variant=data.get("interior_wall_index",0)
+    var saved_floor: Variant=data.get("interior_floor_index",0)
+    if _valid_save_number(saved_wall) and float(saved_wall)==floorf(float(saved_wall)) and float(saved_wall)>=0.0 and float(saved_wall)<float(INTERIOR_WALL_NAMES.size()):
+        interior_wall_index=int(saved_wall)
+    if _valid_save_number(saved_floor) and float(saved_floor)==floorf(float(saved_floor)) and float(saved_floor)>=0.0 and float(saved_floor)<float(INTERIOR_FLOOR_NAMES.size()):
+        interior_floor_index=int(saved_floor)
     var saved_finish: Variant = data.get("retail_finish_index",0)
     retail_finish_index=0
     if _valid_save_number(saved_finish) and float(saved_finish)==floorf(float(saved_finish)) and float(saved_finish)>=0.0 and float(saved_finish)<float(RETAIL_FINISH_NAMES.size()):

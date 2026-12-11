@@ -3322,6 +3322,11 @@ func _check_accessory_presets(shop: Node, problems: Array[String]) -> void:
     player.position=previous_position
     player.rotation=previous_rotation
     head.rotation=previous_head
+    # Physics frames may advance the live shop clock; retain the explicit committed-index check.
+    var after_ray: Dictionary=shop.call("_build_save_payload")
+    if int(after_ray.get("interior_accessory_index",-1))!=int(original.get("interior_accessory_index",-1)):
+        problems.append("Accessory ray preview committed a draft")
+    original=after_ray
     for preset in [1,2,3,0]:
         if int(shop.get("decoration_draft_accessory"))!=preset or mat.albedo_color!=colors[preset] or (labels[0] as Label3D).text!=texts[preset]:
             problems.append("Accessory material or poster text mismatch")

@@ -3428,20 +3428,56 @@ func _toy_part(parent: Node3D, label: String, at: Vector3, size: Vector3, color:
         toy_shared_sphere.height=1.0
         toy_shared_sphere.radial_segments=16
         toy_shared_sphere.rings=8
-    var key: String="%s:%.2f" % [color.to_html(),roughness]
+    var kind: int=0
+    if label.begins_with("Eye_"):
+        kind=4
+    elif label=="Nose":
+        kind=-1
+    elif label=="RepairPatch":
+        kind=3
+    elif label.begins_with("Bow"):
+        kind=2
+    elif label=="BellyPatch" or label=="Muzzle" or label.begins_with("InnerEar_") or label.begins_with("PawPatch_"):
+        kind=1
+    var key: String="%d:%s:%.2f" % [kind,color.to_html(),roughness]
     if not toy_material_cache.has(key):
-        var material:=StandardMaterial3D.new()
-        material.albedo_color=color
-        material.roughness=roughness
-        toy_material_cache[key]=material
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=color
+        plain.roughness=roughness
+        var refined: Material=plain
+        if kind>=0:
+            var finish:=ShaderMaterial.new()
+            finish.shader=preload("res://scripts/toy_fabric.gdshader")
+            finish.set_shader_parameter("fabric_color",color)
+            finish.set_shader_parameter("fabric_kind",kind)
+            finish.set_shader_parameter("fabric_roughness",roughness)
+            finish.set_shader_parameter("detail_strength",0.075 if kind==0 else (0.055 if kind<4 else 0.0))
+            refined=finish
+        toy_material_cache[key]=[refined,plain]
     var part:=MeshInstance3D.new()
     part.name=label
     part.mesh=toy_shared_sphere
-    part.material_override=toy_material_cache[key]
+    var pair: Array=toy_material_cache[key]
+    part.material_override=pair[1] if high_contrast else pair[0]
+    part.set_meta("toy_finish_key",key)
+    part.set_meta("toy_finish_kind",kind)
     part.position=at
     part.scale=size
     parent.add_child(part)
+    part.add_to_group("toy_finish_surface")
     return part
+
+func _sync_toy_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("toy_finish_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        var key: String=str(mesh.get_meta("toy_finish_key",""))
+        if toy_material_cache.has(key):
+            var pair: Array=toy_material_cache[key]
+            mesh.material_override=pair[1] if high_contrast else pair[0]
 
 func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,5)
@@ -8061,6 +8097,7 @@ func _apply_visual_comfort() -> void:
     _sync_luggage_finishes()
     _sync_radio_finishes()
     _sync_book_finishes()
+    _sync_toy_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.

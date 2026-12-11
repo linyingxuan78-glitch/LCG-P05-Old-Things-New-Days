@@ -12,7 +12,7 @@ func _percentile(values: Array[float], fraction: float) -> float:
     var index: int = clampi(ceili(float(values.size()) * fraction) - 1, 0, values.size() - 1)
     return values[index]
 
-func _sample(shop: Node, label: String, dimensions: Vector2i, mode: String) -> Dictionary:
+func _sample(shop: Node, label: String, dimensions: Vector2i, mode: String, ledger_page: String = "") -> Dictionary:
     root.size = dimensions
     for i in range(WARMUP_FRAMES):
         await RenderingServer.frame_post_draw
@@ -50,6 +50,18 @@ func _sample(shop: Node, label: String, dimensions: Vector2i, mode: String) -> D
     if desk.visible != (mode == "desk") or bool(shop.get("reduced_motion")) != (mode == "comfort"):
         push_error("PERF QA: wrong scenario state: " + label)
         return {}
+    var ledger: Control = shop.get("ledger_ui") as Control
+    if ledger.visible != (mode == "ledger"):
+        push_error("PERF QA: wrong ledger visibility: " + label)
+        return {}
+    if mode == "ledger":
+        var page: Control = shop.get(ledger_page) as Control
+        if page == null or not page.is_visible_in_tree() or not bool(shop.call("_world_ui_blocks_gameplay")):
+            push_error("PERF QA: wrong ledger page or simulation not paused: " + label)
+            return {}
+        if initial_nodes != int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)):
+            push_error("PERF QA: node count changed during static ledger sampling: " + label)
+            return {}
     if mode != "normal" and (motes.visible or motes.is_processing() or int(motes.get("step_count")) != initial_steps):
         push_error("PERF QA: ambient particles must stay idle in desk or comfort scenario")
         return {}
@@ -73,6 +85,7 @@ func _sample(shop: Node, label: String, dimensions: Vector2i, mode: String) -> D
         "ambient_visible": motes.visible, "ambient_processing": motes.is_processing(),
         "ambient_updates": int(motes.get("step_count")) - initial_steps,
         "window_focused": DisplayServer.window_is_focused(),
+        "ledger_page": ledger_page,
         "registered_accent_slots": slots.size(),
         "ambient_capacity": motes.multimesh.instance_count
     }
@@ -251,6 +264,54 @@ func _run() -> void:
                 quit(1)
                 return
             results.append(sample)
+    # Separate ledger samples preserve the original six-case comparison contract.
+    # Use a deterministic populated QA fixture, with no player save or telemetry.
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("reduced_motion", false)
+    shop.call("_apply_accessibility")
+    shop.set("day", 3)
+    shop.set("day_clock", 56.0)
+    shop.set("customer_timer", 1000000.0)
+    shop.set("day_event_id", "rain")
+    shop.call("_apply_day_atmosphere")
+    var events: Control = shop.get("secondhand_events") as Control
+    events.call("new_day", 3, 0)
+    events.set("goodwill", 4)
+    var visits: Array = shop.get("customer_visit_counts")
+    var purchases: Array = shop.get("customer_purchase_counts")
+    visits[0] = 5
+    purchases[0] = 3
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    (shop.get("ledger_memory_button") as Button).pressed.emit()
+    var ledger_before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    var ledger_results: Array[Dictionary] = []
+    for dimensions in [Vector2i(1280,720),Vector2i(1920,1080)]:
+        # Memory and event pages have different label counts and content layout.
+        for page in ["ledger_memory_panel","ledger_events_panel"]:
+            if not (shop.get(page) as Control).visible:
+                if page == "ledger_events_panel":
+                    (shop.get("ledger_stock_button") as Button).pressed.emit()
+                    (shop.get("ledger_events_button") as Button).pressed.emit()
+                else:
+                    (shop.get("ledger_customer_button") as Button).pressed.emit()
+                    (shop.get("ledger_memory_button") as Button).pressed.emit()
+            var label: String = "%dx%d_%s" % [dimensions.x, dimensions.y, page]
+            var sample: Dictionary = await _sample(shop,label,dimensions,"ledger",page)
+            if sample.is_empty():
+                quit(1)
+                return
+            ledger_results.append(sample)
+    if ledger_before != shop.call("_build_save_payload") or rng_before != (shop.get("rng") as RandomNumberGenerator).state:
+        push_error("PERF QA: ledger rendering changed saved data or simulation RNG")
+        quit(1)
+        return
+    shop.call("_close_ledger")
+    shop.call("_toggle_desk")
     var stability: Dictionary = await _sample_stability(shop)
     if stability.is_empty():
         quit(1)
@@ -267,7 +328,8 @@ func _run() -> void:
         "vsync_mode": int(DisplayServer.window_get_vsync_mode()),
         "max_fps": Engine.max_fps, "audio": "muted; Dummy driver in CI",
         "notes": "Frame intervals include renderer/OS pacing. Static/video memory are engine counters, not process RSS/VRAM residency. Zero counters may be unsupported. No FPS pass threshold.",
-        "samples": results
+        "samples": results,
+        "ledger_samples": ledger_results
     }
     var output_path: String = ProjectSettings.globalize_path(OUT)
     if DirAccess.make_dir_recursive_absolute(output_path.get_base_dir()) != OK:
@@ -288,5 +350,6 @@ func _run() -> void:
     await process_frame
     await process_frame
     print("PERFORMANCE BASELINE PASSED: 6 scenarios, 360 rendered frame intervals")
+    print("LEDGER PERFORMANCE PASSED: 4 scenarios, 240 rendered frame intervals; unchanged save and RNG")
     print("STABILITY QA PASSED: 32 rendered transaction/session cycles; 28 same-state measured checkpoints")
     quit(0)

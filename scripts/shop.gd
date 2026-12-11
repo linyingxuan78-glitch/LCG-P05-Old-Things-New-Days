@@ -2525,11 +2525,31 @@ func _partition_atlas_textile(mesh: Mesh, cloth_columns: Array) -> ArrayMesh:
         result.custom_aabb=(mesh as ArrayMesh).custom_aabb
     return result
 
+# Use indexed cloth vertices, not the shared full atlas mesh bounds.
+# Different garment heights therefore get independent, reusable hem profiles.
+func _textile_surface_bounds(mesh: Mesh, surface: int) -> AABB:
+    var arrays: Array=mesh.surface_get_arrays(surface)
+    var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+    if vertices.is_empty():
+        return AABB()
+    var indices: PackedInt32Array=PackedInt32Array()
+    if arrays[Mesh.ARRAY_INDEX]!=null:
+        indices=arrays[Mesh.ARRAY_INDEX]
+    var bounds:=AABB(vertices[0] if indices.is_empty() else vertices[indices[0]],Vector3.ZERO)
+    if indices.is_empty():
+        for vertex in vertices:
+            bounds=bounds.expand(vertex)
+    else:
+        for index in indices:
+            bounds=bounds.expand(vertices[index])
+    return bounds
+
 func _register_display_textile(mesh: MeshInstance3D, surface: int, profile: int) -> void:
     var original: StandardMaterial3D=mesh.mesh.surface_get_material(surface) as StandardMaterial3D
     if original==null:
         return
-    var key: String="%d:%d" % [original.get_instance_id(),profile]
+    var bounds: AABB=_textile_surface_bounds(mesh.mesh,surface)
+    var key: String="%d:%d:%s:%s" % [original.get_instance_id(),profile,str(bounds.position),str(bounds.size)]
     if not display_textile_cache.has(key):
         var finish:=ShaderMaterial.new()
         finish.shader=preload("res://scripts/display_textile.gdshader")
@@ -2539,6 +2559,10 @@ func _register_display_textile(mesh: MeshInstance3D, surface: int, profile: int)
             finish.set_shader_parameter("palette_texture",original.albedo_texture)
         finish.set_shader_parameter("textile_profile",profile)
         finish.set_shader_parameter("detail_strength",0.07 if profile==0 else (0.06 if profile==1 else 0.10))
+        finish.set_shader_parameter("surface_origin",bounds.position)
+        finish.set_shader_parameter("surface_extent",bounds.size)
+        finish.set_shader_parameter("seam_strength",0.11 if profile==0 else (0.12 if profile==1 else 0.08))
+        finish.set_shader_parameter("crease_strength",0.07 if profile==0 else (0.045 if profile==1 else 0.04))
         display_textile_cache[key]=finish
     var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
     finishes[surface]=display_textile_cache[key]

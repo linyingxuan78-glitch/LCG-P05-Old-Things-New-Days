@@ -394,7 +394,8 @@ var luggage_finish_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
-const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
+const APPEARANCE_VARIANT_SKUS = [0,1,2,4,5,6,8,10,11,13,15,16,19,20,22,23,24,25,26]
+const KITCHEN_APPEARANCE_SKUS = [5,6,8]
 const LUGGAGE_APPEARANCE_COUNT: int=10
 const FLOOR_LAMP_APPEARANCE_COUNT: int=10
 const TOY_APPEARANCE_COUNT: int=10
@@ -447,6 +448,7 @@ var retail_support_material: StandardMaterial3D
 var retail_support_plain: StandardMaterial3D
 var retail_support_meshes: Array[MeshInstance3D] = []
 var product_finish_cache: Dictionary = {}
+var kitchen_finish_cache: Dictionary = {}
 var ceramic_finish_cache: Dictionary = {}
 var ceramic_geometry_cache: Dictionary = {}
 var ceramic_glaze_shader: Shader
@@ -2086,6 +2088,13 @@ func _refresh_backroom_room() -> void:
                     storage_label="HOME · G%d" % glaze
                 elif cell.has_meta("ceramic_reserve_style"):
                     cell.remove_meta("ceramic_reserve_style")
+                if sku in KITCHEN_APPEARANCE_SKUS:
+                    var kitchen_ledger: Array=textile_reserve_variants.get(str(sku),[])
+                    var kitchen_style: int=maxi(0,int(kitchen_ledger[unit])) if unit<kitchen_ledger.size() else 0
+                    cell.set_meta("kitchen_reserve_style",kitchen_style)
+                    storage_label="KITCHEN · K%d" % kitchen_style
+                elif cell.has_meta("kitchen_reserve_style"):
+                    cell.remove_meta("kitchen_reserve_style")
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
     for i in range(slot,backroom_slots.size()):
@@ -2095,6 +2104,8 @@ func _refresh_backroom_room() -> void:
             backroom_slots[i].remove_meta("lamp_reserve_style")
         if backroom_slots[i].has_meta("ceramic_reserve_style"):
             backroom_slots[i].remove_meta("ceramic_reserve_style")
+        if backroom_slots[i].has_meta("kitchen_reserve_style"):
+            backroom_slots[i].remove_meta("kitchen_reserve_style")
         _refresh_reserve_slot_model(backroom_slots[i],-1)
         backroom_slot_labels[i].text = ""
     _refresh_bulk_lots()
@@ -3761,6 +3772,55 @@ func _sync_merchandise_lamp_finishes() -> void:
         if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
             _sync_one_merchandise_lamp(node as MeshInstance3D)
 
+# The imported appliances keep their geometry, transparent glass, and metal trim.
+# Five enamel/paint profiles recolor only authored metalMedium body/lid surfaces.
+func _apply_kitchen_variant(root: Node3D, sku: int, variant: int) -> void:
+    var style: int=clampi(variant,0,5)
+    root.set_meta("kitchen_style",style)
+    root.set_meta("textile_display_variant",style)
+    if style==0:
+        return
+    var colors: Array[Color]=[Color("e3d4b5"),Color("839e8e"),Color("b47773"),Color("718d9d"),Color("655d51")]
+    var roughness: Array[float]=[0.34,0.42,0.31,0.38,0.56]
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null:
+            continue
+        var finishes: Dictionary={}
+        var originals: Dictionary=mesh.get_meta("product_surface_finishes",{})
+        for surface in range(mesh.mesh.get_surface_count()):
+            var source: StandardMaterial3D=mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+            if source==null or source.resource_name.to_lower()!="metalmedium":
+                continue
+            var lid: bool=sku==8 and str(mesh.name).to_lower()=="blendertop"
+            var key: String="%d:%d:%d:%d" % [sku,style,source.get_instance_id(),int(lid)]
+            if not kitchen_finish_cache.has(key):
+                var finish: StandardMaterial3D=source.duplicate() as StandardMaterial3D
+                finish.albedo_color=colors[style-1].darkened(0.12) if lid else colors[style-1]
+                finish.metallic=0.0 if lid else 0.12
+                finish.roughness=0.52 if lid else roughness[style-1]
+                kitchen_finish_cache[key]=finish
+            finishes[surface]=[kitchen_finish_cache[key],originals.get(surface,null)]
+        if not finishes.is_empty():
+            mesh.set_meta("kitchen_variant_finishes",finishes)
+            mesh.add_to_group("kitchen_variant_surface")
+            _sync_one_kitchen_mesh(mesh)
+
+func _sync_one_kitchen_mesh(mesh: MeshInstance3D) -> void:
+    var finishes: Dictionary=mesh.get_meta("kitchen_variant_finishes",{})
+    for surface in finishes:
+        var pair: Array=finishes[surface]
+        var desired: Material=null if high_contrast else pair[0]
+        if mesh.get_surface_override_material(int(surface))!=desired:
+            mesh.set_surface_override_material(int(surface),desired)
+
+func _sync_kitchen_variant_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("kitchen_variant_surface"):
+        if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
+            _sync_one_kitchen_mesh(node as MeshInstance3D)
+
 func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, size_factor: float, style: int, ordinal: int = -1) -> Node3D:
     var visual: Node3D
     if sku==0:
@@ -3778,7 +3838,9 @@ func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, s
         visual.position=location
     else:
         visual=_model(parent,str(PRODUCTS[sku]["model"]),location,size_factor)
-        if sku in [4,13]:
+        if sku in KITCHEN_APPEARANCE_SKUS:
+            _apply_kitchen_variant(visual,sku,style)
+        elif sku in [4,13]:
             _apply_ceramic_variant(visual,sku,style)
         elif sku in WOOD_FURNITURE_SKUS:
             _apply_furniture_variant(visual,style)
@@ -3805,7 +3867,7 @@ func _appearance_variant_count(sku: int) -> int:
 
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
-    return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
+    return int(sequence[unit]) if unit>=0 and unit<sequence.size() else (0 if sku in KITCHEN_APPEARANCE_SKUS else posmod(unit,6))
 
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
@@ -8254,6 +8316,7 @@ func _apply_visual_comfort() -> void:
     _sync_clothing_rack_finish()
     _sync_display_textiles()
     _sync_product_surface_finishes()
+    _sync_kitchen_variant_finishes()
     _sync_furniture_variant_finishes()
     _sync_ceramic_variant_finishes()
     _sync_merchandise_lamp_finishes()

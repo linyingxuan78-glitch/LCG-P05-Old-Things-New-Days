@@ -1415,6 +1415,8 @@ func _refresh_furniture_showroom(slot: int) -> void:
             _apply_floor_lamp_variant(visual,_textile_variant_for_unit(sku,0))
         elif sku==17 and quantity>0:
             _apply_kitchen_variant(visual,sku,_textile_variant_for_unit(sku,0))
+        if quantity>0:
+            _apply_item_condition_visual(visual,int(_condition_sequence(condition_shelf,sku,quantity)[0]))
         var available: bool = quantity > 0
         if visual.visible != available:
             visual.visible = available
@@ -1556,6 +1558,8 @@ func _refresh_bulk_lots() -> void:
         elif sku==17 and quantity>0:
             var sequence: Array=_current_textile_reserve(sku,quantity)
             _apply_kitchen_variant(model,sku,maxi(0,int(sequence[0])))
+        if quantity>0:
+            _apply_item_condition_visual(model,int(_condition_sequence(condition_reserve,sku,quantity)[0]))
         if model.visible != (quantity>0):
             model.visible = quantity>0
             collision.set_deferred("disabled",quantity<=0)
@@ -1941,7 +1945,10 @@ func _refresh_receiving_status() -> void:
     if backroom_receiving_sign==null:
         return
     if carrying>=0 and carrying<PRODUCTS.size():
-        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),_condition_label(_held_condition_record()),_backroom_total(),BACKROOM_CAPACITY]
+        var record: int=_held_condition_record()
+        var estimate: int=_condition_estimate(carrying,record)
+        var quote: String="—" if estimate<0 else "$%d" % estimate
+        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nEST. %s · RESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),_condition_label(record),quote,_backroom_total(),BACKROOM_CAPACITY]
     else:
         backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
@@ -2182,7 +2189,11 @@ func _refresh_backroom_room() -> void:
                 if sku in [1,10,16,19]:
                     var sequence: Array=textile_reserve_variants.get(str(sku),[])
                     appearance=maxi(0,int(sequence[unit])) if unit<sequence.size() else 0
-                _refresh_reserve_slot_model(cell,sku,appearance)
+                                _refresh_reserve_slot_model(cell,sku,appearance)
+                if sku==16:
+                    var luggage: Node3D=cell.get_node_or_null("ReserveTextile_16") as Node3D
+                    if luggage!=null:
+                        _apply_item_condition_visual(luggage,int(_condition_sequence(condition_reserve,sku,backroom_stock[sku])[unit]))
                 if sku==25:
                     var reserved: Node3D=cell.get_node_or_null("ReserveTextile_25") as Node3D
                     if reserved!=null:
@@ -3345,7 +3356,7 @@ func _apply_furniture_variant(root: Node3D, variant: int) -> void:
                 wood_surfaces.append(i)
                 var bounds: AABB=_textile_surface_bounds(mesh.mesh,i)
                 wood_bounds[i]=bounds
-                mesh.set_surface_override_material(i,_furniture_finish(style,bounds))
+                mesh.set_surface_override_material(i,_furniture_finish(style,bounds,bool(mesh.get_meta("condition_restored_finish",false))))
         if not wood_surfaces.is_empty():
             mesh.set_meta("furniture_wood_surfaces",wood_surfaces)
             mesh.set_meta("furniture_wood_bounds",wood_bounds)
@@ -3355,12 +3366,14 @@ func _apply_furniture_variant(root: Node3D, variant: int) -> void:
 
 # Five shared static finishes, with plain colour fallbacks for visual comfort.
 # Oak/pine/walnut are stylized appearances, not botanical identification.
-func _furniture_finish(style: int, bounds: AABB) -> Material:
+func _furniture_finish(style: int, bounds: AABB, restored: bool=false) -> Material:
     if style<=0 or style>5:
         return null
     var center: Vector3=bounds.get_center()
     var extent: Vector3=bounds.size*0.5
     var key: String="%d:%.5f:%.5f:%.5f:%.5f:%.5f:%.5f" % [style,center.x,center.y,center.z,extent.x,extent.y,extent.z]
+    if restored:
+        key+=":restored"
     if not furniture_finish_cache.has(key):
         var colors: Array[Color]=[Color("c19a68"),Color("75513c"),Color("d8bb85"),Color("d9d5c5"),Color("839783")]
         var grain: Array[float]=[0.10,0.12,0.08,0.025,0.035]
@@ -3372,8 +3385,8 @@ func _furniture_finish(style: int, bounds: AABB) -> Material:
         finish.set_shader_parameter("wood_color",colors[style-1])
         finish.set_shader_parameter("grain_strength",grain[style-1])
         finish.set_shader_parameter("grain_frequency",frequency[style-1])
-        finish.set_shader_parameter("finish_roughness",roughness[style-1])
-        finish.set_shader_parameter("paint_wear",wear[style-1])
+        finish.set_shader_parameter("finish_roughness",maxf(0.42,roughness[style-1]-0.12) if restored else roughness[style-1])
+        finish.set_shader_parameter("paint_wear",wear[style-1]*0.25 if restored else wear[style-1])
         finish.set_shader_parameter("exposed_wood",Color("ad895f"))
         finish.set_shader_parameter("surface_center",center)
         finish.set_shader_parameter("half_extent",extent)
@@ -3397,7 +3410,7 @@ func _sync_furniture_variant_finishes() -> void:
         var wood_bounds: Dictionary=mesh.get_meta("furniture_wood_bounds",{})
         for surface in mesh.get_meta("furniture_wood_surfaces",[]):
             var bounds: AABB=wood_bounds.get(surface,AABB())
-            var desired: Material=_furniture_finish(style,bounds)
+            var desired: Material=_furniture_finish(style,bounds,bool(mesh.get_meta("condition_restored_finish",false)))
             if mesh.get_surface_override_material(int(surface))!=desired:
                 mesh.set_surface_override_material(int(surface),desired)
 
@@ -4119,6 +4132,14 @@ func _held_condition_record() -> int:
 func _condition_label(record: int) -> String:
     return ITEM_CONDITION_NAMES[posmod(record,3)] if record>=3 else "NOT INSPECTED"
 
+# Advisory valuation anchored to the catalogue base, not the mutable asking price.
+# An unknown condition has no quote; actual checkout remains SKU-priced.
+func _condition_estimate(sku: int, record: int) -> int:
+    if sku<0 or sku>=PRODUCTS.size() or record<3 or not _valid_condition_record(record):
+        return -1
+    var adjustment: int=int([-2,0,5][posmod(record,3)])
+    return clampi(int(PRODUCTS[sku]["base"])+adjustment,1,999)
+
 func _condition_sequence(ledger: Dictionary, sku: int, count: int) -> Array:
     var raw: Array=ledger.get(str(sku),[])
     var sequence: Array=[]
@@ -4260,13 +4281,32 @@ func _repair_held_condition() -> bool:
     _refresh_ui()
     return true
 
+# Apply restoration without changing appearance IDs, model dimensions or shared source assets.
+func _apply_item_condition_visual(root: Node3D, record: int) -> void:
+    var restored: bool=record==ITEM_REPAIRED_RECORD
+    root.set_meta("condition_record",record)
+    root.set_meta("condition_cleaned",record>=6)
+    root.set_meta("condition_repaired",restored)
+    for mark in root.find_children("WearMark*","Node3D",true,false):
+        (mark as Node3D).visible=not restored
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if not mesh.has_meta("furniture_wood_surfaces"):
+            continue
+        var style: int=int(mesh.get_meta("furniture_style",0))
+        if bool(mesh.get_meta("condition_restored_finish",false))==restored:
+            continue
+        mesh.set_meta("condition_restored_finish",restored)
+        var wood_bounds: Dictionary=mesh.get_meta("furniture_wood_bounds",{})
+        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            var bounds: AABB=wood_bounds.get(surface,AABB())
+            mesh.set_surface_override_material(int(surface),_furniture_finish(style,bounds,restored))
+
 func _refresh_held_condition_metadata() -> void:
     if held_item==null or carrying<0:
         return
     for visual in held_item.get_children():
-        visual.set_meta("condition_record",_held_condition_record())
-        visual.set_meta("condition_cleaned",_held_condition_record()>=6)
-        visual.set_meta("condition_repaired",_held_condition_record()==ITEM_REPAIRED_RECORD)
+        _apply_item_condition_visual(visual as Node3D,_held_condition_record())
 
 func _current_textile_shelf(sku: int, count: int) -> Array:
     var sequence: Array=[]
@@ -5202,9 +5242,7 @@ func _refresh_shelf(index: int) -> Node3D:
                     display_offset=preferred_cell
             occupied.append(display_offset)
             var record: int=int(_condition_sequence(condition_shelf,sku,stock[sku])[unit])
-            visual.set_meta("condition_record",record)
-            visual.set_meta("condition_cleaned",record>=6)
-            visual.set_meta("condition_repaired",record==ITEM_REPAIRED_RECORD)
+            _apply_item_condition_visual(visual,record)
             _fit_fixture_stock(visual,slot,display_offset,active_groups>1 and stock[sku]<=2 and not slot in retail_raised_slots)
             holder.move_child(visual, offset)
             offset += 1
@@ -12184,6 +12222,7 @@ func _show_checkout_basket() -> void:
     basket.set_meta("preview_ordinal",ordinal)
     var preview: Node3D=_make_merchandise_appearance(basket,customer_target,Vector3(0,-0.035,0),fitted_scale,maxi(0,appearance),ordinal)
     preview.name = "SelectedItemPreview"
+    _apply_item_condition_visual(preview,int(_condition_sequence(condition_shelf,customer_target,stock[customer_target])[ordinal]))
     # Fit the imported geometry, not just the catalogue scale. Tall lamps,
     # furniture and off-centre model origins otherwise escape the basket.
     var bounds: AABB = _preview_mesh_bounds(preview, Transform3D.IDENTITY)

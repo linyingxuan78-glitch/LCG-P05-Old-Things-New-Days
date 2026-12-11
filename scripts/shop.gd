@@ -1544,15 +1544,22 @@ func _refresh_reserve_bin(cell: Node3D, sku: int) -> void:
 func _uses_reserve_carton(sku: int) -> bool:
     return sku>=0 and sku<PRODUCTS.size() and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS and not sku in BACKROOM_CABINET_SKUS and not sku in BACKROOM_BIN_SKUS
 
-func _refresh_reserve_slot_model(cell: Node3D, sku: int) -> void:
+func _refresh_reserve_slot_model(cell: Node3D, sku: int, appearance: int = 0) -> void:
     var parcel: Node3D = cell.get_node("ReservePackage")
     parcel.visible = _uses_reserve_carton(sku)
     _refresh_reserve_bin(cell,sku)
     for id in [16,25]:
         var name_tag: String = "ReserveTextile_%d" % id
         var model: Node3D = cell.get_node_or_null(name_tag) as Node3D
+        if sku==id and id==16 and model!=null and int(model.get_meta("textile_display_variant",0))!=appearance:
+            cell.remove_child(model)
+            model.queue_free()
+            model=null
         if sku==id and model==null:
-            model = _model(cell,str(PRODUCTS[id]["model"]),Vector3.ZERO,1.0)
+            if id==16:
+                model=_make_luggage_variant(cell,Vector3.ZERO,1.0,appearance)
+            else:
+                model=_model(cell,str(PRODUCTS[id]["model"]),Vector3.ZERO,1.0)
             model.name = name_tag
             _fit_reserve_model(model,Vector3(0.57,0.36,0.52),Vector3(0,0.0,-0.04))
         if model!=null:
@@ -2015,7 +2022,11 @@ func _refresh_backroom_room() -> void:
                 cell.set_meta("reserve_sku",sku)
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
                 mesh.material_override = _reserve_paper_finish(category)
-                _refresh_reserve_slot_model(cell,sku)
+                var appearance: int=0
+                if sku==16:
+                    var sequence: Array=textile_reserve_variants.get(str(sku),[])
+                    appearance=maxi(0,int(sequence[unit])) if unit<sequence.size() else 0
+                _refresh_reserve_slot_model(cell,sku,appearance)
                 if sku==25:
                     var reserved: Node3D=cell.get_node_or_null("ReserveTextile_25") as Node3D
                     if reserved!=null:
@@ -2895,6 +2906,83 @@ func _lamp_frustum(parent: Node3D, at: Vector3, top: float, bottom: float, heigh
     part.position=at
     parent.add_child(part)
 
+# Luggage variants are curated, valid combinations, not an unrestricted
+# Cartesian product of sizes, materials, handles and wheels. Keep SKU 16.
+func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
+    var style: int=clampi(variant,0,5)
+    if style==0:
+        var original: Node3D=_model(parent,"expanded/item-luggage",location,size_factor)
+        original.set_meta("textile_display_variant",0)
+        original.set_meta("luggage_style",0)
+        return original
+    var anchor:=Node3D.new()
+    anchor.position=location
+    parent.add_child(anchor)
+    anchor.set_meta("textile_display_variant",style)
+    anchor.set_meta("luggage_style",style)
+    var body:=Node3D.new()
+    anchor.add_child(body)
+    body.scale=Vector3.ONE*size_factor
+    # Leather hand case, fabric roller, ribbed hard shell, aluminium case,
+    # deep trunk. Dimensions exclude projecting handles and wheels.
+    var widths: Array[float]=[0.46,0.34,0.39,0.36,0.43]
+    var heights: Array[float]=[0.29,0.48,0.55,0.52,0.64]
+    var depths: Array[float]=[0.16,0.19,0.23,0.22,0.31]
+    var colors: Array[Color]=[Color("95684b"),Color("536e65"),Color("a6b5ac"),Color("b3b7b7"),Color("84645a")]
+    var w: float=widths[style-1]
+    var h: float=heights[style-1]
+    var d: float=depths[style-1]
+    var tint: Color=colors[style-1]
+    var trim: Color=Color("be9d69") if style==1 else Color("4b4c49")
+    if style==4:
+        trim=Color("777e80")
+    var lift: float=0.0 if style==1 else 0.05
+    var metal: float=0.65 if style==4 else 0.0
+    var rough: float=0.42 if style==4 else (0.88 if style in [1,2] else 0.58)
+    var shell: Node3D=_box(body,Vector3(0,lift+h*0.5,0),Vector3(w,h,d),tint,"LuggageShell",false,metal)
+    var shell_mat: StandardMaterial3D=(shell.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
+    shell_mat.roughness=rough
+    var front: float=d*0.5
+    # Raised perimeter panels read as seams rather than a painted outline.
+    for side in [-1,1]:
+        _box(body,Vector3(float(side)*(w*0.5-0.012),lift+h*0.5,front+0.003),Vector3(0.016,h,0.007),trim,"EdgeBinding",false,metal)
+        _box(body,Vector3(0,lift+h*(0.5+float(side)*0.46),front+0.003),Vector3(w,0.016,0.007),trim,"EdgeBinding",false,metal)
+    if style==1:
+        for x in [-w*0.32,w*0.32]:
+            _box(body,Vector3(x,lift+h*0.5,front+0.009),Vector3(0.032,h,0.009),Color("69452f"),"LeatherStrap")
+            _box(body,Vector3(x,lift+h*0.72,front+0.017),Vector3(0.045,0.032,0.012),trim,"BrassClasp",false,0.50)
+    elif style==2:
+        _box(body,Vector3(0,lift+h*0.45,front+0.012),Vector3(w*0.78,h*0.48,0.024),tint.darkened(0.10),"FabricPocket")
+        _box(body,Vector3(0,lift+h*0.67,front+0.026),Vector3(w*0.69,0.009,0.005),trim,"PocketZipper")
+    else:
+        for i in range(5):
+            _box(body,Vector3(w*(-0.32+float(i)*0.16),lift+h*0.5,front+0.005),Vector3(0.012,h*0.82,0.010),tint.lightened(0.10),"ShellRib",false,metal)
+        if style==4:
+            for x in [-w*0.30,w*0.30]:
+                _box(body,Vector3(x,lift+h*0.89,front+0.016),Vector3(0.047,0.028,0.014),trim,"FrameLatch",false,0.65)
+    # Edge guards and restrained, non-emissive scuff accents.
+    for x in [-w*0.45,w*0.45]:
+        for y in [lift+h*0.06,lift+h*0.94]:
+            _box(body,Vector3(x,y,front+0.009),Vector3(w*0.10,h*0.12,0.014),trim,"CornerGuard",false,metal)
+    for i in range(3):
+        var mark: Node3D=_box(body,Vector3(w*(-0.16+float(i)*0.14),lift+h*(0.20+float(i%2)*0.08),front+0.018),Vector3(0.032+float(i)*0.006,0.004,0.002),tint.lightened(0.15),"WearMark")
+        mark.rotation.z=0.18+float(i)*0.17
+    # Fixed carry grip on every case; only rolling cases have wheel geometry.
+    for x in [-w*0.15,w*0.15]:
+        _box(body,Vector3(x,lift+h+0.012,0),Vector3(0.018,0.024,0.028),trim,"GripSupport")
+    _box(body,Vector3(0,lift+h+0.026,0),Vector3(w*0.36,0.014,0.030),trim,"CarryGrip")
+    if style!=1:
+        for x in [-w*0.37,w*0.37]:
+            var rows: Array=[-d*0.35] if style==2 else [-d*0.35,d*0.35]
+            for z in rows:
+                _lamp_frustum(body,Vector3(x,0.025,float(z)),0.025,0.025,0.024,Color("343736"),0.0,0.9,"LuggageWheel")
+                var wheel: Node3D=body.get_child(body.get_child_count()-1) as Node3D
+                wheel.rotation.x=PI*0.5
+        for x in [-w*0.22,w*0.22]:
+            _box(body,Vector3(x,lift+h*0.66,-d*0.5-0.008),Vector3(0.014,h*0.56,0.014),Color("8d918d"),"TelescopicRail",false,0.40)
+        _box(body,Vector3(0,lift+h*0.94,-d*0.5-0.008),Vector3(w*0.48,0.018,0.025),trim,"PullHandle")
+    return anchor
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -2902,7 +2990,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,2,11,22,25,26]:
+    if sku not in [0,2,11,16,22,25,26]:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -2930,12 +3018,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,2,11,22,25,26]:
+    if sku not in [0,2,11,16,22,25,26]:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,2,11,22,25,26]:
+    if sku not in [0,2,11,16,22,25,26]:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -2946,7 +3034,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,2,11,22,25,26]:
+    if sku not in [0,2,11,16,22,25,26]:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -2955,11 +3043,12 @@ func _take_textile_reserve_variant(sku: int) -> int:
     else:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
-        variant=_choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        # Old luggage saves show the original model in reserve, so preserve it.
+        variant=0 if sku==16 else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,2,11,22,25,26] or amount<=0:
+    if sku not in [0,2,11,16,22,25,26] or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -2983,7 +3072,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,2,11,22,25,26]:
+    for sku in [0,2,11,16,22,25,26]:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -2998,11 +3087,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,2,11,22,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in [0,2,11,16,22,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,2,11,22,25,26]:
+    for sku in [0,2,11,16,22,25,26]:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -3741,7 +3830,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,2,11,22,25,26]
+            var has_appearance: bool=sku in [0,2,11,16,22,25,26]
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -3760,6 +3849,8 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual = _make_radio_variant(holder,location,fitted_scale,desired_variant)
                 elif sku in [2,11]:
                     visual = _make_lamp_variant(holder,sku,location,fitted_scale,desired_variant)
+                elif sku==16:
+                    visual = _make_luggage_variant(holder,location,fitted_scale,desired_variant)
                 else:
                     visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
                 if sku==22:
@@ -8872,6 +8963,8 @@ func _set_carried_model(index: int) -> void:
             model=_make_radio_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         elif index in [2,11]:
             model=_make_lamp_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
+        elif index==16:
+            model=_make_luggage_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         else:
             model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
             if index==carrying and index in [22,25,26] and held_textile_variant>=0:
@@ -10971,7 +11064,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,2,11,22,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in [0,2,11,16,22,25,26] else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

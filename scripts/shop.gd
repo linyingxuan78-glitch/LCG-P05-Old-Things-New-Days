@@ -11104,7 +11104,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var stock_explanation: String = "Shared shelf is full. Sell an item to make room." if shared_count >= SHELF_CAPACITY else "Place carried item on shelf."
         (row["stock"] as Button).tooltip_text = spoken_item + " " + stock_explanation
         (row["supplier"] as Label).tooltip_text = supplier_status + " " + (stock_explanation if carrying == i else buy_explanation)
-        (row["price"] as Label).tooltip_text = "Buy cost: %d dollars. Base asking price: %d dollars. Next unit: %d dollars. Condition adjusts individual prices; a sale is not guaranteed." % [_supplier_cost(i), prices[i],_next_unit_price(i)]
+        (row["price"] as Label).tooltip_text = "Buy cost: %d dollars. Shelf asking price: %d dollars (base). Next unit: %d dollars. Condition adjusts individual prices; a sale is not guaranteed." % [_supplier_cost(i), prices[i],_next_unit_price(i)]
         (row["minus"] as Button).tooltip_text = spoken_item + " Decrease selling price by one dollar."
         (row["plus"] as Button).tooltip_text = spoken_item + " Increase selling price by one dollar."
         # Soft category tint, contrast-preserving ink and highlighted finds.
@@ -12283,10 +12283,10 @@ func _customer_asking_price() -> int:
         return 0
     var basket: Node3D=customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var ordinal: int=_basket_sale_ordinal(customer_target,basket)
-    var asking: int=_unit_asking_price(customer_target,ordinal)
-    if basket!=null and int(basket.get_meta("preview_product",-1))==customer_target:
-        asking=mini(asking,int(basket.get_meta("preview_asking_price",asking)))
-    return asking
+    # An unpaid preview identifies the unit, not a guaranteed sale price.
+    # Recheck current asking price at payment; an accepted bargain is capped
+    # separately by _customer_checkout_price().
+    return _unit_asking_price(customer_target,ordinal)
 
 func _customer_checkout_price() -> int:
     var asking: int=_customer_asking_price()

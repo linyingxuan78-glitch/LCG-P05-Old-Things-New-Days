@@ -145,7 +145,17 @@ func _clearance_box(a: Vector3, b: Vector3) -> AABB:
     var high := Vector3(maxf(a.x,b.x)+Annex.PLAYER_RADIUS,Annex.PLAYER_HEIGHT,maxf(a.z,b.z)+Annex.PLAYER_RADIUS)
     return AABB(low,high-low)
 
+# Coincident wall and doorway edges can overlap by a few float32 ULPs.
+# Permit only numerical boundary contact, not an actual obstruction.
+func _intrudes_into_opening(body: AABB, opening: AABB) -> bool:
+    var overlap: AABB = body.intersection(opening)
+    const EPSILON: float = 0.0001
+    return overlap.size.x > EPSILON and overlap.size.y > EPSILON and overlap.size.z > EPSILON
+
 func _check_annex_layout() -> void:
+    var sample := AABB(Vector3.ZERO,Vector3.ONE)
+    _expect(not _intrudes_into_opening(AABB(Vector3(0.999999,0,0),Vector3.ONE),sample),"boundary rounding is not an obstruction")
+    _expect(_intrudes_into_opening(AABB(Vector3(0.99,0,0),Vector3.ONE),sample),"real doorway intrusion still rejected")
     var shell_factory := Callable(self,"_annex_shell")
     var surface_factory := Callable(self,"_rack_surface")
     var stock_factory := Callable(self,"_rack_box")
@@ -178,7 +188,7 @@ func _check_annex_layout() -> void:
                 var body: AABB = AABB(child.position-dimensions*0.5,dimensions)
                 if child.name != "AnnexFloor":
                     obstacles.append(body)
-                    _expect(not body.intersects(doorway),"wall does not obstruct doorway")
+                    _expect(not _intrudes_into_opening(body,doorway),"wall does not obstruct doorway: "+str(child.name))
             elif child is StaticBody3D:
                 var collision: CollisionShape3D = child.get_child(0) as CollisionShape3D
                 var dimensions: Vector3 = (collision.shape as BoxShape3D).size

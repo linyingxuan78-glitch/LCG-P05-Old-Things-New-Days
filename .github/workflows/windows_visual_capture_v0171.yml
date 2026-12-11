@@ -153,6 +153,11 @@ jobs:
               ("ledger_world_delivery_comfort_1280x720.png",(1280,720)),
               ("ledger_events_pending_1280x720.png",(1280,720)),
               ("ledger_events_handled_comfort_1280x720.png",(1280,720)),
+              ("backroom_00_1280x720.png",(1280,720)),
+              ("backroom_12_1280x720.png",(1280,720)),
+              ("backroom_24_1280x720.png",(1280,720)),
+              ("backroom_catalogue_1280x720.png",(1280,720)),
+              ("backroom_catalogue_comfort_1920x1080.png",(1920,1080)),
           ]:
               path=root/name
               raw=path.read_bytes()

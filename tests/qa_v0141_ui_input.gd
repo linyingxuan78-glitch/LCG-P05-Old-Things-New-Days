@@ -1787,6 +1787,46 @@ func _check_storefront_metal_shader(shop: Node, problems: Array[String]) -> void
 
 # The imported garment rack is a sample fixture, never a second inventory.
 # Actual imported mesh contact, clearance and capacity across every SKU.
+# Glass panels and display stock are independent of accessibility mode.
+func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var shelves: Array = shop.get("shelves")
+    var holder: Node3D = (shop.get("product_visuals") as Array)[1]
+    var panes: Array = shop.get("collectible_glass_meshes")
+    if str(shelves[1].get_meta("fixture_profile","")) != "collectibles_case" or panes.size() != 4:
+        problems.append("Collectible case missing its four glass side panes")
+        return
+    var stock: Array = shop.get("stock")
+    for sku in [1,10,19]:
+        stock[sku] = 2
+    shop.call("_refresh_shelf",1)
+    var before: Dictionary = shop.call("_build_save_payload")
+    var ids: Array[int] = []
+    for pane in panes:
+        ids.append(pane.get_instance_id())
+        if pane.get_parent() is CollisionObject3D or pane.cast_shadow != GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+            problems.append("Case glazing must be visual-only and shadow-free")
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_apply_accessibility")
+        for i in range(panes.size()):
+            var pane: MeshInstance3D = panes[i]
+            if pane.visible == contrast or pane.get_instance_id() != ids[i]:
+                problems.append("Collectible case glass failed comfort toggle or resource reuse")
+        if holder.get_child_count() != 6 or int(shop.call("_shelf_inventory_count",1)) != 6:
+            problems.append("Collectible case changed shared stock capacity")
+    shop.set("high_contrast",original_contrast)
+    shop.call("_apply_accessibility")
+    if before != shop.call("_build_save_payload"):
+        problems.append("Collectible case changed saved business state")
+    stock[19] = 0
+    shop.call("_refresh_shelf",19)
+    if holder.get_child_count() != 4 or int(shop.call("_shelf_inventory_count",1)) != 4:
+        problems.append("Collectible case failed removal of sold merchandise")
+    shop.call("_new_game")
+    print("COLLECTIBLES CASE QA: four reused panes, three actual SKUs, six stock slots, comfort and removal checked")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4079,6 +4119,7 @@ func _run() -> void:
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
     _check_fixture_geometry(shop, problems)
+    _check_collectibles_case(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

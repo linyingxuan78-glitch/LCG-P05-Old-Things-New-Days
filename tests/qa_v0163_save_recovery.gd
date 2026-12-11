@@ -14,6 +14,156 @@ func _expect(condition: bool, label: String, failures: Array[String]) -> void:
     if not condition:
         failures.append(label)
 
+# One 21-day campaign, with a closed-day save/restore at day 14.
+# Deterministic checkout fixtures use production buy, stock, sale and report paths.
+func _continuous_campaign(shop: Node, problems: Array[String]) -> void:
+    _clean()
+    var generator: RandomNumberGenerator = shop.get("rng") as RandomNumberGenerator
+    generator.seed = 53121
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("relaxed_mode",true)
+    shop.set("spoken_ui",false)
+    shop.set("reduced_motion",true)
+    shop.call("_apply_accessibility")
+    var sorter: Control = shop.get("secondhand_events") as Control
+    var report: Control = shop.get("report_ui") as Control
+    var expected_cash: int = 80
+    var expected_sales: int = 0
+    var expected_revenue: int = 0
+    var expected_wholesale: int = 0
+    var expected_rewards: int = 0
+    var incidents: int = 0
+    var case_ids: Array[String] = ["textile_surplus","appliance_check","private_keepsake","missing_price","mixed_donation","blocked_aisle","furniture_repair"]
+    for d in range(1,22):
+        if int(shop.get("day")) != d:
+            problems.append("Campaign incorrect day " + str(d))
+            return
+        var count: int = 2 if d == 1 else (4 if d == 21 else 1)
+        var revenue: int = 0
+        var outlays: int = 0
+        shop.call("_toggle_desk")
+        if d % 3 == 0:
+            var state: Dictionary = sorter.call("export_state")
+            _expect(state["active_id"] == case_ids[int(d/3)-1] and not state["handled"], "Campaign incident schedule mismatch", problems)
+            sorter.call("open")
+            if not bool(sorter.call("is_open")):
+                problems.append("Campaign incident failed to open")
+                return
+            var choice: int = 0 if d in [9,12,18] else 1
+            sorter.call("_choose",choice)
+            var decided: Dictionary = sorter.call("export_state")
+            _expect(bool(decided["handled"]), "Campaign incident not handled", problems)
+            sorter.call("_choose",choice)
+            _expect(decided == sorter.call("export_state"), "Campaign duplicate incident choice", problems)
+            sorter.call("_close")
+            incidents += 1
+            if d == 18:
+                outlays += 1
+                expected_cash -= 1
+        for i in range(count):
+            var cost: int = int(shop.call("_supplier_cost",0))
+            var price: int = int((shop.get("prices") as Array)[0])
+            shop.call("_buy_product",0)
+            if int(shop.get("carrying")) != 0:
+                problems.append("Campaign purchase failed")
+                return
+            shop.call("_stock_from_desk",0)
+            if int((shop.get("stock") as Array)[0]) != 1 or int(shop.get("carrying")) != -1:
+                problems.append("Campaign stock failed")
+                return
+            outlays += cost
+            expected_wholesale += cost
+            expected_cash -= cost
+            shop.call("_toggle_desk")
+            shop.call("_spawn_customer")
+            if not is_instance_valid(shop.get("customer")):
+                problems.append("Campaign shopper spawn failed")
+                return
+            shop.set("customer_target",0)
+            shop.set("customer_budget",999)
+            shop.set("customer_agreed_price",-1)
+            shop.call("_complete_sale")
+            expected_sales += 1
+            expected_cash += price
+            revenue += price
+            expected_revenue += price
+            _expect(int(shop.get("total_sales")) == expected_sales and int((shop.get("stock") as Array)[0]) == 0,"Campaign checkout mismatch",problems)
+            shop.call("_dismiss_customer")
+            shop.call("_toggle_desk")
+        shop.call("_open_ledger")
+        (shop.get("ledger_trend_button") as Button).pressed.emit()
+        (shop.get("ledger_day_button") as Button).pressed.emit()
+        var overview: Dictionary = shop.call("_day_overview_snapshot")
+        _expect(int(overview["day"]) == d and int(overview["sales"]) == count,"Campaign ledger stale",problems)
+        shop.call("_close_ledger")
+        shop.call("_toggle_desk")
+        var bonus: int = 8+mini(d,10)*2 if count >= mini(4,d+1) else 0
+        expected_cash += bonus
+        expected_rewards += bonus
+        shop.set("qa_force_save_failure",d == 7)
+        shop.call("_finish_day")
+        var history: Array = shop.get("daily_history")
+        if history.is_empty() or not report.visible:
+            problems.append("Campaign report missing")
+            return
+        var row: Dictionary = history.back()
+        _expect(int(row["day"]) == d and int(row["sales"]) == count and int(row["visitors"]) == count,"Campaign day counts mismatch",problems)
+        _expect(int(row["revenue"]) == revenue and int(row["outlays"]) == outlays and int(row["bonus"]) == bonus and int(row["cash_change"]) == revenue-outlays+bonus,"Campaign daily accounts mismatch",problems)
+        _expect(history.size() == mini(d,14) and int(history[0]["day"]) == maxi(1,d-13),"Campaign history retention mismatch",problems)
+        # Incident charges count toward day cost but not wholesale.
+        _expect(int(shop.get("cash")) == expected_cash and int(shop.get("total_revenue")) == expected_revenue and int(shop.get("total_wholesale")) == expected_wholesale and int(shop.get("total_goal_rewards")) == expected_rewards,"Campaign cumulative accounts mismatch",problems)
+        var closed: Dictionary = shop.call("_build_save_payload")
+        shop.call("_finish_day")
+        _expect(closed == shop.call("_build_save_payload"),"Campaign repeated settlement",problems)
+        if d == 7:
+            shop.call("_close_report")
+            _expect(report.visible and int(shop.get("day")) == 7 and bool(shop.get("report_save_pending")),"Campaign failed save did not block closing",problems)
+            shop.set("qa_force_save_failure",false)
+        if d % 7 == 0:
+            _expect(bool(shop.call("_write_save_safely",TEMP_PATH,closed)),"Campaign checkpoint write failed",problems)
+            var loaded: Dictionary = shop.call("_read_save_data",TEMP_PATH)
+            _expect(int(loaded.get("day",-1)) == d and int(loaded.get("total_sales",-1)) == expected_sales,"Campaign checkpoint read mismatch",problems)
+            if d == 14:
+                shop.call("_reset_model")
+                if not bool(shop.call("_apply_save_payload",loaded)):
+                    problems.append("Campaign restore failed")
+                    return
+                shop.call("_recreate_shelf_views")
+                shop.call("_enter_game")
+                _expect(int(shop.get("day")) == 15 and int(shop.get("cash")) == expected_cash and int(shop.get("total_sales")) == expected_sales,"Campaign closed day did not resume exactly once",problems)
+                for key in ["stock","prices","customer_visit_counts","customer_purchase_counts","customer_last_purchase","customer_last_purchase_helped","customer_favourite_categories","discovered_keepsakes"]:
+                    _expect(shop.get(key) == closed[key],"Campaign lost " + key,problems)
+                _expect(int(sorter.get("backroom_boxes")) == int(closed["secondhand_events"]["boxes"]) and int(sorter.get("goodwill")) == int(closed["secondhand_events"]["goodwill"]),"Campaign lost event state",problems)
+                _expect((shop.get("daily_history") as Array).size() == 14,"Campaign lost history",problems)
+                shop.call("_toggle_desk")
+                await process_frame
+                shop.call("_toggle_desk")
+                continue
+        if d == 21:
+            shop.set("qa_force_save_failure",true)
+            shop.call("_close_report")
+            _expect(report.visible and int(shop.get("day")) == 22 and bool(shop.get("report_next_day_pending")),"Campaign next-day save failure not retained",problems)
+            var next_day: Dictionary = shop.call("_build_save_payload")
+            shop.call("_close_report")
+            _expect(int(shop.get("day")) == 22 and int(shop.get("cash")) == expected_cash and (shop.get("daily_history") as Array) == next_day["daily_history"],"Campaign rollover repeated",problems)
+            shop.set("qa_force_save_failure",false)
+        await process_frame
+        shop.call("_close_report")
+        _expect(not report.visible and int(shop.get("day")) == d+1,"Campaign report continuation failed",problems)
+    var visits: int = 0
+    var purchases: int = 0
+    for v in shop.get("customer_visit_counts"):
+        visits += int(v)
+    for p in shop.get("customer_purchase_counts"):
+        purchases += int(p)
+    _expect(expected_sales == 25 and visits == 25 and purchases == 25 and int(shop.get("total_visitors")) == 25,"Campaign shopper memory mismatch",problems)
+    _expect(incidents == 7 and expected_rewards == 38 and int(shop.get("day")) == 22,"Campaign workload incomplete",problems)
+    _expect(int(shop.get("day_sales")) == 0 and int(shop.get("day_revenue")) == 0 and int(shop.get("day_cost")) == 0,"Campaign counters did not reset",problems)
+    _expect(int(shop.get("cash")) == expected_cash and (shop.get("daily_history") as Array).size() == 14 and (shop.get("notice_history") as Array).size() <= 50,"Campaign final totals or bounded histories mismatch",problems)
+    _clean()
+    print("CONTINUOUS CAMPAIGN: 21 days, 25 transactions, 7 incidents, 3 checkpoints, 1 restore, 2 save retry paths exercised")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -88,6 +238,8 @@ func _run() -> void:
     _expect(bool(shop.call("_has_any_saved_file", TEMP_PATH)), "pending-only save not protected", problems)
     _clean()
     _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending"), "test files left behind", problems)
+    await _continuous_campaign(shop, problems)
+    _clean()
     if problems.is_empty():
         print("QA 0163 PASSED: staged writes, backup recovery, pending recovery, isolated test cleanup")
         quit(0)

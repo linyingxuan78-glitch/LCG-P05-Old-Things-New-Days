@@ -1828,6 +1828,105 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
     print("COLLECTIBLES CASE QA: four reused panes, three actual SKUs, six stock slots, comfort and removal checked")
 
 # Floor samples reference real SKU counts; no second inventory.
+# Paid reserve inventory is never counted as stock available to shoppers.
+func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",10000)
+    shop.set("total_sales",30)
+    shop.call("_toggle_desk")
+    var stock: Array = shop.get("stock")
+    var reserve: Array = shop.get("backroom_stock")
+    var quotas: Array = shop.get("supplier_remaining")
+    var toggle: Button = shop.get("desk_backroom_button")
+    var rows: Array = shop.get("desk_rows")
+    if reserve.size()!=27 or int(shop.call("_backroom_total"))!=0:
+        problems.append("New game did not initialize empty reserve stock")
+        return
+    var cash_before: int = int(shop.get("cash"))
+    var cost: int = int(shop.call("_supplier_cost",0))
+    var quota: int = int(quotas[0])
+    var expenses: int = int(shop.get("day_cost"))
+    var wholesale: int = int(shop.get("total_wholesale"))
+    toggle.pressed.emit()
+    if not bool(shop.get("desk_backroom_mode")) or (rows[0]["buy"] as Button).text!="BUY IN":
+        problems.append("Explicit backroom mode did not activate")
+    (rows[0]["buy"] as Button).pressed.emit()
+    if int(shop.get("cash"))!=cash_before-cost or int(shop.get("day_cost"))!=expenses+cost or int(shop.get("total_wholesale"))!=wholesale+cost or int(quotas[0])!=quota-1 or reserve[0]!=1 or stock[0]!=0 or int(shop.get("carrying"))!=-1:
+        problems.append("Reserve purchase did not charge once without creating saleable stock")
+    if int(shop.call("_shelf_inventory_count",0))!=0:
+        problems.append("Reserve stock leaked into sales display")
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    for enabled in [false,true,false]:
+        shop.set("large_text",enabled)
+        shop.set("high_contrast",enabled)
+        shop.call("_apply_accessibility")
+        _check_catalogue_targets(rows,"backroom catalogue",problems)
+        var legend: Label = shop.get("desk_price_legend")
+        if toggle.get_rect().intersects(legend.get_rect()) or not (shop.get("desk_ui") as Control).get_rect().size.x >= toggle.position.x+toggle.size.x:
+            problems.append("Backroom header overlaps price/reserve legend")
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    # A full display blocks refills; a paid reserve order is still allowed.
+    stock[0]=6
+    shop.call("_refresh_shelf",0)
+    shop.call("_refresh_ui")
+    if not (rows[0]["stock"] as Button).disabled or bool(shop.call("_refill_from_backroom",0)) or reserve[0]!=1 or stock[0]!=6:
+        problems.append("Full shelf consumed reserve stock")
+    stock[0]=0
+    shop.call("_refresh_shelf",0)
+    shop.call("_refresh_ui")
+    var paid_cash: int = int(shop.get("cash"))
+    var paid_cost: int = int(shop.get("day_cost"))
+    var paid_quota: int = int(quotas[0])
+    (rows[0]["stock"] as Button).pressed.emit()
+    if reserve[0]!=0 or stock[0]!=1 or int(shop.get("cash"))!=paid_cash or int(shop.get("day_cost"))!=paid_cost or int(quotas[0])!=paid_quota:
+        problems.append("Refill duplicated a charge or lost a unit")
+    toggle.pressed.emit()
+    if bool(shop.get("desk_backroom_mode")) or (rows[0]["buy"] as Button).text!="BUY":
+        problems.append("Return to sales floor failed")
+    shop.call("_buy_product",0)
+    paid_cash=int(shop.get("cash"))
+    paid_cost=int(shop.get("day_cost"))
+    paid_quota=int(quotas[0])
+    if int(shop.get("carrying"))!=0:
+        problems.append("Original carried purchase failed")
+    toggle.pressed.emit()
+    if (rows[0]["stock"] as Button).text!="STORE":
+        problems.append("Backroom held item transfer not exposed")
+    (rows[0]["stock"] as Button).pressed.emit()
+    if reserve[0]!=1 or stock[0]!=1 or int(shop.get("carrying"))!=-1 or int(shop.get("cash"))!=paid_cash or int(shop.get("day_cost"))!=paid_cost or int(quotas[0])!=paid_quota:
+        problems.append("Storing paid carried stock did not conserve inventory/cash")
+    reserve[1]=23
+    if int(shop.call("_backroom_total"))!=24 or str(shop.call("_backroom_buy_block",0))!="storage_full" or bool(shop.call("_buy_to_backroom",0)):
+        problems.append("Full backroom accepted new purchase")
+    if int(shop.get("cash"))!=paid_cash or reserve[0]!=1:
+        problems.append("Rejected reserve purchase charged cash")
+    # Round-trip a valid full reserve. Legacy saves omit the additive field.
+    var saved: Dictionary = shop.call("_build_save_payload")
+    var json_copy: Dictionary = JSON.parse_string(JSON.stringify(saved))
+    if not bool(shop.call("_apply_save_payload",json_copy)) or int(shop.call("_backroom_total"))!=24 or (shop.get("backroom_stock") as Array)[1]!=23:
+        problems.append("JSON round-trip lost paid reserve inventory")
+    var malformed: Dictionary = saved.duplicate(true)
+    malformed["backroom_stock"][1]=24
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    if bool(shop.call("_apply_save_payload",malformed)) or snapshot!=shop.call("_build_save_payload"):
+        problems.append("Malformed reserve mutated live state")
+    var legacy: Dictionary = saved.duplicate(true)
+    legacy.erase("backroom_stock")
+    if not bool(shop.call("_apply_save_payload",legacy)) or int(shop.call("_backroom_total"))!=0 or (shop.get("stock") as Array)[0]!=1:
+        problems.append("Legacy save did not preserve sales stock with empty reserve")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",0)
+    (shop.get("backroom_stock") as Array)[0]=1
+    if bool(shop.call("_is_stranded")):
+        problems.append("Consignment recovery ignored already-paid reserve stock")
+    shop.call("_new_game")
+    print("BACKROOM QA: paid orders, held transfer, free refill, full shelf/warehouse rejection, UI modes, JSON and legacy saves")
+
 func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4191,6 +4290,7 @@ func _run() -> void:
     _check_fixture_geometry(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
+    _check_backroom_stock(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

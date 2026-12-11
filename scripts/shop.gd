@@ -8097,7 +8097,7 @@ func _interact_shelf() -> void:
         _stock_from_desk(idx)
     elif carrying >= 0:
         _message("Wrong shelf. Carrying %s. Follow the shelf arrow, or use STOCK in the desk." % str(PRODUCTS[carrying]["name"]))
-    elif _toggle_empty_fixture(_product_shelf(idx)):
+    elif reserve_hit is StaticBody3D and reserve_hit.has_meta("item_index") and _toggle_empty_fixture(int(reserve_hit.get_meta("item_index"))):
         return
     else:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])

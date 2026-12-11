@@ -2051,6 +2051,7 @@ func _create_world() -> void:
     storefront_glass_material.set_shader_parameter("fresnel_strength",0.05)
     storefront_glass_material.set_shader_parameter("glass_roughness",0.16)
     storefront_glass_material.set_shader_parameter("alpha_limit",0.42)
+    storefront_glass_material.set_shader_parameter("reflection_strength",0.0)
     for x_coord in [-4.4, 4.4]:
         var pane := _box(world, Vector3(x_coord, 1.7, 8.59), Vector3(1.3, 2.9, 0.09), Color("afd5d5"), "Window")
         var mesh: MeshInstance3D = pane.get_child(0) as MeshInstance3D
@@ -2389,6 +2390,7 @@ func _build_collectible_case_sides(body: Node3D) -> void:
     collectible_glass_material.set_shader_parameter("fresnel_strength",0.04)
     collectible_glass_material.set_shader_parameter("glass_roughness",0.32)
     collectible_glass_material.set_shader_parameter("alpha_limit",0.30)
+    collectible_glass_material.set_shader_parameter("reflection_strength",0.0)
     for side in [-1,1]:
         var x: float = float(side)*0.995
         for z in [-0.19,0.91]:
@@ -6594,9 +6596,22 @@ func _apply_day_atmosphere() -> void:
         material.albedo_color = window_tint
     if storefront_glass_material != null and storefront_glass_material.get_shader_parameter("pane_tint") != window_tint:
         storefront_glass_material.set_shader_parameter("pane_tint", window_tint)
+    _sync_glass_reflection_profiles(rainy)
     _sync_weather_sidewalk(rainy)
     for puddle in weather_puddles:
         puddle.visible = rainy
+
+# Restrained stylized reflections; no scene capture or extra lights.
+func _sync_glass_reflection_profiles(rainy: bool) -> void:
+    var comfort: float = 0.60 if soft_lighting else 1.0
+    if high_contrast:
+        comfort=0.0
+    if storefront_glass_material!=null:
+        storefront_glass_material.set_shader_parameter("reflection_strength",(0.035 if rainy else 0.06)*comfort)
+        storefront_glass_material.set_shader_parameter("reflection_tint",Color("d4e3e9") if rainy else Color("f5e8d1"))
+    if collectible_glass_material!=null:
+        collectible_glass_material.set_shader_parameter("reflection_strength",0.035*comfort)
+        collectible_glass_material.set_shader_parameter("reflection_tint",Color("f5e8d1"))
 
 func _sync_weather_sidewalk(rainy: bool) -> void:
     if weather_sidewalk_material == null or weather_sidewalk_shader == null or not is_instance_valid(weather_sidewalk_mesh):

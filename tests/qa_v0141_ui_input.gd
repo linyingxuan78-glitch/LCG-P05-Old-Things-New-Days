@@ -2630,7 +2630,56 @@ func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     shop.set("retail_finish_index",original_finish)
     shop.set("high_contrast",original_contrast)
     shop.call("_sync_retail_finish")
-    print("FURNITURE SHOWROOM QA: five SKU bays, 20 stock states, exact interaction, footprint, price, collision, reuse, restore and six finish/accessibility combinations")
+    # Both presets must occupy the identical five physical footprints.
+    var chair_body: StaticBody3D = bays[24]["body"]
+    var table_body: StaticBody3D = bays[15]["body"]
+    var chair_home: Vector3 = chair_body.position
+    var table_home: Vector3 = table_body.position
+    var actor: CharacterBody3D = shop.get("player")
+    var original_position: Vector3 = actor.position
+    shop.set("tutorial_active",false)
+    actor.position=Vector3(0,0,5.2)
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_cycle_showroom_layout")) or chair_body.position!=chair_home or int(shop.get("showroom_layout_index"))!=0:
+        problems.append("Furniture layout failed save rollback")
+    shop.set("qa_force_save_failure",false)
+    actor.position=chair_home
+    if bool(shop.call("_cycle_showroom_layout")) or chair_body.position!=chair_home:
+        problems.append("Furniture layout changed around player")
+    actor.position=Vector3(0,0,5.2)
+    var original_stock: Array = shop.get("stock").duplicate()
+    var original_cash: int = int(shop.get("cash"))
+    var original_prices: Array = shop.get("prices").duplicate()
+    if not bool(shop.call("_cycle_showroom_layout")) or chair_body.position!=table_home or table_body.position!=chair_home:
+        problems.append("Furniture layout did not swap the intended bays")
+    if int(shop.call("_shelf_from_view_collider",chair_body))!=24 or int(shop.call("_shelf_from_view_collider",table_body))!=15:
+        problems.append("Furniture layout lost exact SKU interaction")
+    if original_cash!=int(shop.get("cash")) or original_stock!=shop.get("stock") or original_prices!=shop.get("prices"):
+        problems.append("Furniture layout changed stock, price or cash")
+    var layout_save: Dictionary = shop.call("_build_save_payload")
+    shop.call("_new_game")
+    if chair_body.position!=chair_home or table_body.position!=table_home:
+        problems.append("New game retained customized showroom layout")
+    if not bool(shop.call("_apply_save_payload",layout_save)):
+        problems.append("Furniture layout save restore failed")
+    shop.call("_recreate_shelf_views")
+    if chair_body.position!=table_home or table_body.position!=chair_home:
+        problems.append("Furniture layout positions not restored")
+    layout_save.erase("showroom_layout_index")
+    if not bool(shop.call("_apply_save_payload",layout_save)):
+        problems.append("Legacy furniture layout save rejected")
+    shop.call("_recreate_shelf_views")
+    if chair_body.position!=chair_home or table_body.position!=table_home:
+        problems.append("Legacy save did not restore classic furniture layout")
+    layout_save["showroom_layout_index"]=99
+    shop.call("_apply_save_payload",layout_save)
+    shop.call("_recreate_shelf_views")
+    if int(shop.get("showroom_layout_index"))!=0 or chair_body.position!=chair_home:
+        problems.append("Invalid furniture layout was not rejected")
+    actor.position=original_position
+    shop.call("_new_game")
+    await process_frame
+    print("FURNITURE SHOWROOM QA: five SKU bays, stock, exact interaction, footprint, price, collision, reuse, material combinations, layout swap, save rollback and legacy restore")
 
 func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

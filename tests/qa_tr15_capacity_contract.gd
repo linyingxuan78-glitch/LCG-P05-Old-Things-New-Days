@@ -1,6 +1,7 @@
 extends SceneTree
 # Independent pure-data QA. No shop scene, renderer or save writes.
 const Capacity = preload("res://scripts/backroom_capacity.gd")
+const Rack = preload("res://scripts/backroom_rack.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -58,6 +59,7 @@ func _initialize() -> void:
     _expect(Capacity.can_accept(1,34,2), "accept exact batch")
     _expect(not Capacity.can_accept(1,34,0), "reject zero batch")
     _expect(not Capacity.can_accept(1,-1), "reject invalid used count")
+    _check_modular_racks()
     if failures.is_empty():
         print("TR15 CAPACITY CONTRACT PASS: ",checks," checks")
         quit(0)
@@ -65,3 +67,67 @@ func _initialize() -> void:
         for failure in failures:
             printerr("TR15 CAPACITY CONTRACT FAIL: ",failure)
         quit(1)
+
+
+# Lightweight factories verify the rack's contract without renderer assets.
+# The real shop will supply its existing cached material and mesh factories.
+func _rack_box(parent: Node3D, at: Vector3, size: Vector3, _tint: Color, label: String) -> Node3D:
+    var node := Node3D.new()
+    node.name = label
+    node.position = at
+    node.set_meta("fixture_size",size)
+    parent.add_child(node)
+    return node
+
+func _rack_surface(parent: Node3D, at: Vector3, size: Vector3, tint: Color, label: String, finish: String) -> Node3D:
+    var node: Node3D = _rack_box(parent,at,size,tint,label)
+    node.set_meta("fixture_finish",finish)
+    return node
+
+func _rack_tape(parent: Node3D, at: Vector3, size: Vector3, label: String) -> void:
+    _rack_box(parent,at,size,Color.WHITE,label)
+
+func _check_modular_racks() -> void:
+    var room := Node3D.new()
+    var all_names: Dictionary = {}
+    var box_factory := Callable(self,"_rack_box")
+    var surface_factory := Callable(self,"_rack_surface")
+    var tape_factory := Callable(self,"_rack_tape")
+    for index in range(4):
+        var at := Vector3(float(index)*3.10,0,-13.85)
+        var result: Dictionary = Rack.build(room,index,at,Color("61756c"),Color("c1af91"),surface_factory,box_factory,tape_factory)
+        _expect(not result.is_empty(),"rack build")
+        if result.is_empty():
+            continue
+        var rack: StaticBody3D = result["rack"]
+        var cells: Array = result["cells"]
+        var labels: Array = result["labels"]
+        _expect(rack.position == at and rack.get_meta("kind") == "reserve_rack","rack transform and interaction kind")
+        _expect(cells.size() == 12 and labels.size() == 12,"twelve indexed cells and labels")
+        var collision: CollisionShape3D = rack.get_child(0) as CollisionShape3D
+        _expect(collision != null and collision.shape is BoxShape3D,"rack box collision")
+        if collision != null and collision.shape is BoxShape3D:
+            _expect((collision.shape as BoxShape3D).size == Vector3(2.30,2.35,0.85) and is_equal_approx(collision.position.y,1.175),"original collision envelope")
+        var shelves: int = 0
+        var uprights: int = 0
+        for child in rack.get_children():
+            if child.get_meta("fixture_finish","") == "wood":
+                shelves += 1
+            if child.get_meta("fixture_finish","") == "paint":
+                uprights += 1
+        _expect(shelves == 4 and uprights == 4,"four shelves and four uprights")
+        for i in range(cells.size()):
+            var cell: Node3D = cells[i]
+            var label: Label3D = labels[i]
+            var slot_name: String = "ReserveSlot%02d" % (index*12+i+1)
+            var expected := Vector3(-0.74+float(i%3)*0.74,0.15+floorf(float(i)/3.0)*0.55,0)
+            _expect(str(cell.name) == slot_name and not all_names.has(slot_name),"global unique cell index")
+            all_names[slot_name] = true
+            _expect(cell.position.is_equal_approx(expected) and not cell.visible,"original cell position and empty visibility")
+            _expect(label.get_parent() == cell and label.name == "ReserveSkuLabel","cell label reference")
+            _expect(cell.has_node("ReservePackage/Tape") and cell.has_node("ReservePackage/TapeTop"),"packing tape interface")
+        _expect(Rack.build(room,index,at,Color.WHITE,Color.WHITE,surface_factory,box_factory,tape_factory).is_empty(),"duplicate rack rejected")
+    _expect(all_names.size() == 48 and room.get_child_count() == 4,"full modular provision")
+    _expect(Rack.build(room,4,Vector3.ZERO,Color.WHITE,Color.WHITE,surface_factory,box_factory,tape_factory).is_empty(),"unsupported fifth rack rejected")
+    _expect(not Rack.cell_position(-1).is_finite() and not Rack.cell_position(12).is_finite(),"invalid local cell index")
+    room.free()

@@ -3737,6 +3737,70 @@ func _check_textile_shelf_shadows(shop: Node, problems: Array[String]) -> void:
     shop.call("_sync_textile_contact_shadows")
     print("TEXTILE SHELF SHADOW QA: three pools, 18 masks, six stock states per SKU, comfort and support alignment")
 
+func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var stock: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    var cushion_slot: int=int(shop.call("_product_shelf",22))
+    var rug_slot: int=int(shop.call("_product_shelf",26))
+    var cradles: Array=shop.get("rug_display_supports")
+    if cradles.size()!=6:
+        problems.append("Rug cradle pool must have six reusable fixture cells")
+        return
+    var ids: Array[int]=[]
+    for cradle in cradles:
+        ids.append(cradle.get_instance_id())
+        if cradle.get_parent()!=holders[rug_slot].get_parent() or cradle.get_child_count()!=3:
+            problems.append("Rug cradle must be separate from merchandise with three rails")
+    for sku in [22,26]:
+        var slot: int=int(shop.call("_product_shelf",sku))
+        var holder: Node3D=holders[slot]
+        for other in range(stock.size()):
+            if int(shop.call("_product_shelf",other))==slot:
+                stock[other]=0
+        for quantity in [0,1,2,6,3,0]:
+            stock[sku]=quantity
+            shop.call("_refresh_shelf",sku)
+            var snapshot: Dictionary=shop.call("_build_save_payload")
+            if holder.get_child_count()!=quantity:
+                problems.append("Layered textile fixture changed actual merchandise count")
+            var occupied_rolls: Array[int]=[]
+            for visual in holder.get_children():
+                var bounds: AABB=visual.transform*shop.call("_fixture_stock_bounds",visual)
+                var center: Vector3=bounds.get_center()
+                if sku==22:
+                    var style: int=int(visual.get_meta("cushion_display_style",0))
+                    var expected_z: float=0.36 if style%2==0 else 0.60
+                    if not is_equal_approx(center.z,expected_z) or bounds.size.z>0.60001 or bounds.position.z<0.05999 or bounds.end.z>0.90001:
+                        problems.append("Cushion depth layer outside original cell envelope")
+                elif bool(visual.get_meta("rolled_rug_display",false)):
+                    var cell: int=int(visual.get_meta("fixture_slot",-1))
+                    occupied_rolls.append(cell)
+                    var cradle: Node3D=cradles[cell]
+                    if not cradle.position.is_equal_approx(Vector3(center.x,float(visual.get_meta("fixture_support_y")),center.z)) or not cradle.scale.is_equal_approx(visual.scale):
+                        problems.append("Rug cradle must follow fitted merchandise support and scale")
+            if sku==26:
+                for contrast in [false,true,false]:
+                    shop.set("high_contrast",contrast)
+                    shop.call("_sync_retail_slot_finish")
+                    var expected: Material=shop.get("retail_support_plain" if contrast else "retail_support_material")
+                    for cell in range(cradles.size()):
+                        var cradle: Node3D=cradles[cell]
+                        if cradle.get_instance_id()!=ids[cell] or cradle.visible!=(cell in occupied_rolls):
+                            problems.append("Rug cradle occupancy or resource reuse mismatch")
+                        for rail in cradle.get_children():
+                            if rail.material_override!=expected:
+                                problems.append("Rug cradle comfort finish mismatch")
+                if occupied_rolls.size()!=floori(float(quantity)/2.0):
+                    problems.append("Rug cradle count must match actual rolled units")
+            if snapshot!=shop.call("_build_save_payload"):
+                problems.append("Textile layering changed commerce save")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_new_game")
+    shop.call("_apply_accessibility")
+    print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
+
 func _check_textile_assortment(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool=bool(shop.get("high_contrast"))
@@ -6029,6 +6093,7 @@ func _run() -> void:
     _check_garment_sculpt(shop, problems)
     _check_textile_shelf_shadows(shop, problems)
     _check_textile_assortment(shop, problems)
+    _check_layered_textile_display(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

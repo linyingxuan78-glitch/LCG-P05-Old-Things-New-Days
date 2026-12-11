@@ -3419,10 +3419,29 @@ func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
         if quantity == 0:
             if not sign.text.contains("OUT OF STOCK"):
                 problems.append("Empty textile rack must identify missing stock")
-        elif not sign.text.contains("HANGING SAMPLES") or not sign.text.contains("%d FOLDED BUNDLES" % quantity) or not sign.text.contains("$%d" % prices[25]):
+        elif not sign.text.contains("HANGING SAMPLES %d/3" % mini(quantity,3)) or not sign.text.contains("%d FOLDED BUNDLES" % quantity) or not sign.text.contains("$%d" % prices[25]):
             problems.append("Clothing rack sign must distinguish samples from purchasable bundles")
         if before != shop.call("_build_save_payload"):
             problems.append("Clothing sample update mutated saved inventory or economy")
+    var rack_finish: BaseMaterial3D = shop.get("clothing_rack_frame_finish")
+    var source_finish: Material = frame.mesh.surface_get_material(0)
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var source_mesh: Mesh = frame.mesh
+    var before_finish: Dictionary = shop.call("_build_save_payload")
+    if source_finish is BaseMaterial3D:
+        if rack_finish==null or rack_finish==source_finish or not is_equal_approx(rack_finish.roughness,0.68):
+            problems.append("Rack finish must refine a copy of the original material")
+        else:
+            var original_roughness: float = (source_finish as BaseMaterial3D).roughness
+            for contrast in [false,true,false]:
+                shop.set("high_contrast",contrast)
+                shop.call("_sync_clothing_rack_finish")
+                if frame.material_override!=(null if contrast else rack_finish) or frame.mesh!=source_mesh or not is_equal_approx((source_finish as BaseMaterial3D).roughness,original_roughness):
+                    problems.append("Rack finish or original resource preservation failed")
+    shop.set("high_contrast",original_contrast)
+    shop.call("_sync_clothing_rack_finish")
+    if before_finish!=shop.call("_build_save_payload"):
+        problems.append("Rack material changed saved data")
     # The old six-place shared capacity and SKU assignment remain intact.
     stock[7] = 2
     stock[25] = 4
@@ -3484,6 +3503,8 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     for material in materials:
         if not is_equal_approx(float(material.get_shader_parameter("weave_strength")),0.025):
             problems.append("Textile weave profile mismatch")
+        if not is_equal_approx(float(material.get_shader_parameter("stitch_strength")),0.07):
+            problems.append("Textile stitched hem profile mismatch")
     if shelf_item == null or carried == null or materials.size() != 3 or plain.size() != 3 or shelf_item.get_child_count() != 3 or carried.get_child_count() != 3:
         problems.append("Vintage cloth must use the real shelf and carried models with three cached color pairs")
     else:

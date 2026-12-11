@@ -390,6 +390,9 @@ var retail_slot_labels: Array[Array] = []
 var retail_slot_rails: Array[MeshInstance3D] = []
 var retail_slot_paper: ShaderMaterial
 var retail_slot_plain: StandardMaterial3D
+var retail_tech_panels: Array[MeshInstance3D] = []
+var retail_tech_painted: StandardMaterial3D
+var retail_tech_plain: StandardMaterial3D
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -2109,6 +2112,14 @@ func _sync_collectible_case_glass() -> void:
         if is_instance_valid(pane):
             pane.visible = not high_contrast
 
+# Share the bench finish without overriding imported merchandise.
+func _retail_fixture_panel(body: Node3D, at: Vector3, dimensions: Vector3, tint: Color, label: String, profile: String) -> void:
+    var panel: Node3D = _box(body,at,dimensions,tint,label)
+    if profile=="tech_bench":
+        var mesh: MeshInstance3D = panel.get_child(0) as MeshInstance3D
+        mesh.material_override = retail_tech_plain if high_contrast else retail_tech_painted
+        retail_tech_panels.append(mesh)
+
 func _build_retail_fixture(body: Node3D, profile: String) -> void:
     body.set_meta("fixture_profile", profile)
     var finish: Color = Color("8e7154")
@@ -2120,9 +2131,11 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
         finish = Color("756c5b")
     # Preserve both stock support surfaces and the existing interaction body.
     # Open-top fixtures replace the overhead board with a rear sign header.
-    var lower_y: float = -0.89 if profile == "open_display" else -0.69
+    # Model support, price strips and merchandise use the same cell datum.
+    var lower_y: float = _fixture_cell_layout(profile,3).y-0.045
+    var upper_y: float = _fixture_cell_layout(profile,0).y-0.045
     _fixture_board(body, Vector3(0,lower_y,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardLower")
-    _fixture_board(body, Vector3(0,-0.03,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardUpper")
+    _fixture_board(body, Vector3(0,upper_y,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardUpper")
     if profile in ["bookcase","collectibles_case"]:
         _box(body, Vector3(0,0,-0.29), Vector3(2.06,1.86,0.15),finish,"ShelfBack")
         if profile == "collectibles_case":
@@ -2132,17 +2145,17 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
                 _box(body, Vector3(x,0,0.35),Vector3(0.10,1.86,1.04),finish,"BookcaseSide")
         _fixture_board(body,Vector3(0,0.63,0.45),Vector3(1.91,0.09,1.04),"ShelfBoardTop")
     else:
-        _box(body,Vector3(0,-0.46,-0.20),Vector3(2.06,0.96,0.23),finish,"CounterBack")
+        _retail_fixture_panel(body,Vector3(0,-0.46,-0.20),Vector3(2.06,0.96,0.23),finish,"CounterBack",profile)
         for x in [-0.995,0.995]:
-            _box(body,Vector3(x,-0.46,0.43),Vector3(0.10,0.96,0.90),finish,"CounterLeg")
+            _retail_fixture_panel(body,Vector3(x,-0.46,0.43),Vector3(0.10,0.96,0.90),finish,"CounterLeg",profile)
         # Rear uprights physically support the header, outside merchandise space.
         for x in [-0.91,0.91]:
-            _box(body,Vector3(x,0.58,-0.26),Vector3(0.09,1.24,0.12),finish,"HeaderUpright")
+            _retail_fixture_panel(body,Vector3(x,0.58,-0.26),Vector3(0.09,1.24,0.12),finish,"HeaderUpright",profile)
         _fixture_board(body,Vector3(0,1.02,-0.26),Vector3(1.91,0.38,0.09),"ShelfRearHeader")
         if profile == "textile_counter":
             _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"TextilePlinth")
         elif profile == "tech_bench":
-            _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth")
+            _retail_fixture_panel(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth",profile)
     # A narrow fascia is attached to the fixture instead of floating above it.
     if profile in ["bookcase","collectibles_case"]:
         _box(body,Vector3(0,0.79,0.47),Vector3(1.91,0.23,0.08),Color("25302c"),"ShelfSignBacking")
@@ -2297,7 +2310,7 @@ func _create_retail_slot_rails(body: Node3D, profile: String) -> void:
     for tier in range(2):
         # Upper strip meets the existing aggregate price rail; the lower
         # strip sits at the original board edge, above floor level.
-        var rail_y: float = -0.14 if tier==0 else _fixture_cell_layout(profile,3).y-0.045
+        var rail_y: float = _fixture_cell_layout(profile,tier*3).y-(0.155 if tier==0 else 0.045)
         var rail: Node3D = _box(body,Vector3(0,rail_y,0.985),Vector3(1.62,0.08,0.03),Color("e5d5b6"),"SlotPriceStrip%d" % tier)
         var surface: MeshInstance3D = rail.get_child(0) as MeshInstance3D
         surface.material_override = retail_slot_plain if high_contrast else retail_slot_paper
@@ -2336,6 +2349,9 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.visible = true
 
 func _sync_retail_slot_finish() -> void:
+    for panel in retail_tech_panels:
+        if is_instance_valid(panel):
+            panel.material_override = retail_tech_plain if high_contrast else retail_tech_painted
     for surface in retail_slot_rails:
         if is_instance_valid(surface):
             surface.material_override = retail_slot_plain if high_contrast else retail_slot_paper
@@ -2359,6 +2375,14 @@ func _create_shelves() -> void:
     retail_slot_plain.roughness = 0.94
     retail_slot_plain.metallic = 0.0
     retail_slot_plain.metallic_specular = 0.27
+    retail_tech_plain = StandardMaterial3D.new()
+    retail_tech_plain.albedo_color = Color("465e59")
+    retail_tech_plain.roughness = 0.78
+    retail_tech_painted = StandardMaterial3D.new()
+    retail_tech_painted.albedo_color = Color("465e59")
+    retail_tech_painted.metallic = 0.0
+    retail_tech_painted.roughness = 0.62
+    retail_tech_painted.metallic_specular = 0.5
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)

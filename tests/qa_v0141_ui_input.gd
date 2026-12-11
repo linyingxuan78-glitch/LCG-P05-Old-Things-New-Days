@@ -3288,6 +3288,75 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
+func _check_item_cleaning(shop: Node, problems: Array[String]) -> void:
+    for grade in range(3):
+        shop.call("_new_game")
+        shop.set("tutorial_active",false)
+        shop.set("customer_timer",1000000.0)
+        shop.set("cash",1000)
+        if bool(shop.call("_clean_held_condition")):
+            problems.append("Cleaning accepted empty hands")
+        shop.call("_buy_product",0)
+        if int(shop.get("carrying"))!=0:
+            problems.append("Cleaning QA purchase unavailable")
+            return
+        # Seed each grade explicitly so all three paths are tested.
+        shop.set("held_condition",grade)
+        shop.call("_refresh_receiving_status")
+        var board: StaticBody3D=shop.get("backroom_cleaning")
+        var sign: Label3D=shop.get("backroom_cleaning_sign")
+        if board==null or sign==null or not bool(shop.call("_backroom_from_collider",board)) or str(shop.call("_reserve_action_label",board))!="INSPECT FIRST":
+            problems.append("Cleaning control missing or uninspected prompt incorrect")
+        if bool(shop.call("_clean_held_condition")) or int(shop.get("held_condition"))!=grade:
+            problems.append("Cleaning bypassed inspection")
+        if not bool(shop.call("_inspect_held_condition")):
+            problems.append("Cleaning QA inspection failed")
+        var appearance: int=int(shop.get("held_textile_variant"))
+        var before: Dictionary=shop.call("_build_save_payload")
+        var held: Node3D=shop.get("held_item")
+        var visual: Node3D=held.get_child(0)
+        var model_id: int=visual.get_instance_id()
+        shop.set("qa_force_save_failure",true)
+        if bool(shop.call("_clean_held_condition")) or int(shop.get("held_condition"))!=grade+3 or bool(visual.get_meta("condition_cleaned",false)):
+            problems.append("Failed cleaning save did not roll back")
+        shop.set("qa_force_save_failure",false)
+        shop.call("_use_backroom_fixture",board)
+        var expected: int=6+maxi(1,grade)
+        if int(shop.get("held_condition"))!=expected or not sign.text.contains("CLEANED") or str(shop.call("_reserve_action_label",board))!="ALREADY CLEANED":
+            problems.append("Cleaning grade or status incorrect")
+        if visual.get_instance_id()!=model_id or not bool(visual.get_meta("condition_cleaned",false)) or int(shop.get("held_textile_variant"))!=appearance:
+            problems.append("Cleaning replaced model or changed appearance")
+        if bool(shop.call("_clean_held_condition")) or int(shop.get("held_condition"))!=expected:
+            problems.append("Repeated cleaning changed grade")
+        var after: Dictionary=shop.call("_build_save_payload")
+        for key in ["held_condition","notice_history"]:
+            before.erase(key)
+            after.erase(key)
+        if before!=after:
+            problems.append("Cleaning changed business state")
+        if not bool(shop.call("_store_carried_backroom",0)):
+            problems.append("Cleaned item could not enter reserve")
+            return
+        var saved: Dictionary=shop.call("_build_save_payload")
+        if not bool(shop.call("_apply_save_payload",saved)):
+            problems.append("Cleaned condition save rejected")
+            return
+        shop.call("_recreate_shelf_views")
+        if (shop.get("condition_reserve") as Dictionary).get("0",[])!=[expected] or not bool(shop.call("_refill_from_backroom",0)):
+            problems.append("Cleaned reserve state not restored or refill failed")
+            return
+        var holder: Node3D=(shop.get("product_visuals") as Array)[0]
+        if (shop.get("condition_shelf") as Dictionary).get("0",[])!=[expected] or holder.get_child_count()!=1 or not bool(holder.get_child(0).get_meta("condition_cleaned",false)) or int(holder.get_child(0).get_meta("condition_record",-1))!=expected:
+            problems.append("Cleaned condition lost on shelf")
+        saved=shop.call("_build_save_payload")
+        if not bool(shop.call("_apply_save_payload",saved)) or (shop.get("condition_shelf") as Dictionary).get("0",[])!=[expected]:
+            problems.append("Cleaned shelf save failed")
+        saved["condition_shelf"]={"0":[9]}
+        if not bool(shop.call("_apply_save_payload",saved)) or not (shop.get("condition_shelf") as Dictionary).is_empty():
+            problems.append("Invalid cleaned record accepted")
+    shop.call("_new_game")
+    print("CLEANING QA: three grades, inspection prerequisite, repeat guard, save rollback, model identity, reserve refill and migration")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7833,6 +7902,7 @@ func _run() -> void:
     _check_decoration_preview(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_item_inspection(shop, problems)
+    _check_item_cleaning(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

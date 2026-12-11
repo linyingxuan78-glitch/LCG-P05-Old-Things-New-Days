@@ -393,6 +393,10 @@ var retail_slot_plain: StandardMaterial3D
 var retail_tech_panels: Array[MeshInstance3D] = []
 var retail_tech_painted: StandardMaterial3D
 var retail_tech_plain: StandardMaterial3D
+var retail_raised_slots: Array[int] = []
+var retail_support_material: StandardMaterial3D
+var retail_support_plain: StandardMaterial3D
+var retail_support_meshes: Array[MeshInstance3D] = []
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -714,6 +718,7 @@ func _reset_model() -> void:
     consignment_stock.clear()
     paused = false
     display_level = 0
+    retail_raised_slots.clear()
     carrying = -1
     sold_milestone = false
     community_finale_seen = false
@@ -2299,10 +2304,16 @@ func _refresh_clothing_sample_rack() -> void:
 
 # The six physical cells on each fixture have a common layout descriptor.
 # This remains derived presentation data, not an additional stock ledger.
-func _fixture_cell_layout(profile: String, offset: int) -> Vector3:
+func _fixture_cell_layout(profile: String, offset: int, raised: bool = false) -> Vector3:
     var lower: bool = offset>=3
     var support_y: float = (-0.845 if profile=="open_display" else -0.645) if lower else 0.015
     var height: float = (0.78 if profile=="open_display" else 0.56) if lower else (0.56 if profile in ["bookcase","collectibles_case"] else 0.86)
+    if raised and profile=="open_display":
+        if lower:
+            height=0.92
+        else:
+            support_y+=0.15
+            height-=0.15
     return Vector3(-0.57+float(offset%3)*0.57,support_y,height)
 
 func _create_retail_slot_rails(body: Node3D, profile: String) -> void:
@@ -2349,12 +2360,72 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.visible = true
 
 func _sync_retail_slot_finish() -> void:
+    for mesh in retail_support_meshes:
+        if is_instance_valid(mesh):
+            mesh.material_override = retail_support_plain if high_contrast else retail_support_material
     for panel in retail_tech_panels:
         if is_instance_valid(panel):
             panel.material_override = retail_tech_plain if high_contrast else retail_tech_painted
     for surface in retail_slot_rails:
         if is_instance_valid(surface):
             surface.material_override = retail_slot_plain if high_contrast else retail_slot_paper
+
+# Optional, reversible two-height layout for the four open displays.
+# Only the empty fixture may be adjusted; no new capacity or charge.
+func _create_adjustable_fixture_parts(body: Node3D) -> void:
+    var supports := Node3D.new()
+    supports.name = "RaisedShelfSupports"
+    body.add_child(supports)
+    for x in [-0.995,0.995]:
+        var part: Node3D = _box(supports,Vector3(x,0.0,0.43),Vector3(0.10,0.15,0.90),Color("665c4c"),"ShelfRiser")
+        var mesh: MeshInstance3D = part.get_child(0) as MeshInstance3D
+        mesh.material_override = retail_support_plain if high_contrast else retail_support_material
+        retail_support_meshes.append(mesh)
+    supports.visible=false
+    var guide := Label3D.new()
+    guide.name = "EmptyLayoutGuide"
+    guide.position = Vector3(0,-0.03,1.025)
+    guide.font_size = 24
+    guide.pixel_size = 0.0033
+    guide.outline_size = 0
+    guide.modulate = Color("f6f0d5")
+    body.add_child(guide)
+
+func _sync_adjustable_fixture(slot: int) -> void:
+    if slot<0 or slot>=shelves.size() or str(SHELF_FIXTURE_PROFILES[slot])!="open_display":
+        return
+    var body: Node3D = shelves[slot]
+    var raised: bool = slot in retail_raised_slots
+    var support: float = _fixture_cell_layout("open_display",0,raised).y
+    (body.get_node("ShelfBoardUpper") as Node3D).position.y = support-0.045
+    (body.get_node("ShelfPriceRail") as Node3D).position.y = support-0.045
+    price_tags[slot].position.y = support-0.045
+    (body.get_node("SlotPriceStrip0") as Node3D).position.y = support-0.155
+    for i in range(3):
+        (retail_slot_labels[slot][i] as Label3D).position.y = support-0.155
+    (body.get_node("RaisedShelfSupports") as Node3D).visible = raised
+    var guide: Label3D = body.get_node("EmptyLayoutGuide") as Label3D
+    guide.position.y = support-0.045
+    guide.text = "E / A · LOWER SHELF" if raised else "E / A · RAISE SHELF"
+    guide.visible = _shelf_inventory_count(slot)==0
+
+func _can_adjust_empty_fixture(slot: int) -> bool:
+    return slot>=0 and slot<SHELF_POINTS.size() and str(SHELF_FIXTURE_PROFILES[slot])=="open_display" and carrying<0 and not tutorial_active and control_practice_stage==0 and _shelf_inventory_count(slot)==0 and _world_guides_available()
+
+func _toggle_empty_fixture(slot: int) -> bool:
+    if not _can_adjust_empty_fixture(slot):
+        return false
+    if slot in retail_raised_slots:
+        retail_raised_slots.erase(slot)
+    else:
+        retail_raised_slots.append(slot)
+        retail_raised_slots.sort()
+    _sync_adjustable_fixture(slot)
+    _message("Shelf raised for taller lower-tier goods." if slot in retail_raised_slots else "Shelf returned to standard height.")
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
 
 func _create_shelves() -> void:
     # Share one material across all 27 fixture wood surfaces. Keep a
@@ -2383,6 +2454,13 @@ func _create_shelves() -> void:
     retail_tech_painted.metallic = 0.0
     retail_tech_painted.roughness = 0.62
     retail_tech_painted.metallic_specular = 0.5
+    retail_support_material = StandardMaterial3D.new()
+    retail_support_material.albedo_color = Color("665c4c")
+    retail_support_material.metallic = 0.0
+    retail_support_material.roughness = 0.62
+    retail_support_plain = StandardMaterial3D.new()
+    retail_support_plain.albedo_color = Color("665c4c")
+    retail_support_plain.roughness = 0.78
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)
@@ -2430,6 +2508,8 @@ func _create_shelves() -> void:
         price_tags.append(placard)
         _create_retail_slot_rails(body,str(SHELF_FIXTURE_PROFILES[i]))
         shelves.append(body)
+        if str(SHELF_FIXTURE_PROFILES[i])=="open_display":
+            _create_adjustable_fixture_parts(body)
         if i == _product_shelf(25):
             _create_clothing_sample_rack(body)
     for i in range(SHELF_POINTS.size()):
@@ -2499,7 +2579,7 @@ func _create_receiving_rack() -> void:
 # Cache local bounds per instance so repricing/refreshes do not reload meshes.
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
-    var cell: Vector3 = _fixture_cell_layout(profile,offset)
+    var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
     var center_x: float = cell.x
     var surface_y: float = cell.y
     var height: float = cell.z
@@ -2642,6 +2722,7 @@ func _refresh_shelf_price_tag(slot: int) -> void:
     else:
         price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
     price_tags[slot].visible = total > 0
+    _sync_adjustable_fixture(slot)
     _refresh_retail_slot_labels(slot)
 
 func min_price_at_shelf(slot: int) -> int:
@@ -3673,6 +3754,10 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         else:
             key_line = "▼   FIND SHELF"
             detail = "Follow the sign to place your item"
+    elif hit >= 0 and _can_adjust_empty_fixture(_product_shelf(hit)):
+        icon_number = 1
+        key_line = use_key + "   ADJUST SHELF"
+        detail = "Change empty shelf height"
     elif hit >= 0:
         icon_number = 1
         key_line = "X   PRICE" if tutorial_uses_controller else "+ / −   PRICE"
@@ -8012,6 +8097,8 @@ func _interact_shelf() -> void:
         _stock_from_desk(idx)
     elif carrying >= 0:
         _message("Wrong shelf. Carrying %s. Follow the shelf arrow, or use STOCK in the desk." % str(PRODUCTS[carrying]["name"]))
+    elif _toggle_empty_fixture(_product_shelf(idx)):
+        return
     else:
         _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
 
@@ -9500,6 +9587,7 @@ func _build_save_payload() -> Dictionary:
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
         "backroom_stock":backroom_stock.duplicate(),
+        "retail_raised_slots":retail_raised_slots.duplicate(),
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -9690,6 +9778,13 @@ func _apply_save_payload(data: Dictionary) -> bool:
     total_goal_rewards = maxi(0,int(data.get("total_goal_rewards",0)))
     day_goal_awarded = bool(data.get("day_goal_awarded",false))
     display_level = clampi(int(data.get("display_level",0)),0,DISPLAY_LEVEL_PRICES.size())
+    retail_raised_slots.clear()
+    var saved_layout: Variant = data.get("retail_raised_slots",[])
+    if saved_layout is Array:
+        for value in saved_layout:
+            if _valid_save_number(value) and float(value)==floorf(float(value)) and int(value) in [2,5,6,8] and int(value) not in retail_raised_slots:
+                retail_raised_slots.append(int(value))
+        retail_raised_slots.sort()
     carrying = clampi(int(data.get("carrying",-1)),-1,PRODUCTS.size()-1)
     sold_milestone = bool(data.get("milestone",false))
     community_finale_seen = bool(data.get("community_finale_seen",false))

@@ -2964,13 +2964,13 @@ func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     var products: Array[int] = []
     for visual in holder.get_children():
         products.append(visual.get_instance_id())
-    var before: Dictionary = shop.call("_build_save_payload")
     var player: CharacterBody3D = shop.get("player")
-    player.position=Vector3(-6.65,0.12,6.70)
-    player.rotation=Vector3(0,PI,0)
+    player.position=Vector3(-6.65,0.12,7.65)
+    player.rotation=Vector3(0,PI/2.0,0)
     (shop.get("head") as Node3D).rotation=Vector3.ZERO
     await physics_frame
     await physics_frame
+    var before: Dictionary = shop.call("_build_save_payload")
     if shop.call("_query_view_collider")!=selector:
         problems.append("Retail finish selector must be reachable with the real view ray")
     else:
@@ -3023,6 +3023,76 @@ func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
         shop.call("_recreate_shelf_views")
         if int(shop.get("retail_finish_index"))!=0 or plain.albedo_color!=colors[0]:
             problems.append("Legacy finish did not default to honey oak")
+    # Test the two independent controls using their actual wall positions.
+    var target: StaticBody3D = shop.get("retail_target_board")
+    var local_board: StaticBody3D = shop.get("retail_local_board")
+    var local_materials: Array = shop.get("retail_local_materials")
+    var local_plain: Array = shop.get("retail_local_plain")
+    if target==null or local_board==null or local_materials.size()!=3 or local_plain.size()!=3:
+        problems.append("Independent shelf controls or shared material palette missing")
+    else:
+        player.position=Vector3(-6.65,0.12,6.30)
+        player.rotation=Vector3(0,PI/2.0,0)
+        (shop.get("head") as Node3D).rotation=Vector3.ZERO
+        await physics_frame
+        await physics_frame
+        if shop.call("_query_view_collider")!=target:
+            problems.append("Target shelf selector is not reachable")
+        else:
+            shop.call("_interact_shelf")
+        if int(shop.get("retail_finish_target"))!=1:
+            problems.append("Target shelf control did not select shelf 02")
+        player.position=Vector3(-6.65,0.12,5.15)
+        await physics_frame
+        await physics_frame
+        var local_before: Dictionary = shop.call("_build_save_payload")
+        if shop.call("_query_view_collider")!=local_board:
+            problems.append("Independent finish control is not reachable")
+        else:
+            shop.call("_interact_shelf")
+        var choices: Array = shop.get("retail_local_finishes")
+        if choices[1]!=0 or choices[0]!=-1:
+            problems.append("Independent control must affect only shelf 02")
+        if not bool(shop.call("_cycle_local_retail_finish")) or choices[1]!=1:
+            problems.append("Independent finish did not advance to walnut")
+        if not bool(shop.call("_cycle_retail_finish")):
+            problems.append("Global finish could not cycle with overrides")
+        for contrast in [false,true,false]:
+            shop.set("high_contrast",contrast)
+            shop.call("_sync_shelf_wood_material")
+            var local_count: int = 0
+            for i in range(boards.size()):
+                var mesh: MeshInstance3D = boards[i]
+                var own: bool = int(mesh.get_meta("retail_finish_slot",-1))==1
+                if own:
+                    local_count+=1
+                var expected: Material = (local_plain[1] if contrast else local_materials[1]) if own else (plain if contrast else finish)
+                if mesh.material_override!=expected or mesh.get_instance_id()!=ids[i] or mesh.global_transform!=transforms[i]:
+                    problems.append("Local finish affected an unrelated board or moved geometry")
+            if local_count!=3:
+                problems.append("Selected fixture must contain exactly three wooden surfaces")
+        var local_saved: Dictionary = shop.call("_build_save_payload")
+        var local_after: Dictionary = local_saved.duplicate(true)
+        for key in ["retail_finish_index","retail_local_finishes","notice_history"]:
+            local_before.erase(key)
+            local_after.erase(key)
+        if local_before!=local_after:
+            problems.append("Independent finish changed business state")
+        if not bool(shop.call("_cycle_local_retail_finish")) or choices[1]!=2 or not bool(shop.call("_cycle_local_retail_finish")) or choices[1]!=-1:
+            problems.append("Independent finish must cycle back to Follow Shop")
+        if not bool(shop.call("_apply_save_payload",local_saved)):
+            problems.append("Independent finish save rejected")
+        else:
+            shop.call("_recreate_shelf_views")
+            if (shop.get("retail_local_finishes") as Array)[1]!=1:
+                problems.append("Independent finish was not restored")
+        local_saved.erase("retail_local_finishes")
+        if not bool(shop.call("_apply_save_payload",local_saved)):
+            problems.append("Legacy save without independent finishes rejected")
+        else:
+            shop.call("_recreate_shelf_views")
+            if (shop.get("retail_local_finishes") as Array)!=[-1,-1,-1,-1,-1,-1,-1,-1,-1]:
+                problems.append("Legacy independent finishes must follow shop")
     shop.set("high_contrast",old_contrast)
     shop.call("_sync_shelf_wood_material")
     shop.call("_new_game")

@@ -1,0 +1,72 @@
+extends RefCounted
+## TR-15 capacity contract. Isolated from shop.gd until restoration QA passes.
+## A level is a zero-based save value; the UI may display Level 1..3.
+## No scene creation, purchase, save mutation, or implicit capacity grant here.
+
+const BASE_CAPACITY: int = 24
+const CELLS_PER_RACK: int = 12
+const MAX_LEVEL: int = 2
+const MAX_CAPACITY: int = BASE_CAPACITY + CELLS_PER_RACK * MAX_LEVEL
+const LEVEL_KEY: String = "backroom_upgrade_level"
+
+static func _bounded_integer(value: Variant, low: int, high: int) -> bool:
+    if not (value is int or value is float):
+        return false
+    var number: float = float(value)
+    return is_finite(number) and number == floorf(number) and number >= float(low) and number <= float(high)
+
+static func capacity_for_level(level: Variant) -> int:
+    if not _bounded_integer(level, 0, MAX_LEVEL):
+        return -1
+    return BASE_CAPACITY + CELLS_PER_RACK * int(level)
+
+static func rack_count_for_level(level: Variant) -> int:
+    var capacity: int = capacity_for_level(level)
+    if capacity < 0:
+        return -1
+    return floori(float(capacity) / float(CELLS_PER_RACK))
+
+static func free_cells(level: Variant, used: Variant) -> int:
+    var capacity: int = capacity_for_level(level)
+    if capacity < 0 or not _bounded_integer(used, 0, capacity):
+        return -1
+    return capacity - int(used)
+
+static func can_accept(level: Variant, used: Variant, quantity: Variant = 1) -> bool:
+    var remaining: int = free_cells(level, used)
+    return remaining >= 0 and _bounded_integer(quantity, 1, remaining)
+
+static func physical_capacity_matches(level: Variant, active_cells: Variant) -> bool:
+    var capacity: int = capacity_for_level(level)
+    return capacity >= 0 and _bounded_integer(active_cells, capacity, capacity)
+
+## Validate incoming data independently of current shop state. Never clamp
+## invalid levels, delete stock, rewrite the input or treat bad saves as empty.
+## Successful result owns a fresh Array[int] (no alias to the source payload).
+static func decode_reserve(payload: Dictionary, sku_count: int) -> Dictionary:
+    if sku_count <= 0:
+        return {"ok":false,"error":"invalid_sku_count"}
+    var raw_level: Variant = payload.get(LEVEL_KEY, 0)
+    var capacity: int = capacity_for_level(raw_level)
+    if capacity < 0:
+        return {"ok":false,"error":"invalid_level"}
+    var level: int = int(raw_level)
+    var quantities: Array[int] = []
+    if not payload.has("backroom_stock"):
+        if level != 0:
+            return {"ok":false,"error":"missing_expanded_reserve"}
+        quantities.resize(sku_count)
+        quantities.fill(0)
+        return {"ok":true,"level":level,"capacity":capacity,"used":0,"stock":quantities}
+    var raw: Variant = payload["backroom_stock"]
+    if not raw is Array or raw.size() != sku_count:
+        return {"ok":false,"error":"invalid_reserve_shape"}
+    var used: int = 0
+    for value in raw:
+        if not _bounded_integer(value, 0, capacity):
+            return {"ok":false,"error":"invalid_reserve_quantity"}
+        used += int(value)
+        if used > capacity:
+            return {"ok":false,"error":"reserve_overflow"}
+        quantities.append(int(value))
+    return {"ok":true,"level":level,"capacity":capacity,"used":used,"stock":quantities}

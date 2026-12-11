@@ -3737,6 +3737,109 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
     shop.call("_sync_display_textiles")
     print("ADVANCED RESTORATION QA: leather, brass, glaze, fabric, metal, cache and reversible comfort modes")
 
+func _check_restoration_workbench(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var previous_motion: bool=bool(shop.get("reduced_motion"))
+    var previous_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("reduced_motion",true)
+    shop.set("high_contrast",false)
+    var sign: Label3D=shop.get("restoration_feedback_sign")
+    if sign==null:
+        problems.append("Restoration status sign missing")
+        shop.set("reduced_motion",previous_motion)
+        shop.set("high_contrast",previous_contrast)
+        return
+    var home: Vector3=sign.position
+    if not sign.text.contains("BRING AN ITEM") or not sign.get_parent().find_children("*","CollisionShape3D",true,false).is_empty():
+        problems.append("Restoration decoration creates collision or wrong initial status")
+    shop.call("_buy_product",0)
+    shop.set("held_condition",0)
+    shop.call("_refresh_receiving_status")
+    if not sign.text.contains("INSPECT"):
+        problems.append("Restoration sign missing inspect state")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_inspect_held_condition")) or not sign.text.contains("INSPECT") or float(shop.get("restoration_feedback_remaining"))!=0.0:
+        problems.append("Failed inspection produced success feedback")
+    shop.set("qa_force_save_failure",false)
+    if not bool(shop.call("_inspect_held_condition")) or not sign.text.contains("CLEAN NEXT"):
+        problems.append("Inspection feedback missing")
+    if not bool(shop.call("_clean_held_condition")) or not sign.text.contains("REPAIR OPTIONAL"):
+        problems.append("Cleaning feedback missing")
+    var cash_before: int=int(shop.get("cash"))
+    if not bool(shop.call("_repair_held_condition")) or not sign.text.contains("RESTORED") or int(shop.get("cash"))!=cash_before-3:
+        problems.append("Repair feedback or existing charge incorrect")
+    if sign.position!=home or float(shop.get("restoration_feedback_remaining"))!=0.0:
+        problems.append("Reduced motion did not preserve static feedback")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    shop.set("reduced_motion",false)
+    shop.call("_play_restoration_feedback")
+    if float(shop.get("restoration_feedback_remaining"))<=0.0 or sign.position==home:
+        problems.append("Restoration feedback accent missing")
+    shop.call("_advance_restoration_feedback",1.0)
+    if sign.position!=home or float(shop.get("restoration_feedback_remaining"))!=0.0:
+        problems.append("Restoration feedback failed to reset")
+    if saved!=shop.call("_build_save_payload"):
+        problems.append("Cosmetic restoration feedback modified save data")
+    shop.call("_play_restoration_feedback")
+    shop.set("high_contrast",true)
+    shop.call("_advance_restoration_feedback",0.01)
+    if sign.position!=home or not sign.text.contains("RESTORED"):
+        problems.append("Contrast mode lost readable static status")
+    shop.set("high_contrast",false)
+    shop.call("_store_carried_backroom",0)
+    if not sign.text.contains("BRING AN ITEM") or float(shop.get("restoration_feedback_remaining"))!=0.0:
+        problems.append("Storage did not reset restoration feedback")
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var model: Node3D=shop.call("_make_merchandise_appearance",holder,1,Vector3.ZERO,1.0,1) as Node3D
+    var entries: Array[Dictionary]=[]
+    if model!=null:
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            if mesh.has_meta("book_finish_key"):
+                entries.append({"mesh":mesh,"base":mesh.material_override,"role":int(mesh.get_meta("book_finish_role",-1))})
+        var bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        shop.call("_apply_item_condition_visual",model,11)
+        var covers: int=0
+        var pages: int=0
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            var base: ShaderMaterial=entry["base"] as ShaderMaterial
+            var restored: ShaderMaterial=mesh.material_override as ShaderMaterial
+            if int(entry["role"])==0:
+                pages+=1
+                if base!=restored:
+                    problems.append("Book restoration modified page material")
+            elif int(entry["role"]) in [1,2,3]:
+                covers+=1
+                if base==null or restored==null or base==restored:
+                    problems.append("Book restored cover material missing")
+                    continue
+                if not is_equal_approx(float(restored.get_shader_parameter("finish_roughness")),maxf(0.50,float(base.get_shader_parameter("finish_roughness"))-0.08)):
+                    problems.append("Book cover restoration roughness incorrect")
+                for param in ["tint","ornament","motif_id","book_role","half_extent"]:
+                    if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
+                        problems.append("Book restoration altered authored artwork")
+        if covers==0 or pages==0 or bounds!=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY):
+            problems.append("Book restoration missing surface roles or changed geometry")
+        shop.call("_apply_item_condition_visual",model,7)
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            if mesh.material_override!=entry["base"]:
+                problems.append("Book restored finish leaked into ordinary product")
+    else:
+        problems.append("Book restoration fixture unavailable")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("reduced_motion",previous_motion)
+    shop.set("high_contrast",previous_contrast)
+    shop.call("_sync_book_finishes")
+    shop.call("_new_game")
+    print("RESTORATION WORKBENCH QA: stage status, save failure, motion comfort, inventory reset and book cover preservation")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8287,6 +8390,7 @@ func _run() -> void:
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)
+    _check_restoration_workbench(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

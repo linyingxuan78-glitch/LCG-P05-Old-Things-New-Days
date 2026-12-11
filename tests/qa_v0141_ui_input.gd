@@ -3621,6 +3621,122 @@ func _check_condition_pricing(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CONDITION PRICING QA: bounds, consignment, two unit labels, shopper budget, basket matching and settlement")
 
+func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var checked: Dictionary={}
+    for sku in [16,4,19,20,22]:
+        var model: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,1) as Node3D
+        if model==null:
+            problems.append("Advanced restoration model missing")
+            continue
+        var original_bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        var entries: Array[Dictionary]=[]
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            if mesh.has_meta("luggage_finish_key"):
+                var kind: int=int(mesh.get_meta("luggage_finish_kind",-1))
+                if kind in [0,3]:
+                    entries.append({"mesh":mesh,"surface":-1,"base":mesh.material_override,"profile":"leather" if kind==0 else "metal_luggage","param":"finish_roughness","delta":0.10,"floor":0.16})
+            if mesh.has_meta("ceramic_surfaces"):
+                for surface in mesh.get_meta("ceramic_surfaces",[]):
+                    entries.append({"mesh":mesh,"surface":int(surface),"base":mesh.get_surface_override_material(int(surface)),"profile":"ceramic","param":"glaze_roughness","delta":0.06,"floor":0.16})
+            if mesh.has_meta("toy_finish_key") and int(mesh.get_meta("toy_finish_kind",-1)) in [0,1,2,3]:
+                entries.append({"mesh":mesh,"surface":-1,"base":mesh.material_override,"profile":"toy","param":"fabric_roughness","delta":0.035,"floor":0.82})
+            var lamp_surfaces: Dictionary=mesh.get_meta("floor_lamp_surfaces",{})
+            for surface in lamp_surfaces:
+                if lamp_surfaces[surface]=="metal":
+                    entries.append({"mesh":mesh,"surface":int(surface),"base":mesh.get_surface_override_material(int(surface)),"profile":"metal","param":"roughness","delta":0.10,"floor":0.20})
+            var textiles: Dictionary=mesh.get_meta("display_textile_finishes",{})
+            for surface in textiles:
+                if textiles[surface] is ShaderMaterial:
+                    entries.append({"mesh":mesh,"surface":int(surface),"base":mesh.get_surface_override_material(int(surface)),"profile":"textile","param":"crease_strength","delta":0.0,"floor":0.0})
+        shop.call("_apply_item_condition_visual",model,11)
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            var surface: int=entry["surface"]
+            var base: Material=entry["base"]
+            var restored: Material=mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)
+            var profile: String=entry["profile"]
+            if base==null or restored==null or base==restored:
+                problems.append("Advanced restoration did not isolate material: "+profile)
+                continue
+            var before: float=0.0
+            var after: float=0.0
+            if base is ShaderMaterial and restored is ShaderMaterial:
+                before=float(base.get_shader_parameter(entry["param"]))
+                after=float(restored.get_shader_parameter(entry["param"]))
+                if profile=="ceramic":
+                    for param in ["glaze_color","accent_color","pattern_id","crackle_strength","speckle_strength"]:
+                        if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
+                            problems.append("Restoration erased authored ceramic pattern")
+                if profile=="textile":
+                    for param in ["detail_strength","seam_strength","variant_color","variant_pattern"]:
+                        if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
+                            problems.append("Restoration erased authored fabric detail")
+                if profile in ["leather","metal_luggage"] and base.get_shader_parameter("base_tint")!=restored.get_shader_parameter("base_tint"):
+                    problems.append("Restoration changed luggage tint")
+            elif base is StandardMaterial3D and restored is StandardMaterial3D:
+                before=base.roughness
+                after=restored.roughness
+                if base.albedo_color!=restored.albedo_color or base.metallic!=restored.metallic:
+                    problems.append("Restoration changed authored metal properties")
+            else:
+                problems.append("Advanced restoration material type changed")
+                continue
+            var expected: float=before*0.72 if profile=="textile" else maxf(float(entry["floor"]),before-float(entry["delta"]))
+            if not is_equal_approx(after,expected):
+                problems.append("Advanced restoration parameter mismatch: "+profile)
+            if restored!=shop.call("_restored_surface",base,profile,true):
+                problems.append("Advanced restoration cache not reused: "+profile)
+            checked[profile]=int(checked.get(profile,0))+1
+        if original_bounds!=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY) or int(model.get_meta("textile_display_variant",-1))!=1:
+            problems.append("Advanced restoration changed model geometry or appearance ID")
+        shop.set("high_contrast",true)
+        shop.call("_sync_luggage_finishes")
+        shop.call("_sync_ceramic_variant_finishes")
+        shop.call("_sync_toy_finishes")
+        shop.call("_sync_merchandise_lamp_finishes")
+        shop.call("_sync_display_textiles")
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            var surface: int=entry["surface"]
+            var plain: Material=mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)
+            if plain is ShaderMaterial:
+                problems.append("Advanced restoration contrast fallback missing")
+        shop.set("high_contrast",false)
+        shop.call("_sync_luggage_finishes")
+        shop.call("_sync_ceramic_variant_finishes")
+        shop.call("_sync_toy_finishes")
+        shop.call("_sync_merchandise_lamp_finishes")
+        shop.call("_sync_display_textiles")
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            var surface: int=entry["surface"]
+            var restored: Material=mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)
+            if restored!=shop.call("_restored_surface",entry["base"],entry["profile"],true):
+                problems.append("Restoration lost after comfort toggle")
+        shop.call("_apply_item_condition_visual",model,7)
+        for entry in entries:
+            var mesh: MeshInstance3D=entry["mesh"]
+            var surface: int=entry["surface"]
+            var normal: Material=mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)
+            if normal!=entry["base"]:
+                problems.append("Advanced restoration leaked into reused ordinary model")
+    for profile in ["leather","metal_luggage","ceramic","toy","metal","textile"]:
+        if not checked.has(profile):
+            problems.append("Advanced restoration QA missing surface: "+profile)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_sync_luggage_finishes")
+    shop.call("_sync_ceramic_variant_finishes")
+    shop.call("_sync_toy_finishes")
+    shop.call("_sync_merchandise_lamp_finishes")
+    shop.call("_sync_display_textiles")
+    print("ADVANCED RESTORATION QA: leather, brass, glaze, fabric, metal, cache and reversible comfort modes")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8170,6 +8286,7 @@ func _run() -> void:
     _check_item_repair(shop, problems)
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
+    _check_advanced_restoration_materials(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

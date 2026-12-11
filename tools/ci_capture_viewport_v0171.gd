@@ -437,6 +437,52 @@ func _capture_world_and_events(shop: Node3D) -> bool:
                 ok = Rect2(Vector2.ZERO,panel.size).encloses(lab.get_rect()) and ok
     return ok
 
+# Physical stockroom evidence uses the actual scene and inventory slots.
+func _capture_backroom_room(shop: Node3D) -> bool:
+    root.size = Vector2i(1280,720)
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.set("reduced_motion",false)
+    shop.call("_apply_accessibility")
+    var player: Node3D = shop.get("player")
+    var head: Node3D = shop.get("head")
+    var slots: Array = shop.get("backroom_slots")
+    var reserve: Array = shop.get("backroom_stock")
+    if slots.size()!=24:
+        return false
+    player.position=Vector3(2.25,0.12,-9.05)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3(-0.10,0,0)
+    var ok: bool = true
+    for amount in [0,12,24]:
+        reserve.fill(0)
+        for i in range(amount):
+            reserve[i]+=1
+        var snapshot: Dictionary = shop.call("_build_save_payload")
+        shop.call("_refresh_backroom_room")
+        shop.call("_refresh_ui")
+        var visible_count: int = 0
+        for slot in slots:
+            visible_count+=int(slot.visible)
+        ok = ok and visible_count==amount and snapshot==shop.call("_build_save_payload")
+        ok = (await _capture("backroom_%02d_1280x720" % amount,Vector2i(1280,720))) and ok
+    shop.call("_toggle_desk")
+    (shop.get("desk_backroom_button") as Button).pressed.emit()
+    ok = ok and bool(shop.get("desk_backroom_mode")) and (shop.get("desk_ui") as Control).visible
+    ok = (await _capture("backroom_catalogue_1280x720",Vector2i(1280,720))) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.set("reduced_motion",true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
+    root.size = Vector2i(1920,1080)
+    await create_timer(0.75).timeout
+    ok = (await _capture("backroom_catalogue_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1159,6 +1205,9 @@ func _run_capture() -> void:
     var world_events_ok: bool = await _capture_world_and_events(shop)
     if not world_events_ok:
         push_error("VISUAL QA FAILED: world or shop events overview")
+    var backroom_ok: bool = await _capture_backroom_room(shop)
+    if not backroom_ok:
+        push_error("VISUAL QA FAILED: stockroom occupancy or reserve catalogue")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1169,8 +1218,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok:
-        print("VISUAL QA CAPTURE PASSED: 76 actual Godot PNGs including four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok:
+        print("VISUAL QA CAPTURE PASSED: 81 actual Godot PNGs including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

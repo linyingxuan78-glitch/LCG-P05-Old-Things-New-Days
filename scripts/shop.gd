@@ -218,6 +218,9 @@ var backroom_terminal: StaticBody3D
 const BACKROOM_BULK_SKUS = [15,17,20,23,24,26]
 var backroom_bulk_bays: Dictionary = {}
 const BACKROOM_CABINET_SKUS = [0,7,9,18]
+# Compact books and soft toys use removable bins on the existing reserve racks.
+# The shared 24-unit reserve capacity and original SKU ownership are unchanged.
+const BACKROOM_BIN_SKUS = [1,10,19]
 var backroom_cabinet: StaticBody3D
 var backroom_cabinet_shutter: Node3D
 var backroom_cabinet_contents: Node3D
@@ -1094,11 +1097,45 @@ func _refresh_bulk_lots() -> void:
             collision.set_deferred("disabled",quantity<=0)
         (bay["label"] as Label3D).text = "%s\nLOT · %d RESERVE" % [str(PRODUCTS[sku]["name"]),quantity]
 
+# Modular open-front insert; lazily allocated once per shared reserve slot.
+# A bin represents one paid unit, never an additional storage entitlement.
+func _refresh_reserve_bin(cell: Node3D, sku: int) -> void:
+    var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
+    var use_bin: bool = sku in BACKROOM_BIN_SKUS
+    if not use_bin:
+        if bin!=null:
+            bin.visible = false
+        return
+    if bin==null:
+        bin = Node3D.new()
+        bin.name = "ReserveBin"
+        cell.add_child(bin)
+        var tint := Color("81958b")
+        _box(bin,Vector3(0,0.025,0),Vector3(0.60,0.05,0.58),tint,"BinBase")
+        _box(bin,Vector3(0,0.17,-0.265),Vector3(0.60,0.29,0.05),tint,"BinBack")
+        for x in [-0.275,0.275]:
+            _box(bin,Vector3(x,0.15,0),Vector3(0.05,0.25,0.50),tint,"BinSide")
+        _box(bin,Vector3(0,0.075,0.265),Vector3(0.60,0.10,0.05),tint,"BinFrontLip")
+    bin.visible = true
+    # Both book SKUs deliberately share their existing model; the SKU label
+    # identifies the actual unit. At most two cached samples per slot.
+    var model_sku: int = 19 if sku==19 else 1
+    for id in [1,19]:
+        var model_name: String = "BinSample_%02d" % id
+        var sample: Node3D = bin.get_node_or_null(model_name) as Node3D
+        if id==model_sku and sample==null:
+            sample = _model(bin,str(PRODUCTS[id]["model"]),Vector3.ZERO,1.0)
+            sample.name = model_name
+            _fit_reserve_model(sample,Vector3(0.48,0.29,0.44),Vector3(0,0.05,0))
+        if sample!=null:
+            sample.visible = id==model_sku
+
 # Use existing clothing and suitcase geometry on normal rack locations.
 # Lazily create at most two variants per slot, then reuse them.
 func _refresh_reserve_slot_model(cell: Node3D, sku: int) -> void:
     var parcel: Node3D = cell.get_node("ReservePackage")
-    parcel.visible = sku>=0 and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS and not sku in BACKROOM_CABINET_SKUS
+    parcel.visible = sku>=0 and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS and not sku in BACKROOM_CABINET_SKUS and not sku in BACKROOM_BIN_SKUS
+    _refresh_reserve_bin(cell,sku)
     for id in [16,25]:
         var name_tag: String = "ReserveTextile_%d" % id
         var model: Node3D = cell.get_node_or_null(name_tag) as Node3D
@@ -1368,7 +1405,7 @@ func _refresh_backroom_room() -> void:
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
                 mesh.material_override = backroom_slot_materials[category]
                 _refresh_reserve_slot_model(cell,sku)
-                var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else ("CABINET LOT" if sku in BACKROOM_CABINET_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category]))
+                var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else ("CABINET LOT" if sku in BACKROOM_CABINET_SKUS else ("BIN STORAGE" if sku in BACKROOM_BIN_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category])))
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
     for i in range(slot,backroom_slots.size()):

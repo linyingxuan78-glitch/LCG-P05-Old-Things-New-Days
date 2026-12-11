@@ -1987,6 +1987,64 @@ func _check_backroom_bins(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("BACKROOM BIN QA: mixed 24 units, 18 bins, model bounds, reuse, save restore and paid refill")
 
+# Verify that the new pallet visuals preserve original collision and stock.
+func _check_bulk_pallets(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var bays: Dictionary = shop.get("backroom_bulk_bays")
+    var reserve: Array = shop.get("backroom_stock")
+    var shared: MultiMesh
+    var ids: Dictionary = {}
+    for sku in [15,17,20,23,24,26]:
+        if not bays.has(sku):
+            problems.append("Missing pallet bay %d" % sku)
+            continue
+        var body: StaticBody3D = bays[sku]["body"]
+        var pallet: MultiMeshInstance3D = body.get_node_or_null("WoodenPallet") as MultiMeshInstance3D
+        if pallet==null or pallet.multimesh==null:
+            problems.append("Missing pallet visual %d" % sku)
+            continue
+        ids[sku]=pallet.get_instance_id()
+        if shared==null:
+            shared=pallet.multimesh
+        elif pallet.multimesh!=shared:
+            problems.append("Pallets failed to share geometry")
+        var platform: CollisionShape3D = body.get_child(0) as CollisionShape3D
+        var shape: BoxShape3D = platform.shape as BoxShape3D if platform!=null else null
+        if shape==null or not shape.size.is_equal_approx(Vector3(1.42,0.09,1.42)) or platform.disabled:
+            problems.append("Pallet changed original platform collision")
+        if not pallet.visible or not (bays[sku]["label"] as Label3D).text.contains("PALLET"):
+            problems.append("Empty pallet or label missing")
+        reserve[sku]=2
+    if shared!=null:
+        if shared.instance_count!=10 or shared.mesh==null:
+            problems.append("Pallet must contain seven planks and three runners")
+        else:
+            for i in range(10):
+                var t: Transform3D = shared.get_instance_transform(i)
+                var size: Vector3 = t.basis.get_scale()
+                var low: Vector3 = t.origin-size*0.5
+                var high: Vector3 = t.origin+size*0.5
+                if low.x< -0.711 or low.y< -0.046 or low.z< -0.711 or high.x>0.711 or high.y>0.046 or high.z>0.711:
+                    problems.append("Pallet plank outside platform bounds")
+                if i<7 and absf(high.y-0.045)>0.001:
+                    problems.append("Pallet deck changed product support height")
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_backroom_room")
+    shop.call("_refresh_backroom_room")
+    for sku in ids:
+        var body: StaticBody3D = bays[sku]["body"]
+        var pallet: MultiMeshInstance3D = body.get_node_or_null("WoodenPallet") as MultiMeshInstance3D
+        if pallet==null or pallet.get_instance_id()!=int(ids[sku]):
+            problems.append("Pallet geometry recreated by stock refresh")
+        if not (bays[sku]["model"] as Node3D).visible or not (bays[sku]["label"] as Label3D).text.contains("2 RESERVE"):
+            problems.append("Pallet stock count does not match paid reserve")
+    if snapshot!=shop.call("_build_save_payload") or int(shop.call("_backroom_total"))!=12:
+        problems.append("Pallet visual changed business state")
+    shop.call("_new_game")
+    print("BULK PALLET QA: shared geometry, deck bounds, collision, labels, reuse and unchanged inventory")
+
 func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4616,6 +4674,7 @@ func _run() -> void:
     await _check_backroom_storage_types(shop, problems)
     await _check_backroom_workstations(shop, problems)
     _check_backroom_bins(shop, problems)
+    _check_bulk_pallets(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

@@ -387,6 +387,8 @@ var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
 # Samples reflect the existing stock; no additional saleable units.
 var furniture_showroom: Dictionary = {}
+var showroom_shadow_mesh: PlaneMesh
+var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
 var showroom_layout_index: int = 0
 var showroom_layout_board: StaticBody3D
@@ -1173,6 +1175,7 @@ func _create_furniture_showroom() -> void:
         visual.position = Vector3(-center.x*factor,0.045-bounds.position.y*factor,-center.z*factor)
         visual.visible = false
         var fitted: AABB = _preview_mesh_bounds(visual,visual.transform)
+        var contact: MeshInstance3D = _create_showroom_contact_shadow(body,fitted)
         var collision := CollisionShape3D.new()
         var box := BoxShape3D.new()
         box.size = fitted.size
@@ -1192,10 +1195,52 @@ func _create_furniture_showroom() -> void:
         sign.outline_size = 0
         sign.modulate = Color("f6f0d5")
         body.add_child(sign)
-        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision,"plinth":plinth,"home_position":body.position}
+        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision,"plinth":plinth,"home_position":body.position,"contact_shadow":contact}
     _sync_showroom_layout()
     _sync_showroom_plinth_finish()
     _refresh_furniture_showroom(-1)
+
+# One shared horizontal mesh and stationary soft contact mask, compatible
+# with the existing GL renderer. No additional lights or physics objects.
+func _create_showroom_contact_shadow(body: Node3D, fitted: AABB) -> MeshInstance3D:
+    if showroom_shadow_mesh==null:
+        showroom_shadow_mesh=PlaneMesh.new()
+        showroom_shadow_mesh.size=Vector2.ONE
+        var mask := Shader.new()
+        mask.code="""shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, shadows_disabled, cull_disabled;
+uniform float strength : hint_range(0.0, 0.5) = 0.22;
+void fragment() {
+    vec2 p = (UV - vec2(0.5)) * 2.0;
+    float falloff = 1.0 - smoothstep(0.15, 1.0, length(p));
+    ALBEDO = vec3(0.12, 0.09, 0.065);
+    ALPHA = falloff * strength;
+}
+"""
+        showroom_shadow_material=ShaderMaterial.new()
+        showroom_shadow_material.shader=mask
+    var contact := MeshInstance3D.new()
+    contact.name="FurnitureContactShadow"
+    contact.mesh=showroom_shadow_mesh
+    contact.material_override=showroom_shadow_material
+    contact.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    # The 0.95 m plinth's upper surface is local y=0.045.
+    # Limit the soft mask to that surface, even for a tall or narrow model.
+    contact.position=Vector3(0,0.047,0)
+    contact.scale=Vector3(clampf(fitted.size.x+0.06,0.14,0.88),1.0,clampf(fitted.size.z+0.06,0.14,0.88))
+    contact.visible=false
+    body.add_child(contact)
+    return contact
+
+func _sync_showroom_contact_shadows() -> void:
+    if showroom_shadow_material==null:
+        return
+    showroom_shadow_material.set_shader_parameter("strength",0.14 if soft_lighting else 0.22)
+    for bay in furniture_showroom.values():
+        var contact: MeshInstance3D=bay["contact_shadow"]
+        var sample: Node3D=bay["visual"]
+        if is_instance_valid(contact):
+            contact.visible=sample.visible and not high_contrast
 
 # Reversible placement uses precisely the original five occupied footprints.
 # Only the chair and side table exchange bays; their model, collision and
@@ -1262,8 +1307,11 @@ func _refresh_furniture_showroom(slot: int) -> void:
         if visual.visible != available:
             visual.visible = available
             collision.set_deferred("disabled",not available)
+        var contact: MeshInstance3D=bay["contact_shadow"]
+        contact.visible=available and not high_contrast
         var title: String = str(PRODUCTS[sku]["name"])
         sign.text = "%s\nSAMPLE · %d STOCK · $%d" % [title,quantity,prices[sku]] if available else "%s\nOUT OF STOCK" % title
+    _sync_showroom_contact_shadows()
 
 # Independent, walkable staff stockroom. Slots visualize reserve units,
 # not extra inventory. Existing donation rack remains a separate system.
@@ -6537,6 +6585,7 @@ func _apply_visual_comfort() -> void:
     _apply_day_atmosphere()
 
 func _apply_day_atmosphere() -> void:
+    _sync_showroom_contact_shadows()
     # Weather is a presentation of the already-persisted day event.
     # Keep the indoor ambient energy and comfort setting intact.
     var rainy: bool = playing and day_event_id == "rain"

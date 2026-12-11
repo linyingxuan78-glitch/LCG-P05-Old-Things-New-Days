@@ -30,6 +30,14 @@ def invoke(name,args,timeout_seconds=120,env_extra=None):
     (OUT/(name+".log")).write_text(output,encoding="utf-8")
     errors=[line for line in output.splitlines() if ("ERROR:" in line or "SCRIPT ERROR:" in line or "Parse Error:" in line or "Parser Error:" in line)]
     return {"exit_code":rc,"error_count":len(errors),"first_errors":errors[:12],"log":str((OUT/(name+".log")).relative_to(ROOT))}
+def print_failure_excerpt(name, output):
+    # Keep full artifacts; also expose a bounded failure excerpt in the job log.
+    lines=output.splitlines()
+    relevant=[line for line in lines if any(word in line.upper() for word in ("ERROR","FAIL","TIMEOUT","TIMED OUT"))]
+    print("FAILURE DETAIL "+name+":",flush=True)
+    for line in (relevant[:25] if relevant else lines[-12:]):
+        print("  "+line[:500],flush=True)
+
 def fatal_script_failure(result):
     # Parse failures invalidate every scene-dependent test; preserve the actual
     # error log instead of waiting through dozens of dependent timeouts.
@@ -81,6 +89,8 @@ def main():
         check["suite"]=name
         results.append(check)
         print(f"[{i:02}/{len(names)}] "+("PASS" if check["qa_pass"] else "FAIL")+" "+name+f" (exit {check['exit_code']}, errors {check['error_count']})",flush=True)
+        if not check["qa_pass"]:
+            print_failure_excerpt(name,output)
     suites_pass=sum(r["qa_pass"] for r in results)
     import_clean=imported["error_count"]==0
     main_clean=startup["exit_code"]==0 and startup["error_count"]==0

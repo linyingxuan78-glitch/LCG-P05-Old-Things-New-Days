@@ -42,6 +42,14 @@ def invoke(name,cmd,timeout):
     return {"name":name,"exit_code":status,"godot_error_lines":len(errors),
             "first_errors":errors[:20],"log":name+".log"}
 
+def print_failure_excerpt(name, output):
+    # Keep full artifacts; also expose a bounded failure excerpt in the job log.
+    lines=output.splitlines()
+    relevant=[line for line in lines if any(word in line.upper() for word in ("ERROR","FAIL","TIMEOUT","TIMED OUT"))]
+    print("FAILURE DETAIL "+name+":",flush=True)
+    for line in (relevant[:25] if relevant else lines[-12:]):
+        print("  "+line[:500],flush=True)
+
 def fatal_script_failure(result):
     body=(OUT/result["log"]).read_text(encoding="utf-8")
     return any(marker in body for marker in ("Parse Error:","Parser Error:","Failed to load script"))
@@ -104,6 +112,8 @@ def main():
             print("[%02d/%02d] %s %s (exit %s, error lines %s)"%
                   (i,len(names),"PASS" if result["passed"] else "FAIL",name,
                    result["exit_code"],result["godot_error_lines"]),flush=True)
+            if not result["passed"]:
+                print_failure_excerpt(name,output)
 
         summary["passed_suites"]=sum(r["passed"] for r in summary["test_results"])
         summary["total_suites"]=24

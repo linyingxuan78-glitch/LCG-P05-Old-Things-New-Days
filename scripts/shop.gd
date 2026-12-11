@@ -17,6 +17,7 @@ const PRIVACY_SAFETY_SCRIPT: Script = preload("res://scripts/privacy_safety.gd")
 const SECONDHAND_EVENTS_SCRIPT: Script = preload("res://scripts/secondhand_events.gd")
 const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
+const BACKROOM_CAPACITY: int = 24
 const CONSIGNMENT_PRODUCT_INDEX: int = 1 # Old Book Set: supplier-funded recovery stock.
 const LEDGER_MAX_DAYS: int = 14
 const TUTORIAL_ACTIONS = ["open_desk", "buy", "stock", "price", "sale"]
@@ -207,6 +208,8 @@ var exit_committed: bool = false # Avoid repeat close notifications after a succ
 var display_level: int = 0
 var carrying: int = -1
 var stock: Array[int] = []
+# Paid reserve stock. Never included in saleable shelf counts.
+var backroom_stock: Array[int] = []
 var prices: Array[int] = []
 var supplier_remaining: Array[int] = [] # Per-SKU daily supplier offers. Persisted in saves.
 # One optional neighbourhood resale offer per business day (after opening day).
@@ -529,6 +532,8 @@ var desk_price_legend: Label
 var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
 var desk_advanced: bool = false
+var desk_backroom_mode: bool = false
+var desk_backroom_button: Button
 var desk_advanced_button: Button
 var desk_page_label: Label
 var desk_prev_button: Button
@@ -716,11 +721,14 @@ func _reset_model() -> void:
     customer_timer = CUSTOMER_OPENING_WAIT
     customer_departure_gap = 0.0
     stock.clear()
+    backroom_stock.clear()
+    desk_backroom_mode = false
     prices.clear()
     supplier_remaining.clear()
     for i in range(PRODUCTS.size()):
         var product: Dictionary = PRODUCTS[i]
         stock.append(0)
+        backroom_stock.append(0)
         consignment_stock.append(0)
         prices.append(int(product["base"]))
         supplier_remaining.append(_daily_supplier_quota(i))
@@ -3233,7 +3241,11 @@ func _create_desk_ui(parent: Node) -> void:
     desk_price_legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     desk_price_legend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     desk_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    desk_price_legend.text = "CARD PRICES: COST > ASKING PRICE"
+    desk_price_legend.text = "COST > PRICE"
+    desk_price_legend.tooltip_text = "Card prices: supplier cost > asking price."
+    desk_backroom_button = _button(desk_ui,"BACKROOM 0/24",Vector2(746,65),Vector2(174,40),_toggle_backroom_desk)
+    desk_backroom_button.add_theme_font_size_override("font_size",14)
+    desk_backroom_button.set_meta("ui_original_font_size",14)
     desk_price_legend.autowrap_mode = TextServer.AUTOWRAP_OFF
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
     desk_find_request = _button(desk_ui, "FIND ITEM", Vector2(430, 110), Vector2(164, 30), _jump_to_customer_request)
@@ -3283,8 +3295,8 @@ func _create_desk_ui(parent: Node) -> void:
         # Keep the dense five-action layout inside the same illustrated card.
         # A 40px minimum in the 1280x720 design viewport is a project target,
         # not a claim of universal touch accessibility.
-        var buy := _button(desk_ui, "BUY", Vector2(card_x + 6, card_y + 102), Vector2(58, 40), func(): _buy_product(_catalog_index(n)))
-        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 68, card_y + 102), Vector2(78, 40), func(): _stock_from_desk(_catalog_index(n)))
+        var buy := _button(desk_ui, "BUY", Vector2(card_x + 6, card_y + 102), Vector2(58, 40), func(): _desk_buy_action(_catalog_index(n)))
+        var stock_btn := _button(desk_ui, "STOCK", Vector2(card_x + 68, card_y + 102), Vector2(78, 40), func(): _desk_stock_action(_catalog_index(n)))
         var minus_btn := _button(desk_ui, "−", Vector2(card_x + 150, card_y + 102), Vector2(40, 40), func(): _change_price(_catalog_index(n),-1))
         var plus_btn := _button(desk_ui, "+", Vector2(card_x + 194, card_y + 102), Vector2(40, 40), func(): _change_price(_catalog_index(n),1))
         var bulk_btn := _button(desk_ui, "×3", Vector2(card_x + 238, card_y + 102), Vector2(42, 40), func(): _buy_bulk(_catalog_index(n)))
@@ -3379,6 +3391,7 @@ func _create_desk_ui(parent: Node) -> void:
 func _jump_to_customer_request() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or customer_phase != "needs_help" or customer_target < 0 or customer_target >= PRODUCTS.size():
         return
+    desk_backroom_mode = false
     var target_page: int = floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
     if desk_show_all and desk_page == target_page:
         # A reversible shortcut back to the illustrated service choices.
@@ -3401,6 +3414,8 @@ func _jump_to_customer_request() -> void:
         _speak_short(_customer_request_summary(), false)
 
 func _toggle_desk_advanced() -> void:
+    if desk_backroom_mode:
+        return
     desk_advanced = not desk_advanced
     _refresh_ui()
     _focus_menu_controls(desk_ui, "", true)
@@ -6191,6 +6206,7 @@ func _toggle_desk() -> void:
         _skip_current_guide()
         return
     desk_ui.visible = not desk_ui.visible
+    desk_backroom_mode = false
     _request_ui_cue("panel_open" if desk_ui.visible else "panel_close")
     if desk_ui.visible:
         if customer_phase == "needs_help":
@@ -6386,6 +6402,8 @@ func _is_stranded() -> bool:
     for qty in stock:
         if qty > 0:
             return false
+    if _backroom_total() > 0:
+        return false
     for i in range(PRODUCTS.size()):
         if total_sales >= int(PRODUCTS[i]["unlock"]) and _supplier_available(i) and _shelf_inventory_count(_product_shelf(i)) < SHELF_CAPACITY and cash >= _supplier_cost(i):
             return false
@@ -6448,6 +6466,117 @@ func _catalogue_card_status(index: int, block: String) -> String:
         "carrying": return "STOCK FIRST"
         "cash": return "NEED $%d" % maxi(0, _supplier_cost(index) - cash)
     return "SUPPLY %d" % supplier_remaining[index]
+
+# Backroom stock is paid inventory, not donation sorting boxes.
+func _backroom_total() -> int:
+    var total: int = 0
+    for quantity in backroom_stock:
+        total += quantity
+    return total
+
+func _backroom_buy_block(index: int) -> String:
+    if index < 0 or index >= PRODUCTS.size():
+        return "invalid"
+    if tutorial_active or control_practice_stage > 0:
+        return "tutorial"
+    if total_sales < int(PRODUCTS[index]["unlock"]):
+        return "locked"
+    if not _supplier_available(index):
+        return "supply"
+    if _backroom_total() >= BACKROOM_CAPACITY:
+        return "storage_full"
+    if carrying >= 0:
+        return "carrying"
+    if cash < _supplier_cost(index):
+        return "cash"
+    return ""
+
+func _backroom_explanation(index: int, block: String) -> String:
+    match block:
+        "storage_full": return "Backroom is full. Refill a display to make space."
+        "tutorial": return "Complete or skip the opening guide before using the backroom."
+        "": return "Buy one item directly into paid reserve stock. It is not on sale until refilled."
+    return _catalogue_buy_explanation(index,block)
+
+func _buy_to_backroom(index: int) -> bool:
+    var block: String = _backroom_buy_block(index)
+    if block == "invalid":
+        return false
+    if not block.is_empty():
+        _message(_backroom_explanation(index,block))
+        return false
+    var cost: int = _supplier_cost(index)
+    cash -= cost
+    day_cost += cost
+    total_wholesale += cost
+    supplier_remaining[index] -= 1
+    backroom_stock[index] += 1
+    _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),BACKROOM_CAPACITY])
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
+func _store_carried_backroom(index: int) -> bool:
+    if index < 0 or index >= PRODUCTS.size():
+        return false
+    if tutorial_active or control_practice_stage > 0 or carrying != index:
+        _message("Only a purchased item in hand can be stored after the opening guide.")
+        return false
+    if _backroom_total() >= BACKROOM_CAPACITY:
+        _message("Backroom is full. Place the item on its sales display instead.")
+        return false
+    backroom_stock[index] += 1
+    carrying = -1
+    _set_carried_model(-1)
+    _message("Stored: %s. No extra charge." % str(PRODUCTS[index]["name"]))
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
+func _refill_from_backroom(index: int) -> bool:
+    if index < 0 or index >= PRODUCTS.size():
+        return false
+    if tutorial_active or control_practice_stage > 0 or carrying >= 0:
+        _message("Finish the opening guide and place or store the item in hand first.")
+        return false
+    if backroom_stock[index] <= 0:
+        _message("No reserve stock for this item.")
+        return false
+    if _delivery_space(index) <= 0:
+        _message("Shared display is full. Sell an item before refilling.")
+        return false
+    backroom_stock[index] -= 1
+    stock[index] += 1
+    _refresh_shelf(index)
+    _message("Refilled: %s. One paid reserve item is now on sale." % str(PRODUCTS[index]["name"]))
+    _save_game()
+    _play_stock_sound()
+    _refresh_ui()
+    return true
+
+func _toggle_backroom_desk() -> void:
+    if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0:
+        return
+    desk_backroom_mode = not desk_backroom_mode
+    _request_ui_cue("panel_open" if desk_backroom_mode else "panel_close")
+    _refresh_ui()
+    _focus_menu_controls(desk_ui,"",true)
+
+func _desk_buy_action(index: int) -> void:
+    if desk_backroom_mode:
+        _buy_to_backroom(index)
+    else:
+        _buy_product(index)
+
+func _desk_stock_action(index: int) -> void:
+    if not desk_backroom_mode:
+        _stock_from_desk(index)
+    elif carrying == index:
+        _store_carried_backroom(index)
+    else:
+        _refill_from_backroom(index)
 
 func _buy_product(index: int) -> void:
     var block: String = _catalogue_buy_block(index)
@@ -6660,7 +6789,10 @@ func _layout_desk_header() -> void:
     desk_stats.position = Vector2(24, 60)
     desk_stats.size = Vector2(490, 48)
     desk_price_legend.position = Vector2(530, 60)
-    desk_price_legend.size = Vector2(390, 48)
+    desk_price_legend.size = Vector2(205, 48)
+    if desk_backroom_button != null:
+        desk_backroom_button.position = Vector2(746,65)
+        desk_backroom_button.size = Vector2(174,40)
 
 func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
     var origin: Vector2 = (row["card"] as Panel).position
@@ -6710,6 +6842,9 @@ func _refresh_catalogue_recommendation() -> void:
     if ui_vfx == null:
         return
     # Do not compete with tutorials, customer assistance, or stocking.
+    if desk_backroom_mode:
+        ui_vfx.call("cancel_recommendation")
+        return
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0 or customer_phase == "needs_help" or carrying >= 0:
         ui_vfx.call("cancel_recommendation")
         return
@@ -6782,8 +6917,14 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if desk_stats != null:
         desk_stats.text = "DAY %d | CASH $%d | SALES %d/%d | VISITS %d | LV%d" % [day,cash,day_sales,_daily_sales_target(),day_visitors,display_level]
         _layout_desk_header()
+    if desk_backroom_button != null:
+        desk_backroom_button.text = "SALES FLOOR" if desk_backroom_mode else "BACKROOM %d/%d" % [_backroom_total(),BACKROOM_CAPACITY]
+        desk_backroom_button.disabled = tutorial_active or control_practice_stage > 0
+        desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Manage paid reserve stock. Customers only purchase items on sales displays."
+        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),BACKROOM_CAPACITY] if desk_backroom_mode else "COST > PRICE"
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
+        desk_advanced_button.disabled = desk_backroom_mode
     if desk_page_label != null:
         var page_count: int = ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))
         desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, page_count]
@@ -6839,7 +6980,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         card_panel.set_meta("ui_original_background", tint)
         for field in ["name", "price", "label", "supplier"]:
             (row[field] as Label).add_theme_color_override("font_color", Color.WHITE if high_contrast else COZY_PALETTE[8])
-        var show_advanced: bool = desk_advanced or (tutorial_active and tutorial_step == 3)
+        var show_advanced: bool = not desk_backroom_mode and (desk_advanced or (tutorial_active and tutorial_step == 3))
         _layout_catalogue_card(row, show_advanced)
         (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
         (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
@@ -6862,6 +7003,24 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["stock"] as Button).visible = show_this_card and carrying == i
         for field in ["minus", "plus", "bulk"]:
             (row[field] as Button).visible = show_this_card and show_advanced
+        # Explicit mode switch only: repeated BUY on the sales floor
+        # never turns into a different action when a parcel is held.
+        var buy_button: Button = row["buy"]
+        var move_button: Button = row["stock"]
+        buy_button.text = "BUY"
+        move_button.text = "STOCK"
+        if desk_backroom_mode:
+            var reserve_block: String = _backroom_buy_block(i)
+            buy_button.text = "BUY IN"
+            buy_button.disabled = not reserve_block.is_empty()
+            buy_button.tooltip_text = _backroom_explanation(i,reserve_block)
+            (row["label"] as Label).text = "%d RES · %d ON SALE" % [backroom_stock[i],stock[i]]
+            (row["label"] as Label).tooltip_text = "%d paid reserve units; %d on sale; shared display %d/%d." % [backroom_stock[i],stock[i],shared_count,SHELF_CAPACITY]
+            (row["supplier"] as Label).text = "STORE HELD ITEM" if carrying == i else ("SUPPLY %d" % supplier_remaining[i] if reserve_block.is_empty() else _backroom_explanation(i,reserve_block))
+            move_button.text = "STORE" if carrying == i else "REFILL"
+            move_button.visible = show_this_card and (carrying == i or backroom_stock[i] > 0)
+            move_button.disabled = (_backroom_total() >= BACKROOM_CAPACITY) if carrying == i else (carrying >= 0 or backroom_stock[i] <= 0 or _delivery_space(i) <= 0)
+            move_button.tooltip_text = "Move the paid item in hand to the backroom, without another charge." if carrying == i else ("Move one paid reserve item to its sales display at no additional cost." if _delivery_space(i)>0 else "Sales display is full.")
     _refresh_catalogue_recommendation()
     if desk_show_all_button != null:
         desk_show_all_button.text = "FOCUS" if desk_show_all else "ALL 9"
@@ -8482,6 +8641,7 @@ func _build_save_payload() -> Dictionary:
         "cash":cash,"total_sales":total_sales,"total_revenue":total_revenue,"total_wholesale":total_wholesale,
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
+        "backroom_stock":backroom_stock.duplicate(),
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -8592,6 +8752,19 @@ func _valid_save_core(data: Dictionary) -> bool:
         for value in data[key]:
             if not _valid_save_number(value):
                 return false
+    # Optional additive field: old saves have an empty reserve. Reject
+    # malformed new reserves before applying any business state.
+    if data.has("backroom_stock"):
+        var reserve: Variant = data["backroom_stock"]
+        if not reserve is Array or reserve.size() != PRODUCTS.size():
+            return false
+        var reserved_total: int = 0
+        for value in reserve:
+            if not _valid_save_number(value) or float(value) != floorf(float(value)) or float(value) < 0 or float(value) > BACKROOM_CAPACITY:
+                return false
+            reserved_total += int(value)
+        if reserved_total > BACKROOM_CAPACITY:
+            return false
     for key in ["cash", "total_sales", "total_revenue", "total_wholesale", "day", "day_clock", "day_sales", "day_revenue", "day_cost", "carrying", "display_level"]:
         if data.has(key) and not _valid_save_number(data[key]):
             return false
@@ -8742,8 +8915,12 @@ func _apply_save_payload(data: Dictionary) -> bool:
                 daily_history.append(entry)
     stock.clear()
     consignment_stock.clear()
+    backroom_stock.clear()
+    desk_backroom_mode = false
     prices.clear()
+    var saved_backroom: Array = data.get("backroom_stock",[])
     for i in range(PRODUCTS.size()):
+        backroom_stock.append(int(saved_backroom[i]) if i < saved_backroom.size() else 0)
         var old_quantity: int = int((data["stock"] as Array)[i]) if i < stored_count else 0
         stock.append(clampi(old_quantity, 0, SHELF_CAPACITY))
         var consigned: int = 0

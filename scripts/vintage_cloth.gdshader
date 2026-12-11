@@ -1,17 +1,32 @@
 shader_type spatial;
-// Original broad, stationary wear on existing folded cloth primitives.
-// No fine weave, time, emission, displacement, transparency or texture reads.
+// Stationary, distance-filtered textile appearance on rounded garment meshes.
+// No texture reads, transparency, displacement, animation or emission.
 uniform vec4 cloth_color : source_color = vec4(0.7294, 0.5961, 0.4627, 1.0);
+uniform float weave_strength : hint_range(0.0, 0.05) = 0.025;
 varying vec3 cloth_local;
+varying vec3 cloth_normal;
 void vertex() {
     cloth_local = VERTEX;
+    cloth_normal = NORMAL;
+}
+float weave(vec2 p) {
+    vec2 phase = p * 210.0;
+    // Filter out the weave as the projected threads become subpixel.
+    float filter_width = max(fwidth(phase.x), fwidth(phase.y));
+    float visibility = 1.0 - smoothstep(0.45, 2.0, filter_width);
+    return sin(phase.x) * sin(phase.y) * visibility;
 }
 void fragment() {
     float wear = 0.5 + 0.5 * sin(cloth_local.x * 10.0 + 0.7 * sin(cloth_local.z * 12.0));
     float edge = smoothstep(0.16, 0.27, abs(cloth_local.x));
     float faded = clamp(wear * 0.65 + edge * 0.35, 0.0, 1.0);
-    ALBEDO = mix(cloth_color.rgb, vec3(0.85, 0.80, 0.72), faded * 0.12);
-    ROUGHNESS = 0.90;
+    vec3 weight = abs(normalize(cloth_normal));
+    weight /= max(weight.x + weight.y + weight.z, 0.001);
+    float threads = weave(cloth_local.zy) * weight.x + weave(cloth_local.xz) * weight.y + weave(cloth_local.xy) * weight.z;
+    // A broad fold ridge and quiet hem shading; actual fold normals come from mesh.
+    float hem = smoothstep(0.156, 0.166, abs(cloth_local.z)) * (1.0 - smoothstep(0.173, 0.183, abs(cloth_local.z)));
+    ALBEDO = mix(cloth_color.rgb, vec3(0.85, 0.80, 0.72), faded * 0.12) * (1.0 + threads * weave_strength - hem * 0.045);
+    ROUGHNESS = clamp(0.90 + threads * 0.02, 0.86, 0.94);
     METALLIC = 0.0;
     SPECULAR = 0.35;
 }

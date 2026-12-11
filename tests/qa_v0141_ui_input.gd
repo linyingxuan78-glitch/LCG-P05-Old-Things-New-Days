@@ -3559,8 +3559,20 @@ func _check_garment_sculpt(shop: Node, problems: Array[String]) -> void:
         var hard_after: Array=sculpt.surface_get_arrays(0)
         var hard_vertices: PackedVector3Array=hard[Mesh.ARRAY_VERTEX]
         var hard_indices: PackedInt32Array=hard[Mesh.ARRAY_INDEX]
-        if hard_vertices!=hard_after[Mesh.ARRAY_VERTEX] or hard_indices!=hard_after[Mesh.ARRAY_INDEX] or hard[Mesh.ARRAY_NORMAL]!=hard_after[Mesh.ARRAY_NORMAL]:
-            problems.append("Garment sculpt altered hard mannequin or hanger surface")
+        if hard_vertices!=hard_after[Mesh.ARRAY_VERTEX] or hard_indices!=hard_after[Mesh.ARRAY_INDEX] or hard[Mesh.ARRAY_TEX_UV]!=hard_after[Mesh.ARRAY_TEX_UV]:
+            problems.append("Garment sculpt altered hard mannequin or hanger geometry or UVs")
+        # ArrayMesh round-trips normals through packed octahedral encoding.
+        # Keep topology/positions exact; allow only sub-degree normal quantization.
+        var normals_before: PackedVector3Array=hard[Mesh.ARRAY_NORMAL]
+        var normals_after: PackedVector3Array=hard_after[Mesh.ARRAY_NORMAL]
+        if normals_before.size()!=normals_after.size():
+            problems.append("Garment sculpt altered hard-surface normal count")
+        else:
+            var max_normal_delta: float=0.0
+            for index in hard_indices:
+                max_normal_delta=maxf(max_normal_delta,normals_before[index].distance_to(normals_after[index]))
+            if max_normal_delta>0.002:
+                problems.append("Garment hard normal direction changed by %s" % max_normal_delta)
         var original: Array=source.surface_get_arrays(1)
         var refined: Array=sculpt.surface_get_arrays(1)
         var original_vertices: PackedVector3Array=original[Mesh.ARRAY_VERTEX]

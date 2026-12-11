@@ -222,6 +222,173 @@ func _sample_stability(shop: Node) -> Dictionary:
         "scope": "bounded rendered session churn; not multi-hour player soak or proof of zero memory leaks"
     }
 
+# A single rendered campaign, distinct from the 32 fresh-session cycles.
+# Fixed-size QA workload; no player telemetry, save writes or FPS target.
+func _continuous_rendered_campaign(shop: Node) -> Dictionary:
+    const DAYS: int = 8
+    const PHASE_FRAMES: int = 30
+    root.size = Vector2i(1280,720)
+    var generator: RandomNumberGenerator = shop.get("rng") as RandomNumberGenerator
+    generator.seed = 53108
+    shop.set("relaxed_mode",true)
+    shop.set("reduced_motion",false)
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_apply_accessibility")
+    var manager: Node = shop.get("ui_vfx") as Node
+    var slots: Dictionary = manager.get("accent_slots")
+    var motes: MultiMeshInstance3D = shop.get("ambient_motes") as MultiMeshInstance3D
+    var batch: MultiMesh = motes.multimesh
+    var ids: Dictionary = {}
+    for kind in slots:
+        ids[kind] = (slots[kind] as Control).get_instance_id()
+    var samples: Array[Dictionary] = []
+    var start_us: int = Time.get_ticks_usec()
+    var start_frames: int = Engine.get_frames_drawn()
+    var expected_cash: int = int(shop.get("cash"))
+    var expected_revenue: int = 0
+    var expected_cost: int = 0
+    for d in range(1,DAYS+1):
+        if int(shop.get("day")) != d:
+            push_error("RENDERED CAMPAIGN: wrong day")
+            return {}
+        shop.call("_toggle_desk")
+        var desk: Control = shop.get("desk_ui") as Control
+        if not desk.visible:
+            push_error("RENDERED CAMPAIGN: desk not visible")
+            return {}
+        var cost: int = int(shop.call("_supplier_cost",0))
+        var price: int = int((shop.get("prices") as Array)[0])
+        shop.call("_buy_product",0)
+        if int(shop.get("carrying")) != 0:
+            push_error("RENDERED CAMPAIGN: purchase failed")
+            return {}
+        shop.call("_stock_from_desk",0)
+        if int((shop.get("stock") as Array)[0]) != 1:
+            push_error("RENDERED CAMPAIGN: stock failed")
+            return {}
+        shop.call("_toggle_desk")
+        shop.call("_spawn_customer")
+        var visitor: Node3D = shop.get("customer") as Node3D
+        if not is_instance_valid(visitor):
+            push_error("RENDERED CAMPAIGN: missing shopper")
+            return {}
+        # Controlled checkout, not a measurement of natural demand.
+        shop.set("customer_target",0)
+        shop.set("customer_budget",999)
+        shop.set("customer_agreed_price",-1)
+        await RenderingServer.frame_post_draw
+        shop.call("_complete_sale")
+        shop.set("customer_phase","paid_reaction")
+        expected_cash += price-cost
+        expected_revenue += price
+        expected_cost += cost
+        if int(shop.get("total_sales")) != d or int(shop.get("cash")) != expected_cash:
+            push_error("RENDERED CAMPAIGN: sale accounting mismatch")
+            return {}
+        await RenderingServer.frame_post_draw
+        shop.call("_dismiss_customer")
+        shop.set("customer_timer",1000000.0)
+        # Let queued frees settle; retain actual normal world rendering.
+        for frame in range(3):
+            await RenderingServer.frame_post_draw
+        var world_times: Array[float] = []
+        var last: int = Time.get_ticks_usec()
+        for frame in range(PHASE_FRAMES):
+            await RenderingServer.frame_post_draw
+            var now: int = Time.get_ticks_usec()
+            world_times.append(float(now-last)/1000.0)
+            last = now
+        if is_instance_valid(visitor) or shop.get("customer") != null:
+            push_error("RENDERED CAMPAIGN: retired shopper retained")
+            return {}
+        shop.call("_toggle_desk")
+        shop.call("_open_ledger")
+        (shop.get("ledger_trend_button") as Button).pressed.emit()
+        (shop.get("ledger_customer_button") as Button).pressed.emit()
+        (shop.get("ledger_memory_button") as Button).pressed.emit()
+        var memory: Control = shop.get("ledger_memory_panel") as Control
+        if not memory.is_visible_in_tree():
+            push_error("RENDERED CAMPAIGN: shopper memory unavailable")
+            return {}
+        for frame in range(3):
+            await RenderingServer.frame_post_draw
+        var before: Dictionary = shop.call("_build_save_payload")
+        var rng_before: int = generator.state
+        var steps_before: int = int(motes.get("step_count"))
+        var nodes_before: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+        var ledger_times: Array[float] = []
+        last = Time.get_ticks_usec()
+        for frame in range(PHASE_FRAMES):
+            await RenderingServer.frame_post_draw
+            var now: int = Time.get_ticks_usec()
+            ledger_times.append(float(now-last)/1000.0)
+            last = now
+        var nodes_after: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+        var orphans: int = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+        if before != shop.call("_build_save_payload") or rng_before != generator.state or steps_before != int(motes.get("step_count")) or motes.is_processing() or motes.visible or nodes_before != nodes_after or orphans != 0:
+            push_error("RENDERED CAMPAIGN: ledger state or resource invariant failed")
+            return {}
+        if slots.size() != 14 or motes.multimesh != batch:
+            push_error("RENDERED CAMPAIGN: pool capacity changed")
+            return {}
+        for kind in ids:
+            var accent: Control = manager.call("accent_for",kind) as Control
+            if accent == null or accent.get_instance_id() != int(ids[kind]):
+                push_error("RENDERED CAMPAIGN: accent identity changed")
+                return {}
+        world_times.sort()
+        ledger_times.sort()
+        var row: Dictionary = {
+            "day":d,"sales":d,"cash":expected_cash,
+            "world_frames":world_times.size(),"ledger_frames":ledger_times.size(),
+            "world_p95_ms":_percentile(world_times,0.95),
+            "ledger_p95_ms":_percentile(ledger_times,0.95),
+            "nodes_before":nodes_before,"nodes_after":nodes_after,"orphans":orphans,
+            "objects":int(Performance.get_monitor(Performance.OBJECT_COUNT)),
+            "resources":int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+            "static_memory_bytes":int(Performance.get_monitor(Performance.MEMORY_STATIC)),
+            "registered_tweens":get_processed_tweens().size(),
+            "weather":str(shop.get("day_event_id")),
+            "elapsed_ms":float(Time.get_ticks_usec()-start_us)/1000.0
+        }
+        samples.append(row)
+        print("RENDERED CAMPAIGN CHECKPOINT: "+JSON.stringify(row))
+        shop.call("_close_ledger")
+        shop.call("_toggle_desk")
+        shop.call("_finish_day")
+        var report: Control = shop.get("report_ui") as Control
+        var history: Array = shop.get("daily_history")
+        if not report.visible or history.size() != d or int(history.back()["sales"]) != 1 or int(history.back()["cash_change"]) != price-cost:
+            push_error("RENDERED CAMPAIGN: report mismatch")
+            return {}
+        await RenderingServer.frame_post_draw
+        shop.call("_close_report")
+        shop.set("customer_timer",1000000.0)
+        if report.visible or int(shop.get("day")) != d+1:
+            push_error("RENDERED CAMPAIGN: rollover failed")
+            return {}
+        await RenderingServer.frame_post_draw
+    var visits: int = 0
+    var purchases: int = 0
+    for value in shop.get("customer_visit_counts"):
+        visits += int(value)
+    for value in shop.get("customer_purchase_counts"):
+        purchases += int(value)
+    if visits != DAYS or purchases != DAYS or int(shop.get("total_revenue")) != expected_revenue or int(shop.get("total_wholesale")) != expected_cost or int(shop.get("cash")) != expected_cash:
+        push_error("RENDERED CAMPAIGN: final cumulative accounts mismatch")
+        return {}
+    shop.call("_show_title")
+    for frame in range(3):
+        await RenderingServer.frame_post_draw
+    return {"days":DAYS,"transactions":DAYS,"final_day":DAYS+1,
+        "world_frames":DAYS*PHASE_FRAMES,"ledger_frames":DAYS*PHASE_FRAMES,
+        "rendered_frames":Engine.get_frames_drawn()-start_frames,
+        "elapsed_ms":float(Time.get_ticks_usec()-start_us)/1000.0,
+        "samples":samples,
+        "scope":"single bounded rendered campaign; controlled checkouts, not multi-hour soak or player FPS certification"}
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -316,6 +483,10 @@ func _run() -> void:
     if stability.is_empty():
         quit(1)
         return
+    var campaign: Dictionary = await _continuous_rendered_campaign(shop)
+    if campaign.is_empty():
+        quit(1)
+        return
     var payload: Dictionary = {
         "schema": 2, "stability": stability, "scope": "developer rendered idle baseline; not player FPS certification",
         "commit": OS.get_environment("GITHUB_SHA"),
@@ -329,7 +500,8 @@ func _run() -> void:
         "max_fps": Engine.max_fps, "audio": "muted; Dummy driver in CI",
         "notes": "Frame intervals include renderer/OS pacing. Static/video memory are engine counters, not process RSS/VRAM residency. Zero counters may be unsupported. No FPS pass threshold.",
         "samples": results,
-        "ledger_samples": ledger_results
+        "ledger_samples": ledger_results,
+        "rendered_campaign": campaign
     }
     var output_path: String = ProjectSettings.globalize_path(OUT)
     if DirAccess.make_dir_recursive_absolute(output_path.get_base_dir()) != OK:
@@ -351,5 +523,6 @@ func _run() -> void:
     await process_frame
     print("PERFORMANCE BASELINE PASSED: 6 scenarios, 360 rendered frame intervals")
     print("LEDGER PERFORMANCE PASSED: 4 scenarios, 240 rendered frame intervals; unchanged save and RNG")
+    print("RENDERED CAMPAIGN PASSED: 8 days, 8 transactions, 480 sampled rendered intervals")
     print("STABILITY QA PASSED: 32 rendered transaction/session cycles; 28 same-state measured checkpoints")
     quit(0)

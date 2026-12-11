@@ -213,6 +213,7 @@ var backroom_stock: Array[int] = []
 var backroom_slots: Array[Node3D] = []
 var backroom_slot_labels: Array[Label3D] = []
 var backroom_slot_materials: Array[StandardMaterial3D] = []
+var backroom_slot_paper_materials: Array[ShaderMaterial] = []
 var backroom_count_sign: Label3D
 var backroom_terminal: StaticBody3D
 const BACKROOM_BULK_SKUS = [15,17,20,23,24,26]
@@ -1453,13 +1454,16 @@ func _refresh_dispatch_sign() -> void:
     backroom_dispatch_sign.text = "DISPATCH EMPTY\nMANAGE RESERVE AT DESK" if sku<0 else "%s\n%d RESERVE · E / A TAKE ONE" % [str(PRODUCTS[sku]["name"]),backroom_stock[sku]]
 
 func _take_dispatch_item() -> bool:
+    return _take_reserve_item(_dispatch_next_sku())
+
+# Both parked trolley and specific bulk bay use the same paid transfer.
+func _take_reserve_item(sku: int) -> bool:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
         return false
     if carrying>=0:
         _message("Place or store the item already in hand first.")
         return false
-    var sku: int = _dispatch_next_sku()
-    if sku<0:
+    if sku<0 or sku>=backroom_stock.size() or backroom_stock[sku]<=0:
         _message("No paid reserve stock to dispatch.")
         return false
     if _delivery_space(sku)<=0:
@@ -1475,10 +1479,17 @@ func _take_dispatch_item() -> bool:
     _refresh_ui()
     return true
 
+func _refresh_receiving_status() -> void:
+    if backroom_receiving_sign==null:
+        return
+    if carrying>=0 and carrying<PRODUCTS.size():
+        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nRESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),str(PRODUCTS[carrying]["condition"]),_backroom_total(),BACKROOM_CAPACITY]
+    else:
+        backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
+
 func _refresh_backroom_workstations() -> void:
     _refresh_dispatch_sign()
-    if backroom_receiving_sign!=null:
-        backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
+    _refresh_receiving_status()
     var count: int = 0
     var names: Array[String] = ["RADIO","SPEAKER","LAPTOP","KEYBOARD"]
     for i in range(BACKROOM_CABINET_SKUS.size()):
@@ -1502,6 +1513,10 @@ func _set_reserve_cabinet_open(open: bool) -> void:
     _refresh_backroom_workstations()
 
 func _reserve_action_label(collider: Object) -> String:
+    if collider is StaticBody3D and str(collider.get_meta("kind",""))=="reserve_bulk":
+        var sku: int = int(collider.get_meta("reserve_sku",-1))
+        if sku in BACKROOM_BULK_SKUS and backroom_stock[sku]>0:
+            return "TAKE RESERVE" if carrying<0 else "HANDS FULL"
     if collider==backroom_dispatch and backroom_dispatch!=null:
         return "TAKE RESERVE" if carrying<0 else "HANDS FULL"
     if collider==backroom_cabinet:
@@ -1519,6 +1534,8 @@ func _use_backroom_fixture(collider: Object) -> void:
         _refresh_ui()
     elif collider==backroom_dispatch and backroom_dispatch!=null:
         _take_dispatch_item()
+    elif collider is StaticBody3D and str(collider.get_meta("kind",""))=="reserve_bulk" and int(collider.get_meta("reserve_sku",-1)) in BACKROOM_BULK_SKUS and backroom_stock[int(collider.get_meta("reserve_sku",-1))]>0:
+        _take_reserve_item(int(collider.get_meta("reserve_sku",-1)))
     elif collider==backroom_receiving and carrying>=0:
         _store_carried_backroom(carrying)
     else:
@@ -1561,6 +1578,11 @@ func _create_backroom_room() -> void:
         mat.albedo_color = tint
         mat.roughness = 0.92
         backroom_slot_materials.append(mat)
+        var paper := ShaderMaterial.new()
+        paper.shader = preload("res://scripts/reserve_paper.gdshader")
+        paper.set_shader_parameter("paper_color",tint)
+        paper.set_shader_parameter("fibre_strength",0.025)
+        backroom_slot_paper_materials.append(paper)
     for rack_index in range(2):
         var rack := StaticBody3D.new()
         rack.name = "ReserveRack%d" % (rack_index+1)
@@ -1621,6 +1643,16 @@ func _create_backroom_room() -> void:
 
 # Deterministic category/SKU order; allocation is derived, never saved.
 # No frame-loop work or new nodes during purchasing/refilling.
+func _reserve_paper_finish(category: int) -> Material:
+    return backroom_slot_materials[category] if high_contrast else backroom_slot_paper_materials[category]
+
+func _sync_reserve_paper_materials() -> void:
+    for cell in backroom_slots:
+        var sku: int = int(cell.get_meta("reserve_sku",-1))
+        if sku>=0 and sku<PRODUCT_CATEGORIES.size():
+            var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
+            mesh.material_override = _reserve_paper_finish(int(PRODUCT_CATEGORIES[sku]))
+
 func _refresh_backroom_room() -> void:
     if backroom_slots.size()!=BACKROOM_CAPACITY:
         return
@@ -1636,7 +1668,7 @@ func _refresh_backroom_room() -> void:
                 cell.visible = true
                 cell.set_meta("reserve_sku",sku)
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
-                mesh.material_override = backroom_slot_materials[category]
+                mesh.material_override = _reserve_paper_finish(category)
                 _refresh_reserve_slot_model(cell,sku)
                 var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else ("CABINET LOT" if sku in BACKROOM_CABINET_SKUS else ("BIN STORAGE" if sku in BACKROOM_BIN_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category])))
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
@@ -3509,6 +3541,10 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         icon_number = 0
         key_line = use_key + "   " + reserve_action
         detail = "Store the paid item without extra cost" if reserve_action=="STORE ITEM" else ("Inspect stored electronics" if reserve_action.contains("CABINET") else "Manage paid reserve stock")
+        if reserve_action=="TAKE RESERVE":
+            detail = "Collect one paid item for its sales display"
+        elif reserve_action=="HANDS FULL":
+            detail = "Place or store the item in hand first"
     elif _near_matching_shelf() and not at_counter:
         icon_number = 1
         key_line = use_key + "   PLACE HERE"
@@ -5820,6 +5856,7 @@ func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
     _sync_pallet_wood_material()
     _sync_backroom_surface_materials()
+    _sync_reserve_paper_materials()
     _sync_collectible_case_glass()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()
@@ -7319,6 +7356,7 @@ func _set_carried_model(index: int) -> void:
     if index >= 0:
         var held_scale: float = clampf(float(PRODUCTS[index]["scale"]) * 0.48, 0.44, 1.15)
         _model(held_item, str(PRODUCTS[index]["model"]), Vector3.ZERO, held_scale)
+    _refresh_receiving_status()
 
 # Keep focus near the product after a control becomes hidden or disabled.
 # Select only a product which can actually perform the suggested action.

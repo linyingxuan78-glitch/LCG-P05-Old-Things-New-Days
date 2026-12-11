@@ -173,6 +173,7 @@ jobs:
           $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/performance.log' -Raw
           if ($log -notmatch 'PERFORMANCE BASELINE PASSED:') { throw 'Missing performance baseline success marker' }
           if ($log -notmatch 'LEDGER PERFORMANCE PASSED:') { throw 'Missing ledger performance success marker' }
+          if ($log -notmatch 'RENDERED CAMPAIGN PASSED:') { throw 'Missing rendered campaign success marker' }
           if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Godot emitted errors during performance baseline' }
           @'
           import json, math
@@ -202,6 +203,23 @@ jobs:
                   assert math.isfinite(r[k]) and r[k]>0, (r["scenario"],k,r[k])
               assert r["p50_frame_ms"]<=r["p95_frame_ms"]<=r["max_frame_ms"]
           print("LEDGER PERFORMANCE JSON VERIFIED: four scenarios, 240 frames")
+          campaign=p["rendered_campaign"]
+          assert campaign["days"]==8 and campaign["transactions"]==8 and campaign["final_day"]==9
+          assert campaign["world_frames"]==240 and campaign["ledger_frames"]==240
+          assert campaign["rendered_frames"]>=480 and campaign["elapsed_ms"]>0
+          assert len(campaign["samples"])==8
+          last_elapsed=0
+          for i,row in enumerate(campaign["samples"],1):
+              assert row["day"]==i and row["sales"]==i
+              assert row["world_frames"]==30 and row["ledger_frames"]==30
+              assert row["nodes_before"]==row["nodes_after"] and row["orphans"]==0
+              assert row["elapsed_ms"]>last_elapsed
+              last_elapsed=row["elapsed_ms"]
+              for k in ["world_p95_ms","ledger_p95_ms"]:
+                  assert math.isfinite(row[k]) and row[k]>0
+              for k in ["objects","resources","static_memory_bytes","registered_tweens"]:
+                  assert math.isfinite(row[k]) and row[k]>=0
+          print("RENDERED CAMPAIGN JSON VERIFIED: eight continuous days, 480 sampled intervals")
           assert p["schema"]==2
           s=p["stability"]
           assert s["cycles"]==32 and s["warmup_cycles"]==4 and s["measured_cycles"]==28

@@ -397,6 +397,7 @@ var retail_raised_slots: Array[int] = []
 var retail_support_material: StandardMaterial3D
 var retail_support_plain: StandardMaterial3D
 var retail_support_meshes: Array[MeshInstance3D] = []
+var product_finish_cache: Dictionary = {}
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -839,6 +840,8 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
         anchor.add_child(instance)
         if instance is Node3D:
             (instance as Node3D).scale = Vector3.ONE * size_factor
+        if filename in ["expanded/computerKeyboard","kitchenCoffeeMachine"]:
+            _apply_product_surface_finish(instance,filename)
     else:
         # Development fallback is only visible if the source model fails to import.
         _box(anchor, Vector3.ZERO, Vector3(0.42, 0.43, 0.42), Color("c28b68"))
@@ -895,6 +898,56 @@ func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
         plain.albedo_color = tint
         plain.roughness = 0.78
         vintage_cloth_plain.append(plain)
+
+# Audited GLB surface slots only. Keep imported mesh resources untouched.
+# Keyboard plastic is an art interpretation of the original neutral slots.
+# The coffee mug is a separate mesh in the original coffee-machine asset.
+func _apply_product_surface_finish(node: Node, filename: String) -> void:
+    if node is MeshInstance3D:
+        var mesh: MeshInstance3D = node as MeshInstance3D
+        if mesh.mesh!=null and mesh.material_override==null:
+            var finishes: Dictionary = {}
+            for surface in range(mesh.mesh.get_surface_count()):
+                var original: StandardMaterial3D = mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+                if original==null or mesh.get_surface_override_material(surface)!=null:
+                    continue
+                var slot_name: String = original.resource_name.to_lower()
+                var finish: String = ""
+                if filename=="expanded/computerKeyboard" and slot_name in ["metaldark","metalmedium"]:
+                    finish="plastic"
+                elif filename=="kitchenCoffeeMachine" and str(mesh.name).to_lower()=="mug" and slot_name=="carpetwhite":
+                    finish="ceramic"
+                if finish.is_empty():
+                    continue
+                var key: String = finish+":"+str(original.get_instance_id())
+                if not product_finish_cache.has(key):
+                    var refined: StandardMaterial3D = original.duplicate() as StandardMaterial3D
+                    refined.metallic=0.0
+                    refined.roughness=0.52 if finish=="plastic" else 0.24
+                    refined.metallic_specular=0.40 if finish=="plastic" else 0.50
+                    product_finish_cache[key]=refined
+                finishes[surface]=product_finish_cache[key]
+                mesh.set_surface_override_material(surface,null if high_contrast else product_finish_cache[key])
+            if not finishes.is_empty():
+                mesh.set_meta("product_surface_finishes",finishes)
+                mesh.add_to_group("product_refined_surface")
+    for child in node.get_children():
+        _apply_product_surface_finish(child,filename)
+
+func _sync_product_surface_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("product_refined_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion():
+            continue
+        var mesh: MeshInstance3D = node as MeshInstance3D
+        if mesh==null:
+            continue
+        var finishes: Dictionary = mesh.get_meta("product_surface_finishes",{})
+        for surface in finishes:
+            var desired: Material = null if high_contrast else finishes[surface]
+            if mesh.get_surface_override_material(int(surface))!=desired:
+                mesh.set_surface_override_material(int(surface),desired)
 
 func _sync_vintage_cloth_materials() -> void:
     if vintage_cloth_materials.is_empty() or not is_inside_tree():
@@ -2577,6 +2630,32 @@ func _create_receiving_rack() -> void:
 
 # Fit actual imported geometry, including models with off-centre origins.
 # Cache local bounds per instance so repricing/refreshes do not reload meshes.
+func _fixture_stock_bounds(visual: Node3D) -> AABB:
+    if visual.has_meta("fixture_model_bounds"):
+        return visual.get_meta("fixture_model_bounds")
+    var bounds: AABB = _preview_mesh_bounds(visual,Transform3D.IDENTITY)
+    visual.set_meta("fixture_model_bounds",bounds)
+    return bounds
+
+func _fixture_fit_scale(bounds: AABB, height: float) -> float:
+    return minf(1.0,minf(0.53/maxf(bounds.size.x,0.001),minf(0.84/maxf(bounds.size.z,0.001),height/maxf(bounds.size.y,0.001))))
+
+# In the raised layout, prefer the available cell retaining the greatest
+# original model scale. Preserve the previous SKU order on equal fits.
+func _select_raised_fixture_cell(bounds: AABB, preference: Array, occupied: Array[int]) -> int:
+    var best: int = -1
+    var best_scale: float = -1.0
+    for candidate in preference:
+        var offset: int = int(candidate)
+        if offset in occupied:
+            continue
+        var cell: Vector3 = _fixture_cell_layout("open_display",offset,true)
+        var factor: float = _fixture_fit_scale(bounds,cell.z)
+        if factor>best_scale+0.000001:
+            best=offset
+            best_scale=factor
+    return best
+
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
@@ -2584,16 +2663,11 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var surface_y: float = cell.y
     var height: float = cell.z
     var center_z: float = 0.48
-    var bounds: AABB
-    if visual.has_meta("fixture_model_bounds"):
-        bounds = visual.get_meta("fixture_model_bounds")
-    else:
-        bounds = _preview_mesh_bounds(visual,Transform3D.IDENTITY)
-        visual.set_meta("fixture_model_bounds",bounds)
+    var bounds: AABB = _fixture_stock_bounds(visual)
     if bounds.size.length_squared() <= 0.000001:
         visual.position = Vector3(center_x,surface_y,center_z)
         return
-    var factor: float = minf(1.0,minf(0.53/maxf(bounds.size.x,0.001),minf(0.84/maxf(bounds.size.z,0.001),height/maxf(bounds.size.y,0.001))))
+    var factor: float = _fixture_fit_scale(bounds,height)
     visual.scale = Vector3.ONE*factor
     var center: Vector3 = bounds.get_center()
     visual.position = Vector3(center_x-center.x*factor,surface_y-bounds.position.y*factor,center_z-center.z*factor)
@@ -2629,14 +2703,12 @@ func _refresh_shelf(index: int) -> Node3D:
             if offset >= SHELF_CAPACITY:
                 break
             var display_offset: int = offset
+            var preference: Array = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
             if str(SHELF_FIXTURE_PROFILES[slot]) == "open_display":
-                # Bulky goods take the low plinth first, small goods the top.
-                var preference: Array = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
                 for candidate_offset in preference:
                     if not candidate_offset in occupied:
                         display_offset = int(candidate_offset)
                         break
-            occupied.append(display_offset)
             var location := Vector3.ZERO
             var visual: Node3D = null
             for candidate in unused:
@@ -2652,6 +2724,11 @@ func _refresh_shelf(index: int) -> Node3D:
                 visual.set_meta("stock_sku", sku)
                 if sku == index:
                     added_visual = visual
+            if slot in retail_raised_slots and str(SHELF_FIXTURE_PROFILES[slot])=="open_display":
+                var preferred_cell: int = _select_raised_fixture_cell(_fixture_stock_bounds(visual),preference,occupied)
+                if preferred_cell>=0:
+                    display_offset=preferred_cell
+            occupied.append(display_offset)
             _fit_fixture_stock(visual,slot,display_offset)
             holder.move_child(visual, offset)
             offset += 1
@@ -6043,6 +6120,7 @@ func _apply_visual_comfort() -> void:
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()
     _sync_vintage_cloth_materials()
+    _sync_product_surface_finishes()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:

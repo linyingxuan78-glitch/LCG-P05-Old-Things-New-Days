@@ -2054,13 +2054,18 @@ func _check_dispatch_trolley(shop: Node, problems: Array[String]) -> void:
         problems.append("Dispatch label does not identify actual paid item")
     var player: CharacterBody3D = shop.get("player")
     player.position=Vector3(2.30,0.12,-9.20)
+    player.velocity=Vector3.ZERO
     player.rotation=Vector3(0,-PI/2.0,0)
-    (shop.get("head") as Node3D).rotation=Vector3.ZERO
+    var dispatch_head: Node3D = shop.get("head")
+    dispatch_head.rotation=Vector3.ZERO
     await physics_frame
     await physics_frame
+    # Aim at the actual dispatch sign, not a horizontal ray above the
+    # 1.62-unit trolley collider while the teleported player settles.
+    dispatch_head.look_at(trolley.global_position+Vector3(0,1.43,0),Vector3.UP)
     var hit: Object = shop.call("_query_view_collider")
     if hit!=trolley or str(shop.call("_reserve_action_label",hit))!="TAKE RESERVE":
-        problems.append("Actual dispatch camera ray or action label failed")
+        problems.append("Actual dispatch camera ray or action label failed: "+str(hit)+" eye "+str(dispatch_head.global_position))
     else:
         shop.call("_interact_shelf")
     if reserve[0]!=0 or int(shop.get("carrying"))!=0 or stock[0]!=sales_before or int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=costs_after or int((shop.get("supplier_remaining") as Array)[0])!=quota_after:

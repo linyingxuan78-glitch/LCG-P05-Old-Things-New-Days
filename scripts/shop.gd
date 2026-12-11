@@ -418,8 +418,11 @@ var textile_stock_variants: Dictionary = {}
 var textile_reserve_variants: Dictionary = {}
 var held_textile_variant: int = -1
 # Condition records are per unit and parallel the appearance ordinal.
-# 0..2 = uninspected grade; 3..5 = inspected grade; 6..8 = cleaned grade; -1 = legacy fallback.
+# 0..2 = uninspected grade; 3..5 = inspected grade; 6..8 = cleaned grade; 11 = repaired Excellent; -1 = legacy fallback.
+# 9 and 10 are intentionally invalid to preserve existing save validation.
 const ITEM_CONDITION_NAMES = ["Well-Loved","Good","Excellent"]
+const ITEM_REPAIR_COST: int = 3
+const ITEM_REPAIRED_RECORD: int = 11
 var condition_shelf: Dictionary={}
 var condition_reserve: Dictionary={}
 var held_condition: int=-1
@@ -427,6 +430,8 @@ var backroom_inspection: StaticBody3D
 var backroom_inspection_sign: Label3D
 var backroom_cleaning: StaticBody3D
 var backroom_cleaning_sign: Label3D
+var backroom_repair: StaticBody3D
+var backroom_repair_sign: Label3D
 var textile_variant_rng:=RandomNumberGenerator.new()
 var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
@@ -1719,6 +1724,12 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     backroom_cleaning_sign=_make_finish_control_label(backroom_cleaning)
     backroom_cleaning_sign.pixel_size=0.0022
     backroom_cleaning_sign.position.z=0.047
+    # Front-mounted control keeps the existing upper signs and workbench hitboxes intact.
+    backroom_repair=_box(backroom_receiving,Vector3(0,0.83,0.41),Vector3(1.10,0.28,0.07),Color("35463b"),"RepairControl",true) as StaticBody3D
+    backroom_repair.set_meta("kind","reserve_repair")
+    backroom_repair_sign=_make_finish_control_label(backroom_repair)
+    backroom_repair_sign.pixel_size=0.0020
+    backroom_repair_sign.position.z=0.047
     var carton: Node3D = _model(worktop,"cardboardBoxOpen",Vector3.ZERO,1.0)
     carton.name = "ReceivingOpenCarton"
     _fit_reserve_model(carton,Vector3(0.60,0.40,0.49),Vector3(-0.35,0.04,0.02))
@@ -1920,6 +1931,8 @@ func _take_reserve_item(sku: int) -> bool:
 
 func _refresh_receiving_status() -> void:
     _refresh_packing_status()
+    if backroom_repair_sign!=null:
+        backroom_repair_sign.text="RESTORATION\n"+_repair_action_label()
     if backroom_cleaning_sign!=null:
         var record: int=_held_condition_record()
         backroom_cleaning_sign.text="CLEANING\nBRING AN ITEM" if carrying<0 else ("INSPECT FIRST" if record<3 else ("CLEANED · "+_condition_label(record) if record>=6 else "CLEAN ITEM\nE / A · CLEAN"))
@@ -1975,6 +1988,8 @@ func _set_reserve_cabinet_open(open: bool) -> void:
     _refresh_backroom_workstations()
 
 func _reserve_action_label(collider: Object) -> String:
+    if collider==backroom_repair and backroom_repair!=null:
+        return _repair_action_label()
     if collider==backroom_cleaning and backroom_cleaning!=null:
         if carrying<0:
             return "NO ITEM"
@@ -1997,7 +2012,9 @@ func _reserve_action_label(collider: Object) -> String:
 func _use_backroom_fixture(collider: Object) -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
         return
-    if collider==backroom_cleaning:
+    if collider==backroom_repair:
+        _repair_held_condition()
+    elif collider==backroom_cleaning:
         _clean_held_condition()
     elif collider==backroom_inspection:
         _inspect_held_condition()
@@ -2222,7 +2239,7 @@ func _refresh_backroom_room() -> void:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
 func _backroom_from_collider(collider: Object) -> bool:
-    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection","reserve_cleaning"]
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection","reserve_cleaning","reserve_repair"]
 
 func _open_world_backroom() -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
@@ -4124,6 +4141,11 @@ func _condition_remove(ledger: Dictionary, sku: int, count: int, ordinal: int) -
         ledger[str(sku)]=sequence
     return record
 
+func _valid_condition_record(value: Variant) -> bool:
+    if not _valid_save_number(value) or float(value)!=floorf(float(value)):
+        return false
+    return (float(value)>=0.0 and float(value)<=8.0) or float(value)==float(ITEM_REPAIRED_RECORD)
+
 func _restore_condition_ledger(raw: Variant, counts: Array) -> Dictionary:
     var result: Dictionary={}
     if not raw is Dictionary:
@@ -4134,7 +4156,7 @@ func _restore_condition_ledger(raw: Variant, counts: Array) -> Dictionary:
             continue
         var sequence: Array=[]
         for value in values:
-            if not _valid_save_number(value) or float(value)!=floorf(float(value)) or float(value)<0.0 or float(value)>8.0:
+            if not _valid_condition_record(value):
                 break
             sequence.append(int(value))
         if sequence.size()==values.size():
@@ -4190,12 +4212,61 @@ func _clean_held_condition() -> bool:
     _refresh_ui()
     return true
 
+func _repair_action_label() -> String:
+    if carrying<0:
+        return "BRING AN ITEM"
+    var record: int=_held_condition_record()
+    if record<3:
+        return "INSPECT FIRST"
+    if record<6:
+        return "CLEAN FIRST"
+    if record==ITEM_REPAIRED_RECORD:
+        return "ALREADY RESTORED"
+    if record==8:
+        return "NO REPAIR NEEDED"
+    if record!=7:
+        return "NOT ELIGIBLE"
+    if cash<ITEM_REPAIR_COST:
+        return "NEED $%d" % ITEM_REPAIR_COST
+    return "E / A · REPAIR $%d" % ITEM_REPAIR_COST
+
+# Abstract minor restoration, not a simulation of real appliance repair.
+# A cleaned Good unit may be restored once; pricing is deliberately unchanged.
+func _repair_held_condition() -> bool:
+    if carrying<0 or tutorial_active or control_practice_stage>0 or not _world_guides_available():
+        return false
+    if _held_condition_record()!=7 or cash<ITEM_REPAIR_COST:
+        _message(_repair_action_label())
+        return false
+    var old_condition: int=held_condition
+    var old_cash: int=cash
+    var old_day_cost: int=day_cost
+    held_condition=ITEM_REPAIRED_RECORD
+    cash-=ITEM_REPAIR_COST
+    day_cost+=ITEM_REPAIR_COST
+    if not _save_game():
+        held_condition=old_condition
+        cash=old_cash
+        day_cost=old_day_cost
+        _message("Restoration not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_receiving_status()
+        _refresh_ui()
+        return false
+    _refresh_held_condition_metadata()
+    _refresh_receiving_status()
+    _message("Restored: %s · %s. Cost $%d." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition),ITEM_REPAIR_COST])
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _refresh_held_condition_metadata() -> void:
     if held_item==null or carrying<0:
         return
     for visual in held_item.get_children():
         visual.set_meta("condition_record",_held_condition_record())
         visual.set_meta("condition_cleaned",_held_condition_record()>=6)
+        visual.set_meta("condition_repaired",_held_condition_record()==ITEM_REPAIRED_RECORD)
 
 func _current_textile_shelf(sku: int, count: int) -> Array:
     var sequence: Array=[]
@@ -5133,6 +5204,7 @@ func _refresh_shelf(index: int) -> Node3D:
             var record: int=int(_condition_sequence(condition_shelf,sku,stock[sku])[unit])
             visual.set_meta("condition_record",record)
             visual.set_meta("condition_cleaned",record>=6)
+            visual.set_meta("condition_repaired",record==ITEM_REPAIRED_RECORD)
             _fit_fixture_stock(visual,slot,display_offset,active_groups>1 and stock[sku]<=2 and not slot in retail_raised_slots)
             holder.move_child(visual, offset)
             offset += 1
@@ -12955,7 +13027,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     condition_reserve=_restore_condition_ledger(data.get("condition_reserve",{}),backroom_stock)
     held_condition=-1
     var saved_condition: Variant=data.get("held_condition",-1)
-    if carrying>=0 and _valid_save_number(saved_condition) and float(saved_condition)==floorf(float(saved_condition)) and float(saved_condition)>=0.0 and float(saved_condition)<=8.0:
+    if carrying>=0 and _valid_condition_record(saved_condition):
         held_condition=int(saved_condition)
     # Prefer separate audio preferences; v0.9 saves can still restore legacy values.
     if not FileAccess.file_exists(SETTINGS_PATH):

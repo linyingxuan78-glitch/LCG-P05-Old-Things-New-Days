@@ -2,6 +2,7 @@ extends SceneTree
 # Independent pure-data QA. No shop scene, renderer or save writes.
 const Capacity = preload("res://scripts/backroom_capacity.gd")
 const Rack = preload("res://scripts/backroom_rack.gd")
+const Annex = preload("res://scripts/backroom_annex.gd")
 var checks: int = 0
 var failures: Array[String] = []
 
@@ -60,6 +61,7 @@ func _initialize() -> void:
     _expect(not Capacity.can_accept(1,34,0), "reject zero batch")
     _expect(not Capacity.can_accept(1,-1), "reject invalid used count")
     _check_modular_racks()
+    _check_annex_layout()
     if failures.is_empty():
         print("TR15 CAPACITY CONTRACT PASS: ",checks," checks")
         quit(0)
@@ -131,3 +133,73 @@ func _check_modular_racks() -> void:
     _expect(Rack.build(room,4,Vector3.ZERO,Color.WHITE,Color.WHITE,surface_factory,box_factory,tape_factory).is_empty(),"unsupported fifth rack rejected")
     _expect(not Rack.cell_position(-1).is_finite() and not Rack.cell_position(12).is_finite(),"invalid local cell index")
     room.free()
+
+
+func _annex_shell(parent: Node3D, at: Vector3, size: Vector3, tint: Color, label: String, solid: bool) -> Node3D:
+    var node: Node3D = _rack_box(parent,at,size,tint,label)
+    node.set_meta("solid",solid)
+    return node
+
+func _clearance_box(a: Vector3, b: Vector3) -> AABB:
+    var low := Vector3(minf(a.x,b.x)-Annex.PLAYER_RADIUS,0.01,minf(a.z,b.z)-Annex.PLAYER_RADIUS)
+    var high := Vector3(maxf(a.x,b.x)+Annex.PLAYER_RADIUS,Annex.PLAYER_HEIGHT,maxf(a.z,b.z)+Annex.PLAYER_RADIUS)
+    return AABB(low,high-low)
+
+func _check_annex_layout() -> void:
+    var shell_factory := Callable(self,"_annex_shell")
+    var surface_factory := Callable(self,"_rack_surface")
+    var stock_factory := Callable(self,"_rack_box")
+    var tape_factory := Callable(self,"_rack_tape")
+    for level in [1,2]:
+        var room := Node3D.new()
+        var result: Dictionary = Annex.build(room,level,shell_factory,surface_factory,stock_factory,tape_factory)
+        _expect(not result.is_empty(),"annex built for expansion level")
+        if result.is_empty():
+            room.free()
+            continue
+        var annex: Node3D = result["annex"]
+        var cells: Array = result["cells"]
+        var labels: Array = result["labels"]
+        _expect(cells.size() == level*12 and labels.size() == level*12,"annex additional cells")
+        _expect(Capacity.physical_capacity_matches(level,24+cells.size()),"base plus annex capacity")
+        for i in range(cells.size()):
+            _expect(str(cells[i].name) == "ReserveSlot%02d" % (25+i),"annex global slot numbering")
+        var floor_node: Node3D = annex.get_node("AnnexFloor")
+        var floor_size: Vector3 = floor_node.get_meta("fixture_size")
+        _expect(is_equal_approx(floor_node.position.y+floor_size.y*0.5,0.0),"annex floor flush with base")
+        var light: OmniLight3D = result["light"]
+        _expect(light.get_parent() == annex and not light.shadow_enabled and is_equal_approx(light.light_energy,0.85),"steady annex lighting")
+        var doorway: AABB = Annex.passage_bounds()
+        _expect(doorway.size.z > 2.0*Annex.PLAYER_RADIUS and doorway.size.y > Annex.PLAYER_HEIGHT,"doorway capsule clearance")
+        var obstacles: Array[AABB] = []
+        for child in annex.get_children():
+            if child.get_meta("solid",false):
+                var dimensions: Vector3 = child.get_meta("fixture_size")
+                var body: AABB = AABB(child.position-dimensions*0.5,dimensions)
+                if child.name != "AnnexFloor":
+                    obstacles.append(body)
+                    _expect(not body.intersects(doorway),"wall does not obstruct doorway")
+            elif child is StaticBody3D:
+                var collision: CollisionShape3D = child.get_child(0) as CollisionShape3D
+                var dimensions: Vector3 = (collision.shape as BoxShape3D).size
+                obstacles.append(AABB(child.position+collision.position-dimensions*0.5,dimensions))
+        # Current cabinet blocks the proposed doorway. Its relocation is a
+        # required later integration step, not an automatic live-world edit.
+        var old_cabinet := AABB(Vector3(4.73-0.33,0,-12.02-0.72),Vector3(0.66,1.94,1.44))
+        var cabinet_at: Vector3 = result["cabinet_position"]
+        var new_cabinet := AABB(cabinet_at-Vector3(0.33,0,0.72),Vector3(0.66,1.94,1.44))
+        var points: Array[Vector3] = Annex.approach_points(level)
+        _expect(points.size() == level+3,"annex approach waypoints")
+        _expect(_clearance_box(points[0],points[1]).intersects(old_cabinet),"old cabinet obstructs entrance")
+        obstacles.append(new_cabinet)
+        for i in range(points.size()-1):
+            var sweep: AABB = _clearance_box(points[i],points[i+1])
+            for obstacle in obstacles:
+                _expect(not sweep.intersects(obstacle),"proposed walkway clearance")
+        _expect(Annex.build(room,level,shell_factory,surface_factory,stock_factory,tape_factory).is_empty(),"duplicate annex rejected")
+        room.free()
+    var empty_room := Node3D.new()
+    for invalid in [0,-1,3,1.5,"1"]:
+        _expect(Annex.build(empty_room,invalid,shell_factory,surface_factory,stock_factory,tape_factory).is_empty(),"invalid or base expansion rejected")
+    _expect(empty_room.get_child_count() == 0,"invalid expansion leaves room untouched")
+    empty_room.free()

@@ -3819,7 +3819,7 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
             continue
         shop.call("_buy_product",sku)
         var variant: int=int(shop.get("held_textile_variant"))
-        if int(shop.get("carrying"))!=sku or variant<0 or variant>=6:
+        if int(shop.get("carrying"))!=sku or variant<0 or variant>=int(shop.call("_appearance_variant_count",sku)):
             problems.append("Purchase failed to assign held appearance for SKU %d: %s" % [sku,str(shop.call("_catalogue_buy_block",sku))])
             continue
         var held: Node3D=shop.get("held_item")
@@ -4108,7 +4108,7 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
     var silhouettes: Array[Vector3]=[]
     var prior_contrast: bool=bool(shop.get("high_contrast"))
     shop.set("high_contrast",false)
-    for style in range(6):
+    for style in range(10):
         var model: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
         if model==null:
             problems.append("Luggage profile missing")
@@ -4126,7 +4126,7 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
                 problems.append("Luggage profiles repeat dimensions")
             silhouettes.append(size)
             var wheels: int=model.find_children("LuggageWheel*","MeshInstance3D",true,false).size()
-            var expected: int=0 if style==1 else (2 if style==2 else 4)
+            var expected: int=0 if style==1 else (2 if style in [2,9] else 4)
             if wheels!=expected:
                 problems.append("Luggage profile has incorrect wheel count")
             if model.find_children("WearMark*","Node3D",true,false).size()!=3:
@@ -4139,7 +4139,8 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
                 problems.append("Luggage shell finish missing")
             else:
                 var finish: ShaderMaterial=shell_mesh.material_override as ShaderMaterial
-                if int(finish.get_shader_parameter("finish_kind"))!=style-1:
+                var kinds: Array[int]=[0,1,2,3,4,1,2,2,1]
+                if int(finish.get_shader_parameter("finish_kind"))!=kinds[style-1]:
                     problems.append("Luggage material profile incorrect")
                 var repeated: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
                 var repeated_shell: Node3D=repeated.find_child("LuggageShell",true,false) as Node3D
@@ -4148,6 +4149,9 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
                     problems.append("Luggage finish cache not reused")
                 holder.remove_child(repeated)
                 repeated.queue_free()
+            var special: Dictionary={6:"BusinessFrontPanel",7:"CabinBadge",8:"ChildMuzzle",9:"DuffelRoundedTop"}
+            if special.has(style) and model.find_child(str(special[style]),true,false)==null:
+                problems.append("Extended luggage profile missing distinguishing geometry")
             var stitches: MeshInstance3D=model.find_child("LuggageStitches",true,false) as MeshInstance3D
             if style in [1,2]:
                 if stitches==null or int(stitches.get_meta("stitch_count",0))!=24 or stitches.mesh.get_surface_count()!=1 or stitches.mesh.surface_get_array_len(0)!=144:
@@ -4167,6 +4171,31 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
     shop.remove_child(holder)
     holder.queue_free()
     print("LUGGAGE ASSORTMENT QA: five new shapes, wheels, grip, wear and reserve persistence")
+
+func _check_extended_luggage_save(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var stock: Array=shop.get("stock")
+    var reserve: Array=shop.get("backroom_stock")
+    stock[16]=2
+    reserve[16]=2
+    shop.set("carrying",16)
+    shop.call("_restore_textile_variants",{"16":[6,9]})
+    shop.call("_restore_textile_transfer_variants",{"16":[7,8]},9)
+    if (shop.get("textile_stock_variants") as Dictionary).get("16",[])!=[6,9] or (shop.get("textile_reserve_variants") as Dictionary).get("16",[])!=[7,8] or int(shop.get("held_textile_variant"))!=9:
+        problems.append("Extended luggage save IDs rejected")
+    var selected: int=int(shop.call("_choose_textile_variant",16,[0,1,2,3,4],[5,6,7,8]))
+    if selected!=9:
+        problems.append("Extended luggage assortment selection excludes high ID")
+    shop.call("_restore_textile_variants",{"16":[6,10]})
+    if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+        problems.append("Out-of-range luggage save accepted")
+    shop.call("_restore_textile_transfer_variants",{"16":[7,10]},10)
+    if not (shop.get("textile_reserve_variants") as Dictionary).is_empty() or int(shop.get("held_textile_variant"))!=-1:
+        problems.append("Invalid high luggage transfer ID accepted")
+    shop.call("_restore_textile_variants",{"16":[0,5]})
+    if (shop.get("textile_stock_variants") as Dictionary).get("16",[])!=[0,5]:
+        problems.append("Legacy luggage IDs changed")
+    shop.call("_new_game")
 
 func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
@@ -6870,6 +6899,7 @@ func _run() -> void:
     _check_radio_assortment(shop, problems)
     _check_lamp_assortment(shop, problems)
     _check_luggage_assortment(shop, problems)
+    _check_extended_luggage_save(shop, problems)
     _check_furniture_assortment(shop, problems)
     _check_book_assortment(shop, problems)
     _check_ceramic_assortment(shop, problems)

@@ -2660,6 +2660,41 @@ func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     for bay in bays.values():
         if (bay["visual"] as Node3D).visible or not (bay["collision"] as CollisionShape3D).disabled:
             problems.append("Fresh game retained furniture samples")
+    # Contact masks are visual-only, reused and synchronized with stocked samples.
+    var shadow_material: ShaderMaterial = shop.get("showroom_shadow_material")
+    var shadow_mesh: PlaneMesh = shop.get("showroom_shadow_mesh")
+    var old_shadow_contrast: bool = bool(shop.get("high_contrast"))
+    var old_shadow_soft: bool = bool(shop.get("soft_lighting"))
+    if shadow_material==null or shadow_mesh==null:
+        problems.append("Shared showroom contact shadow resources missing")
+    else:
+        for sku in bays:
+            var contact: MeshInstance3D = bays[sku]["contact_shadow"]
+            if contact==null or contact.mesh!=shadow_mesh or contact.material_override!=shadow_material or contact.get_parent()!=bays[sku]["body"]:
+                problems.append("Furniture contact shadow must share resources and move with display")
+                continue
+            if contact.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not is_equal_approx(contact.position.y,0.047) or contact.scale.x>0.88 or contact.scale.z>0.88:
+                problems.append("Furniture contact shadow outside visual envelope")
+            var contact_id: int=contact.get_instance_id()
+            for quantity in [1,0]:
+                stock[sku]=quantity
+                shop.call("_refresh_shelf",sku)
+                var before_shadow: Dictionary=shop.call("_build_save_payload")
+                for contrast in [false,true]:
+                    for soft in [false,true]:
+                        shop.set("high_contrast",contrast)
+                        shop.set("soft_lighting",soft)
+                        shop.call("_sync_showroom_contact_shadows")
+                        if contact.visible!=(quantity>0 and not contrast) or contact.get_instance_id()!=contact_id:
+                            problems.append("Furniture contact shadow visibility or reuse failed")
+                        if not is_equal_approx(float(shadow_material.get_shader_parameter("strength")),0.14 if soft else 0.22):
+                            problems.append("Furniture contact shadow soft lighting mismatch")
+                if before_shadow!=shop.call("_build_save_payload"):
+                    problems.append("Contact shadows changed saved business state")
+    shop.set("high_contrast",old_shadow_contrast)
+    shop.set("soft_lighting",old_shadow_soft)
+    shop.call("_sync_showroom_contact_shadows")
+    print("CONTACT SHADOW QA: five bays, shared mesh/material, footprint, stock visibility, contrast, soft lighting and save invariants")
     # Exercise the three global wood presets with both accessibility modes.
     var original_finish: int = int(shop.get("retail_finish_index"))
     var original_contrast: bool = bool(shop.get("high_contrast"))

@@ -4,6 +4,7 @@ shader_type spatial;
 uniform vec4 cloth_color : source_color = vec4(0.7294, 0.5961, 0.4627, 1.0);
 uniform float weave_strength : hint_range(0.0, 0.05) = 0.025;
 uniform float stitch_strength : hint_range(0.0, 0.12) = 0.07;
+uniform int variant_pattern = 0;
 varying vec3 cloth_local;
 varying vec3 cloth_normal;
 void vertex() {
@@ -37,7 +38,12 @@ void fragment() {
     float top_face = smoothstep(0.6, 0.95, normalize(cloth_normal).y);
     float seam_end = 1.0 - smoothstep(0.225, 0.252, abs(cloth_local.x));
     float stitched_hem = seam * stitch * top_face * seam_end;
-    ALBEDO = mix(cloth_color.rgb, vec3(0.85, 0.80, 0.72), faded * 0.12) * (1.0 + threads * weave_strength - hem * 0.045 + stitched_hem * stitch_strength);
+    float phase = cloth_local.x * 36.0;
+    float stripe = sin(phase) * (1.0 - smoothstep(0.5,2.5,fwidth(phase)));
+    float cross_phase = cloth_local.z * 42.0;
+    float cross_stripe = sin(cross_phase) * (1.0 - smoothstep(0.5,2.5,fwidth(cross_phase)));
+    float motif = variant_pattern == 1 ? stripe * 0.12 : (variant_pattern == 2 ? (stripe + cross_stripe + stripe * cross_stripe) * 0.065 : 0.0);
+    ALBEDO = mix(cloth_color.rgb, vec3(0.85, 0.80, 0.72), faded * 0.12) * (1.0 + threads * weave_strength - hem * 0.045 + stitched_hem * stitch_strength + motif);
     ROUGHNESS = clamp(0.90 + threads * 0.02, 0.86, 0.94);
     METALLIC = 0.0;
     SPECULAR = 0.35;

@@ -1424,7 +1424,7 @@ func _refresh_furniture_showroom(slot: int) -> void:
         var contact: MeshInstance3D=bay["contact_shadow"]
         contact.visible=available and not high_contrast
         var title: String = str(PRODUCTS[sku]["name"])
-        sign.text = "%s\nSAMPLE · %d STOCK · $%d" % [title,quantity,prices[sku]] if available else "%s\nOUT OF STOCK" % title
+        sign.text = "%s\nSAMPLE · %d STOCK · $%d" % [title,quantity,_unit_asking_price(sku,0)] if available else "%s\nOUT OF STOCK" % title
     _sync_showroom_contact_shadows()
 
 # Independent, walkable staff stockroom. Slots visualize reserve units,
@@ -4134,6 +4134,29 @@ func _condition_label(record: int) -> String:
 
 # Advisory valuation anchored to the catalogue base, not the mutable asking price.
 # An unknown condition has no quote; actual checkout remains SKU-priced.
+# Unit price is derived, never written back into the catalogue price.
+# Consignment still has a SKU-level settlement ledger, so preserve its price.
+func _condition_asking_price(sku: int, record: int) -> int:
+    if sku<0 or sku>=prices.size():
+        return 0
+    var asking: int=prices[sku]
+    if record>=3 and _valid_condition_record(record) and consignment_stock[sku]==0:
+        asking+=int([-2,0,5][posmod(record,3)])
+    return clampi(asking,1,999)
+
+func _unit_asking_price(sku: int, ordinal: int) -> int:
+    if sku<0 or sku>=prices.size():
+        return 0
+    if ordinal<0 or ordinal>=stock[sku]:
+        return prices[sku]
+    var records: Array=_condition_sequence(condition_shelf,sku,stock[sku])
+    return _condition_asking_price(sku,int(records[ordinal]))
+
+func _next_unit_price(sku: int) -> int:
+    if sku<0 or sku>=prices.size():
+        return 0
+    return _unit_asking_price(sku,stock[sku]-1)
+
 func _condition_estimate(sku: int, record: int) -> int:
     if sku<0 or sku>=PRODUCTS.size() or record<3 or not _valid_condition_record(record):
         return -1
@@ -4748,7 +4771,7 @@ func _refresh_clothing_sample_rack() -> void:
     for i in range(clothing_rack_samples.size()):
         clothing_rack_samples[i].visible = i < mini(quantity,3)
     # Hanging examples do not add units: the purchasable SKU stays folded.
-    clothing_rack_label.text = "HANGING SAMPLES %d/3\n%d FOLDED BUNDLES · $%d" % [mini(quantity,3),quantity,prices[25]] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
+    clothing_rack_label.text = "HANGING SAMPLES %d/3\n%d FOLDED BUNDLES · $%d" % [mini(quantity,3),quantity,_next_unit_price(25)] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
 
 # The six physical cells on each fixture have a common layout descriptor.
 # This remains derived presentation data, not an additional stock ledger.
@@ -4803,7 +4826,7 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         if offset<0 or offset>=labels.size() or sku<0 or sku>=PRODUCTS.size():
             continue
         var label: Label3D = labels[offset]
-        label.text = "#%02d  $%d" % [sku+1,prices[sku]]
+        label.text = "#%02d  $%d" % [sku+1,_condition_asking_price(sku,int(visual.get_meta("condition_record",-1)))]
         label.set_meta("stock_sku",sku)
         label.visible = true
 
@@ -5311,8 +5334,8 @@ func _refresh_shelf_price_tag(slot: int) -> void:
     var focus: int = _shelf_focus(slot)
     if total == 0:
         price_tags[slot].text = ""
-    elif total == stock[focus]:
-        price_tags[slot].text = "$%d   |   %d/%d" % [prices[focus], total, SHELF_CAPACITY]
+    elif total == stock[focus] and min_price_at_shelf(slot)==_max_price_at_shelf(slot):
+        price_tags[slot].text = "$%d   |   %d/%d" % [min_price_at_shelf(slot), total, SHELF_CAPACITY]
     else:
         price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
     price_tags[slot].visible = total > 0
@@ -5323,8 +5346,17 @@ func min_price_at_shelf(slot: int) -> int:
     var lowest: int = 999
     for i in range(PRODUCTS.size()):
         if _product_shelf(i) == slot and stock[i] > 0:
-            lowest = mini(lowest, prices[i])
+            for ordinal in range(stock[i]):
+                lowest = mini(lowest,_unit_asking_price(i,ordinal))
     return lowest
+
+func _max_price_at_shelf(slot: int) -> int:
+    var highest: int=0
+    for i in range(PRODUCTS.size()):
+        if _product_shelf(i)==slot:
+            for ordinal in range(stock[i]):
+                highest=maxi(highest,_unit_asking_price(i,ordinal))
+    return highest
 
 func _roll_day_event() -> void:
     # First two days are guaranteed calm for new players. Only one event can
@@ -6931,11 +6963,11 @@ func _jump_to_customer_request() -> void:
         return
     desk_page = target_page
     desk_show_all = true
-    if stock[customer_target] > 0 and prices[customer_target] > customer_budget:
+    if stock[customer_target] > 0 and _next_unit_price(customer_target) > customer_budget:
         desk_advanced = true
     _refresh_ui()
     _focus_menu_controls(desk_ui)
-    var action: String = "stock" if carrying == customer_target else ("minus" if stock[customer_target] > 0 and prices[customer_target] > customer_budget else "buy")
+    var action: String = "stock" if carrying == customer_target else ("minus" if stock[customer_target] > 0 and _next_unit_price(customer_target) > customer_budget else "buy")
     if not _focus_desk_product(customer_target, action):
         desk_find_request.grab_focus()
     if spoken_ui:
@@ -6979,7 +7011,7 @@ func _can_offer_bargain() -> bool:
     # only offered when the buyer is slightly below the shelf price, not broke.
     if day < 2 or day_bargain_offers >= 1 or customer_target < 0:
         return false
-    var asking: int = prices[customer_target]
+    var asking: int = _next_unit_price(customer_target)
     var supplier_due: int = int(PRODUCTS[customer_target]["cost"]) if consignment_stock[customer_target] > 0 else 0
     return stock[customer_target] > 0 and asking > customer_budget and customer_budget > supplier_due and customer_budget >= maxi(1, roundi(float(asking) * 0.80))
 
@@ -6990,7 +7022,7 @@ func _open_customer_bargain() -> void:
     customer_agreed_price = -1
     day_bargain_offers += 1
     customer_phase = "negotiating"
-    customer_bargain_description.text = "%s\nShelf price: $%d   |   Visitor offers: $%d\n\nYou may accept or politely keep your original price." % [str(PRODUCTS[customer_target]["name"]),prices[customer_target],customer_bargain_offer]
+    customer_bargain_description.text = "%s\nShelf price: $%d   |   Visitor offers: $%d\n\nYou may accept or politely keep your original price." % [str(PRODUCTS[customer_target]["name"]),_next_unit_price(customer_target),customer_bargain_offer]
     customer_bargain_accept.text = "ACCEPT $%d" % customer_bargain_offer
     customer_bargain_ui.visible = true
     _play_customer_animation("idle")
@@ -7008,7 +7040,7 @@ func _accept_customer_bargain() -> void:
     if consignment_stock[customer_target] > 0 and customer_bargain_offer <= int(PRODUCTS[customer_target]["cost"]):
         _decline_customer_bargain()
         return
-    customer_agreed_price = mini(prices[customer_target], customer_bargain_offer)
+    customer_agreed_price = mini(_next_unit_price(customer_target), customer_bargain_offer)
     day_bargain_accepted += 1
     customer_bargain_ui.visible = false
     customer_phase = "pickup"
@@ -7837,7 +7869,7 @@ func _customer_insight_snapshot() -> Dictionary:
         result["condition"] = "Visit ending. Check the shop ledger for completed sales."
         return result
     result["budget"] = customer_budget
-    result["price"] = prices[customer_target]
+    result["price"] = _customer_asking_price()
     result["stock"] = stock[customer_target]
     if customer_agreed_price >= 0:
         result["quote"] = _customer_checkout_price()
@@ -10859,7 +10891,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     elif carrying >= 0 and _near_matching_shelf():
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif hit >= 0:
-        hud_hint.text = "%s   %d IN STOCK   $%d\n%s" % [str(PRODUCTS[hit]["name"]), stock[hit], prices[hit], "A USE    X PRICE" if tutorial_uses_controller else "E PLACE    −/+ PRICE"]
+        hud_hint.text = "%s   %d IN STOCK   $%d\n%s" % [str(PRODUCTS[hit]["name"]), stock[hit], _next_unit_price(hit), "A USE    X PRICE" if tutorial_uses_controller else "E PLACE    −/+ PRICE"]
     else:
         var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
         hud_hint.text = "X  SHOP      A  USE      START  PAUSE" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
@@ -10911,13 +10943,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var buy_block: String = _catalogue_buy_block(i)
         var buy_explanation: String = _catalogue_buy_explanation(i, buy_block)
         (row["supplier"] as Label).text = _catalogue_card_status(i, buy_block)
-        var spoken_item: String = "%s. Supplier price %d dollars. Selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), prices[i], stock[i], shared_count, SHELF_CAPACITY, condition]
+        var spoken_item: String = "%s. Supplier price %d dollars. Next unit selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), _next_unit_price(i), stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
         (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " " + buy_explanation
         var stock_explanation: String = "Shared shelf is full. Sell an item to make room." if shared_count >= SHELF_CAPACITY else "Place carried item on shelf."
         (row["stock"] as Button).tooltip_text = spoken_item + " " + stock_explanation
         (row["supplier"] as Label).tooltip_text = supplier_status + " " + (stock_explanation if carrying == i else buy_explanation)
-        (row["price"] as Label).tooltip_text = "Buy cost: %d dollars. Shelf asking price: %d dollars. A sale is not guaranteed." % [_supplier_cost(i), prices[i]]
+        (row["price"] as Label).tooltip_text = "Buy cost: %d dollars. Base asking price: %d dollars. Next unit: %d dollars. Condition adjusts individual prices; a sale is not guaranteed." % [_supplier_cost(i), prices[i],_next_unit_price(i)]
         (row["minus"] as Button).tooltip_text = spoken_item + " Decrease selling price by one dollar."
         (row["plus"] as Button).tooltip_text = spoken_item + " Increase selling price by one dollar."
         # Soft category tint, contrast-preserving ink and highlighted finds.
@@ -11015,10 +11047,10 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             var original_ready: bool = substitute >= 0 and substitute == customer_target
             var choice_text: String = _customer_help_recovery_hint()
             if substitute >= 0:
-                choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), prices[substitute]]
+                choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), _next_unit_price(substitute)]
             desk_feature_caption.text = "%s needs help\nBudget $%d\n%s" % [str(PRODUCTS[customer_target]["name"]), customer_budget, choice_text]
             desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else ("HELP SHOPPER" if substitute >= 0 else "LET SHOPPER GO")
-            desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), prices[substitute], customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
+            desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), _next_unit_price(substitute), customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
             desk_feature_caption.tooltip_text = _customer_request_summary() + " " + _customer_help_recovery_hint()
     _refresh_tutorial_ui()
     if secondhand_events != null:
@@ -11134,7 +11166,7 @@ func _interact_shelf() -> void:
     elif reserve_hit is StaticBody3D and reserve_hit.has_meta("item_index") and _toggle_empty_fixture(int(reserve_hit.get_meta("item_index"))):
         return
     else:
-        _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],prices[idx]])
+        _message("%s: %d in stock, priced $%d. Use +/- or the store desk to change price." % [str(PRODUCTS[idx]["name"]),stock[idx],_next_unit_price(idx)])
 
 # Optional alternate movement keys become menu focus controls while a GUI
 # owns focus. The physical defaults and ordinary GUI navigation remain intact.
@@ -11647,8 +11679,8 @@ func _find_customer_alternative() -> int:
     for i in range(PRODUCTS.size()):
         if i == customer_target or int(PRODUCT_CATEGORIES[i]) != group_id:
             continue
-        if stock[i] > 0 and prices[i] <= customer_budget and prices[i] < cheapest_price:
-            cheapest_price = prices[i]
+        if stock[i] > 0 and _next_unit_price(i) <= customer_budget and _next_unit_price(i) < cheapest_price:
+            cheapest_price = _next_unit_price(i)
             best_index = i
     return best_index
 
@@ -11660,12 +11692,12 @@ func _customer_alternatives() -> Array[int]:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return choices
     for i in range(PRODUCTS.size()):
-        if i != customer_target and PRODUCT_CATEGORIES[i] == PRODUCT_CATEGORIES[customer_target] and stock[i] > 0 and prices[i] <= customer_budget:
+        if i != customer_target and PRODUCT_CATEGORIES[i] == PRODUCT_CATEGORIES[customer_target] and stock[i] > 0 and _next_unit_price(i) <= customer_budget:
             choices.append(i)
     return choices
 
 func _requested_item_available() -> bool:
-    return customer_target >= 0 and customer_target < PRODUCTS.size() and stock[customer_target] > 0 and prices[customer_target] <= customer_budget
+    return customer_target >= 0 and customer_target < PRODUCTS.size() and stock[customer_target] > 0 and _next_unit_price(customer_target) <= customer_budget
 
 # The original item is a valid help choice again after restocking or repricing.
 # Keep substitute discovery separate: it is also used when deciding to ask for help.
@@ -11674,8 +11706,8 @@ func _can_recover_customer_request() -> bool:
         return false
     var i: int = customer_target
     if stock[i] > 0:
-        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else 1
-        return customer_budget >= minimum
+        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else _condition_asking_price(i,int(_condition_sequence(condition_shelf,i,stock[i])[stock[i]-1]))-prices[i]+1
+        return customer_budget >= maxi(1,minimum)
     if _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY:
         return false
     if carrying == i:
@@ -12060,14 +12092,49 @@ func _customer_request_summary() -> String:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return "No current customer request."
     var shopper_name: String = str(SHOPPER_NAMES[last_customer_appearance]) if last_customer_appearance >= 0 and last_customer_appearance < SHOPPER_NAMES.size() else "A shopper"
-    var summary: String = "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], prices[customer_target]]
+    var summary: String = "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], _customer_asking_price()]
     if customer_agreed_price >= 0:
         summary += " Checkout price %d dollars." % _customer_checkout_price()
     return summary
 
 # Keep checkout quotes and the actual settlement on the same pricing rule.
+func _basket_sale_ordinal(sku: int, basket: Node3D) -> int:
+    if sku<0 or sku>=stock.size() or stock[sku]<=0:
+        return -1
+    if basket==null or int(basket.get_meta("preview_product",-1))!=sku:
+        return stock[sku]-1
+    var selected: int=int(basket.get_meta("preview_ordinal",-1))
+    var appearance: int=int(basket.get_meta("preview_appearance",-1))
+    var record: int=int(basket.get_meta("preview_condition",-1))
+    var records: Array=_condition_sequence(condition_shelf,sku,stock[sku])
+    # A shifted ordinal may be recovered only if both appearance and condition match.
+    var candidates: Array[int]=[]
+    if selected>=0 and selected<stock[sku]:
+        candidates.append(selected)
+    for i in range(stock[sku]-1,-1,-1):
+        if i!=selected:
+            candidates.append(i)
+    for ordinal in candidates:
+        if appearance>=0 and _textile_variant_for_unit(sku,ordinal)!=appearance:
+            continue
+        if record>=0 and int(records[ordinal])!=record:
+            continue
+        return ordinal
+    return -1
+
+func _customer_asking_price() -> int:
+    if customer_target<0 or customer_target>=prices.size():
+        return 0
+    var basket: Node3D=customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
+    var ordinal: int=_basket_sale_ordinal(customer_target,basket)
+    var asking: int=_unit_asking_price(customer_target,ordinal)
+    if basket!=null and int(basket.get_meta("preview_product",-1))==customer_target:
+        asking=mini(asking,int(basket.get_meta("preview_asking_price",asking)))
+    return asking
+
 func _customer_checkout_price() -> int:
-    return prices[customer_target] if customer_agreed_price < 0 else mini(prices[customer_target], customer_agreed_price)
+    var asking: int=_customer_asking_price()
+    return asking if customer_agreed_price<0 else mini(asking,customer_agreed_price)
 
 func _customer_help_has_deadline() -> bool:
     return not relaxed_mode and not spoken_ui
@@ -12123,7 +12190,7 @@ func _update_customer(delta: float) -> void:
                 _play_customer_animation("idle")
             if customer_wait <= 0.0:
                 # Unavailable or overpriced products are rejected at the shelf.
-                if stock[customer_target] <= 0 or prices[customer_target] > customer_budget:
+                if stock[customer_target] <= 0 or _next_unit_price(customer_target) > customer_budget:
                     if _find_customer_alternative() >= 0 and rng.randf() < 0.28:
                         _start_customer_help()
                     elif _can_offer_bargain() and rng.randf() < 0.45:
@@ -12220,6 +12287,8 @@ func _show_checkout_basket() -> void:
     var appearance: int=_textile_variant_for_unit(customer_target,ordinal) if customer_target in APPEARANCE_VARIANT_SKUS else -1
     basket.set_meta("preview_appearance",appearance)
     basket.set_meta("preview_ordinal",ordinal)
+    basket.set_meta("preview_condition",int(_condition_sequence(condition_shelf,customer_target,stock[customer_target])[ordinal]))
+    basket.set_meta("preview_asking_price",_unit_asking_price(customer_target,ordinal))
     var preview: Node3D=_make_merchandise_appearance(basket,customer_target,Vector3(0,-0.035,0),fitted_scale,maxi(0,appearance),ordinal)
     preview.name = "SelectedItemPreview"
     _apply_item_condition_visual(preview,int(_condition_sequence(condition_shelf,customer_target,stock[customer_target])[ordinal]))
@@ -12380,11 +12449,8 @@ func _advance_paid_parcel(delta: float) -> void:
 func _complete_sale(allow_purchase: bool = true) -> void:
     var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
-    var requested_appearance: int=-1
-    var requested_ordinal: int=-1
-    if checkout_basket!=null and int(checkout_basket.get_meta("preview_product",-1))==customer_target:
-        requested_appearance=int(checkout_basket.get_meta("preview_appearance",-1))
-        requested_ordinal=int(checkout_basket.get_meta("preview_ordinal",-1))
+    var sold_ordinal: int=_basket_sale_ordinal(customer_target,checkout_basket)
+    var actual_price: int=_customer_checkout_price()
     _clear_checkout_basket()
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
@@ -12400,7 +12466,16 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s is out of stock." % product_name)
         return
-    var actual_price: int = _customer_checkout_price()
+    if sold_ordinal<0:
+        if shopper_reaction!=null:
+            shopper_reaction.text="!"
+        if shopper_speech!=null:
+            shopper_speech.text="Maybe later."
+        _message("No sale: selected item appearance or condition is no longer available.")
+        return
+    if consignment_stock[customer_target]>0 and actual_price<=int(PRODUCTS[customer_target]["cost"]):
+        _message("No sale: checkout price is below supplier settlement minimum.")
+        return
     if actual_price > customer_budget:
         if shopper_reaction != null:
             shopper_reaction.text = "!"
@@ -12410,7 +12485,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         if shopper_speech != null:
             shopper_speech.text = "Maybe later."
         _recorded_shopper_line("later", "Maybe later.")
-        _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,prices[customer_target],customer_budget])
+        _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,actual_price,customer_budget])
         return
     if not allow_purchase:
         # An explicit rejection is not a stock shortage or an over-budget sale.
@@ -12425,24 +12500,9 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if shopper_reaction != null:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
-    var sold_ordinal: int=stock[customer_target]-1
     var sold_appearance: int=-1
     if customer_target in APPEARANCE_VARIANT_SKUS:
-        var sequence: Array=_current_textile_shelf(customer_target,stock[customer_target])
-        if requested_appearance>=0:
-            if requested_ordinal>=0 and requested_ordinal<sequence.size() and int(sequence[requested_ordinal])==requested_appearance:
-                sold_ordinal=requested_ordinal
-            else:
-                sold_ordinal=sequence.rfind(requested_appearance)
-            if sold_ordinal<0:
-                # Do not silently substitute an unavailable appearance.
-                if shopper_reaction!=null:
-                    shopper_reaction.text="!"
-                if shopper_speech!=null:
-                    shopper_speech.text="Maybe later."
-                _message("No sale: selected appearance is no longer available.")
-                return
-        sold_appearance=int(sequence[sold_ordinal])
+        sold_appearance=_textile_variant_for_unit(customer_target,sold_ordinal)
     stock[customer_target] -= 1
     _record_textile_sale(customer_target,sold_ordinal)
     _condition_remove(condition_shelf,customer_target,stock[customer_target],sold_ordinal)

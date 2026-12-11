@@ -394,8 +394,8 @@ var luggage_finish_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
-const APPEARANCE_VARIANT_SKUS = [0,1,2,4,5,6,8,10,11,13,15,16,19,20,22,23,24,25,26]
-const KITCHEN_APPEARANCE_SKUS = [5,6,8]
+const APPEARANCE_VARIANT_SKUS = [0,1,2,4,5,6,8,10,11,13,14,15,16,17,19,20,22,23,24,25,26]
+const KITCHEN_APPEARANCE_SKUS = [5,6,8,14,17]
 const LUGGAGE_APPEARANCE_COUNT: int=10
 const FLOOR_LAMP_APPEARANCE_COUNT: int=10
 const TOY_APPEARANCE_COUNT: int=10
@@ -1345,6 +1345,8 @@ func _refresh_furniture_showroom(slot: int) -> void:
             _apply_furniture_variant(visual,_textile_variant_for_unit(sku,0))
         elif sku==20 and quantity>0:
             _apply_floor_lamp_variant(visual,_textile_variant_for_unit(sku,0))
+        elif sku==17 and quantity>0:
+            _apply_kitchen_variant(visual,sku,_textile_variant_for_unit(sku,0))
         var available: bool = quantity > 0
         if visual.visible != available:
             visual.visible = available
@@ -1483,6 +1485,9 @@ func _refresh_bulk_lots() -> void:
         elif sku==20 and quantity>0:
             var sequence: Array=_current_textile_reserve(sku,quantity)
             _apply_floor_lamp_variant(model,maxi(0,int(sequence[0])))
+        elif sku==17 and quantity>0:
+            var sequence: Array=_current_textile_reserve(sku,quantity)
+            _apply_kitchen_variant(model,sku,maxi(0,int(sequence[0])))
         if model.visible != (quantity>0):
             model.visible = quantity>0
             collision.set_deferred("disabled",quantity<=0)
@@ -3773,13 +3778,16 @@ func _sync_merchandise_lamp_finishes() -> void:
             _sync_one_merchandise_lamp(node as MeshInstance3D)
 
 # The imported appliances keep their geometry, transparent glass, and metal trim.
-# Five enamel/paint profiles recolor only authored metalMedium body/lid surfaces.
+# Recolor only the authored shell surfaces, not glazing, controls or handles.
+func _kitchen_shell_surface(sku: int, source: Material) -> bool:
+    return source!=null and source.resource_name.to_lower()==("metallight" if sku==17 else "metalmedium")
 func _apply_kitchen_variant(root: Node3D, sku: int, variant: int) -> void:
     var style: int=clampi(variant,0,5)
-    root.set_meta("kitchen_style",style)
-    root.set_meta("textile_display_variant",style)
-    if style==0:
+    if int(root.get_meta("kitchen_style",-1))==style and int(root.get_meta("kitchen_sku",-1))==sku:
         return
+    root.set_meta("kitchen_style",style)
+    root.set_meta("kitchen_sku",sku)
+    root.set_meta("textile_display_variant",style)
     var colors: Array[Color]=[Color("e3d4b5"),Color("839e8e"),Color("b47773"),Color("718d9d"),Color("655d51")]
     var roughness: Array[float]=[0.34,0.42,0.31,0.38,0.56]
     for node in root.find_children("*","MeshInstance3D",true,false):
@@ -3790,7 +3798,10 @@ func _apply_kitchen_variant(root: Node3D, sku: int, variant: int) -> void:
         var originals: Dictionary=mesh.get_meta("product_surface_finishes",{})
         for surface in range(mesh.mesh.get_surface_count()):
             var source: StandardMaterial3D=mesh.mesh.surface_get_material(surface) as StandardMaterial3D
-            if source==null or source.resource_name.to_lower()!="metalmedium":
+            if not _kitchen_shell_surface(sku,source):
+                continue
+            if style==0:
+                mesh.set_surface_override_material(surface,null if high_contrast else originals.get(surface,null) as Material)
                 continue
             var lid: bool=sku==8 and str(mesh.name).to_lower()=="blendertop"
             var key: String="%d:%d:%d:%d" % [sku,style,source.get_instance_id(),int(lid)]
@@ -3803,8 +3814,13 @@ func _apply_kitchen_variant(root: Node3D, sku: int, variant: int) -> void:
             finishes[surface]=[kitchen_finish_cache[key],originals.get(surface,null)]
         if not finishes.is_empty():
             mesh.set_meta("kitchen_variant_finishes",finishes)
-            mesh.add_to_group("kitchen_variant_surface")
+            if not mesh.is_in_group("kitchen_variant_surface"):
+                mesh.add_to_group("kitchen_variant_surface")
             _sync_one_kitchen_mesh(mesh)
+        elif mesh.has_meta("kitchen_variant_finishes"):
+            mesh.remove_meta("kitchen_variant_finishes")
+            if mesh.is_in_group("kitchen_variant_surface"):
+                mesh.remove_from_group("kitchen_variant_surface")
 
 func _sync_one_kitchen_mesh(mesh: MeshInstance3D) -> void:
     var finishes: Dictionary=mesh.get_meta("kitchen_variant_finishes",{})
@@ -3929,7 +3945,7 @@ func _take_textile_reserve_variant(sku: int) -> int:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
         # Old luggage saves show the original model in reserve, so preserve it.
-        variant=0 if sku in [1,4,10,13,16,19,20] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        variant=0 if sku in [1,4,10,13,16,19,20] or sku in WOOD_FURNITURE_SKUS or sku in KITCHEN_APPEARANCE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:

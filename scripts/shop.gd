@@ -3213,9 +3213,9 @@ func _create_desk_ui(parent: Node) -> void:
     # The 690px panel remains within the 720px design viewport.
     desk_ui = _panel(parent, Vector2(168, 15), Vector2(942, 690), Color(0.06,0.125,0.115,0.98))
     _center_panel(desk_ui)
-    var title := _text(desk_ui, Vector2(24, 16), Vector2(730, 38), 29, COZY_PALETTE[0])
-    title.text = "THE SHOP"
-    title.size.x = 188.0
+    var title := _text(desk_ui, Vector2(24, 16), Vector2(86, 38), 23, COZY_PALETTE[0])
+    title.text = "SHOP"
+    title.size.x = 86.0
     story_entry_button = _button(desk_ui, "SORT -", Vector2(218, 17), Vector2(116, 39), func(): secondhand_events.call("open"))
     story_entry_button.icon = preload("res://assets/ui_story_icons/sort.svg")
     story_entry_button.add_theme_constant_override("icon_max_width", 31)
@@ -3241,11 +3241,26 @@ func _create_desk_ui(parent: Node) -> void:
     desk_price_legend.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
     desk_price_legend.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     desk_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-    desk_price_legend.text = "COST > PRICE"
+    desk_price_legend.text = "CARD PRICES: COST > ASKING PRICE"
     desk_price_legend.tooltip_text = "Card prices: supplier cost > asking price."
-    desk_backroom_button = _button(desk_ui,"BACKROOM 0/24",Vector2(746,65),Vector2(174,40),_toggle_backroom_desk)
-    desk_backroom_button.add_theme_font_size_override("font_size",14)
-    desk_backroom_button.set_meta("ui_original_font_size",14)
+    desk_backroom_button = _button(desk_ui,"BACKROOM",Vector2(112,17),Vector2(100,39),_toggle_backroom_desk)
+    desk_backroom_button.add_theme_font_size_override("font_size",12)
+    desk_backroom_button.set_meta("ui_original_font_size",12)
+    desk_backroom_button.add_theme_constant_override("outline_size",0)
+    for state in ["normal","hover","pressed","disabled","focus"]:
+        var style: StyleBoxFlat = (desk_backroom_button.get_theme_stylebox(state) as StyleBoxFlat).duplicate() as StyleBoxFlat
+        style.content_margin_left = 3.0
+        style.content_margin_right = 3.0
+        style.content_margin_top = 0.0
+        style.content_margin_bottom = 0.0
+        desk_backroom_button.add_theme_stylebox_override(state,style)
+    var original_styles: Dictionary = desk_backroom_button.get_meta("ui_original_button_styles")
+    for state in ["normal","hover","pressed","disabled"]:
+        original_styles[state] = desk_backroom_button.get_theme_stylebox(state).duplicate()
+    desk_backroom_button.set_meta("ui_original_button_styles",original_styles)
+    desk_backroom_button.set_meta("ui_original_focus_style",desk_backroom_button.get_theme_stylebox("focus").duplicate())
+    desk_backroom_button.custom_minimum_size = Vector2(100,39)
+    desk_backroom_button.size = Vector2(100,39)
     desk_price_legend.autowrap_mode = TextServer.AUTOWRAP_OFF
     desk_tutorial_label = _text(desk_ui, Vector2(24, 117), Vector2(565, 25), 15, COZY_PALETTE[13])
     desk_find_request = _button(desk_ui, "FIND ITEM", Vector2(430, 110), Vector2(164, 30), _jump_to_customer_request)
@@ -5198,6 +5213,11 @@ func _apply_accessibility() -> void:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
     _layout_desk_header()
+    # Theme changes can expand measured label rectangles. Reflow the
+    # cards immediately, including the explicit reserve mode.
+    var advanced: bool = not desk_backroom_mode and (desk_advanced or (tutorial_active and tutorial_step == 3))
+    for row in desk_rows:
+        _layout_catalogue_card(row,advanced)
     _layout_desk_notice()
     tutorial_layout_key.clear()
     _layout_tutorial_panel()
@@ -6789,10 +6809,10 @@ func _layout_desk_header() -> void:
     desk_stats.position = Vector2(24, 60)
     desk_stats.size = Vector2(490, 48)
     desk_price_legend.position = Vector2(530, 60)
-    desk_price_legend.size = Vector2(205, 48)
+    desk_price_legend.size = Vector2(390, 48)
     if desk_backroom_button != null:
-        desk_backroom_button.position = Vector2(746,65)
-        desk_backroom_button.size = Vector2(174,40)
+        desk_backroom_button.position = Vector2(112,17)
+        desk_backroom_button.size = Vector2(100,39)
 
 func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
     var origin: Vector2 = (row["card"] as Panel).position
@@ -6918,10 +6938,10 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         desk_stats.text = "DAY %d | CASH $%d | SALES %d/%d | VISITS %d | LV%d" % [day,cash,day_sales,_daily_sales_target(),day_visitors,display_level]
         _layout_desk_header()
     if desk_backroom_button != null:
-        desk_backroom_button.text = "SALES FLOOR" if desk_backroom_mode else "BACKROOM %d/%d" % [_backroom_total(),BACKROOM_CAPACITY]
+        desk_backroom_button.text = "SALES" if desk_backroom_mode else "BACKROOM"
         desk_backroom_button.disabled = tutorial_active or control_practice_stage > 0
-        desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Manage paid reserve stock. Customers only purchase items on sales displays."
-        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),BACKROOM_CAPACITY] if desk_backroom_mode else "COST > PRICE"
+        desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Backroom %d/%d. Manage paid reserve stock. Customers only purchase items on sales displays." % [_backroom_total(),BACKROOM_CAPACITY]
+        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),BACKROOM_CAPACITY] if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
         desk_advanced_button.disabled = desk_backroom_mode
@@ -7021,6 +7041,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             move_button.visible = show_this_card and (carrying == i or backroom_stock[i] > 0)
             move_button.disabled = (_backroom_total() >= BACKROOM_CAPACITY) if carrying == i else (carrying >= 0 or backroom_stock[i] <= 0 or _delivery_space(i) <= 0)
             move_button.tooltip_text = "Move the paid item in hand to the backroom, without another charge." if carrying == i else ("Move one paid reserve item to its sales display at no additional cost." if _delivery_space(i)>0 else "Sales display is full.")
+        # Measure the final mode-specific text rather than the previous label.
+        _layout_catalogue_card(row,show_advanced)
     _refresh_catalogue_recommendation()
     if desk_show_all_button != null:
         desk_show_all_button.text = "FOCUS" if desk_show_all else "ALL 9"

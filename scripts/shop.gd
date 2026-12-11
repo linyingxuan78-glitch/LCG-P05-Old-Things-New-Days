@@ -1121,6 +1121,8 @@ func _create_furniture_showroom() -> void:
     for entry in layout:
         var sku: int = int(entry["sku"])
         var body: StaticBody3D = _box(zone,Vector3(float(entry["x"]),0.055,float(entry["z"])),Vector3(0.95,0.09,0.95),Color("927452"),"FurnitureBay_%02d" % sku,true) as StaticBody3D
+        var plinth: MeshInstance3D = body.get_child(1) as MeshInstance3D
+        plinth.name = "ShowroomWoodPlinth"
         body.set_meta("showroom_sku",sku)
         body.set_meta("kind","furniture_sample")
         var visual: Node3D = _model(body,str(PRODUCTS[sku]["model"]),Vector3.ZERO,1.0)
@@ -1156,8 +1158,20 @@ func _create_furniture_showroom() -> void:
         sign.outline_size = 0
         sign.modulate = Color("f6f0d5")
         body.add_child(sign)
-        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision}
+        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision,"plinth":plinth}
+    _sync_showroom_plinth_finish()
     _refresh_furniture_showroom(-1)
+
+# The floor sample bases follow the global shop finish, never a local shelf override.
+# Existing geometry, collision, merchandise and inventory remain independent.
+func _sync_showroom_plinth_finish() -> void:
+    if shelf_wood_material == null or shelf_wood_plain == null:
+        return
+    var desired: Material = shelf_wood_plain if high_contrast else shelf_wood_material
+    for bay in furniture_showroom.values():
+        var plinth: MeshInstance3D = bay["plinth"]
+        if is_instance_valid(plinth) and plinth.material_override != desired:
+            plinth.material_override = desired
 
 func _refresh_furniture_showroom(slot: int) -> void:
     for key in furniture_showroom:
@@ -6316,6 +6330,7 @@ func _cycle_retail_finish() -> bool:
 func _sync_shelf_wood_material() -> void:
     if shelf_wood_material == null or shelf_wood_plain == null:
         return
+    _sync_showroom_plinth_finish()
     for board in shelf_wood_meshes:
         if not is_instance_valid(board):
             continue

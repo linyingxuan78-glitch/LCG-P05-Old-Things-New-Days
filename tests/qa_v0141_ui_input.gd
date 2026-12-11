@@ -3211,6 +3211,88 @@ func _check_world_overview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("WORLD OVERVIEW QA: five daily events, supply rotation, actual visits, layout and immutable state checked")
 
+func _check_event_overview(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var events: Control = shop.get("secondhand_events") as Control
+    var initial: Dictionary = events.call("overview_snapshot")
+    if initial["available"] or initial["incident"] != "None today" or initial["boxes"] != 0:
+        problems.append("Event overview must not invent an incident on opening day")
+    for i in range(7):
+        var event_day: int = 3*(i+1)
+        events.call("reset_state")
+        events.call("new_day",event_day,20)
+        var scheduled: Dictionary = events.call("overview_snapshot")
+        if not scheduled["available"] or scheduled["status"] != "Awaiting decision" or scheduled["incident"] != scheduled["next"]:
+            problems.append("Event overview must show scheduled unresolved incident on day " + str(event_day))
+    events.call("reset_state")
+    shop.set("day",3)
+    events.call("new_day",3,20)
+    events.set("goodwill",4)
+    var pending: Dictionary = events.call("overview_snapshot")
+    if pending["boxes"] != 2 or pending["box_limit"] != 8 or pending["goodwill"] != 4 or pending["goodwill_limit"] != 12 or not is_equal_approx(float(pending["arrival_factor"]),0.95):
+        problems.append("Event overview must reflect actual storage and goodwill rules")
+    events.set("handled",true)
+    events.set("outcome_summary","Boxes kept safely.\nThey still occupy backroom space.")
+    var handled: Dictionary = events.call("overview_snapshot")
+    if handled["status"] != "Handled" or handled["next"] != "CLEAR STORED BOXES" or not handled["available"]:
+        problems.append("Handled incident must not conceal remaining backroom cleanup")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var stock_tab: Button = shop.get("ledger_stock_button") as Button
+    var tab: Button = shop.get("ledger_events_button") as Button
+    var panel: Control = shop.get("ledger_events_panel") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    stock_tab.pressed.emit()
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    tab.pressed.emit()
+    if not panel.is_visible_in_tree() or (shop.get("ledger_stock_chart") as Control).visible or not summary.text.contains("CLEAR STORED BOXES") or not summary.text.contains("-5%") or not summary.text.contains("Boxes kept safely"):
+        problems.append("Shop events page must display handled result, cleanup and goodwill")
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility")
+            var heading: Label = shop.get("ledger_heading") as Label
+            if not Rect2(Vector2.ZERO,ledger.size).encloses(tab.get_rect()) or heading.get_rect().intersects(tab.get_rect()):
+                problems.append("Shop events navigation overlaps heading")
+            for child in panel.get_children():
+                var lab: Label = child as Label
+                if not Rect2(Vector2.ZERO,panel.size).encloses(lab.get_rect()):
+                    problems.append("Shop events label outside panel")
+                var font: Font = lab.get_theme_font("font")
+                var fs: int = lab.get_theme_font_size("font_size")
+                if lab.autowrap_mode == TextServer.AUTOWRAP_OFF and font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x > lab.size.x:
+                    problems.append("Shop events text clips: " + lab.text)
+                if lab.get_line_height()*lab.get_line_count() > lab.size.y:
+                    problems.append("Shop events text height exceeds label")
+    tab.pressed.emit()
+    if panel.visible or not (shop.get("ledger_stock_chart") as Control).visible:
+        problems.append("Shop events must return to stock view")
+    tab.pressed.emit()
+    (shop.get("ledger_market_button") as Button).pressed.emit()
+    if panel.visible or tab.visible:
+        problems.append("Shop events must reset when switching tabs")
+    if before != shop.call("_build_save_payload") or (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("Shop events overview changed simulation or save data")
+    events.set("backroom_boxes",0)
+    handled = events.call("overview_snapshot")
+    if handled["available"] or handled["status"] != "Handled":
+        problems.append("Completed incident without boxes must have no available action")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("SHOP EVENTS QA: seven incidents, pending/handled, storage, goodwill, layout and immutable state checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3799,6 +3881,7 @@ func _run() -> void:
     _check_customer_memory_view(shop, problems)
     _check_day_overview(shop, problems)
     _check_world_overview(shop, problems)
+    _check_event_overview(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -2846,6 +2846,99 @@ func _check_size_aware_and_product_finish(shop: Node, problems: Array[String]) -
     shop.call("_new_game")
     print("SIZE-AWARE PLACEMENT AND MAT-06 QA: slot scale, occupancy, audited GLB surfaces, material reuse, original colors and comfort")
 
+func _route_length(start: Vector3, points: Array[Vector3]) -> float:
+    var length: float = 0.0
+    var previous: Vector3 = start
+    for point in points:
+        length+=previous.distance_to(point)
+        previous=point
+    return length
+
+func _check_route_and_lamp_finish(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_soft: bool = bool(shop.get("soft_lighting"))
+    var before: Dictionary = shop.call("_build_save_payload")
+    var points: Array[Vector3] = [Vector3.ZERO,Vector3(0,0,1),Vector3(0,0,2),Vector3(0,0,2),Vector3(1,0,2),Vector3(2,0,2),Vector3(1,0,2)]
+    var compact: Array[Vector3] = shop.call("_compact_shop_route",Vector3.ZERO,points)
+    if compact!=[Vector3(0,0,2),Vector3(2,0,2),Vector3(1,0,2)]:
+        problems.append("Route compaction must retain corners and reversals")
+    if not is_equal_approx(_route_length(Vector3.ZERO,points),_route_length(Vector3.ZERO,compact)):
+        problems.append("Route compaction changed walking distance")
+    # Test all 81 existing display-to-display route combinations.
+    var visitor := Node3D.new()
+    (shop.get("world") as Node3D).add_child(visitor)
+    shop.set("customer",visitor)
+    var targets: Dictionary = {}
+    for sku in range(27):
+        targets[int(shop.call("_product_shelf",sku))]=sku
+    var cases: int = 0
+    for source in range(9):
+        var start: Vector3 = shop.call("_customer_shelf_arrival",source)
+        for dest in range(9):
+            visitor.position=start
+            shop.set("customer_target",targets[dest])
+            shop.call("_route_customer_to_shelf",source)
+            var actual: Array[Vector3] = shop.get("customer_route")
+            var end: Vector3 = shop.call("_customer_shelf_arrival",dest)
+            var expected: Array[Vector3] = []
+            if source!=dest:
+                if source==5:
+                    expected.append(Vector3(-4.9,0,2.0))
+                    expected.append(Vector3(0,0,2.0))
+                else:
+                    expected.append(Vector3(0,0,start.z))
+                if dest==5:
+                    expected.append(Vector3(0,0,2.0))
+                    expected.append(Vector3(-4.9,0,2.0))
+                else:
+                    expected.append(Vector3(0,0,end.z))
+                expected.append(end)
+            if actual.size()>expected.size() or not is_equal_approx(_route_length(start,actual),_route_length(start,expected)):
+                problems.append("Display route length changed %d to %d" % [source,dest])
+            if source==dest:
+                if not actual.is_empty():
+                    problems.append("Same-shelf request should not leave display")
+            elif actual.is_empty() or not actual.back().is_equal_approx(end):
+                problems.append("Display route lost destination")
+            var previous: Vector3 = start
+            for point in actual:
+                if point.distance_squared_to(previous)<=0.00000001:
+                    problems.append("Redundant route waypoint survived")
+                previous=point
+            cases+=1
+    shop.call("_dismiss_customer")
+    var lamps: Array = shop.get("shop_lamps")
+    var shades: Array = shop.get("shop_lamp_shades")
+    var refined: StandardMaterial3D = shop.get("shop_lamp_shade_finish")
+    var plain: StandardMaterial3D = shop.get("shop_lamp_shade_plain")
+    if lamps.size()!=3 or shades.size()!=3 or refined==null or plain==null:
+        problems.append("Three existing lamps must reuse one shade finish")
+    else:
+        for contrast in [false,true,false]:
+            shop.set("high_contrast",contrast)
+            shop.call("_sync_shop_lamp_shades")
+            for shade in shades:
+                if shade.material_override!=(plain if contrast else refined):
+                    problems.append("Lamp shade comfort fallback failed")
+        if not is_equal_approx(refined.roughness,0.62) or not is_zero_approx(refined.metallic):
+            problems.append("Lamp shade dielectric finish mismatch")
+        for soft in [false,true]:
+            shop.set("soft_lighting",soft)
+            shop.call("_apply_day_atmosphere")
+            for lamp in lamps:
+                if lamp.shadow_enabled or not is_equal_approx(lamp.omni_range,10.4) or not is_equal_approx(lamp.omni_attenuation,1.10) or not is_equal_approx(lamp.light_energy,float(lamp.get_meta("normal_energy"))*(0.78 if soft else 1.0)):
+                    problems.append("Lamp range, attenuation, shadow budget or soft mode changed")
+    shop.set("high_contrast",old_contrast)
+    shop.set("soft_lighting",old_soft)
+    shop.call("_sync_shop_lamp_shades")
+    shop.call("_apply_day_atmosphere")
+    if cases!=81 or before!=shop.call("_build_save_payload"):
+        problems.append("Route and lamp checks must preserve saved business state")
+    shop.call("_new_game")
+    print("ROUTE AND LAMP QA: 81 display paths, preserved corners, lengths, destination, static shared shade finish and soft lighting")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5166,6 +5259,7 @@ func _run() -> void:
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)
     _check_size_aware_and_product_finish(shop, problems)
+    _check_route_and_lamp_finish(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

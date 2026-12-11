@@ -2553,6 +2553,89 @@ func _textile_surface_bounds(mesh: Mesh, surface: int) -> AABB:
             bounds=bounds.expand(vertices[index])
     return bounds
 
+# Static garment sculpt: retain topology, atlas coordinates and hard surfaces.
+# Pin shared positions even when the source has separate UV/normal vertices.
+func _garment_vertex_key(p: Vector3) -> Vector3i:
+    return Vector3i(roundi(p.x*100000.0),roundi(p.y*100000.0),roundi(p.z*100000.0))
+
+func _sculpt_display_garment(instance: MeshInstance3D, style: int, on_mannequin: bool) -> void:
+    var source: ArrayMesh=instance.mesh as ArrayMesh
+    if source==null or source.get_surface_count()!=2:
+        return
+    var hard: Array=source.surface_get_arrays(0)
+    var fabric: Array=source.surface_get_arrays(1)
+    var hard_vertices: PackedVector3Array=hard[Mesh.ARRAY_VERTEX]
+    var hard_indices: PackedInt32Array=hard[Mesh.ARRAY_INDEX]
+    var vertices: PackedVector3Array=fabric[Mesh.ARRAY_VERTEX]
+    var indices: PackedInt32Array=fabric[Mesh.ARRAY_INDEX]
+    var normals: PackedVector3Array=fabric[Mesh.ARRAY_NORMAL]
+    if indices.is_empty() or hard_indices.is_empty() or normals.size()!=vertices.size():
+        return
+    var pinned: Dictionary={}
+    for index in hard_indices:
+        pinned[_garment_vertex_key(hard_vertices[index])]=true
+    var bounds: AABB=_textile_surface_bounds(source,1)
+    var original: PackedVector3Array=vertices.duplicate()
+    var used: Dictionary={}
+    var amplitude: float=0.0035 if on_mannequin else [0.0045,0.006,0.0075][posmod(style,3)]
+    var length_adjust: float=0.0 if on_mannequin else [-0.012,0.0,0.010][posmod(style,3)]
+    var changed: int=0
+    for index in indices:
+        if used.has(index):
+            continue
+        used[index]=true
+        var p: Vector3=original[index]
+        if pinned.has(_garment_vertex_key(p)):
+            continue
+        var height: float=clampf((p.y-bounds.position.y)/maxf(bounds.size.y,0.001),0.0,1.0)
+        var across: float=(p.x-bounds.position.x)/maxf(bounds.size.x,0.001) if on_mannequin else (p.z-bounds.position.z)/maxf(bounds.size.z,0.001)
+        var drape: float=1.0-smoothstep(0.65,1.0,height)
+        var fold: float=sin(across*TAU*2.0+float(style)*0.7+height*0.65)
+        # Position-based displacement keeps duplicated vertices coincident.
+        if on_mannequin:
+            p.z+=amplitude*fold*drape
+        else:
+            p.x+=amplitude*fold*drape
+            p.y+=length_adjust*drape*drape
+        if not p.is_equal_approx(original[index]):
+            changed+=1
+        vertices[index]=p
+    if changed==0:
+        return
+    # Adjust normals using local face rotation while retaining imported smoothing.
+    var normal_delta:=PackedVector3Array()
+    normal_delta.resize(vertices.size())
+    var weights:=PackedFloat32Array()
+    weights.resize(vertices.size())
+    for i in range(0,indices.size(),3):
+        var a: int=indices[i]
+        var b: int=indices[i+1]
+        var d: int=indices[i+2]
+        var before: Vector3=(original[b]-original[a]).cross(original[d]-original[a])
+        var after: Vector3=(vertices[b]-vertices[a]).cross(vertices[d]-vertices[a])
+        if before.length_squared()<0.0000000001 or after.length_squared()<0.0000000001:
+            continue
+        var sign_value: float=1.0 if before.dot(normals[a]+normals[b]+normals[d])>=0.0 else -1.0
+        var delta: Vector3=(after.normalized()-before.normalized())*sign_value*before.length()
+        for index in [a,b,d]:
+            normal_delta[index]+=delta
+            weights[index]+=before.length()
+    for index in used:
+        if weights[index]>0.000001 and not pinned.has(_garment_vertex_key(original[index])):
+            normals[index]=(normals[index]+normal_delta[index]/weights[index]).normalized()
+    fabric[Mesh.ARRAY_VERTEX]=vertices
+    fabric[Mesh.ARRAY_NORMAL]=normals
+    # Tangent data is not used by this untextured-normal textile shader.
+    var result:=ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,hard)
+    result.surface_set_material(0,source.surface_get_material(0))
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,fabric)
+    result.surface_set_material(1,source.surface_get_material(1))
+    result.custom_aabb=_textile_surface_bounds(result,0).merge(_textile_surface_bounds(result,1))
+    instance.set_meta("garment_source_mesh",source)
+    instance.set_meta("garment_sculpt_style",style)
+    instance.mesh=result
+
 func _register_display_textile(mesh: MeshInstance3D, surface: int, profile: int) -> void:
     var original: StandardMaterial3D=mesh.mesh.surface_get_material(surface) as StandardMaterial3D
     if original==null:
@@ -2709,6 +2792,7 @@ func _create_mannequin_display(parent: Node3D) -> void:
         var separated: ArrayMesh=_partition_atlas_textile(mannequin_surface.mesh,[0.21875,0.46875,0.53125])
         if separated!=null:
             mannequin_surface.mesh=separated
+            _sculpt_display_garment(mannequin_surface,3,true)
             var hard_source: StandardMaterial3D=separated.surface_get_material(0) as StandardMaterial3D
             if hard_source!=null:
                 var resin: StandardMaterial3D=hard_source.duplicate() as StandardMaterial3D
@@ -2883,6 +2967,7 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
         var separated: ArrayMesh = _partition_atlas_textile(sample.mesh,[0.46875,0.84375,0.21875])
         if separated!=null:
             sample.mesh=separated
+            _sculpt_display_garment(sample,i,false)
             _register_display_textile(sample,1,0)
         _apply_textile_display_variant(sample,i+1)
         sample.visible = false

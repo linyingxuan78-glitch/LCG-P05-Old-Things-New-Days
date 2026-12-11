@@ -2776,6 +2776,76 @@ func _check_adjustable_fixture(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("ADJUSTABLE FIXTURE QA: free empty-only height change, geometry, shared risers, comfort, save and legacy default")
 
+func _check_size_aware_and_product_finish(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var occupied: Array[int] = []
+    var tall := AABB(Vector3.ZERO,Vector3(0.3,0.90,0.3))
+    var short_item := AABB(Vector3.ZERO,Vector3(0.3,0.40,0.3))
+    var preference: Array = [0,1,2,3,4,5]
+    if int(shop.call("_select_raised_fixture_cell",tall,preference,occupied))!=3:
+        problems.append("Raised layout should prefer a cell that preserves tall model scale")
+    if int(shop.call("_select_raised_fixture_cell",short_item,preference,occupied))!=0:
+        problems.append("Equal fit should preserve standard cell preference")
+    occupied.assign([3,4,5])
+    if int(shop.call("_select_raised_fixture_cell",tall,preference,occupied))!=0:
+        problems.append("Size-aware allocation must skip occupied cells")
+    var root := Node3D.new()
+    shop.add_child(root)
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var before: Dictionary = shop.call("_build_save_payload")
+    shop.set("high_contrast",false)
+    var keys: Array = ["expanded/computerKeyboard","expanded/computerKeyboard","kitchenCoffeeMachine"]
+    var shared: Dictionary = {}
+    var finish_nodes: Array[MeshInstance3D] = []
+    for file in keys:
+        var model: Node3D = shop.call("_model",root,file,Vector3.ZERO,1.0)
+        var surface_count: int = 0
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D = node as MeshInstance3D
+            var finishes: Dictionary = mesh.get_meta("product_surface_finishes",{})
+            if not finishes.is_empty():
+                finish_nodes.append(mesh)
+            for i in range(mesh.mesh.get_surface_count()):
+                if not finishes.has(i):
+                    if mesh.get_surface_override_material(i)!=null:
+                        problems.append("Unaudited product surface must remain unchanged")
+                    continue
+                surface_count+=1
+                var original: StandardMaterial3D = mesh.mesh.surface_get_material(i) as StandardMaterial3D
+                var refined: StandardMaterial3D = finishes[i] as StandardMaterial3D
+                if original==null or refined==null:
+                    problems.append("Product finish must preserve original material")
+                    continue
+                if original==refined or not is_equal_approx(original.roughness,1.0) or original.albedo_color!=refined.albedo_color:
+                    problems.append("Product finish modified original GLB material or color")
+                if not is_equal_approx(refined.roughness,0.52 if file=="expanded/computerKeyboard" else 0.24) or not is_zero_approx(refined.metallic):
+                    problems.append("Incorrect plastic or ceramic finish")
+                if mesh.get_surface_override_material(i)!=refined:
+                    problems.append("Product finish not applied to audited slot")
+                var key: String = file+":"+original.resource_name
+                if shared.has(key) and shared[key]!=refined:
+                    problems.append("Repeated product model should reuse surface finish")
+                shared[key]=refined
+        if surface_count!=(2 if file=="expanded/computerKeyboard" else 1):
+            problems.append("Unexpected audited surface coverage for "+file)
+    for contrast in [true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_product_surface_finishes")
+        for mesh in finish_nodes:
+            var finishes: Dictionary = mesh.get_meta("product_surface_finishes")
+            for i in finishes:
+                var expected: Material = null if contrast else finishes[i]
+                if mesh.get_surface_override_material(int(i))!=expected:
+                    problems.append("Product finish accessibility fallback failed")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_product_surface_finishes")
+    root.free()
+    if before!=shop.call("_build_save_payload"):
+        problems.append("Cosmetic product finishes changed business save")
+    shop.call("_new_game")
+    print("SIZE-AWARE PLACEMENT AND MAT-06 QA: slot scale, occupancy, audited GLB surfaces, material reuse, original colors and comfort")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5095,6 +5165,7 @@ func _run() -> void:
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)
+    _check_size_aware_and_product_finish(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

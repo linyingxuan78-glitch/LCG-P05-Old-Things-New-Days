@@ -445,6 +445,10 @@ var ledger_market_button: Button
 var ledger_customer_mode: bool = false
 var ledger_customer_chart: Control
 var ledger_customer_button: Button
+var ledger_events_mode: bool = false
+var ledger_events_button: Button
+var ledger_events_panel: Control
+var ledger_events_labels: Array[Label] = []
 var ledger_world_mode: bool = false
 var ledger_world_button: Button
 var ledger_world_panel: Control
@@ -3580,6 +3584,23 @@ func _create_ledger_ui(parent: Node) -> void:
         lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
         ledger_world_labels.append(lab)
     ledger_world_panel.hide()
+    ledger_events_button = _button(ledger_ui, "EVENTS", Vector2(380,20), Vector2(145,41), _toggle_ledger_events, "navigation")
+    ledger_events_button.tooltip_text = "Read optional resale incidents, storage and goodwill."
+    ledger_events_button.hide()
+    ledger_events_panel = Control.new()
+    ledger_events_panel.position = Vector2(32,88)
+    ledger_events_panel.size = Vector2(706,405)
+    ledger_events_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_ui.add_child(ledger_events_panel)
+    for i in range(8):
+        var y: float = 368.0 if i == 7 else float(i)*40.0
+        var h: float = 120.0 if i == 6 else 36.0
+        var lab: Label = _text(ledger_events_panel, Vector2(0,y), Vector2(706,h), 18 if i == 6 else 19, Color("eee8d8"))
+        lab.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if i == 6 else TextServer.AUTOWRAP_OFF
+        lab.clip_text = i != 6
+        lab.vertical_alignment = VERTICAL_ALIGNMENT_TOP if i == 6 else VERTICAL_ALIGNMENT_CENTER
+        ledger_events_labels.append(lab)
+    ledger_events_panel.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3602,6 +3623,7 @@ func _open_ledger() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3631,6 +3653,7 @@ func _toggle_ledger_trend() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3646,6 +3669,7 @@ func _toggle_ledger_stock() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -3661,6 +3685,7 @@ func _toggle_ledger_market() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
@@ -3674,6 +3699,7 @@ func _toggle_ledger_customer() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     ledger_stock_mode = false
     ledger_market_mode = false
     _refresh_keepsake_album()
@@ -3681,6 +3707,41 @@ func _toggle_ledger_customer() -> void:
     _focus_menu_controls(ledger_ui, ledger_customer_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
+
+func _toggle_ledger_events() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_stock_mode:
+        return
+    ledger_events_mode = not ledger_events_mode
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui,ledger_events_button.text,true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _layout_ledger_events() -> void:
+    for i in range(ledger_events_labels.size()):
+        var lab: Label = ledger_events_labels[i]
+        lab.set_size(Vector2(706,120 if i == 6 else 36))
+
+func _refresh_ledger_events() -> void:
+    if secondhand_events == null:
+        return
+    var snap: Dictionary = secondhand_events.call("overview_snapshot")
+    ledger_events_labels[0].text = "Today's incident: " + str(snap["incident"])
+    ledger_events_labels[1].text = "Status: " + str(snap["status"])
+    ledger_events_labels[2].text = "Available decision: " + str(snap["next"])
+    ledger_events_labels[3].text = "Backroom storage: %d / %d boxes" % [snap["boxes"],snap["box_limit"]]
+    ledger_events_labels[4].text = "Neighbour goodwill: %d / %d" % [snap["goodwill"],snap["goodwill_limit"]]
+    var change: int = roundi((float(snap["arrival_factor"])-1.0)*100.0)
+    ledger_events_labels[5].text = "Goodwill: normal visitor intervals" if change == 0 else "Goodwill: visitor interval %+d%%" % change
+    var result_text: String = str(snap["outcome"])
+    ledger_events_labels[6].text = ("Save pending. " if snap["save_pending"] else "") + ("No decision result recorded today." if result_text.is_empty() else "Latest result: " + result_text)
+    ledger_events_labels[7].text = "Return to desk and choose SORT to act." if snap["available"] else "No optional decision available now."
+    var spoken: PackedStringArray = []
+    for lab in ledger_events_labels:
+        spoken.append(lab.text)
+    ledger_text.text = ". ".join(spoken)
+    _layout_ledger_events()
 
 func _toggle_ledger_world() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_market_mode:
@@ -3899,6 +3960,7 @@ func _toggle_keepsake_album() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3945,6 +4007,7 @@ func _toggle_notice_history() -> void:
     ledger_memory_mode = false
     ledger_day_mode = false
     ledger_world_mode = false
+    ledger_events_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -4001,7 +4064,15 @@ func _refresh_keepsake_album() -> void:
     var world_navigation: bool = ledger_trend_mode and ledger_market_mode and not keepsake_album_mode and not notice_history_mode
     if world_navigation and ledger_world_mode:
         ledger_heading.text = "WORLD OVERVIEW"
-    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation or world_navigation else 495,53))
+    var events_navigation: bool = ledger_trend_mode and ledger_stock_mode and not keepsake_album_mode and not notice_history_mode
+    if events_navigation and ledger_events_mode:
+        ledger_heading.text = "SHOP EVENTS"
+    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation or world_navigation or events_navigation else 495,53))
+    if ledger_events_button != null:
+        ledger_events_button.visible = events_navigation
+        ledger_events_button.text = "STOCK" if ledger_events_mode else "EVENTS"
+    if ledger_events_panel != null:
+        ledger_events_panel.visible = events_navigation and ledger_events_mode
     if ledger_world_button != null:
         ledger_world_button.visible = world_navigation
         ledger_world_button.text = "MARKET" if ledger_world_mode else "WORLD"
@@ -4031,7 +4102,7 @@ func _refresh_keepsake_album() -> void:
         ledger_market_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_market_button.text = "CASH FLOW" if ledger_market_mode else "MARKET"
     if ledger_stock_chart != null:
-        ledger_stock_chart.visible = ledger_trend_mode and ledger_stock_mode
+        ledger_stock_chart.visible = ledger_trend_mode and ledger_stock_mode and not ledger_events_mode
     if ledger_stock_button != null:
         ledger_stock_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_stock_button.text = "CASH FLOW" if ledger_stock_mode else "STOCK"
@@ -4075,6 +4146,9 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_stock_mode and ledger_events_mode:
+        _refresh_ledger_events()
         return
     if ledger_trend_mode and ledger_market_mode and ledger_world_mode:
         _refresh_ledger_world()
@@ -4747,6 +4821,7 @@ func _apply_accessibility() -> void:
     _layout_ledger_memory()
     _layout_ledger_day()
     _layout_ledger_world()
+    _layout_ledger_events()
     _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)

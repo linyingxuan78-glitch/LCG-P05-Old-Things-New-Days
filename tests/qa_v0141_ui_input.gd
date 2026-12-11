@@ -2065,6 +2065,76 @@ func _check_bulk_pallets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("BULK PALLET QA: all 60 real mesh bounds, shared wood grain, contrast, collision, labels, reuse and unchanged inventory")
 
+# Material refinement must remain cosmetic, shared and reversible.
+func _check_backroom_surface_finishes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var reserve: Array = shop.get("backroom_stock")
+    reserve[1]=3
+    reserve[10]=3
+    reserve[19]=3
+    shop.call("_refresh_backroom_room")
+    var cache: Dictionary = shop.get("backroom_surface_materials")
+    var visuals: Array = shop.get("backroom_surface_meshes")
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    var material_ids: Dictionary = {}
+    var wood_count: int = 0
+    var paint_count: int = 0
+    var bin_count: int = 0
+    for visual in visuals:
+        if not is_instance_valid(visual):
+            problems.append("Invalid backroom surface visual")
+            continue
+        var key: String = str(visual.get_meta("backroom_surface_key",""))
+        if not cache.has(key):
+            problems.append("Backroom finish missing shared material pair")
+            continue
+        var pair: Dictionary = cache[key]
+        var plain: Material = pair["plain"]
+        var refined: Material = pair["refined"]
+        material_ids[visual.get_instance_id()]=refined.get_instance_id()
+        if visual.material_override!=(plain if original_contrast else refined):
+            problems.append("Backroom finish mismatch at creation")
+        if key.begins_with("wood:"):
+            wood_count+=1
+            if not refined is ShaderMaterial or (refined as ShaderMaterial).shader.resource_path!="res://scripts/shelf_wood.gdshader":
+                problems.append("Backroom wood must reuse original wood shader")
+        elif key.begins_with("paint:"):
+            paint_count+=1
+            var painted: StandardMaterial3D = refined as StandardMaterial3D
+            if painted==null or not is_equal_approx(painted.metallic,0.0) or not is_equal_approx(painted.roughness,0.62):
+                problems.append("Painted backroom finish must remain dielectric")
+        else:
+            problems.append("Unexpected backroom finish type")
+        if str(visual.get_parent().name).begins_with("Bin"):
+            bin_count+=1
+    if wood_count!=14 or paint_count<30 or bin_count<45:
+        problems.append("Missing wood, painted steel or bin surface coverage")
+    var cache_count: int = cache.size()
+    shop.set("high_contrast",not original_contrast)
+    shop.call("_sync_backroom_surface_materials")
+    for visual in visuals:
+        var pair: Dictionary = cache[str(visual.get_meta("backroom_surface_key"))]
+        if visual.material_override!=(pair["refined"] if original_contrast else pair["plain"]):
+            problems.append("Backroom contrast material swap failed")
+    shop.set("high_contrast",original_contrast)
+    shop.call("_sync_backroom_surface_materials")
+    shop.call("_refresh_backroom_room")
+    if cache.size()!=cache_count or visuals.size()!=material_ids.size():
+        problems.append("Repeated stock refresh recreated fixture surfaces")
+    for visual in visuals:
+        var pair: Dictionary = cache[str(visual.get_meta("backroom_surface_key"))]
+        if pair["refined"].get_instance_id()!=int(material_ids.get(visual.get_instance_id(),-1)):
+            problems.append("Fixture refresh replaced shared finish")
+        if visual.material_override!=(pair["plain"] if original_contrast else pair["refined"]):
+            problems.append("Fixture finish restoration failed")
+    if snapshot!=shop.call("_build_save_payload"):
+        problems.append("Cosmetic finish changed saved business state")
+    shop.call("_new_game")
+    print("BACKROOM SURFACE QA: wood shader, dielectric paint, bin coverage, contrast, reuse and unchanged save")
+
 func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4695,6 +4765,7 @@ func _run() -> void:
     await _check_backroom_workstations(shop, problems)
     _check_backroom_bins(shop, problems)
     _check_bulk_pallets(shop, problems)
+    _check_backroom_surface_finishes(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

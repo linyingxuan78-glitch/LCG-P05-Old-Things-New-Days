@@ -2968,6 +2968,94 @@ func _check_customer_insight(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CUSTOMER INSIGHT QA: idle, 13 active phases, request, agreed price, RNG, navigation and two fonts checked")
 
+func _check_customer_memory_view(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var visits: Array = shop.get("customer_visit_counts")
+    var purchases: Array = shop.get("customer_purchase_counts")
+    var last: Array = shop.get("customer_last_purchase")
+    var preference: Array = shop.get("customer_favourite_categories")
+    var helped: Array = shop.get("customer_last_purchase_helped")
+    var initial: Array = shop.call("_customer_memory_snapshot")
+    if initial.size() != 6:
+        problems.append("Memory must include all six shoppers")
+    else:
+        for row in initial:
+            if row["visits"] != 0 or row["purchases"] != 0 or row["has_purchase"] or row["preference"] != "Not recorded":
+                problems.append("New game shopper memory must not invent history")
+    # Exercise the longest saved count range and long names/categories.
+    visits[0] = 1000000
+    purchases[0] = 999999
+    last[0] = 25
+    preference[0] = 4
+    helped[0] = true
+    visits[1] = 3
+    preference[1] = 3
+    last[2] = 0
+    purchases[2] = 1
+    var snap: Array = shop.call("_customer_memory_snapshot")
+    if snap.size() != 6 or snap[0]["name"] != "Sam" or snap[0]["visits"] != 1000000 or snap[0]["purchases"] != 999999 or snap[0]["last_item"] != "Folded Clothes Bundle" or snap[0]["preference"] != "Toys & Collectibles" or not snap[0]["helped"]:
+        problems.append("Memory must read actual persisted shopper data")
+    if snap[1]["has_purchase"] or snap[1]["last_item"] != "Not recorded" or snap[2]["visits"] != 0 or not snap[2]["has_purchase"]:
+        problems.append("Memory must keep visits and purchases independent, including legacy saves")
+    snap[0]["visits"] = 0
+    if visits[0] != 1000000:
+        problems.append("Memory snapshots must not alias game state")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var trend: Button = shop.get("ledger_trend_button") as Button
+    var shopper: Button = shop.get("ledger_customer_button") as Button
+    var memory: Button = shop.get("ledger_memory_button") as Button
+    var panel: Control = shop.get("ledger_memory_panel") as Control
+    var insight: Control = shop.get("ledger_customer_chart") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    trend.pressed.emit()
+    shopper.pressed.emit()
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    memory.pressed.emit()
+    if not panel.is_visible_in_tree() or insight.visible or memory.text != "INSIGHT" or not summary.text.contains("Folded Clothes Bundle") or not summary.text.contains("Helped last buy") or not summary.text.contains("Alex"):
+        problems.append("Memory page or read-aloud summary is incomplete")
+    for font_choice in [0,1]:
+        shop.set("font_mode", font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text", enlarged)
+            shop.set("high_contrast", enlarged)
+            shop.call("_apply_accessibility")
+            var heading: Label = shop.get("ledger_heading") as Label
+            if not Rect2(Vector2.ZERO,ledger.size).encloses(memory.get_rect()) or heading.get_rect().intersects(memory.get_rect()):
+                problems.append("Memory button overlaps header or exceeds ledger")
+            for child in panel.get_children():
+                if child is Label:
+                    var lab: Label = child as Label
+                    var font: Font = lab.get_theme_font("font")
+                    var font_size: int = lab.get_theme_font_size("font_size")
+                    if not Rect2(Vector2.ZERO,panel.size).encloses(lab.get_rect()) or font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x > lab.size.x or font.get_height(font_size) > lab.size.y:
+                        problems.append("Memory label exceeds readable bounds: " + lab.text)
+    memory.pressed.emit()
+    if panel.visible or not insight.visible:
+        problems.append("Memory must return to current shopper insight")
+    memory.pressed.emit()
+    (shop.get("ledger_market_button") as Button).pressed.emit()
+    if panel.visible or memory.visible or not (shop.get("ledger_market_chart") as Control).visible:
+        problems.append("Memory-to-market navigation did not reset the subpage")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["cash","stock","prices","daily_history","version","total_sales","day","customer_visit_counts","customer_purchase_counts","customer_last_purchase","customer_favourite_categories","customer_last_purchase_helped"]:
+        if before[key] != after[key]:
+            problems.append("Viewing memory changed saved state: " + key)
+    if (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("Memory viewing must not consume simulation RNG")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("CUSTOMER MEMORY QA: six shoppers, empty and legacy records, bounds, navigation and immutable data checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3553,6 +3641,7 @@ func _run() -> void:
     _check_display_stock_visualization(shop, problems)
     _check_market_visualization(shop, problems)
     _check_customer_insight(shop, problems)
+    _check_customer_memory_view(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

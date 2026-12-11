@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,1,2,4,5,6,8,10,11,13,14,15,16,17,19,20,22,23,24,25,26]:
+    for sku in range(27):
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3842,6 +3842,20 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
         var ledger: Dictionary=shop.get("textile_reserve_variants")
         if ledger.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
             problems.append("Reserve transfer did not preserve purchased appearance")
+        if sku in [3,7,9,12,18,21]:
+            var tech_found: bool=false
+            var labels: Array=shop.get("backroom_slot_labels")
+            var cells: Array=shop.get("backroom_slots")
+            for i in range(cells.size()):
+                if cells[i].visible and int(cells[i].get_meta("reserve_sku",-1))==sku:
+                    tech_found=int(cells[i].get_meta("tech_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("T%d" % variant)
+            if not tech_found:
+                problems.append("Tech reserve label lost appearance")
+            if sku in [7,9,18]:
+                var lots: Dictionary=shop.get("backroom_cabinet_lots")
+                var sample: Node3D=lots[sku]["model"] as Node3D
+                if not sample.visible or int(sample.get_meta("tech_style",-1))!=variant:
+                    problems.append("Tech cabinet sample lost FIFO appearance")
         if sku in [5,6,8,14,17]:
             var kitchen_found: bool=false
             var labels: Array=shop.get("backroom_slot_labels")
@@ -3935,6 +3949,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
         var shelf: Dictionary=shop.get("textile_stock_variants")
         if shelf.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
             problems.append("Shelf transfer did not preserve purchased appearance")
+        if sku in [3,7,9,12,18,21]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("tech_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Tech shelf finish lost appearance")
         if sku in [5,6,8,14,17]:
             var slot: int=int(shop.call("_product_shelf",sku))
             var visuals: Array=shop.get("product_visuals")
@@ -4045,6 +4069,97 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
 
 # Confirm that all six radio styles are real, non-colliding merchandise
 # geometry. The imported legacy radio remains variant zero.
+func _check_tech_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var total: int=0
+    for sku in range(27):
+        var count: int=int(shop.call("_appearance_variant_count",sku))
+        total+=count
+        if count<6:
+            problems.append("Full catalogue appearance coverage missing")
+    if total!=182:
+        problems.append("Full catalogue appearance count differs from 182")
+    for sku in [3,7,9,12,18,21]:
+        var bounds:=AABB()
+        var palette: Array[Color]=[]
+        var model: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,0) as Node3D
+        bounds=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        for style in range(1,6):
+            shop.call("_apply_tech_variant",model,sku,style)
+            var after: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if bounds!=after or int(model.get_meta("tech_style",-1))!=style:
+                problems.append("Tech model bounds or style changed")
+            var found: int=0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                var finishes: Dictionary=mesh.get_meta("tech_variant_finishes",{})
+                for surface in range(mesh.mesh.get_surface_count()):
+                    var source: Material=mesh.mesh.surface_get_material(surface)
+                    if source==null:
+                        continue
+                    var shell: bool=source.resource_name.to_lower()==("wood" if sku in [3,7] else "metaldark")
+                    if shell:
+                        found+=1
+                        var finish: StandardMaterial3D=mesh.get_surface_override_material(surface) as StandardMaterial3D
+                        if not finishes.has(surface) or finish==null or finish==source:
+                            problems.append("Tech shell finish missing")
+                        else:
+                            if finish.albedo_color in palette:
+                                problems.append("Tech shell palette repeated")
+                            palette.append(finish.albedo_color)
+                    elif finishes.has(surface):
+                        problems.append("Tech finish leaked onto display or trim")
+            if found!=1:
+                problems.append("Unexpected tech shell surface count")
+            shop.set("high_contrast",true)
+            shop.call("_sync_tech_variant_finishes")
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                for surface in mesh.get_meta("tech_variant_finishes",{}):
+                    if mesh.get_surface_override_material(int(surface))!=null:
+                        problems.append("Tech contrast fallback missing")
+            shop.set("high_contrast",false)
+            shop.call("_sync_tech_variant_finishes")
+        shop.call("_apply_tech_variant",model,sku,0)
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            if mesh.has_meta("tech_variant_finishes"):
+                problems.append("Original tech style retained variant metadata")
+            var originals: Dictionary=mesh.get_meta("product_surface_finishes",{})
+            for surface in range(mesh.mesh.get_surface_count()):
+                var source: Material=mesh.mesh.surface_get_material(surface)
+                if source!=null and source.resource_name.to_lower()==("wood" if sku in [3,7] else "metaldark"):
+                    if mesh.get_surface_override_material(surface)!=originals.get(surface,null):
+                        problems.append("Original tech shell material not restored")
+        shop.call("_new_game")
+        var stock: Array=shop.get("stock")
+        var reserve: Array=shop.get("backroom_stock")
+        stock[sku]=2
+        var key: String=str(sku)
+        shop.call("_restore_textile_variants",{})
+        if int(shop.call("_textile_variant_for_unit",sku,1))!=0:
+            problems.append("Legacy tech shelf must preserve original style")
+        shop.call("_restore_textile_variants",{key:[0,5]})
+        if (shop.get("textile_stock_variants") as Dictionary).get(key,[])!=[0,5]:
+            problems.append("Tech save appearance IDs rejected")
+        shop.call("_restore_textile_variants",{key:[0,6]})
+        if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+            problems.append("Invalid tech appearance ID accepted")
+        reserve[sku]=1
+        shop.call("_restore_textile_transfer_variants",{},-1)
+        reserve[sku]=0
+        if int(shop.call("_take_textile_reserve_variant",sku))!=0:
+            problems.append("Legacy tech reserve must preserve original style")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_new_game")
+    shop.call("_apply_accessibility")
+    print("TECH QA: six SKUs, 182 catalogue profiles, original geometry and materials, legacy stock, contrast")
+
 func _check_kitchen_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -7217,6 +7332,7 @@ func _run() -> void:
     _check_saved_textile_arrivals(shop, problems)
     _check_textile_transfer_persistence(shop, problems)
     _check_kitchen_assortment(shop, problems)
+    _check_tech_assortment(shop, problems)
     _check_radio_assortment(shop, problems)
     _check_lamp_assortment(shop, problems)
     _check_luggage_assortment(shop, problems)

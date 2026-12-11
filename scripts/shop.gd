@@ -445,6 +445,10 @@ var ledger_market_button: Button
 var ledger_customer_mode: bool = false
 var ledger_customer_chart: Control
 var ledger_customer_button: Button
+var ledger_world_mode: bool = false
+var ledger_world_button: Button
+var ledger_world_panel: Control
+var ledger_world_labels: Array[Label] = []
 var ledger_day_mode: bool = false
 var ledger_day_button: Button
 var ledger_day_panel: Control
@@ -1501,11 +1505,14 @@ func _customer_arrival_time() -> float:
     var interval: float = rng.randf_range(6.5, 11.0)
     if secondhand_events != null:
         interval *= float(secondhand_events.call("visitor_interval_factor"))
+    return interval * _day_visitor_interval_factor()
+
+func _day_visitor_interval_factor() -> float:
     if day_event_id == "rain":
-        return interval * 1.45
+        return 1.45
     if day_event_id == "neighbour_tip":
-        return interval * 0.75
-    return interval
+        return 0.75
+    return 1.0
 
 func _daily_supplier_quota(index: int) -> int:
     # Small second-hand delivery batches; no endlessly replenished unique vintage pieces.
@@ -1513,11 +1520,14 @@ func _daily_supplier_quota(index: int) -> int:
     if index < SHELF_POINTS.size():
         return BASE_SUPPLIER_QUOTA
     var quota: int = 1 + posmod(index * 7 + day, 2)
+    return maxi(0, quota + _day_uncommon_quota_delta())
+
+func _day_uncommon_quota_delta() -> int:
     if day_event_id == "delivery_delay":
-        return maxi(0, quota - 1)
+        return -1
     if day_event_id == "donation_day":
-        return quota + 1
-    return quota
+        return 1
+    return 0
 
 func _supplier_available(index: int) -> bool:
     if index < 0 or index >= PRODUCTS.size() or supplier_remaining.size() != PRODUCTS.size():
@@ -3555,6 +3565,21 @@ func _create_ledger_ui(parent: Node) -> void:
         ledger_day_bars.append(bar)
     _style_ledger_day_bars()
     ledger_day_panel.hide()
+    ledger_world_button = _button(ledger_ui, "WORLD", Vector2(380,20), Vector2(145,41), _toggle_ledger_world, "navigation")
+    ledger_world_button.tooltip_text = "Current weather, daily event and supplier conditions."
+    ledger_world_button.hide()
+    ledger_world_panel = Control.new()
+    ledger_world_panel.position = Vector2(32,88)
+    ledger_world_panel.size = Vector2(706,405)
+    ledger_world_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_ui.add_child(ledger_world_panel)
+    for i in range(9):
+        var lab: Label = _text(ledger_world_panel, Vector2(0,float(i)*44.0), Vector2(706,40), 19, Color("eee8d8"))
+        lab.autowrap_mode = TextServer.AUTOWRAP_OFF
+        lab.clip_text = true
+        lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+        ledger_world_labels.append(lab)
+    ledger_world_panel.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3576,6 +3601,7 @@ func _open_ledger() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3604,6 +3630,7 @@ func _toggle_ledger_trend() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3618,6 +3645,7 @@ func _toggle_ledger_stock() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -3632,6 +3660,7 @@ func _toggle_ledger_market() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
@@ -3644,6 +3673,7 @@ func _toggle_ledger_customer() -> void:
     ledger_customer_mode = not ledger_customer_mode
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     ledger_stock_mode = false
     ledger_market_mode = false
     _refresh_keepsake_album()
@@ -3651,6 +3681,53 @@ func _toggle_ledger_customer() -> void:
     _focus_menu_controls(ledger_ui, ledger_customer_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
+
+func _toggle_ledger_world() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_market_mode:
+        return
+    ledger_world_mode = not ledger_world_mode
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui,ledger_world_button.text,true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _world_overview_snapshot() -> Dictionary:
+    var offers: int = 0
+    var units: int = 0
+    for i in range(SHELF_POINTS.size(),PRODUCTS.size()):
+        if total_sales >= int(PRODUCTS[i]["unlock"]) and _supplier_available(i):
+            offers += 1
+            units += supplier_remaining[i]
+    var known_event: String = day_event_id if day_event_id in DAY_EVENT_IDS else "none"
+    return {"day":day, "event":known_event, "rain":known_event == "rain",
+        "arrival_factor":_day_visitor_interval_factor(), "quota_delta":_day_uncommon_quota_delta(),
+        "offers":offers,"units":units,"visitors":day_visitors}
+
+func _layout_ledger_world() -> void:
+    for lab in ledger_world_labels:
+        lab.set_size(Vector2(706,40))
+
+func _refresh_ledger_world() -> void:
+    var snap: Dictionary = _world_overview_snapshot()
+    var event_names: Dictionary = {"none":"Quiet shop day","rain":"Rainy weather","delivery_delay":"Delayed delivery","neighbour_tip":"Neighbour referral","donation_day":"Community clear-out"}
+    ledger_world_labels[0].text = "DAY %d | Weather: %s" % [snap["day"],"Rain" if snap["rain"] else "No rain"]
+    ledger_world_labels[1].text = "Event: " + str(event_names[snap["event"]])
+    var factor: float = float(snap["arrival_factor"])
+    var change: int = roundi((factor-1.0)*100.0)
+    ledger_world_labels[2].text = "Day event: normal visitor intervals" if change == 0 else "Day event: visitor interval %+d%%" % change
+    ledger_world_labels[3].text = "Actual visitors today: %d" % snap["visitors"]
+    var delta: int = int(snap["quota_delta"])
+    ledger_world_labels[4].text = "Uncommon daily quota: unchanged" if delta == 0 else "Uncommon daily quota: %+d per item" % delta
+    ledger_world_labels[5].text = "Unlocked uncommon supplier offers: %d" % snap["offers"]
+    ledger_world_labels[6].text = "Units left in those offers: %d" % snap["units"]
+    ledger_world_labels[7].text = "Rotation and unlock rules still apply."
+    ledger_world_labels[8].text = "Intervals are not a guaranteed visitor count."
+    var spoken: PackedStringArray = []
+    for lab in ledger_world_labels:
+        spoken.append(lab.text)
+    ledger_text.text = ". ".join(spoken)
+    _layout_ledger_world()
 
 func _toggle_ledger_day() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or ledger_customer_mode or ledger_stock_mode or ledger_market_mode or keepsake_album_mode or notice_history_mode:
@@ -3821,6 +3898,7 @@ func _toggle_keepsake_album() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3866,6 +3944,7 @@ func _toggle_notice_history() -> void:
     ledger_customer_mode = false
     ledger_memory_mode = false
     ledger_day_mode = false
+    ledger_world_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -3919,7 +3998,15 @@ func _refresh_keepsake_album() -> void:
     var day_navigation: bool = ledger_trend_mode and not ledger_customer_mode and not ledger_stock_mode and not ledger_market_mode and not keepsake_album_mode and not notice_history_mode
     if day_navigation:
         ledger_heading.text = "DAY OVERVIEW" if ledger_day_mode else "CASH FLOW"
-    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation else 495,53))
+    var world_navigation: bool = ledger_trend_mode and ledger_market_mode and not keepsake_album_mode and not notice_history_mode
+    if world_navigation and ledger_world_mode:
+        ledger_heading.text = "WORLD OVERVIEW"
+    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation or world_navigation else 495,53))
+    if ledger_world_button != null:
+        ledger_world_button.visible = world_navigation
+        ledger_world_button.text = "MARKET" if ledger_world_mode else "WORLD"
+    if ledger_world_panel != null:
+        ledger_world_panel.visible = world_navigation and ledger_world_mode
     if ledger_day_button != null:
         ledger_day_button.visible = day_navigation
         ledger_day_button.text = "CASH FLOW" if ledger_day_mode else "DAY"
@@ -3939,7 +4026,7 @@ func _refresh_keepsake_album() -> void:
         ledger_customer_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_customer_button.text = "CASH FLOW" if ledger_customer_mode else "SHOPPER"
     if ledger_market_chart != null:
-        ledger_market_chart.visible = ledger_trend_mode and ledger_market_mode
+        ledger_market_chart.visible = ledger_trend_mode and ledger_market_mode and not ledger_world_mode
     if ledger_market_button != null:
         ledger_market_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_market_button.text = "CASH FLOW" if ledger_market_mode else "MARKET"
@@ -3988,6 +4075,9 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_market_mode and ledger_world_mode:
+        _refresh_ledger_world()
         return
     if ledger_trend_mode and ledger_day_mode:
         _refresh_ledger_day()
@@ -4656,6 +4746,7 @@ func _apply_accessibility() -> void:
         ledger_customer_chart.call("layout_content")
     _layout_ledger_memory()
     _layout_ledger_day()
+    _layout_ledger_world()
     _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)

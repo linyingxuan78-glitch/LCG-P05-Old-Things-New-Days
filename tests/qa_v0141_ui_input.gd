@@ -3288,6 +3288,76 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
+func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.call("_buy_product",0)
+    var raw: int=int(shop.get("held_condition"))
+    var appearance: int=int(shop.get("held_textile_variant"))
+    if int(shop.get("carrying"))!=0 or raw<0 or raw>2:
+        problems.append("Purchase missing per-unit condition")
+        return
+    var before: Dictionary=shop.call("_build_save_payload")
+    var inspection: StaticBody3D=shop.get("backroom_inspection")
+    if inspection==null or not bool(shop.call("_backroom_from_collider",inspection)) or str(shop.call("_reserve_action_label",inspection))!="INSPECT ITEM":
+        problems.append("Inspection control is not connected to world interaction")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_inspect_held_condition")) or int(shop.get("held_condition"))!=raw:
+        problems.append("Failed inspection save changed condition")
+    shop.set("qa_force_save_failure",false)
+    shop.call("_use_backroom_fixture",inspection)
+    if int(shop.get("held_condition"))!=raw+3 or bool(shop.call("_inspect_held_condition")):
+        problems.append("Inspection did not reveal grade or was repeatable")
+    var after: Dictionary=shop.call("_build_save_payload")
+    for key in ["held_condition","notice_history"]:
+        before.erase(key)
+        after.erase(key)
+    if before!=after:
+        problems.append("Inspection changed commerce or appearance")
+    if not bool(shop.call("_store_carried_backroom",0)):
+        problems.append("Inspected item could not be stored")
+        return
+    if (shop.get("condition_reserve") as Dictionary).get("0",[])!=[raw+3]:
+        problems.append("Inspection lost in reserve")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Condition save rejected")
+        return
+    shop.call("_recreate_shelf_views")
+    if not bool(shop.call("_take_reserve_item",0)) or int(shop.get("held_condition"))!=raw+3 or int(shop.get("held_textile_variant"))!=appearance:
+        problems.append("Inspection or appearance changed during reserve collection")
+        return
+    shop.call("_stock_from_desk",0)
+    if (shop.get("condition_shelf") as Dictionary).get("0",[])!=[raw+3]:
+        problems.append("Inspected item lost grade on shelf")
+    var holder: Node3D=(shop.get("product_visuals") as Array)[0]
+    if holder.get_child_count()!=1 or int(holder.get_child(0).get_meta("condition_record",-1))!=raw+3:
+        problems.append("Shelf model missing its own condition record")
+    shop.call("_buy_product",0)
+    var second: int=int(shop.get("held_condition"))
+    shop.call("_stock_from_desk",0)
+    if (shop.get("condition_shelf") as Dictionary).get("0",[])!=[raw+3,second]:
+        problems.append("Same SKU did not keep separate condition records")
+    shop.set("customer_target",0)
+    shop.set("customer_agreed_price",-1)
+    shop.set("customer_budget",999)
+    shop.call("_complete_sale")
+    if (shop.get("condition_shelf") as Dictionary).get("0",[])!=[raw+3]:
+        problems.append("Sale did not remove matching condition ordinal")
+    var legacy: Dictionary=shop.call("_build_save_payload")
+    legacy.erase("condition_shelf")
+    legacy.erase("condition_reserve")
+    legacy.erase("held_condition")
+    if not bool(shop.call("_apply_save_payload",legacy)) or not (shop.get("condition_shelf") as Dictionary).is_empty():
+        problems.append("Legacy condition fallback failed")
+    legacy["condition_shelf"]={"0":[99]}
+    if not bool(shop.call("_apply_save_payload",legacy)) or not (shop.get("condition_shelf") as Dictionary).is_empty():
+        problems.append("Invalid condition metadata accepted")
+    shop.call("_new_game")
+    print("CONDITION QA: purchase, inspection, rollback, FIFO transfer, save, distinct ordinals, sale and legacy fallback")
+
 func _check_accessory_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7762,6 +7832,7 @@ func _run() -> void:
     await _check_interior_finishes(shop, problems)
     _check_decoration_preview(shop, problems)
     await _check_accessory_presets(shop, problems)
+    _check_item_inspection(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

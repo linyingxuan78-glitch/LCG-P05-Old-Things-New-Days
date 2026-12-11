@@ -1731,6 +1731,8 @@ func _check_storefront_glass_shader(shop: Node, problems: Array[String]) -> void
     if panes.size() != 2 or fallbacks.size() != 2 or glass == null or glass.shader == null:
         problems.append("Glass must reuse two storefront panes and the existing fallbacks")
         return
+    if not is_equal_approx(float(glass.get_shader_parameter("fresnel_strength")),0.05) or not is_equal_approx(float(glass.get_shader_parameter("glass_roughness")),0.16) or not is_equal_approx(float(glass.get_shader_parameter("alpha_limit")),0.42) or bool(glass.get_shader_parameter("side_pane")) or glass.get_shader_parameter("pane_half_extent")!=Vector2(0.65,1.45):
+        problems.append("Storefront Fresnel profile mismatch")
     var identities: Array[int] = []
     var transforms: Array[Transform3D] = []
     for pane in panes:
@@ -1797,6 +1799,12 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
     if str(shelves[1].get_meta("fixture_profile","")) != "collectibles_case" or panes.size() != 4:
         problems.append("Collectible case missing its four glass side panes")
         return
+    var case_glass: ShaderMaterial = shop.get("collectible_glass_material") as ShaderMaterial
+    var storefront_glass: ShaderMaterial = shop.get("storefront_glass_material") as ShaderMaterial
+    if case_glass==null or storefront_glass==null or case_glass==storefront_glass or case_glass.shader!=storefront_glass.shader:
+        problems.append("Case must share shader code but preserve its independent glass profile")
+    elif not bool(case_glass.get_shader_parameter("side_pane")) or case_glass.get_shader_parameter("pane_half_extent")!=Vector2(0.50,0.31) or not is_equal_approx(float(case_glass.get_shader_parameter("fresnel_strength")),0.04) or not is_equal_approx(float(case_glass.get_shader_parameter("glass_roughness")),0.32) or not is_equal_approx(float(case_glass.get_shader_parameter("alpha_limit")),0.30):
+        problems.append("Case Fresnel profile mismatch")
     var stock: Array = shop.get("stock")
     for sku in [1,10,19]:
         stock[sku] = 2
@@ -1812,7 +1820,7 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
         shop.call("_apply_accessibility")
         for i in range(panes.size()):
             var pane: MeshInstance3D = panes[i]
-            if pane.visible == contrast or pane.get_instance_id() != ids[i]:
+            if pane.visible == contrast or pane.get_instance_id() != ids[i] or pane.material_override!=case_glass:
                 problems.append("Collectible case glass failed comfort toggle or resource reuse")
         if holder.get_child_count() != 6 or int(shop.call("_shelf_inventory_count",1)) != 6:
             problems.append("Collectible case changed shared stock capacity")

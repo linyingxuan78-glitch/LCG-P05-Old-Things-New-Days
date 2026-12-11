@@ -3801,6 +3801,67 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
+func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
+    for sku in [22,25,26]:
+        shop.call("_new_game")
+        shop.set("tutorial_active",false)
+        shop.set("total_sales",20)
+        shop.set("cash",1000)
+        shop.set("customer_timer",1000000.0)
+        var quota: Array=shop.get("supplier_remaining")
+        quota[sku]=6
+        shop.call("_buy_product",sku)
+        var variant: int=int(shop.get("held_textile_variant"))
+        if int(shop.get("carrying"))!=sku or variant<0 or variant>=6:
+            problems.append("Textile purchase failed to assign held colorway")
+            continue
+        var held: Node3D=shop.get("held_item")
+        if held.get_child_count()!=1 or int(held.get_child(0).get_meta("textile_display_variant",-1))!=variant:
+            problems.append("Held model does not match purchased colorway")
+        var cash_after: int=int(shop.get("cash"))
+        var cost_after: int=int(shop.get("day_cost"))
+        var rng: RandomNumberGenerator=shop.get("textile_variant_rng")
+        var state_after: int=rng.state
+        var saved: Dictionary=shop.call("_build_save_payload")
+        if not bool(shop.call("_apply_save_payload",saved)):
+            problems.append("Held textile save rejected")
+            continue
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("held_textile_variant"))!=variant:
+            problems.append("Held textile changed on reload")
+        if not bool(shop.call("_store_carried_backroom",sku)):
+            problems.append("Textile storage failed")
+            continue
+        var ledger: Dictionary=shop.get("textile_reserve_variants")
+        if ledger.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
+            problems.append("Reserve transfer did not preserve purchased appearance")
+        if sku==25:
+            var found: bool=false
+            for cell in shop.get("backroom_slots"):
+                if cell.visible and int(cell.get_meta("reserve_sku",-1))==sku:
+                    var folded: Node3D=cell.get_node_or_null("ReserveTextile_25")
+                    found=folded!=null and folded.visible and int(folded.get_meta("textile_display_variant",0))==variant
+            if not found:
+                problems.append("Visible reserve clothing does not match stored colorway")
+        saved=shop.call("_build_save_payload")
+        if not bool(shop.call("_apply_save_payload",saved)):
+            problems.append("Reserve textile save rejected")
+            continue
+        shop.call("_recreate_shelf_views")
+        if not bool(shop.call("_take_reserve_item",sku)) or int(shop.get("held_textile_variant"))!=variant:
+            problems.append("Reserve pickup changed recorded colorway")
+            continue
+        shop.call("_stock_from_desk",sku)
+        var shelf: Dictionary=shop.get("textile_stock_variants")
+        if shelf.get(str(sku),[])!=[variant] or int(shop.get("held_textile_variant"))!=-1:
+            problems.append("Shelf transfer did not preserve purchased appearance")
+        if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
+            problems.append("Textile transfer charged twice or rerolled appearance")
+        if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
+            problems.append("Textile transfer changed total inventory")
+    shop.call("_new_game")
+    print("TEXTILE TRANSFER QA: purchase, held save, reserve model, reserve save, pickup and shelf appearance")
+
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -6190,6 +6251,7 @@ func _run() -> void:
     _check_textile_assortment(shop, problems)
     _check_layered_textile_display(shop, problems)
     _check_saved_textile_arrivals(shop, problems)
+    _check_textile_transfer_persistence(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

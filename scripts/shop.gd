@@ -40,7 +40,9 @@ const BULK_DISCOUNT: float = 0.90
 # Existing nine goods retain their original category order; new finds extend the six groups.
 const CATEGORY_NAMES = ["Vintage Tech", "Home & Books", "Kitchen Finds", "Clothes & Travel", "Toys & Collectibles", "Small Furniture"]
 const PRODUCT_CATEGORIES = [0, 1, 1, 0, 1, 2, 2, 0, 2, 0, 1, 1, 0, 1, 2, 5, 3, 2, 0, 4, 1, 0, 1, 5, 5, 3, 1]
-const SHELF_LABELS = ["TECH", "BOOKS", "LIGHTS", "SCREENS", "DECOR", "KITCHEN", "COFFEE", "TRAVEL", "HOME"]
+const SHELF_LABELS = ["TECH", "BOOKS & TOYS", "LAMPS", "SCREENS", "HOME DECOR", "MIXED FINDS", "FURNITURE / COFFEE", "TRAVEL / CLOTHES", "HOME / KITCHEN"]
+# Presentation profiles preserve legacy SKU mapping, interaction and capacity.
+const SHELF_FIXTURE_PROFILES = ["tech_bench","bookcase","open_display","tech_bench","bookcase","open_display","open_display","textile_counter","open_display"]
 # Fit larger original GLB models to six small shelf slots instead of letting
 # furniture or tall props intersect the board above them. Product scale is
 # retained for carried items; only in-shelf display changes.
@@ -1045,7 +1047,7 @@ func _create_world() -> void:
     _third_party_decoration(world, "res://assets/third_party_kenney/building/column-thin.glb", Vector3(5.80, 0.03, 8.77), 1.2)
     # v0.14.7: curated CC0 resale-shop set dressing. Decorative only; no gameplay collisions.
     # Nine display slots persist, with a 27-SKU catalogue added in v0.15.3.
-    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/clothing-rack.glb", Vector3(-7.7, 0.02, 1.90), 2.0)
+    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/clothing-rack.glb", Vector3(7.7, 0.02, 1.90), 2.0)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/mannequin.glb", Vector3(-5.2, 0.02, 5.85), 2.3)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shopping-basket.glb", Vector3(-4.0, 0.02, 5.5), 0.85)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shelf-bags.glb", Vector3(7.80, 0.02, -6.6), 2.0)
@@ -1274,8 +1276,43 @@ func _create_weather_puddles() -> void:
         world.add_child(puddle)
         weather_puddles.append(puddle)
 
+func _fixture_board(body: Node3D, at: Vector3, dimensions: Vector3, label: String) -> void:
+    var board: Node3D = _box(body, at, dimensions, Color("bea16e"), label)
+    var mesh: MeshInstance3D = board.get_child(0) as MeshInstance3D
+    shelf_wood_meshes.append(mesh)
+    mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
+
+func _build_retail_fixture(body: Node3D, profile: String) -> void:
+    body.set_meta("fixture_profile", profile)
+    var finish: Color = Color("8e7154")
+    if profile == "tech_bench":
+        finish = Color("465e59")
+    elif profile == "textile_counter":
+        finish = Color("a17d66")
+    elif profile == "open_display":
+        finish = Color("756c5b")
+    # Preserve both stock support surfaces and the existing interaction body.
+    # Open-top fixtures replace the overhead board with a rear sign header.
+    _fixture_board(body, Vector3(0,-0.69,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardLower")
+    _fixture_board(body, Vector3(0,-0.03,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardUpper")
+    if profile == "bookcase":
+        _box(body, Vector3(0,0,-0.29), Vector3(2.06,1.86,0.15),finish,"ShelfBack")
+        for x in [-0.995,0.995]:
+            _box(body, Vector3(x,0,0.35),Vector3(0.10,1.86,1.04),finish,"BookcaseSide")
+        _fixture_board(body,Vector3(0,0.63,0.45),Vector3(1.91,0.09,1.04),"ShelfBoardTop")
+    else:
+        _box(body,Vector3(0,-0.46,-0.20),Vector3(2.06,0.96,0.23),finish,"CounterBack")
+        for x in [-0.995,0.995]:
+            _box(body,Vector3(x,-0.46,0.43),Vector3(0.10,0.96,0.90),finish,"CounterLeg")
+        _fixture_board(body,Vector3(0,0.69,-0.26),Vector3(1.91,0.38,0.09),"ShelfRearHeader")
+        if profile == "textile_counter":
+            _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"TextilePlinth")
+        elif profile == "tech_bench":
+            _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth")
+    _box(body,Vector3(0,0.95,0.12),Vector3(2.05,0.12,0.75),Color("25302c"),"ShelfTop")
+
 func _create_shelves() -> void:
-    # Share one material across all 27 existing board meshes. Keep a
+    # Share one material across all 27 fixture wood surfaces. Keep a
     # conventional material for the high-contrast accessibility setting.
     shelf_wood_material = ShaderMaterial.new()
     shelf_wood_material.shader = preload("res://scripts/shelf_wood.gdshader")
@@ -1300,13 +1337,7 @@ func _create_shelves() -> void:
         shape.size = Vector3(2.1, 1.9, 0.8)
         collider.shape = shape
         body.add_child(collider)
-        _box(body, Vector3.ZERO, Vector3(2.06, 1.86, 0.73), Color("82917b"), "ShelfFrame")
-        for h in [-0.69,-0.03,0.63]:
-            var board: Node3D = _box(body, Vector3(0, h, 0.45), Vector3(1.91, 0.09, 1.04), Color("bea16e"), "ShelfBoard")
-            var board_mesh: MeshInstance3D = board.get_child(0) as MeshInstance3D
-            shelf_wood_meshes.append(board_mesh)
-            board_mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
-        _box(body, Vector3(0, 0.95, 0.12), Vector3(2.05, 0.12, 0.75), Color("25302c"), "ShelfTop")
+        _build_retail_fixture(body, str(SHELF_FIXTURE_PROFILES[i]))
         var tag := Label3D.new()
         tag.name = "ProductSign"
         tag.text = str(SHELF_LABELS[i])
@@ -1387,9 +1418,16 @@ func _refresh_shelf(index: int) -> Node3D:
     # should not destroy every model on the shared display.
     var unused: Array[Node] = holder.get_children()
     var offset: int = 0
+    var ordered_skus: Array[int] = []
+    # Taller goods use the upper surface first without changing legacy stock.
+    if str(SHELF_FIXTURE_PROFILES[slot]) != "bookcase":
+        for tall in [3,12,20,23,24,15,17,26,16]:
+            if _product_shelf(tall) == slot:
+                ordered_skus.append(tall)
     for sku in range(PRODUCTS.size()):
-        if _product_shelf(sku) != slot:
-            continue
+        if _product_shelf(sku) == slot and not sku in ordered_skus:
+            ordered_skus.append(sku)
+    for sku in ordered_skus:
         for unit in range(stock[sku]):
             if offset >= SHELF_CAPACITY:
                 break

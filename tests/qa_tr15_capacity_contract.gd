@@ -62,6 +62,7 @@ func _initialize() -> void:
     _expect(not Capacity.can_accept(1,-1), "reject invalid used count")
     _check_modular_racks()
     _check_annex_layout()
+    _check_upgrade_preparation()
     if failures.is_empty():
         print("TR15 CAPACITY CONTRACT PASS: ",checks," checks")
         quit(0)
@@ -213,3 +214,33 @@ func _check_annex_layout() -> void:
         _expect(Annex.build(empty_room,invalid,shell_factory,surface_factory,stock_factory,tape_factory).is_empty(),"invalid or base expansion rejected")
     _expect(empty_room.get_child_count() == 0,"invalid expansion leaves room untouched")
     empty_room.free()
+
+func _check_upgrade_preparation() -> void:
+    var current: Dictionary = {"cash":100,"day_cost":7,"total_wholesale":19,"backroom_stock":_stock(24),"condition_reserve":{"0":[3,7]},"textile_reserve_variants":{"1":[1,2]}}
+    var original: Dictionary = current.duplicate(true)
+    var attempt: Dictionary = Capacity.prepare_upgrade(current,27,1,35,36)
+    _expect(bool(attempt.get("ok",false)),"first expansion candidate")
+    if bool(attempt.get("ok",false)):
+        var next: Dictionary = attempt["payload"]
+        _expect(int(next["cash"])==65 and int(next["day_cost"])==42,"upgrade accounting")
+        _expect(int(next["total_wholesale"])==19,"expansion not wholesale")
+        _expect(next["backroom_stock"]==original["backroom_stock"] and next["condition_reserve"]==original["condition_reserve"] and next["textile_reserve_variants"]==original["textile_reserve_variants"],"upgrade preserves reserve ledgers")
+        _expect(not bool(Capacity.prepare_upgrade(next,27,1,35,36).get("ok",false)),"duplicate purchase rejected")
+        var final_attempt: Dictionary = Capacity.prepare_upgrade(next,27,2,65,48)
+        _expect(bool(final_attempt.get("ok",false)),"second upgrade exact funds")
+        if bool(final_attempt.get("ok",false)):
+            var final_payload: Dictionary = final_attempt["payload"]
+            _expect(int(final_payload["cash"])==0 and int(final_payload["day_cost"])==107,"second upgrade accounting")
+            _expect(not bool(Capacity.prepare_upgrade(final_payload,27,3,1,60).get("ok",false)),"max tier rejected")
+        next["backroom_stock"][0]=0
+        next["condition_reserve"]["0"][0]=0
+    _expect(current==original,"discarded staged purchase leaves original intact")
+    _expect(not bool(Capacity.prepare_upgrade(current,27,2,35,48).get("ok",false)),"cannot skip tier")
+    _expect(not bool(Capacity.prepare_upgrade(current,27,1,101,36).get("ok",false)),"insufficient funds")
+    _expect(not bool(Capacity.prepare_upgrade(current,27,1,35,24).get("ok",false)),"missing physical capacity")
+    for invalid_fee in [0,-1,1.5,"35",true,null,INF,NAN]:
+        _expect(not bool(Capacity.prepare_upgrade(current,27,1,invalid_fee,36).get("ok",false)),"invalid expansion fee")
+    var overflowing: Dictionary = current.duplicate(true)
+    overflowing["day_cost"]=2147483647
+    _expect(not bool(Capacity.prepare_upgrade(overflowing,27,1,1,36).get("ok",false)),"outlay overflow rejected")
+    _expect(current==original,"rejected purchases never mutate snapshot")

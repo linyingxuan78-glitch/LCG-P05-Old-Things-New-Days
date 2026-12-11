@@ -70,3 +70,38 @@ static func decode_reserve(payload: Dictionary, sku_count: int) -> Dictionary:
             return {"ok":false,"error":"reserve_overflow"}
         quantities.append(int(value))
     return {"ok":true,"level":level,"capacity":capacity,"used":used,"stock":quantities}
+
+# Prepare a purchase candidate only after the proposed physical tier is ready.
+# The caller owns scene staging, save commit and publishing live state.
+# Never mutate the current snapshot or spend money in this function.
+static func prepare_upgrade(snapshot: Dictionary, sku_count: int, target: Variant, fee: Variant, staged_cells: Variant) -> Dictionary:
+    var current: Dictionary = decode_reserve(snapshot,sku_count)
+    if not bool(current.get("ok",false)):
+        return {"ok":false,"error":"invalid_current_reserve"}
+    var level: int = int(current["level"])
+    if level >= MAX_LEVEL:
+        return {"ok":false,"error":"maximum_level"}
+    if not _bounded_integer(target,level+1,level+1):
+        return {"ok":false,"error":"invalid_target"}
+    if not physical_capacity_matches(target,staged_cells):
+        return {"ok":false,"error":"physical_capacity_mismatch"}
+    const MONEY_LIMIT: int = 2147483647
+    var wallet: Variant = snapshot.get("cash")
+    var outlay: Variant = snapshot.get("day_cost")
+    if not _bounded_integer(fee,1,MONEY_LIMIT) or not _bounded_integer(wallet,0,MONEY_LIMIT) or not _bounded_integer(outlay,0,MONEY_LIMIT):
+        return {"ok":false,"error":"invalid_finances"}
+    if int(wallet) < int(fee):
+        return {"ok":false,"error":"insufficient_cash"}
+    if int(outlay) > MONEY_LIMIT-int(fee):
+        return {"ok":false,"error":"outlay_overflow"}
+    var candidate: Dictionary = snapshot.duplicate(true)
+    candidate[LEVEL_KEY] = int(target)
+    candidate["backroom_stock"] = current["stock"]
+    candidate["cash"] = int(wallet)-int(fee)
+    candidate["day_cost"] = int(outlay)+int(fee)
+    # Expansion is a business expense, not wholesale merchandise.
+    # All other ledgers, appearance and condition records stay unchanged.
+    var checked: Dictionary = decode_reserve(candidate,sku_count)
+    if not bool(checked.get("ok",false)):
+        return {"ok":false,"error":"invalid_candidate"}
+    return {"ok":true,"payload":candidate,"capacity":int(checked["capacity"]),"fee":int(fee)}

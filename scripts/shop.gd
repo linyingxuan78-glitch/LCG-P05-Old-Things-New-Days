@@ -18,6 +18,7 @@ const SECONDHAND_EVENTS_SCRIPT: Script = preload("res://scripts/secondhand_event
 const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
 const BackroomCapacity = preload("res://scripts/backroom_capacity.gd")
+const BackroomRack = preload("res://scripts/backroom_rack.gd")
 # The expansion scene and purchase transaction must be integrated before
 # raising this gate. An unsupported upgraded save must not be truncated.
 const BACKROOM_ACTIVE_LEVEL: int = 0
@@ -2167,47 +2168,17 @@ func _create_backroom_room() -> void:
     packing_tape.roughness=0.44
     packing_tape.metallic=0.0
     packing_tape.metallic_specular=0.38
+    # Use the same rack builder for the base room and future annex.
     for rack_index in range(2):
-        var rack := StaticBody3D.new()
-        rack.name = "ReserveRack%d" % (rack_index+1)
-        rack.position = Vector3(0.70+float(rack_index)*3.10,0,-13.85)
-        rack.set_meta("kind","reserve_rack")
-        room.add_child(rack)
-        var collision := CollisionShape3D.new()
-        var shape := BoxShape3D.new()
-        shape.size = Vector3(2.30,2.35,0.85)
-        collision.shape = shape
-        collision.position = Vector3(0,1.175,0)
-        rack.add_child(collision)
-        for x in [-1.10,1.10]:
-            for z in [-0.36,0.36]:
-                _backroom_surface_box(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright","paint")
-        for level in range(4):
-            var support: float = 0.15+float(level)*0.55
-            _backroom_surface_box(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface","wood")
-            for column in range(3):
-                var cell := Node3D.new()
-                cell.name = "ReserveSlot%02d" % (backroom_slots.size()+1)
-                cell.position = Vector3(-0.74+float(column)*0.74,support,0)
-                rack.add_child(cell)
-                # A labelled reserve package marker, not a scale replica
-                # of a whole chair/fridge. Bulk-storage geometry comes later.
-                var parcel: Node3D = _box(cell,Vector3(0,0.20,0),Vector3(0.62,0.40,0.66),Color("bba47c"),"ReservePackage")
-                _packing_tape_strip(parcel,Vector3(0,0,0.335),Vector3(0.09,0.40,0.006),"Tape")
-                _packing_tape_strip(parcel,Vector3(0,0.203,0),Vector3(0.09,0.006,0.66),"TapeTop")
-                _box(cell,Vector3(0,0.15,0.345),Vector3(0.58,0.22,0.018),Color("f0e7d3"),"StockLabelBacking")
-                _box(cell,Vector3(0,0.02,0.30),Vector3(0.58,0.04,0.12),Color("9b8d73"),"StockLabelFoot")
-                var label := Label3D.new()
-                label.name = "ReserveSkuLabel"
-                label.position = Vector3(0,0.15,0.36)
-                label.font_size = 25
-                label.pixel_size = 0.0022
-                label.outline_size = 0
-                label.modulate = Color("332c25")
-                cell.add_child(label)
-                cell.visible = false
-                backroom_slots.append(cell)
-                backroom_slot_labels.append(label)
+        var built: Dictionary = BackroomRack.build(room,rack_index,Vector3(0.70+float(rack_index)*3.10,0,-13.85),steel,board,Callable(self,"_backroom_surface_box"),Callable(self,"_box"),Callable(self,"_packing_tape_strip"))
+        if built.is_empty():
+            push_error("Base reserve rack construction failed")
+            return
+        backroom_slots.append_array(built["cells"])
+        backroom_slot_labels.append_array(built["labels"])
+    if not BackroomCapacity.physical_capacity_matches(BACKROOM_ACTIVE_LEVEL,backroom_slots.size()) or backroom_slot_labels.size()!=backroom_slots.size():
+        push_error("Base reserve rack capacity mismatch")
+        return
     # A physical management station opens the very same reserve catalogue.
     backroom_terminal = _box(room,Vector3(4.60,0.62,-10.25),Vector3(0.82,1.24,1.25),Color("856d50"),"ReserveDesk",true) as StaticBody3D
     backroom_terminal.set_meta("kind","reserve_desk")

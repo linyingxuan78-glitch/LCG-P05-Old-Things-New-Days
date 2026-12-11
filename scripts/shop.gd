@@ -1025,26 +1025,50 @@ func _refresh_furniture_showroom(slot: int) -> void:
 # Bulk quantities use the same reserve array and 24-unit limit.
 # One real-sized representative per stocked SKU, with the exact lot count,
 # keeps large goods off the shelves without inventing additional stock.
-# One shared pallet resource: seven deck planks and three runners.
-# Retain the old platform envelope and collision so the aisle and stock
-# sample contact points remain unchanged. No process-loop updates.
-func _make_bulk_pallet_mesh(board: Color) -> MultiMesh:
-    var plank := BoxMesh.new()
-    plank.size = Vector3.ONE
-    var material := StandardMaterial3D.new()
-    material.albedo_color = board
-    material.roughness = 0.92
-    plank.material = material
-    var batch := MultiMesh.new()
-    batch.transform_format = MultiMesh.TRANSFORM_3D
-    batch.mesh = plank
-    batch.instance_count = 10
-    for i in range(7):
-        batch.set_instance_transform(i,Transform3D(Basis.IDENTITY.scaled(Vector3(0.184,0.04,1.42)),Vector3(-0.606+float(i)*0.202,0.025,0)))
-    for i in range(3):
-        batch.set_instance_transform(7+i,Transform3D(Basis.IDENTITY.scaled(Vector3(1.42,0.05,0.14)),Vector3(0,-0.020,-0.58+float(i)*0.58)))
-    batch.custom_aabb = AABB(Vector3(-0.71,-0.045,-0.71),Vector3(1.42,0.09,1.42))
-    return batch
+# Actual dimensioned meshes avoid renderer-dependent instance transform readback.
+# One pair of meshes and a shared material set for all six platforms.
+var pallet_wood_material: ShaderMaterial
+var pallet_wood_plain: StandardMaterial3D
+var pallet_wood_meshes: Array[MeshInstance3D] = []
+
+func _make_bulk_pallet_meshes(board: Color) -> Array[BoxMesh]:
+    pallet_wood_material = ShaderMaterial.new()
+    pallet_wood_material.shader = preload("res://scripts/shelf_wood.gdshader")
+    pallet_wood_material.set_shader_parameter("wood_color",board)
+    pallet_wood_material.set_shader_parameter("grain_strength",0.09)
+    pallet_wood_plain = StandardMaterial3D.new()
+    pallet_wood_plain.albedo_color = board
+    pallet_wood_plain.roughness = 0.78
+    var deck := BoxMesh.new()
+    deck.size = Vector3(1.42,0.04,0.184)
+    var runner := BoxMesh.new()
+    runner.size = Vector3(1.42,0.05,0.14)
+    return [deck,runner]
+
+func _create_bulk_pallet_visual(body: StaticBody3D, meshes: Array[BoxMesh]) -> void:
+    var pallet := Node3D.new()
+    pallet.name = "WoodenPallet"
+    body.add_child(pallet)
+    for i in range(10):
+        var piece := MeshInstance3D.new()
+        piece.name = "DeckPlank%d" % i if i<7 else "Runner%d" % (i-7)
+        piece.mesh = meshes[0] if i<7 else meshes[1]
+        if i<7:
+            piece.position = Vector3(0,0.025,-0.606+float(i)*0.202)
+        else:
+            piece.rotation.y = PI/2.0
+            piece.position = Vector3(-0.58+float(i-7)*0.58,-0.020,0)
+        piece.material_override = pallet_wood_plain if high_contrast else pallet_wood_material
+        pallet.add_child(piece)
+        pallet_wood_meshes.append(piece)
+
+func _sync_pallet_wood_material() -> void:
+    if pallet_wood_material==null or pallet_wood_plain==null:
+        return
+    var desired: Material = pallet_wood_plain if high_contrast else pallet_wood_material
+    for piece in pallet_wood_meshes:
+        if is_instance_valid(piece) and piece.material_override!=desired:
+            piece.material_override = desired
 
 func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board: Color) -> void:
     var annex := Node3D.new()
@@ -1066,7 +1090,7 @@ func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board:
         sign.modulate = Color("fff1d7")
         room.add_child(sign)
     var heights: Array[float] = [0.76,1.12,1.60,1.65,0.98,0.25]
-    var pallet_mesh: MultiMesh = _make_bulk_pallet_mesh(board)
+    var pallet_meshes: Array[BoxMesh] = _make_bulk_pallet_meshes(board)
     for i in range(BACKROOM_BULK_SKUS.size()):
         var sku: int = BACKROOM_BULK_SKUS[i]
         var front: bool = i>=3
@@ -1077,10 +1101,7 @@ func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board:
         # Replace only the old solid plinth visual, not its physics body.
         var old_visual: MeshInstance3D = body.get_child(1) as MeshInstance3D
         old_visual.free()
-        var pallet := MultiMeshInstance3D.new()
-        pallet.name = "WoodenPallet"
-        pallet.multimesh = pallet_mesh
-        body.add_child(pallet)
+        _create_bulk_pallet_visual(body,pallet_meshes)
         var model: Node3D = _model(body,str(PRODUCTS[sku]["model"]),Vector3.ZERO,1.0)
         model.name = "BulkLotModel"
         _fit_reserve_model(model,Vector3(1.24,heights[i],1.16),Vector3(0,0.045,-facing*0.08))
@@ -5605,6 +5626,7 @@ func _sync_storefront_metal_material() -> void:
 
 func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
+    _sync_pallet_wood_material()
     _sync_collectible_case_glass()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()

@@ -3098,6 +3098,98 @@ func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("RETAIL FINISH QA: world ray, three finishes, shared material, unchanged stock and geometry, contrast and legacy saves")
 
+func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var shelves: Array = shop.get("shelves")
+    var meshes: Array = shop.get("retail_divider_meshes")
+    var finish: StandardMaterial3D = shop.get("retail_divider_material")
+    var plain: StandardMaterial3D = shop.get("retail_divider_plain")
+    var selector: StaticBody3D = shop.get("retail_divider_board")
+    if meshes.size()!=36 or selector==null or finish==null or plain==null:
+        problems.append("Modular dividers missing shared geometry or finish")
+        return
+    shop.set("retail_finish_target",2)
+    shop.call("_sync_local_finish_signs")
+    var body: Node3D = shelves[2]
+    var group: Node3D = body.get_node("RetailDividers")
+    var before: Dictionary = shop.call("_build_save_payload")
+    if group.visible or not bool(shop.call("_toggle_retail_dividers")):
+        problems.append("Default divider state or install failed")
+    if not group.visible or str(shop.call("_finish_control_action",selector))!="DIVIDERS":
+        problems.append("Divider board action or installed visibility failed")
+    var after: Dictionary = shop.call("_build_save_payload")
+    for key in ["retail_divided_slots","notice_history"]:
+        before.erase(key)
+        after.erase(key)
+    if before!=after:
+        problems.append("Divider installation changed business state")
+    if not bool(shop.call("_toggle_empty_fixture",2)):
+        problems.append("Could not raise empty divided shelf")
+    var stock: Array = shop.get("stock")
+    stock[20]=6
+    shop.call("_refresh_shelf",20)
+    var holder: Node3D = (shop.get("product_visuals") as Array)[2]
+    if holder.get_child_count()!=6:
+        problems.append("Dividers changed the six-item shelf capacity")
+    var visual_ids: Array[int] = []
+    for visual in holder.get_children():
+        visual_ids.append(visual.get_instance_id())
+        var bounds: AABB = shop.call("_preview_mesh_bounds",visual,visual.transform)
+        for mesh in meshes:
+            if not group.is_ancestor_of(mesh):
+                continue
+            var inverse: Transform3D = body.global_transform.affine_inverse()
+            var divider_bounds: AABB = (inverse*mesh.global_transform)*mesh.get_aabb()
+            if bounds.intersects(divider_bounds):
+                problems.append("Divider overlaps a fitted product")
+    for slot in range(shelves.size()):
+        var parts: Node3D = shelves[slot].get_node("RetailDividers")
+        if parts.visible!=(slot==2) or not parts.find_children("*","CollisionShape3D",true,false).is_empty():
+            problems.append("Divider visibility or collision invariant failed")
+        for tier in range(2):
+            var rail: Node3D = parts.get_node("DividerTier%d" % tier)
+            var profile: String = str(shelves[slot].get_meta("fixture_profile"))
+            var cell: Vector3 = shop.call("_fixture_cell_layout",profile,tier*3,slot==2)
+            if not is_equal_approx(rail.position.y,cell.y):
+                problems.append("Divider tier did not follow shelf height")
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_retail_slot_finish")
+        for mesh in meshes:
+            if mesh.material_override!=(plain if contrast else finish):
+                problems.append("Divider comfort finish failed")
+    if not is_equal_approx(finish.metallic,0.35) or not is_equal_approx(finish.roughness,0.62):
+        problems.append("Divider aged metal material mismatch")
+    var saved: Dictionary = shop.call("_build_save_payload")
+    if not bool(shop.call("_toggle_retail_dividers")) or group.visible:
+        problems.append("Divider removal failed")
+    var after_ids: Array[int] = []
+    for visual in holder.get_children():
+        after_ids.append(visual.get_instance_id())
+    if after_ids!=visual_ids:
+        problems.append("Divider removal rebuilt products")
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Divider save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if not group.visible or not is_equal_approx((group.get_node("DividerTier0") as Node3D).position.y,0.165) or (shop.get("stock") as Array)[20]!=6:
+            problems.append("Divider layout, raised tier or stock not restored")
+    saved.erase("retail_divided_slots")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Legacy save without dividers rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if group.visible:
+            problems.append("Legacy save must default to no dividers")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_retail_slot_finish")
+    shop.call("_new_game")
+    print("MODULAR DIVIDER QA: 36 separators, stock clearance, raised tiers, shared finish, reversible save and legacy default")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5420,6 +5512,7 @@ func _run() -> void:
     _check_size_aware_and_product_finish(shop, problems)
     _check_route_and_lamp_finish(shop, problems)
     await _check_retail_finish_presets(shop, problems)
+    _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

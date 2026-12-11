@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3865,6 +3865,15 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     book_found=book!=null and book.visible and int(book.get_meta("book_style",-1))==variant and int(book.get_meta("book_sku",-1))==sku
             if not book_found:
                 problems.append("Book reserve model differs from stored appearance")
+        if sku in [4,13]:
+            var glaze_found: bool=false
+            var labels: Array=shop.get("backroom_slot_labels")
+            var cells: Array=shop.get("backroom_slots")
+            for i in range(cells.size()):
+                if cells[i].visible and int(cells[i].get_meta("reserve_sku",-1))==sku:
+                    glaze_found=int(cells[i].get_meta("ceramic_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("G%d" % variant)
+            if not glaze_found:
+                problems.append("Ceramic reserve label differs from purchased glaze")
         if sku==16:
             var luggage_found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3953,6 +3962,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched=true
             if not matched:
                 problems.append("Book shelf model differs from paid stock")
+        if sku in [4,13]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("ceramic_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Ceramic shelf glaze differs from purchased appearance")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -4126,6 +4145,52 @@ func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
     shop.remove_child(holder)
     holder.queue_free()
     print("BOOK ASSORTMENT QA: collection count, cover, spine, orientation and appearance transfers")
+
+func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    for sku in [4,13]:
+        var filename: String="pottedPlant" if sku==4 else "expanded/plantSmall2"
+        var model: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
+        var before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        for style in range(6):
+            shop.call("_apply_ceramic_variant",model,sku,style)
+            var after: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if before!=after or int(model.get_meta("ceramic_style",-1))!=style:
+                problems.append("Ceramic glaze changed bounds or has incorrect style")
+            var pot_count: int=0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                for surface in range(mesh.mesh.get_surface_count()):
+                    var original: Material=mesh.mesh.surface_get_material(surface)
+                    var applied: Material=mesh.get_surface_override_material(surface)
+                    if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+                        pot_count+=1
+                        if style>0:
+                            if not applied is ShaderMaterial:
+                                problems.append("Ceramic pot shader missing")
+                            elif int((applied as ShaderMaterial).get_shader_parameter("pattern_id"))!=style:
+                                problems.append("Ceramic pattern parameter mismatch")
+                    elif applied!=null:
+                        problems.append("Ceramic finish leaked onto foliage")
+            if pot_count!=(2 if sku==4 else 1):
+                problems.append("Unexpected ceramic surface count")
+        shop.set("high_contrast",true)
+        shop.call("_sync_ceramic_variant_finishes")
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            for surface in mesh.get_meta("ceramic_surfaces",[]):
+                if not mesh.get_surface_override_material(int(surface)) is StandardMaterial3D:
+                    problems.append("Ceramic plain contrast material missing")
+        shop.set("high_contrast",false)
+        shop.call("_sync_ceramic_variant_finishes")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_sync_ceramic_variant_finishes")
+    print("CERAMIC ASSORTMENT QA: pot-only glazes, patterns, unchanged bounds and contrast")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6522,6 +6587,7 @@ func _run() -> void:
     _check_luggage_assortment(shop, problems)
     _check_furniture_assortment(shop, problems)
     _check_book_assortment(shop, problems)
+    _check_ceramic_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

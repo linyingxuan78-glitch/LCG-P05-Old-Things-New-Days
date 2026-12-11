@@ -2602,7 +2602,35 @@ func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     for bay in bays.values():
         if (bay["visual"] as Node3D).visible or not (bay["collision"] as CollisionShape3D).disabled:
             problems.append("Fresh game retained furniture samples")
-    print("FURNITURE SHOWROOM QA: five SKU bays, 20 stock states, exact interaction, footprint, price, collision, reuse and restore")
+    # Exercise the three global wood presets with both accessibility modes.
+    var original_finish: int = int(shop.get("retail_finish_index"))
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var original_local: Array = shop.get("retail_local_finishes").duplicate()
+    var plinth_ids: Dictionary = {}
+    for sku in bays:
+        var plinth: MeshInstance3D = bays[sku]["plinth"]
+        plinth_ids[sku] = plinth.get_instance_id()
+    for preset in range(3):
+        shop.set("retail_finish_index",preset)
+        for contrast in [false,true]:
+            shop.set("high_contrast",contrast)
+            var before_sync: Dictionary = shop.call("_build_save_payload")
+            shop.call("_sync_retail_finish")
+            var expected: Material = shop.get("shelf_wood_plain") if contrast else shop.get("shelf_wood_material")
+            for sku in bays:
+                var plinth: MeshInstance3D = bays[sku]["plinth"]
+                if plinth.material_override != expected or plinth.get_instance_id() != plinth_ids[sku]:
+                    problems.append("Furniture plinth finish or reuse mismatch: %d" % sku)
+                if not plinth.mesh is BoxMesh or (plinth.mesh as BoxMesh).size != Vector3(0.95,0.09,0.95):
+                    problems.append("Furniture plinth geometry changed: %d" % sku)
+            if before_sync != shop.call("_build_save_payload"):
+                problems.append("Showroom finish synchronization changed saved data")
+            if original_local != shop.get("retail_local_finishes"):
+                problems.append("Showroom finish altered local shelf overrides")
+    shop.set("retail_finish_index",original_finish)
+    shop.set("high_contrast",original_contrast)
+    shop.call("_sync_retail_finish")
+    print("FURNITURE SHOWROOM QA: five SKU bays, 20 stock states, exact interaction, footprint, price, collision, reuse, restore and six finish/accessibility combinations")
 
 func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

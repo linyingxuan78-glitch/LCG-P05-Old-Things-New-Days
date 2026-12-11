@@ -380,6 +380,10 @@ var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
 # Samples reflect the existing stock; no additional saleable units.
 var furniture_showroom: Dictionary = {}
+const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
+var showroom_layout_index: int = 0
+var showroom_layout_board: StaticBody3D
+var showroom_layout_sign: Label3D
 var clothing_rack_samples: Array[MeshInstance3D] = []
 var clothing_rack_label: Label3D
 var clothing_rack_frame: MeshInstance3D
@@ -746,6 +750,7 @@ func _reset_model() -> void:
     retail_finish_index=0
     retail_local_finishes.fill(-1)
     retail_divided_slots.clear()
+    showroom_layout_index=0
     retail_finish_target=0
     carrying = -1
     sold_milestone = false
@@ -1158,9 +1163,50 @@ func _create_furniture_showroom() -> void:
         sign.outline_size = 0
         sign.modulate = Color("f6f0d5")
         body.add_child(sign)
-        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision,"plinth":plinth}
+        furniture_showroom[sku] = {"body":body,"visual":visual,"sign":sign,"collision":collision,"plinth":plinth,"home_position":body.position}
+    _sync_showroom_layout()
     _sync_showroom_plinth_finish()
     _refresh_furniture_showroom(-1)
+
+# Reversible placement uses precisely the original five occupied footprints.
+# Only the chair and side table exchange bays; their model, collision and
+# SKU sign travel together. No moving platform or new inventory is created.
+func _sync_showroom_layout() -> void:
+    if furniture_showroom.has(15) and furniture_showroom.has(24):
+        for sku in [15,24]:
+            var other: int = 24 if sku==15 else 15
+            var source: int = other if showroom_layout_index==1 else sku
+            var body: StaticBody3D = furniture_showroom[sku]["body"]
+            var target: Vector3 = furniture_showroom[source]["home_position"]
+            if body.position!=target:
+                body.position=target
+    if showroom_layout_sign!=null:
+        showroom_layout_sign.text="FURNITURE\n%s\nE / A · LAYOUT" % SHOWROOM_LAYOUT_NAMES[showroom_layout_index]
+
+func _inside_showroom_rearrangement_zone(point: Vector3) -> bool:
+    # Conservative margin around both swapped bays, including their signs.
+    return point.x>=-3.30 and point.x<=-0.45 and point.z>=2.15 and point.z<=5.10
+
+func _cycle_showroom_layout() -> bool:
+    if not _can_change_retail_finish() or not furniture_showroom.has(15) or not furniture_showroom.has(24):
+        return false
+    if (is_instance_valid(player) and _inside_showroom_rearrangement_zone(player.position)) or (is_instance_valid(customer) and _inside_showroom_rearrangement_zone(customer.position)):
+        _message("Clear the furniture display area before rearranging.")
+        return false
+    var previous: int = showroom_layout_index
+    showroom_layout_index=(showroom_layout_index+1)%SHOWROOM_LAYOUT_NAMES.size()
+    _sync_showroom_layout()
+    if not _save_game():
+        showroom_layout_index=previous
+        _sync_showroom_layout()
+        _request_ui_cue("error")
+        _message("Layout not saved. Previous arrangement restored.")
+        _refresh_ui()
+        return false
+    _message("Furniture layout: %s. No charge." % SHOWROOM_LAYOUT_NAMES[showroom_layout_index])
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
 
 # The floor sample bases follow the global shop finish, never a local shelf override.
 # Existing geometry, collision, merchandise and inventory remain independent.
@@ -3875,7 +3921,7 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     if at_finish:
         icon_number=1
         key_line=use_key+"   "+finish_action
-        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else "Cycle wood finishes for free")
+        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -6242,6 +6288,10 @@ func _create_retail_finish_board() -> void:
     retail_divider_board=_box(world,Vector3(-8.46,2.40,6.30),Vector3(1.05,0.64,0.12),Color("35463b"),"RetailDividerBoard",true) as StaticBody3D
     retail_divider_board.rotation.y=PI/2.0
     retail_divider_sign=_make_finish_control_label(retail_divider_board)
+    showroom_layout_board=_box(world,Vector3(-8.46,2.40,5.15),Vector3(1.05,0.64,0.12),Color("35463b"),"ShowroomLayoutBoard",true) as StaticBody3D
+    showroom_layout_board.rotation.y=PI/2.0
+    showroom_layout_sign=_make_finish_control_label(showroom_layout_board)
+    _sync_showroom_layout()
     _sync_retail_finish()
 
 func _make_finish_control_label(body: Node3D) -> Label3D:
@@ -6298,6 +6348,8 @@ func _finish_control_action(collider: Object) -> String:
         return "SHELF FINISH"
     if collider==retail_divider_board:
         return "DIVIDERS"
+    if collider==showroom_layout_board:
+        return "LAYOUT"
     return ""
 
 func _sync_retail_finish() -> void:
@@ -8029,6 +8081,7 @@ func _buy_display_upgrade() -> void:
         ui_vfx.call("play_accent", "sweep")
 
 func _recreate_shelf_views() -> void:
+    _sync_showroom_layout()
     _sync_retail_finish()
     _set_reserve_cabinet_open(false)
     _refresh_backroom_room()
@@ -8397,6 +8450,7 @@ func _interact_shelf() -> void:
             "NEXT SHELF": _next_retail_finish_target()
             "SHELF FINISH": _cycle_local_retail_finish()
             "DIVIDERS": _toggle_retail_dividers()
+            "LAYOUT": _cycle_showroom_layout()
         return
     if _backroom_from_collider(reserve_hit) and not tutorial_active:
         _use_backroom_fixture(reserve_hit)
@@ -9959,6 +10013,7 @@ func _build_save_payload() -> Dictionary:
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),
         "retail_divided_slots":retail_divided_slots.duplicate(),
+        "showroom_layout_index":showroom_layout_index,
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -10169,6 +10224,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
             if _valid_save_number(entry) and float(entry)==floorf(float(entry)) and float(entry)>=0.0 and float(entry)<float(SHELF_POINTS.size()) and int(entry) not in retail_divided_slots:
                 retail_divided_slots.append(int(entry))
         retail_divided_slots.sort()
+    showroom_layout_index=0
+    var saved_showroom: Variant = data.get("showroom_layout_index",0)
+    if _valid_save_number(saved_showroom) and float(saved_showroom)==floorf(float(saved_showroom)) and float(saved_showroom)>=0.0 and float(saved_showroom)<float(SHOWROOM_LAYOUT_NAMES.size()):
+        showroom_layout_index=int(saved_showroom)
     var saved_layout: Variant = data.get("retail_raised_slots",[])
     if saved_layout is Array:
         for value in saved_layout:

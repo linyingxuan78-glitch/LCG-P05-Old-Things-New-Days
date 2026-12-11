@@ -4,7 +4,7 @@ render_mode cull_disabled;
 uniform vec4 textile_color : source_color = vec4(1.0);
 uniform sampler2D palette_texture : source_color, filter_nearest, repeat_disable;
 uniform bool use_palette = false;
-uniform int textile_profile = 0; // hanging cloth, cushion, rug
+uniform int textile_profile = 0; // hanging cloth, cushion, flat rug, rolled rug
 uniform float detail_strength : hint_range(0.0, 0.15) = 0.07;
 uniform vec3 surface_origin = vec3(0.0);
 uniform vec3 surface_extent = vec3(1.0);
@@ -45,8 +45,11 @@ void fragment() {
     } else if (textile_profile == 1) {
         folds = filtered_wave((p.x + p.y) * 38.0) * 0.22;
         rough = 0.92;
-    } else {
+    } else if (textile_profile == 2) {
         weave = filtered_wave(p.x * 480.0) * filtered_wave(p.z * 450.0);
+        rough = 0.97;
+    } else {
+        weave = filtered_wave(p.y * 440.0) * (w.x * filtered_wave(p.z * 450.0) + w.z * filtered_wave(p.x * 450.0));
         rough = 0.97;
     }
     // Indexed surface bounds exclude the original shared rack vertices.
@@ -71,6 +74,14 @@ void fragment() {
         float radius = length((q.xz - vec2(0.5)) * 2.0);
         seam = soft_line(abs(radius - 0.88), 0.014) * w.y;
         crease = smoothstep(0.86, 1.0, radius) * w.y * 0.6;
+    }
+    if (textile_profile == 3) {
+        // Rolled rug end: concentric layer shading plus a quiet bound edge.
+        // Cylinder is real geometry; the wrapped layers are surface detail.
+        float radius = length((q.xz - vec2(0.5)) * 2.0);
+        float cap = smoothstep(0.65,0.95,w.y);
+        seam = (0.5 + 0.5 * filtered_wave(radius * 37.6991)) * cap;
+        crease = (1.0 - smoothstep(0.015,0.06,min(q.y,1.0-q.y))) * (1.0-cap);
     }
     float shade = clamp(1.0 + detail_strength * (weave * 0.35 + folds * 0.65)
         - seam_strength * seam - crease_strength * crease, 0.72, 1.10);

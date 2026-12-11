@@ -3145,6 +3145,106 @@ func _check_route_and_lamp_finish(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("ROUTE AND LAMP QA: 81 display paths, preserved corners, lengths, destination, static shared shade finish and soft lighting")
 
+func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var materials: Dictionary=shop.get("interior_finish_materials")
+    var surfaces: Dictionary=shop.get("interior_surfaces")
+    var wall: StaticBody3D=shop.get("interior_wall_board")
+    var floor_board: StaticBody3D=shop.get("interior_floor_board")
+    if materials.size()!=5 or surfaces.size()!=5 or wall==null or floor_board==null:
+        problems.append("Interior controls or shared materials missing")
+        return
+    var expected_counts: Dictionary={"wall":7,"inset":3,"floor_base":1,"floor_dark":23,"floor_light":8}
+    var transforms: Dictionary={}
+    for kind in expected_counts:
+        if (surfaces.get(kind,[]) as Array).size()!=int(expected_counts[kind]):
+            problems.append("Interior architecture surface count mismatch: "+str(kind))
+        for node in surfaces.get(kind,[]):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            transforms[mesh.get_instance_id()]=mesh.global_transform
+    var world: Node3D=shop.get("world")
+    var backroom_floor: Node=world.find_child("StockroomFloor",true,false)
+    var reserve_material: Material=null
+    if backroom_floor!=null:
+        var reserve_mesh: MeshInstance3D=backroom_floor.get_child(backroom_floor.get_child_count()-1) as MeshInstance3D
+        reserve_material=reserve_mesh.material_override
+    var reserve_color: Color=Color.WHITE
+    if reserve_material is StandardMaterial3D:
+        reserve_color=(reserve_material as StandardMaterial3D).albedo_color
+    var stock: Array=shop.get("stock")
+    stock[0]=2
+    shop.call("_refresh_shelf",0)
+    var player: CharacterBody3D=shop.get("player")
+    var original_position: Vector3=player.position
+    var original_rotation: Vector3=player.rotation
+    var head: Node3D=shop.get("head")
+    var original_head: Vector3=head.rotation
+    for board in [wall,floor_board]:
+        player.position=Vector3(6.65,0.12,board.position.z)
+        player.rotation=Vector3(0,-PI/2.0,0)
+        head.rotation=Vector3.ZERO
+        await physics_frame
+        await physics_frame
+        if shop.call("_query_view_collider")!=board:
+            problems.append("Interior control is not reachable by view ray")
+        else:
+            shop.call("_interact_shelf")
+    if int(shop.get("interior_wall_index"))!=1 or int(shop.get("interior_floor_index"))!=1:
+        problems.append("Interior controls did not independently cycle")
+    player.position=original_position
+    player.rotation=original_rotation
+    head.rotation=original_head
+    var before: Dictionary=shop.call("_build_save_payload")
+    var wall_colors: Array[Color]=[Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
+    var floor_colors: Array[Color]=[Color("ad805e"),Color("bca078"),Color("d0bda1"),Color("805e4b")]
+    for preset in [1,2,3,0]:
+        if int(shop.get("interior_wall_index"))!=preset or int(shop.get("interior_floor_index"))!=preset:
+            problems.append("Interior preset cycle mismatch")
+        if (materials["wall"] as StandardMaterial3D).albedo_color!=wall_colors[preset] or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=floor_colors[preset]:
+            problems.append("Interior preset color mismatch")
+        for kind in surfaces:
+            for node in surfaces[kind]:
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                if mesh.global_transform!=transforms.get(mesh.get_instance_id()) or mesh.material_override!=materials[kind]:
+                    problems.append("Interior changed geometry or lost shared material")
+        shop.call("_cycle_interior_finish",true)
+        shop.call("_cycle_interior_finish",false)
+    var saved: Dictionary=shop.call("_build_save_payload")
+    before.erase("notice_history")
+    var compared: Dictionary=saved.duplicate(true)
+    compared.erase("notice_history")
+    if before!=compared:
+        problems.append("Interior cycle changed saved commerce state")
+    if reserve_material is StandardMaterial3D and (reserve_material as StandardMaterial3D).albedo_color!=reserve_color:
+        problems.append("Interior color leaked into backroom")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_cycle_interior_finish",true)) or int(shop.get("interior_wall_index"))!=1:
+        problems.append("Failed interior save did not roll back")
+    shop.set("qa_force_save_failure",false)
+    shop.set("carrying",0)
+    if bool(shop.call("_cycle_interior_finish",false)):
+        problems.append("Interior action interrupted carried item")
+    shop.set("carrying",-1)
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Interior save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("interior_wall_index"))!=1 or int(shop.get("interior_floor_index"))!=1 or (materials["wall"] as StandardMaterial3D).albedo_color!=wall_colors[1]:
+            problems.append("Interior preset not restored from save")
+    saved.erase("interior_wall_index")
+    saved["interior_floor_index"]=99
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Legacy or invalid interior preset rejected save")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("interior_wall_index"))!=0 or int(shop.get("interior_floor_index"))!=0:
+            problems.append("Legacy or invalid interior preset did not default")
+    shop.call("_new_game")
+    print("TR-18 INTERIOR QA: independent wall/floor controls, 42 architecture meshes, shared finishes, rollback and legacy save")
+
 func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7533,6 +7633,7 @@ func _run() -> void:
     _check_size_aware_and_product_finish(shop, problems)
     _check_route_and_lamp_finish(shop, problems)
     await _check_retail_finish_presets(shop, problems)
+    await _check_interior_finishes(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

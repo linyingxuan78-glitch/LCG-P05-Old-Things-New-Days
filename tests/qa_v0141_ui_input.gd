@@ -3539,6 +3539,51 @@ func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
             problems.append("New game retained a garment sample")
     print("CLOTHING RACK QA: split imported mesh, 10 stock states, shared capacity, repricing, save restoration and reuse checked")
 
+func _check_garment_sculpt(shop: Node, problems: Array[String]) -> void:
+    var garments: Array=[]
+    garments.append_array(shop.get("clothing_rack_samples"))
+    garments.append(shop.get("mannequin_surface"))
+    if garments.size()!=4:
+        problems.append("Expected three hanging garments and one mannequin outfit")
+        return
+    for garment in garments:
+        if garment==null:
+            problems.append("Missing garment instance")
+            continue
+        var source: ArrayMesh=garment.get_meta("garment_source_mesh",null) as ArrayMesh
+        var sculpt: ArrayMesh=garment.mesh as ArrayMesh
+        if source==null or sculpt==null or source==sculpt or sculpt.get_surface_count()!=2:
+            problems.append("Garment must retain source and separate sculpted mesh")
+            continue
+        var hard: Array=source.surface_get_arrays(0)
+        var hard_after: Array=sculpt.surface_get_arrays(0)
+        var hard_vertices: PackedVector3Array=hard[Mesh.ARRAY_VERTEX]
+        var hard_indices: PackedInt32Array=hard[Mesh.ARRAY_INDEX]
+        if hard_vertices!=hard_after[Mesh.ARRAY_VERTEX] or hard_indices!=hard_after[Mesh.ARRAY_INDEX] or hard[Mesh.ARRAY_NORMAL]!=hard_after[Mesh.ARRAY_NORMAL]:
+            problems.append("Garment sculpt altered hard mannequin or hanger surface")
+        var original: Array=source.surface_get_arrays(1)
+        var refined: Array=sculpt.surface_get_arrays(1)
+        var original_vertices: PackedVector3Array=original[Mesh.ARRAY_VERTEX]
+        var refined_vertices: PackedVector3Array=refined[Mesh.ARRAY_VERTEX]
+        var indices: PackedInt32Array=original[Mesh.ARRAY_INDEX]
+        if indices!=refined[Mesh.ARRAY_INDEX] or original[Mesh.ARRAY_TEX_UV]!=refined[Mesh.ARRAY_TEX_UV] or original_vertices.size()!=refined_vertices.size():
+            problems.append("Garment sculpt changed topology or source atlas")
+            continue
+        var pinned: Dictionary={}
+        for index in hard_indices:
+            pinned[shop.call("_garment_vertex_key",hard_vertices[index])]=true
+        var changed: bool=false
+        for index in indices:
+            var distance: float=original_vertices[index].distance_to(refined_vertices[index])
+            if distance>0.00001:
+                changed=true
+            if distance>0.01501 or (pinned.has(shop.call("_garment_vertex_key",original_vertices[index])) and distance>0.00001):
+                problems.append("Garment displacement exceeded envelope or detached pinned seam")
+                break
+        if not changed:
+            problems.append("Garment must have actual changed cloth vertices")
+    print("GARMENT GEOMETRY QA: three rack samples and mannequin outfit; source topology, atlas, pinned seams and bounded sculpt")
+
 func _check_display_textiles(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool=bool(shop.get("high_contrast"))
@@ -5969,6 +6014,7 @@ func _run() -> void:
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
     _check_display_textiles(shop, problems)
+    _check_garment_sculpt(shop, problems)
     _check_textile_shelf_shadows(shop, problems)
     _check_textile_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)

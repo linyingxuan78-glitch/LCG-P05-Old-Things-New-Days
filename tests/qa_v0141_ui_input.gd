@@ -1725,6 +1725,7 @@ func _check_storefront_glass_shader(shop: Node, problems: Array[String]) -> void
     shop.call("_new_game")
     var old_contrast: bool = bool(shop.get("high_contrast"))
     var old_event: String = str(shop.get("day_event_id"))
+    var old_soft: bool = bool(shop.get("soft_lighting"))
     var panes: Array = shop.get("storefront_window_meshes")
     var fallbacks: Array = shop.get("weather_window_materials")
     var glass: ShaderMaterial = shop.get("storefront_glass_material") as ShaderMaterial
@@ -1752,6 +1753,33 @@ func _check_storefront_glass_shader(shop: Node, problems: Array[String]) -> void
                 var expected: Material = fallback if contrast else glass
                 if pane.material_override != expected or pane.global_transform != transforms[i] or pane.get_instance_id() != identities[i] or not fallback.albedo_color.is_equal_approx(tint) or fallback.transparency != BaseMaterial3D.TRANSPARENCY_ALPHA:
                     problems.append("Glass mode switch must preserve weather, pane geometry and identity")
+    # Independent profiles share code, not weather or comfort parameters.
+    var case_glass: ShaderMaterial = shop.get("collectible_glass_material")
+    var previous_save: Dictionary = shop.call("_build_save_payload")
+    for weather in ["", "rain"]:
+        shop.set("day_event_id", weather)
+        for soft in [false,true]:
+            shop.set("soft_lighting",soft)
+            for contrast in [false,true]:
+                shop.set("high_contrast",contrast)
+                shop.call("_apply_accessibility")
+                var factor: float = 0.0 if contrast else (0.60 if soft else 1.0)
+                var expected_strength: float = (0.035 if weather=="rain" else 0.06)*factor
+                if not is_equal_approx(float(glass.get_shader_parameter("reflection_strength")),expected_strength):
+                    problems.append("Storefront reflection profile mismatch")
+                if not (glass.get_shader_parameter("reflection_tint") as Color).is_equal_approx(Color("d4e3e9") if weather=="rain" else Color("f5e8d1")):
+                    problems.append("Storefront reflection weather color mismatch")
+                if case_glass==null or not is_equal_approx(float(case_glass.get_shader_parameter("reflection_strength")),0.035*factor) or not (case_glass.get_shader_parameter("reflection_tint") as Color).is_equal_approx(Color("f5e8d1")):
+                    problems.append("Indoor reflection profile mismatch")
+                if not is_equal_approx(float(glass.get_shader_parameter("alpha_limit")),0.42):
+                    problems.append("Reflection must preserve storefront opacity limit")
+    shop.set("day_event_id", previous_save.get("day_event_id",old_event))
+    shop.set("soft_lighting",old_soft)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    if previous_save!=shop.call("_build_save_payload"):
+        problems.append("Glass reflection changed saved business state")
+    print("MAT-07 GLASS REFLECTION QA: eight weather and comfort combinations, independent profiles and unchanged opacity")
     shop.set("day_event_id", old_event)
     shop.set("high_contrast", old_contrast)
     shop.call("_apply_accessibility")

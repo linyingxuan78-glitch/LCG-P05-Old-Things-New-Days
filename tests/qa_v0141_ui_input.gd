@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,2,11,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,10,11,15,16,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3857,6 +3857,14 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched_label=int(cells[i].get_meta("lamp_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("L%d" % variant)
             if not matched_label:
                 problems.append("Packed lamp label does not preserve purchased style")
+        if sku in [1,10]:
+            var book_found: bool=false
+            for cell in shop.get("backroom_slots"):
+                if cell.visible and int(cell.get_meta("reserve_sku",-1))==sku:
+                    var book: Node3D=cell.get_node_or_null("ReserveBin/BinSample_01") as Node3D
+                    book_found=book!=null and book.visible and int(book.get_meta("book_style",-1))==variant and int(book.get_meta("book_sku",-1))==sku
+            if not book_found:
+                problems.append("Book reserve model differs from stored appearance")
         if sku==16:
             var luggage_found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3935,6 +3943,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
             var sample: Node3D=showroom[sku]["visual"] as Node3D
             if not sample.visible or int(sample.get_meta("furniture_style",-1))!=variant:
                 problems.append("Furniture showroom sample differs from first shelf appearance")
+        if sku in [1,10]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("book_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Book shelf model differs from paid stock")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -4078,6 +4096,36 @@ func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast",prior_contrast)
     shop.call("_sync_furniture_variant_finishes")
     print("FURNITURE ASSORTMENT QA: wood-only material variants, unchanged AABB and contrast fallback")
+
+func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    for sku in [1,10]:
+        for style in range(6):
+            var model: Node3D=shop.call("_make_book_variant",holder,sku,Vector3.ZERO,1.0,style) as Node3D
+            if model==null:
+                problems.append("Book model missing")
+                continue
+            var bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if bounds.size.x<=0.0 or bounds.size.y<=0.0 or bounds.size.z<=0.0:
+                problems.append("Book geometry empty")
+            if int(model.get_meta("book_style",-1))!=style or int(model.get_meta("book_sku",-1))!=sku:
+                problems.append("Book variant metadata mismatch")
+            if bool(shop.call("_stock_visual_has_collision",model)):
+                problems.append("Book merchandise has unexpected collision")
+            if style>0:
+                var units: Array[Node]=model.find_children("BookUnit_*","Node3D",true,false)
+                if units.size()!=(3 if sku==1 else 4):
+                    problems.append("Book collection volume count mismatch")
+                for book in units:
+                    if book.find_children("BookSpine","Node3D",true,false).is_empty() or book.find_children("CoverTitlePanel","Node3D",true,false).is_empty():
+                        problems.append("Book collection missing cover or spine geometry")
+                    var stacked: bool=style in [2,4]
+                    if not is_equal_approx((book as Node3D).rotation.z,PI*0.5 if stacked else 0.0):
+                        problems.append("Book collection orientation mismatch")
+    shop.remove_child(holder)
+    holder.queue_free()
+    print("BOOK ASSORTMENT QA: collection count, cover, spine, orientation and appearance transfers")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6473,6 +6521,7 @@ func _run() -> void:
     _check_lamp_assortment(shop, problems)
     _check_luggage_assortment(shop, problems)
     _check_furniture_assortment(shop, problems)
+    _check_book_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

@@ -3445,6 +3445,99 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("REPAIR QA: prerequisites, grade cap, funds, atomic rollback, repeat guard, appearance, transfer and save compatibility")
 
+func _check_restoration_valuation_and_materials(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Valuation QA purchase unavailable")
+        return
+    var saved: Dictionary=shop.call("_build_save_payload")
+    for record in [0,1,2,9,10,12]:
+        if int(shop.call("_condition_estimate",0,record))!=-1:
+            problems.append("Valuation quoted unknown or invalid grade")
+    for pair in [[3,16],[4,18],[5,23],[7,18],[8,23],[11,23]]:
+        if int(shop.call("_condition_estimate",0,pair[0]))!=int(pair[1]):
+            problems.append("Condition estimate incorrect")
+    if int(shop.call("_condition_estimate",-1,11))!=-1 or int(shop.call("_condition_estimate",27,11))!=-1:
+        problems.append("Valuation accepted invalid SKU")
+    if saved!=shop.call("_build_save_payload"):
+        problems.append("Valuation mutated business state")
+    shop.set("held_condition",7)
+    shop.call("_refresh_receiving_status")
+    var sign: Label3D=shop.get("backroom_receiving_sign")
+    if not sign.text.contains("EST. $18"):
+        problems.append("Receiving valuation quote missing")
+    var prices: Array=(shop.get("prices") as Array).duplicate()
+    if not bool(shop.call("_repair_held_condition")) or not sign.text.contains("EST. $23") or shop.get("prices")!=prices:
+        problems.append("Repair valuation did not update or changed actual price")
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var prior_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var suitcase: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,1) as Node3D
+    var luggage_id: int=suitcase.get_instance_id()
+    var marks: Array=suitcase.find_children("WearMark*","Node3D",true,false)
+    if marks.size()!=3:
+        problems.append("Restoration QA wear accents missing")
+    shop.call("_apply_item_condition_visual",suitcase,11)
+    for mark in marks:
+        if mark.visible:
+            problems.append("Restored luggage still shows raised wear accents")
+    if suitcase.get_instance_id()!=luggage_id or int(suitcase.get_meta("luggage_style",-1))!=1:
+        problems.append("Restoration changed luggage model or appearance")
+    shop.call("_apply_item_condition_visual",suitcase,7)
+    for mark in marks:
+        if not mark.visible:
+            problems.append("Reused luggage failed to restore original accents")
+    var model: Node3D=shop.call("_model",holder,"expanded/sideTable",Vector3.ZERO,1.0) as Node3D
+    shop.call("_apply_furniture_variant",model,4)
+    var bounds_before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+    shop.call("_apply_item_condition_visual",model,11)
+    var checked: int=0
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            checked+=1
+            var bounds: AABB=(mesh.get_meta("furniture_wood_bounds",{}) as Dictionary).get(surface,AABB())
+            var normal: ShaderMaterial=shop.call("_furniture_finish",4,bounds) as ShaderMaterial
+            var restored: ShaderMaterial=mesh.get_surface_override_material(int(surface)) as ShaderMaterial
+            if normal==null or restored==null or normal==restored:
+                problems.append("Restoration wood finish missing distinct cached material")
+                continue
+            if not is_equal_approx(float(restored.get_shader_parameter("paint_wear")),float(normal.get_shader_parameter("paint_wear"))*0.25):
+                problems.append("Restoration paint wear not reduced")
+            if float(restored.get_shader_parameter("finish_roughness"))>=float(normal.get_shader_parameter("finish_roughness")):
+                problems.append("Restoration roughness not reduced")
+            if restored!=shop.call("_furniture_finish",4,bounds,true):
+                problems.append("Restoration finish not shared")
+    if checked==0 or bounds_before!=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY):
+        problems.append("Restoration changed wood geometry or had no wood surface")
+    shop.set("high_contrast",true)
+    shop.call("_sync_furniture_variant_finishes")
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            if not mesh.get_surface_override_material(int(surface)) is StandardMaterial3D:
+                problems.append("Restoration high contrast fallback missing")
+    shop.set("high_contrast",false)
+    shop.call("_sync_furniture_variant_finishes")
+    shop.call("_apply_item_condition_visual",model,7)
+    for node in model.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            var bounds: AABB=(mesh.get_meta("furniture_wood_bounds",{}) as Dictionary).get(surface,AABB())
+            if mesh.get_surface_override_material(int(surface))!=shop.call("_furniture_finish",4,bounds):
+                problems.append("Reused furniture failed to restore original finish")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",prior_contrast)
+    shop.call("_sync_furniture_variant_finishes")
+    shop.call("_new_game")
+    print("RESTORATION QA: advisory valuation, actual price isolation, reversible wear, cached wood finish and contrast")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7992,6 +8085,7 @@ func _run() -> void:
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)
+    _check_restoration_valuation_and_materials(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

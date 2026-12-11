@@ -3810,10 +3810,17 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
         shop.set("customer_timer",1000000.0)
         var quota: Array=shop.get("supplier_remaining")
         quota[sku]=6
+        # Real supplier rotation still applies; choose the next available day
+        # rather than bypassing purchase rules or misdiagnosing missing stock.
+        if not bool(shop.call("_supplier_available",sku)):
+            shop.set("day",int(shop.get("day"))+1)
+        if not bool(shop.call("_supplier_available",sku)):
+            problems.append("Appearance test supplier unavailable for SKU %d" % sku)
+            continue
         shop.call("_buy_product",sku)
         var variant: int=int(shop.get("held_textile_variant"))
         if int(shop.get("carrying"))!=sku or variant<0 or variant>=6:
-            problems.append("Textile purchase failed to assign held colorway")
+            problems.append("Purchase failed to assign held appearance for SKU %d: %s" % [sku,str(shop.call("_catalogue_buy_block",sku))])
             continue
         var held: Node3D=shop.get("held_item")
         if held.get_child_count()!=1 or int(held.get_child(0).get_meta("textile_display_variant",-1))!=variant:

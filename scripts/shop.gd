@@ -395,6 +395,7 @@ var radio_finish_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
+const LUGGAGE_APPEARANCE_COUNT: int=10
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -3062,7 +3063,7 @@ func _make_luggage_stitches(parent: Node3D, w: float, h: float, lift: float, fro
     detail.visible=not high_contrast
 
 func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
-    var style: int=clampi(variant,0,5)
+    var style: int=clampi(variant,0,LUGGAGE_APPEARANCE_COUNT-1)
     if style==0:
         var original: Node3D=_model(parent,"expanded/item-luggage",location,size_factor)
         original.set_meta("textile_display_variant",0)
@@ -3078,10 +3079,11 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
     body.scale=Vector3.ONE*size_factor
     # Leather hand case, fabric roller, ribbed hard shell, aluminium case,
     # deep trunk. Dimensions exclude projecting handles and wheels.
-    var widths: Array[float]=[0.46,0.34,0.39,0.36,0.43]
-    var heights: Array[float]=[0.29,0.48,0.55,0.52,0.64]
-    var depths: Array[float]=[0.16,0.19,0.23,0.22,0.31]
-    var colors: Array[Color]=[Color("95684b"),Color("536e65"),Color("a6b5ac"),Color("b3b7b7"),Color("84645a")]
+    var widths: Array[float]=[0.46,0.34,0.39,0.36,0.43,0.35,0.28,0.31,0.48]
+    var heights: Array[float]=[0.29,0.48,0.55,0.52,0.64,0.43,0.36,0.39,0.24]
+    var depths: Array[float]=[0.16,0.19,0.23,0.22,0.31,0.17,0.16,0.20,0.24]
+    var colors: Array[Color]=[Color("95684b"),Color("536e65"),Color("a6b5ac"),Color("b3b7b7"),Color("84645a"),Color("364b59"),Color("d4bd91"),Color("b78b9f"),Color("677965")]
+    var kinds: Array[int]=[0,1,2,3,4,1,2,2,1]
     var w: float=widths[style-1]
     var h: float=heights[style-1]
     var d: float=depths[style-1]
@@ -3091,10 +3093,10 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
         trim=Color("777e80")
     var lift: float=0.0 if style==1 else 0.05
     var metal: float=0.65 if style==4 else 0.0
-    var rough: float=0.42 if style==4 else (0.88 if style in [1,2] else 0.58)
+    var rough: float=0.42 if style==4 else (0.88 if style in [1,2,6,9] else 0.58)
     var shell: Node3D=_box(body,Vector3(0,lift+h*0.5,0),Vector3(w,h,d),tint,"LuggageShell",false,metal)
     var shell_mesh: MeshInstance3D=shell.get_child(0) as MeshInstance3D
-    _register_luggage_finish(shell_mesh,style-1,tint,rough,metal,Vector3(w,h,d)*0.5)
+    _register_luggage_finish(shell_mesh,kinds[style-1],tint,rough,metal,Vector3(w,h,d)*0.5)
     var front: float=d*0.5
     # Raised perimeter panels read as seams rather than a painted outline.
     for side in [-1,1]:
@@ -3110,6 +3112,28 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
         var pocket: Node3D=_box(body,Vector3(0,lift+h*0.45,front+0.012),Vector3(w*0.78,h*0.48,0.024),tint.darkened(0.10),"FabricPocket")
         _register_luggage_finish(pocket.get_child(0) as MeshInstance3D,1,tint.darkened(0.10),0.91,0.0,Vector3(w*0.39,h*0.24,0.012))
         _box(body,Vector3(0,lift+h*0.67,front+0.026),Vector3(w*0.69,0.009,0.005),trim,"PocketZipper")
+    elif style==6:
+        _box(body,Vector3(0,lift+h*0.48,front+0.012),Vector3(w*0.80,h*0.70,0.024),tint.lightened(0.10),"BusinessFrontPanel")
+        _box(body,Vector3(0,lift+h*0.79,front+0.026),Vector3(w*0.68,0.009,0.005),trim,"BusinessZipper")
+        _box(body,Vector3(0,lift+h*0.38,front+0.026),Vector3(w*0.62,0.009,0.005),trim,"DocumentPocket")
+    elif style==7:
+        for i in range(3):
+            _box(body,Vector3(w*(-0.23+float(i)*0.23),lift+h*0.5,front+0.005),Vector3(0.012,h*0.72,0.010),tint.lightened(0.10),"MiniRib")
+        _box(body,Vector3(0,lift+h*0.76,front+0.014),Vector3(w*0.23,0.026,0.006),trim,"CabinBadge")
+    elif style==8:
+        # Original animal-face motif, no licensed character artwork.
+        for side in [-1,1]:
+            _radio_disc(body,Vector3(float(side)*w*0.22,lift+h*0.65,front+0.014),0.017,Color("e7d4bd"),"ChildEyePatch")
+            _radio_disc(body,Vector3(float(side)*w*0.22,lift+h*0.65,front+0.022),0.007,Color("554653"),"ChildEye")
+        _box(body,Vector3(0,lift+h*0.43,front+0.012),Vector3(w*0.24,0.026,0.009),Color("e7d4bd"),"ChildMuzzle")
+    elif style==9:
+        # Horizontal rolling holdall: soft rounded top, two carry straps.
+        _lamp_frustum(body,Vector3(0,lift+h*0.76,0),d*0.47,d*0.47,w*0.94,tint,0.0,0.88,"DuffelRoundedTop")
+        var top: MeshInstance3D=body.get_child(body.get_child_count()-1) as MeshInstance3D
+        top.rotation.z=PI*0.5
+        for x in [-w*0.26,w*0.26]:
+            _box(body,Vector3(x,lift+h*0.5,front+0.008),Vector3(0.027,h,0.008),trim,"DuffelStrap")
+        _box(body,Vector3(0,lift+h*0.76,front+0.013),Vector3(w*0.50,0.009,0.006),trim,"DuffelZipper")
     else:
         for i in range(5):
             _box(body,Vector3(w*(-0.32+float(i)*0.16),lift+h*0.5,front+0.005),Vector3(0.012,h*0.82,0.010),tint.lightened(0.10),"ShellRib",false,metal)
@@ -3135,7 +3159,7 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
     if style!=1:
         var wheel_index: int=0
         for x in [-w*0.37,w*0.37]:
-            var rows: Array=[-d*0.35] if style==2 else [-d*0.35,d*0.35]
+            var rows: Array=[-d*0.35] if style in [2,9] else [-d*0.35,d*0.35]
             for z in rows:
                 _lamp_frustum(body,Vector3(x,0.025,float(z)),0.025,0.025,0.024,Color("343736"),0.0,0.9,"LuggageWheel")
                 var wheel: Node3D=body.get_child(body.get_child_count()-1) as Node3D
@@ -3643,6 +3667,9 @@ func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, s
         visual.set_meta("textile_display_variant",style)
     return visual
 
+func _appearance_variant_count(sku: int) -> int:
+    return LUGGAGE_APPEARANCE_COUNT if sku==16 else (6 if sku in APPEARANCE_VARIANT_SKUS else 0)
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -3652,14 +3679,17 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
     if sku not in APPEARANCE_VARIANT_SKUS:
         return -1
-    var counts: Array[int]=[0,0,0,0,0,0]
+    var count: int=_appearance_variant_count(sku)
+    var counts: Array[int]=[]
+    counts.resize(count)
+    counts.fill(0)
     for sequence in [shelf,reserve]:
         for variant in sequence:
-            if int(variant)>=0 and int(variant)<6:
+            if int(variant)>=0 and int(variant)<count:
                 counts[int(variant)]+=1
     var minimum: int=int(counts.min())
     var available: Array[int]=[]
-    for variant in range(6):
+    for variant in range(count):
         if counts[variant]==minimum:
             available.append(variant)
     return available[textile_variant_rng.randi_range(0,available.size()-1)]
@@ -3741,7 +3771,7 @@ func _restore_textile_variants(saved: Variant) -> void:
             continue
         var sequence: Array=[]
         for entry in raw:
-            if not _valid_save_number(entry) or float(entry)!=floorf(float(entry)) or float(entry)<0.0 or float(entry)>=6.0:
+            if not _valid_save_number(entry) or float(entry)!=floorf(float(entry)) or float(entry)<0.0 or float(entry)>=float(_appearance_variant_count(sku)):
                 break
             sequence.append(int(entry))
         if sequence.size()==raw.size():
@@ -3750,7 +3780,7 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in APPEARANCE_VARIANT_SKUS and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in APPEARANCE_VARIANT_SKUS and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<float(_appearance_variant_count(carrying)):
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
@@ -3760,7 +3790,7 @@ func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Vari
             continue
         var sequence: Array=[]
         for entry in raw:
-            if not _valid_save_number(entry) or float(entry)!=floorf(float(entry)) or float(entry)<-1.0 or float(entry)>=6.0:
+            if not _valid_save_number(entry) or float(entry)!=floorf(float(entry)) or float(entry)<-1.0 or float(entry)>=float(_appearance_variant_count(sku)):
                 break
             sequence.append(int(entry))
         if sequence.size()==raw.size():

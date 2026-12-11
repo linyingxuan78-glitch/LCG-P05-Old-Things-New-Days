@@ -2002,6 +2002,12 @@ func _refresh_backroom_room() -> void:
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
                 mesh.material_override = _reserve_paper_finish(category)
                 _refresh_reserve_slot_model(cell,sku)
+                if sku==25:
+                    var reserved: Node3D=cell.get_node_or_null("ReserveTextile_25") as Node3D
+                    if reserved!=null:
+                        var sequence: Array=textile_reserve_variants.get(str(sku),[])
+                        var colorway: int=int(sequence[unit]) if unit<sequence.size() else 0
+                        _sync_reserved_folded_variant(reserved,maxi(0,colorway))
                 var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else ("CABINET LOT" if sku in BACKROOM_CABINET_SKUS else ("BIN STORAGE" if sku in BACKROOM_BIN_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category])))
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
@@ -2850,6 +2856,20 @@ func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Vari
             sequence.append(int(entry))
         if sequence.size()==raw.size():
             textile_reserve_variants[str(sku)]=sequence
+
+# Reserve cells reuse their visible folded-clothing model when SKU changes.
+# Reset the old cached pair before applying another recorded colorway.
+func _sync_reserved_folded_variant(root: Node3D, variant: int) -> void:
+    if int(root.get_meta("textile_display_variant",0))==variant:
+        return
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("vintage_cloth_index"):
+            var index: int=int(mesh.get_meta("vintage_cloth_index"))
+            if mesh.has_meta("folded_variant_key"):
+                mesh.remove_meta("folded_variant_key")
+            mesh.material_override=vintage_cloth_plain[index] if high_contrast else vintage_cloth_materials[index]
+    _apply_textile_display_variant(root,variant)
 
 func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
     if variant<0 or variant>=TEXTILE_VARIANT_COLORS.size():

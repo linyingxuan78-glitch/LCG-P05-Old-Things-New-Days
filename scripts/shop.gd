@@ -1623,10 +1623,10 @@ func _refresh_shelf(index: int) -> Node3D:
             var display_offset: int = offset
             if str(SHELF_FIXTURE_PROFILES[slot]) == "open_display":
                 # Bulky goods take the low plinth first, small goods the top.
-                var preference: Array[int] = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
+                var preference: Array = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
                 for candidate_offset in preference:
                     if not candidate_offset in occupied:
-                        display_offset = candidate_offset
+                        display_offset = int(candidate_offset)
                         break
             occupied.append(display_offset)
             var location := Vector3.ZERO

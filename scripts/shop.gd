@@ -398,6 +398,7 @@ const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 const LUGGAGE_APPEARANCE_COUNT: int=10
 const FLOOR_LAMP_APPEARANCE_COUNT: int=10
 const TOY_APPEARANCE_COUNT: int=10
+const CERAMIC_APPEARANCE_COUNT: int=10
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -447,6 +448,7 @@ var retail_support_plain: StandardMaterial3D
 var retail_support_meshes: Array[MeshInstance3D] = []
 var product_finish_cache: Dictionary = {}
 var ceramic_finish_cache: Dictionary = {}
+var ceramic_geometry_cache: Dictionary = {}
 var ceramic_glaze_shader: Shader
 var toy_shared_sphere: SphereMesh
 var toy_material_cache: Dictionary = {}
@@ -3367,24 +3369,81 @@ func _make_book_variant(parent: Node3D, sku: int, location: Vector3, size_factor
 
 # Only authored pot surfaces are replaced; foliage and original geometry
 # stay intact. Style zero restores the imported or existing refined finish.
+# The upper rim and plant interface stay fixed; only the lower pot is shaped.
+# Imported topology and surface identities are retained, with shared variant meshes.
+func _ceramic_sculpt_mesh(source: ArrayMesh, surfaces: Array[int], bounds: AABB, style: int) -> ArrayMesh:
+    var key: String="%d:%d" % [source.get_instance_id(),style]
+    if ceramic_geometry_cache.has(key):
+        return ceramic_geometry_cache[key] as ArrayMesh
+    var result:=ArrayMesh.new()
+    var base_x: Array[float]=[0.72,0.92,0.82,0.58]
+    var base_z: Array[float]=[0.72,0.60,0.82,0.80]
+    var bottom_x: float=base_x[style-6]
+    var bottom_z: float=base_z[style-6]
+    var center: Vector3=bounds.get_center()
+    var taper_height: float=maxf(bounds.size.y*0.85,0.001)
+    for i in range(source.get_surface_count()):
+        var arrays: Array=source.surface_get_arrays(i)
+        if i in surfaces:
+            var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+            var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL]
+            for j in range(vertices.size()):
+                var p: Vector3=vertices[j]
+                var t: float=clampf((p.y-bounds.position.y)/taper_height,0.0,1.0)
+                var fade: float=t*t*(3.0-2.0*t)
+                var derivative: float=6.0*t*(1.0-t)/taper_height
+                var sx: float=lerpf(bottom_x,1.0,fade)
+                var sz: float=lerpf(bottom_z,1.0,fade)
+                if style==8:
+                    fade=sin(PI*t)
+                    sx-=0.20*fade
+                    sz-=0.20*fade
+                var dx: float=(1.0-bottom_x)*derivative
+                var dz: float=(1.0-bottom_z)*derivative
+                if style==8 and t<1.0:
+                    dx-=0.20*PI*cos(PI*t)/taper_height
+                    dz-=0.20*PI*cos(PI*t)/taper_height
+                var rx: float=p.x-center.x
+                var rz: float=p.z-center.z
+                vertices[j]=Vector3(center.x+rx*sx,p.y,center.z+rz*sz)
+                if normals.size()==vertices.size() and t<1.0:
+                    var n: Vector3=normals[j]
+                    normals[j]=Vector3(n.x/sx,n.y-rx*dx*n.x/sx-rz*dz*n.z/sz,n.z/sz).normalized()
+            arrays[Mesh.ARRAY_VERTEX]=vertices
+            if normals.size()==vertices.size():
+                arrays[Mesh.ARRAY_NORMAL]=normals
+            # Ceramic glaze uses geometry normals, not a tangent-space normal map.
+            arrays[Mesh.ARRAY_TANGENT]=null
+        result.add_surface_from_arrays(source.surface_get_primitive_type(i),arrays)
+        result.surface_set_material(i,source.surface_get_material(i))
+    ceramic_geometry_cache[key]=result
+    return result
+
 func _apply_ceramic_variant(root: Node3D, sku: int, variant: int) -> void:
-    var style: int=clampi(variant,0,5)
+    var style: int=clampi(variant,0,CERAMIC_APPEARANCE_COUNT-1)
     root.set_meta("ceramic_style",style)
     root.set_meta("textile_display_variant",style)
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
         if mesh.mesh==null:
             continue
+        var source: ArrayMesh=mesh.get_meta("ceramic_source_mesh",mesh.mesh) as ArrayMesh
+        if source==null:
+            continue
         var surfaces: Array[int]=[]
         var bounds:=AABB()
-        for i in range(mesh.mesh.get_surface_count()):
-            var original: Material=mesh.mesh.surface_get_material(i)
+        for i in range(source.get_surface_count()):
+            var original: Material=source.surface_get_material(i)
             if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
-                var surface_bounds: AABB=_textile_surface_bounds(mesh.mesh,i)
+                var surface_bounds: AABB=_textile_surface_bounds(source,i)
                 bounds=surface_bounds if surfaces.is_empty() else bounds.merge(surface_bounds)
                 surfaces.append(i)
         if surfaces.is_empty():
             continue
+        mesh.set_meta("ceramic_source_mesh",source)
+        var desired_mesh: ArrayMesh=_ceramic_sculpt_mesh(source,surfaces,bounds,style) if style>=6 else source
+        if mesh.mesh!=desired_mesh:
+            mesh.mesh=desired_mesh
         mesh.set_meta("ceramic_surfaces",surfaces)
         mesh.set_meta("ceramic_style",style)
         mesh.set_meta("ceramic_sku",sku)
@@ -3397,12 +3456,12 @@ func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
     var center: Vector3=bounds.get_center()
     var key: String="%d:%d:%.5f:%.5f:%.5f:%.5f:%.5f" % [sku,style,center.x,center.y,center.z,bounds.position.y,bounds.size.y]
     if not ceramic_finish_cache.has(key):
-        var colors: Array[Color]=[Color("e5d7bd"),Color("81a58e"),Color("e1ded2"),Color("ae806b"),Color("718ba1")]
-        var accent: Array[Color]=[Color("ae9271"),Color("597c6b"),Color("53738d"),Color("755342"),Color("d7cbb6")]
-        var roughnesses: Array[float]=[0.22,0.32,0.28,0.79,0.45]
-        var crazing: Array[float]=[0.06,0.18,0.035,0.0,0.10]
-        var pooling: Array[float]=[0.065,0.085,0.025,0.055,0.070]
-        var flecks: Array[float]=[0.025,0.015,0.0,0.12,0.045]
+        var colors: Array[Color]=[Color("e5d7bd"),Color("81a58e"),Color("e1ded2"),Color("ae806b"),Color("718ba1"),Color("bda486"),Color("819995"),Color("c28c7e"),Color("637b87")]
+        var accent: Array[Color]=[Color("ae9271"),Color("597c6b"),Color("53738d"),Color("755342"),Color("d7cbb6"),Color("8e6f4d"),Color("e0ded0"),Color("754d45"),Color("b9ccca")]
+        var roughnesses: Array[float]=[0.22,0.32,0.28,0.79,0.45,0.42,0.30,0.68,0.36]
+        var crazing: Array[float]=[0.06,0.18,0.035,0.0,0.10,0.08,0.12,0.025,0.16]
+        var pooling: Array[float]=[0.065,0.085,0.025,0.055,0.070,0.05,0.08,0.06,0.09]
+        var flecks: Array[float]=[0.025,0.015,0.0,0.12,0.045,0.035,0.02,0.09,0.03]
         if ceramic_glaze_shader==null:
             ceramic_glaze_shader=preload("res://scripts/ceramic_glaze.gdshader")
         var finish:=ShaderMaterial.new()
@@ -3410,7 +3469,7 @@ func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
         finish.set_shader_parameter("glaze_color",colors[style-1])
         finish.set_shader_parameter("accent_color",accent[style-1])
         finish.set_shader_parameter("glaze_roughness",roughnesses[style-1])
-        finish.set_shader_parameter("pattern_id",style)
+        finish.set_shader_parameter("pattern_id",1+posmod(style-1,5))
         finish.set_shader_parameter("crackle_strength",crazing[style-1])
         finish.set_shader_parameter("glaze_variation",pooling[style-1])
         finish.set_shader_parameter("speckle_strength",flecks[style-1])
@@ -3740,6 +3799,8 @@ func _appearance_variant_count(sku: int) -> int:
         return FLOOR_LAMP_APPEARANCE_COUNT
     if sku==19:
         return TOY_APPEARANCE_COUNT
+    if sku in [4,13]:
+        return CERAMIC_APPEARANCE_COUNT
     return 6 if sku in APPEARANCE_VARIANT_SKUS else 0
 
 func _textile_variant_for_unit(sku: int, unit: int) -> int:

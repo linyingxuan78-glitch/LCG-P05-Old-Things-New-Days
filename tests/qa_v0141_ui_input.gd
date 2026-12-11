@@ -4076,6 +4076,8 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
     var silhouettes: Array[Vector3]=[]
+    var prior_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
     for style in range(6):
         var model: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
         if model==null:
@@ -4101,6 +4103,37 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
                 problems.append("Luggage wear accents missing")
             if model.find_children("CarryGrip","Node3D",true,false).is_empty():
                 problems.append("Luggage grip geometry missing")
+            var shell: Node3D=model.find_child("LuggageShell",true,false) as Node3D
+            var shell_mesh: MeshInstance3D=shell.get_child(0) as MeshInstance3D if shell!=null else null
+            if shell_mesh==null or not shell_mesh.material_override is ShaderMaterial:
+                problems.append("Luggage shell finish missing")
+            else:
+                var finish: ShaderMaterial=shell_mesh.material_override as ShaderMaterial
+                if int(finish.get_shader_parameter("finish_kind"))!=style-1:
+                    problems.append("Luggage material profile incorrect")
+                var repeated: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
+                var repeated_shell: Node3D=repeated.find_child("LuggageShell",true,false) as Node3D
+                var repeated_mesh: MeshInstance3D=repeated_shell.get_child(0) as MeshInstance3D
+                if repeated_mesh.material_override!=finish:
+                    problems.append("Luggage finish cache not reused")
+                holder.remove_child(repeated)
+                repeated.queue_free()
+            var stitches: MeshInstance3D=model.find_child("LuggageStitches",true,false) as MeshInstance3D
+            if style in [1,2]:
+                if stitches==null or int(stitches.get_meta("stitch_count",0))!=24 or stitches.mesh.get_surface_count()!=1 or stitches.mesh.surface_get_array_len(0)!=144:
+                    problems.append("Luggage stitch batch invalid")
+            elif stitches!=null:
+                problems.append("Hard case contains soft-case stitching")
+    shop.set("high_contrast",true)
+    shop.call("_sync_luggage_finishes")
+    for node in holder.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("luggage_finish_key") and not mesh.material_override is StandardMaterial3D:
+            problems.append("Luggage contrast fallback missing")
+        if mesh.has_meta("stitch_count") and mesh.visible:
+            problems.append("Luggage stitch detail not suppressed in contrast mode")
+    shop.set("high_contrast",prior_contrast)
+    shop.call("_sync_luggage_finishes")
     shop.remove_child(holder)
     holder.queue_free()
     print("LUGGAGE ASSORTMENT QA: five new shapes, wheels, grip, wear and reserve persistence")

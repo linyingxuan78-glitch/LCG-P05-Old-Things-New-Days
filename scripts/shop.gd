@@ -1149,6 +1149,53 @@ func _refresh_bulk_lots() -> void:
 
 # Modular open-front insert; lazily allocated once per shared reserve slot.
 # A bin represents one paid unit, never an additional storage entitlement.
+# Shared fixture finishes. Keep original colors for high contrast and
+# never override imported merchandise or the SKU-colored package markers.
+var backroom_surface_materials: Dictionary = {}
+var backroom_surface_meshes: Array[MeshInstance3D] = []
+
+func _backroom_surface_box(parent: Node3D, location: Vector3, dimensions: Vector3, tint: Color, name_tag: String, finish: String) -> Node3D:
+    var holder: Node3D = _box(parent,location,dimensions,tint,name_tag)
+    var visual: MeshInstance3D = holder.get_child(0) as MeshInstance3D
+    var key: String = finish+":"+tint.to_html()
+    if not backroom_surface_materials.has(key):
+        var plain := StandardMaterial3D.new()
+        plain.albedo_color = tint
+        plain.roughness = 0.78
+        var refined: Material
+        if finish=="wood":
+            var grain := ShaderMaterial.new()
+            grain.shader = preload("res://scripts/shelf_wood.gdshader")
+            grain.set_shader_parameter("wood_color",tint)
+            grain.set_shader_parameter("grain_strength",0.09)
+            refined = grain
+        else:
+            # Painted steel is a dielectric coating, not exposed metal.
+            var painted := StandardMaterial3D.new()
+            painted.albedo_color = tint
+            painted.metallic = 0.0
+            painted.roughness = 0.62
+            painted.metallic_specular = 0.5
+            refined = painted
+        backroom_surface_materials[key] = {"plain":plain,"refined":refined}
+    var pair: Dictionary = backroom_surface_materials[key]
+    visual.set_meta("backroom_surface_key",key)
+    visual.material_override = pair["plain"] if high_contrast else pair["refined"]
+    backroom_surface_meshes.append(visual)
+    return holder
+
+func _sync_backroom_surface_materials() -> void:
+    for visual in backroom_surface_meshes:
+        if not is_instance_valid(visual):
+            continue
+        var key: String = str(visual.get_meta("backroom_surface_key",""))
+        if not backroom_surface_materials.has(key):
+            continue
+        var pair: Dictionary = backroom_surface_materials[key]
+        var desired: Material = pair["plain"] if high_contrast else pair["refined"]
+        if visual.material_override!=desired:
+            visual.material_override=desired
+
 func _refresh_reserve_bin(cell: Node3D, sku: int) -> void:
     var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
     var use_bin: bool = sku in BACKROOM_BIN_SKUS
@@ -1161,11 +1208,11 @@ func _refresh_reserve_bin(cell: Node3D, sku: int) -> void:
         bin.name = "ReserveBin"
         cell.add_child(bin)
         var tint := Color("81958b")
-        _box(bin,Vector3(0,0.025,0),Vector3(0.60,0.05,0.58),tint,"BinBase")
-        _box(bin,Vector3(0,0.17,-0.265),Vector3(0.60,0.29,0.05),tint,"BinBack")
+        _backroom_surface_box(bin,Vector3(0,0.025,0),Vector3(0.60,0.05,0.58),tint,"BinBase","paint")
+        _backroom_surface_box(bin,Vector3(0,0.17,-0.265),Vector3(0.60,0.29,0.05),tint,"BinBack","paint")
         for x in [-0.275,0.275]:
-            _box(bin,Vector3(x,0.15,0),Vector3(0.05,0.25,0.50),tint,"BinSide")
-        _box(bin,Vector3(0,0.075,0.265),Vector3(0.60,0.10,0.05),tint,"BinFrontLip")
+            _backroom_surface_box(bin,Vector3(x,0.15,0),Vector3(0.05,0.25,0.50),tint,"BinSide","paint")
+        _backroom_surface_box(bin,Vector3(0,0.075,0.265),Vector3(0.60,0.10,0.05),tint,"BinFrontLip","paint")
     bin.visible = true
     # Both book SKUs deliberately share their existing model; the SKU label
     # identifies the actual unit. At most two cached samples per slot.
@@ -1205,18 +1252,18 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     backroom_receiving.rotation.y = PI
     backroom_receiving.set_meta("kind","reserve_receiving")
     room.add_child(backroom_receiving)
-    var worktop: Node3D = _box(backroom_receiving,Vector3(0,1.04,0),Vector3(1.38,0.08,0.74),board,"Worktop")
+    var worktop: Node3D = _backroom_surface_box(backroom_receiving,Vector3(0,1.04,0),Vector3(1.38,0.08,0.74),board,"Worktop","wood")
     for x in [-0.60,0.60]:
         for z in [-0.29,0.29]:
-            _box(backroom_receiving,Vector3(x,0.50,z),Vector3(0.08,1.00,0.08),steel,"BenchLeg")
-    _box(backroom_receiving,Vector3(0,0.25,0),Vector3(1.30,0.07,0.60),board,"LowerShelf")
+            _backroom_surface_box(backroom_receiving,Vector3(x,0.50,z),Vector3(0.08,1.00,0.08),steel,"BenchLeg","paint")
+    _backroom_surface_box(backroom_receiving,Vector3(0,0.25,0),Vector3(1.30,0.07,0.60),board,"LowerShelf","wood")
     var bench_shape := BoxShape3D.new()
     bench_shape.size = Vector3(1.38,1.08,0.74)
     var bench_collision := CollisionShape3D.new()
     bench_collision.shape = bench_shape
     bench_collision.position.y = 0.54
     backroom_receiving.add_child(bench_collision)
-    var backboard: Node3D = _box(backroom_receiving,Vector3(0,1.40,-0.31),Vector3(1.38,0.64,0.07),steel,"ReceivingSignBacking")
+    var backboard: Node3D = _backroom_surface_box(backroom_receiving,Vector3(0,1.40,-0.31),Vector3(1.38,0.64,0.07),steel,"ReceivingSignBacking","paint")
     var sign_shape := BoxShape3D.new()
     sign_shape.size = Vector3(1.38,0.64,0.07)
     var sign_collision := CollisionShape3D.new()
@@ -1255,12 +1302,12 @@ func _create_backroom_cabinet(room: Node3D, steel: Color, board: Color) -> void:
     collision.shape = shape
     collision.position.y = 0.97
     backroom_cabinet.add_child(collision)
-    _box(backroom_cabinet,Vector3(0,0.98,-0.30),Vector3(1.44,1.88,0.06),steel,"CabinetBack")
+    _backroom_surface_box(backroom_cabinet,Vector3(0,0.98,-0.30),Vector3(1.44,1.88,0.06),steel,"CabinetBack","paint")
     for x in [-0.685,0.685]:
-        _box(backroom_cabinet,Vector3(x,0.97,0),Vector3(0.07,1.94,0.66),steel,"CabinetSide")
+        _backroom_surface_box(backroom_cabinet,Vector3(x,0.97,0),Vector3(0.07,1.94,0.66),steel,"CabinetSide","paint")
     for y in [0.11,0.85,1.84]:
-        _box(backroom_cabinet,Vector3(0,y,0),Vector3(1.34,0.08,0.60),board,"CabinetShelf")
-    _box(backroom_cabinet,Vector3(0,1.82,0.30),Vector3(1.34,0.24,0.08),steel,"CabinetHeader")
+        _backroom_surface_box(backroom_cabinet,Vector3(0,y,0),Vector3(1.34,0.08,0.60),board,"CabinetShelf","wood")
+    _backroom_surface_box(backroom_cabinet,Vector3(0,1.82,0.30),Vector3(1.34,0.24,0.08),steel,"CabinetHeader","paint")
     backroom_cabinet_contents = Node3D.new()
     backroom_cabinet_contents.name = "ElectronicsLots"
     backroom_cabinet.add_child(backroom_cabinet_contents)
@@ -1285,8 +1332,8 @@ func _create_backroom_cabinet(room: Node3D, steel: Color, board: Color) -> void:
     backroom_cabinet_shutter.name = "RollFrontShutter"
     backroom_cabinet.add_child(backroom_cabinet_shutter)
     for n in range(12):
-        _box(backroom_cabinet_shutter,Vector3(0,0.18+float(n)*0.13,0.31),Vector3(1.33,0.125,0.04),Color("81918b") if n%2==0 else Color("758780"),"ShutterSlat")
-    _box(backroom_cabinet_shutter,Vector3(0,0.25,0.342),Vector3(0.23,0.045,0.045),Color("3c4943"),"ShutterHandle")
+        _backroom_surface_box(backroom_cabinet_shutter,Vector3(0,0.18+float(n)*0.13,0.31),Vector3(1.33,0.125,0.04),Color("81918b") if n%2==0 else Color("758780"),"ShutterSlat","paint")
+    _backroom_surface_box(backroom_cabinet_shutter,Vector3(0,0.25,0.342),Vector3(0.23,0.045,0.045),Color("3c4943"),"ShutterHandle","paint")
     backroom_cabinet_sign = Label3D.new()
     backroom_cabinet_sign.name = "CabinetCount"
     backroom_cabinet_sign.position = Vector3(0,1.82,0.346)
@@ -1359,8 +1406,8 @@ func _create_backroom_room() -> void:
     _box(room,Vector3(2.25,3.35,-11.55),Vector3(6.0,0.16,6.0),Color("f7f2e9"),"StockroomCeiling")
     # Door trim, both faces readable. No threshold obstruction.
     for x in [1.48,3.02]:
-        _box(room,Vector3(x,1.20,-8.65),Vector3(0.07,2.4,0.28),steel,"DoorJamb")
-    _box(room,Vector3(2.25,2.48,-8.65),Vector3(1.65,0.16,0.30),steel,"DoorHeader")
+        _backroom_surface_box(room,Vector3(x,1.20,-8.65),Vector3(0.07,2.4,0.28),steel,"DoorJamb","paint")
+    _backroom_surface_box(room,Vector3(2.25,2.48,-8.65),Vector3(1.65,0.16,0.30),steel,"DoorHeader","paint")
     for side in [-1,1]:
         var door_sign := Label3D.new()
         door_sign.text = "STAFF STOCKROOM" if side == 1 else "SALES FLOOR"
@@ -1392,10 +1439,10 @@ func _create_backroom_room() -> void:
         rack.add_child(collision)
         for x in [-1.10,1.10]:
             for z in [-0.36,0.36]:
-                _box(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright")
+                _backroom_surface_box(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright","paint")
         for level in range(4):
             var support: float = 0.15+float(level)*0.55
-            _box(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface")
+            _backroom_surface_box(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface","wood")
             for column in range(3):
                 var cell := Node3D.new()
                 cell.name = "ReserveSlot%02d" % (backroom_slots.size()+1)
@@ -1422,8 +1469,8 @@ func _create_backroom_room() -> void:
     # A physical management station opens the very same reserve catalogue.
     backroom_terminal = _box(room,Vector3(4.60,0.62,-10.25),Vector3(0.82,1.24,1.25),Color("856d50"),"ReserveDesk",true) as StaticBody3D
     backroom_terminal.set_meta("kind","reserve_desk")
-    _box(backroom_terminal,Vector3(0,0.65,0),Vector3(0.90,0.08,1.33),board,"DeskTop")
-    _box(backroom_terminal,Vector3(0.31,1.06,0),Vector3(0.06,0.54,1.22),steel,"CountSignBacking")
+    _backroom_surface_box(backroom_terminal,Vector3(0,0.65,0),Vector3(0.90,0.08,1.33),board,"DeskTop","wood")
+    _backroom_surface_box(backroom_terminal,Vector3(0.31,1.06,0),Vector3(0.06,0.54,1.22),steel,"CountSignBacking","paint")
     backroom_count_sign = Label3D.new()
     backroom_count_sign.name = "ReserveCount"
     backroom_count_sign.position = Vector3(0.263,1.06,0)
@@ -5627,6 +5674,7 @@ func _sync_storefront_metal_material() -> void:
 func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
     _sync_pallet_wood_material()
+    _sync_backroom_surface_materials()
     _sync_collectible_case_glass()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()

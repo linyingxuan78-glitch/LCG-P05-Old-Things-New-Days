@@ -210,6 +210,11 @@ var carrying: int = -1
 var stock: Array[int] = []
 # Paid reserve stock. Never included in saleable shelf counts.
 var backroom_stock: Array[int] = []
+var backroom_slots: Array[Node3D] = []
+var backroom_slot_labels: Array[Label3D] = []
+var backroom_slot_materials: Array[StandardMaterial3D] = []
+var backroom_count_sign: Label3D
+var backroom_terminal: StaticBody3D
 var prices: Array[int] = []
 var supplier_remaining: Array[int] = [] # Per-SKU daily supplier offers. Persisted in saves.
 # One optional neighbourhood resale offer per business day (after opening day).
@@ -1001,6 +1006,139 @@ func _refresh_furniture_showroom(slot: int) -> void:
         var title: String = str(PRODUCTS[sku]["name"])
         sign.text = "%s\nSAMPLE · %d STOCK · $%d" % [title,quantity,prices[sku]] if available else "%s\nOUT OF STOCK" % title
 
+# Independent, walkable staff stockroom. Slots visualize reserve units,
+# not extra inventory. Existing donation rack remains a separate system.
+func _create_backroom_room() -> void:
+    var room := Node3D.new()
+    room.name = "BackroomRoom"
+    world.add_child(room)
+    var wall: Color = Color("d9dcd1")
+    var steel: Color = Color("61756c")
+    var board: Color = Color("c1af91")
+    _box(room,Vector3(2.25,-0.17,-11.55),Vector3(6.0,0.34,6.0),Color("9a8d77"),"StockroomFloor",true)
+    _box(room,Vector3(-0.75,1.65,-11.55),Vector3(0.20,3.3,6.0),wall,"StockroomLeft",true)
+    _box(room,Vector3(5.25,1.65,-11.55),Vector3(0.20,3.3,6.0),wall,"StockroomRight",true)
+    _box(room,Vector3(2.25,1.65,-14.55),Vector3(6.0,3.3,0.20),wall,"StockroomBack",true)
+    _box(room,Vector3(2.25,3.35,-11.55),Vector3(6.0,0.16,6.0),Color("f7f2e9"),"StockroomCeiling")
+    # Door trim, both faces readable. No threshold obstruction.
+    for x in [1.48,3.02]:
+        _box(room,Vector3(x,1.20,-8.65),Vector3(0.07,2.4,0.28),steel,"DoorJamb")
+    _box(room,Vector3(2.25,2.48,-8.65),Vector3(1.65,0.16,0.30),steel,"DoorHeader")
+    for side in [-1,1]:
+        var door_sign := Label3D.new()
+        door_sign.text = "STAFF STOCKROOM" if side == 1 else "SALES FLOOR"
+        door_sign.position = Vector3(2.25,2.48,-8.65+float(side)*0.17)
+        door_sign.rotation.y = 0.0 if side == 1 else PI
+        door_sign.font_size = 28
+        door_sign.pixel_size = 0.0026
+        door_sign.outline_size = 0
+        door_sign.modulate = Color("fff1d7")
+        room.add_child(door_sign)
+    # Shared category materials make the physical counts readable even
+    # when there are many units. Each slot also carries an SKU text label.
+    for tint in [Color("87999b"),Color("bba47c"),Color("c4ad79"),Color("b49b9b"),Color("a8a4be"),Color("94775b")]:
+        var mat := StandardMaterial3D.new()
+        mat.albedo_color = tint
+        mat.roughness = 0.92
+        backroom_slot_materials.append(mat)
+    for rack_index in range(2):
+        var rack := StaticBody3D.new()
+        rack.name = "ReserveRack%d" % (rack_index+1)
+        rack.position = Vector3(0.70+float(rack_index)*3.10,0,-13.85)
+        rack.set_meta("kind","reserve_rack")
+        room.add_child(rack)
+        var collision := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = Vector3(2.30,2.35,0.85)
+        collision.shape = shape
+        collision.position = Vector3(0,1.175,0)
+        rack.add_child(collision)
+        for x in [-1.10,1.10]:
+            for z in [-0.36,0.36]:
+                _box(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright")
+        for level in range(4):
+            var support: float = 0.15+float(level)*0.55
+            _box(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface")
+            for column in range(3):
+                var cell := Node3D.new()
+                cell.name = "ReserveSlot%02d" % (backroom_slots.size()+1)
+                cell.position = Vector3(-0.74+float(column)*0.74,support,0)
+                rack.add_child(cell)
+                # A labelled reserve package marker, not a scale replica
+                # of a whole chair/fridge. Bulk-storage geometry comes later.
+                var parcel: Node3D = _box(cell,Vector3(0,0.20,0),Vector3(0.62,0.40,0.66),Color("bba47c"),"ReservePackage")
+                _box(parcel,Vector3(0,0,0.335),Vector3(0.09,0.40,0.006),Color("e5d8bc"),"Tape")
+                _box(parcel,Vector3(0,0.203,0),Vector3(0.09,0.006,0.66),Color("e5d8bc"),"TapeTop")
+                _box(cell,Vector3(0,0.15,0.345),Vector3(0.58,0.22,0.018),Color("f0e7d3"),"StockLabelBacking")
+                var label := Label3D.new()
+                label.name = "ReserveSkuLabel"
+                label.position = Vector3(0,0.15,0.36)
+                label.font_size = 25
+                label.pixel_size = 0.0022
+                label.outline_size = 0
+                label.modulate = Color("332c25")
+                cell.add_child(label)
+                cell.visible = false
+                backroom_slots.append(cell)
+                backroom_slot_labels.append(label)
+    # A physical management station opens the very same reserve catalogue.
+    backroom_terminal = _box(room,Vector3(4.60,0.62,-10.25),Vector3(0.82,1.24,1.25),Color("856d50"),"ReserveDesk",true) as StaticBody3D
+    backroom_terminal.set_meta("kind","reserve_desk")
+    _box(backroom_terminal,Vector3(0,0.65,0),Vector3(0.90,0.08,1.33),board,"DeskTop")
+    _box(backroom_terminal,Vector3(0.31,1.06,0),Vector3(0.06,0.54,1.22),steel,"CountSignBacking")
+    backroom_count_sign = Label3D.new()
+    backroom_count_sign.name = "ReserveCount"
+    backroom_count_sign.position = Vector3(0.263,1.06,0)
+    backroom_count_sign.rotation.y = -PI/2.0
+    backroom_count_sign.font_size = 32
+    backroom_count_sign.pixel_size = 0.003
+    backroom_count_sign.outline_size = 0
+    backroom_count_sign.modulate = Color("fff1d7")
+    backroom_terminal.add_child(backroom_count_sign)
+    _refresh_backroom_room()
+
+# Deterministic category/SKU order; allocation is derived, never saved.
+# No frame-loop work or new nodes during purchasing/refilling.
+func _refresh_backroom_room() -> void:
+    if backroom_slots.size()!=BACKROOM_CAPACITY:
+        return
+    var slot: int = 0
+    for category in range(CATEGORY_NAMES.size()):
+        for sku in range(backroom_stock.size()):
+            if int(PRODUCT_CATEGORIES[sku])!=category:
+                continue
+            for unit in range(backroom_stock[sku]):
+                if slot>=backroom_slots.size():
+                    break
+                var cell: Node3D = backroom_slots[slot]
+                cell.visible = true
+                cell.set_meta("reserve_sku",sku)
+                var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
+                mesh.material_override = backroom_slot_materials[category]
+                backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category]]
+                slot+=1
+    for i in range(slot,backroom_slots.size()):
+        backroom_slots[i].visible = false
+        backroom_slots[i].set_meta("reserve_sku",-1)
+        backroom_slot_labels[i].text = ""
+    if backroom_count_sign!=null:
+        backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
+
+func _backroom_from_collider(collider: Object) -> bool:
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk"]
+
+func _open_world_backroom() -> void:
+    if not _world_guides_available() or tutorial_active or control_practice_stage>0:
+        return
+    # Keep original customer-help and TAB entry semantics; this is a
+    # deliberate staff-room action, not an automatic proximity purchase.
+    _toggle_desk()
+    if desk_ui.visible:
+        desk_backroom_mode = true
+        _refresh_ui()
+        _focus_menu_controls(desk_ui,"",true)
+        desk_backroom_button.grab_focus()
+
 func _create_world() -> void:
     world = Node3D.new()
     world.name = "ShopEnvironment"
@@ -1032,7 +1170,11 @@ func _create_world() -> void:
         _box(world, Vector3(0, 0.006, z_value), Vector3(17.2, 0.014, 0.53), brown, "FloorPlank")
     _box(world, Vector3(-8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "LeftWall", true)
     _box(world, Vector3(8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "RightWall", true)
-    _box(world, Vector3(0, 1.65, -8.65), Vector3(17.5, 3.3, 0.24), Color("efe8dc"), "BackWall", true)
+    # Preserve the wall except for a 1.50m staff doorway between shelf rows.
+    _box(world, Vector3(-3.625,1.65,-8.65),Vector3(10.25,3.3,0.24),Color("efe8dc"),"BackWallLeft",true)
+    _box(world, Vector3(5.875,1.65,-8.65),Vector3(5.75,3.3,0.24),Color("efe8dc"),"BackWallRight",true)
+    _box(world, Vector3(2.25,2.85,-8.65),Vector3(1.50,0.90,0.24),Color("efe8dc"),"BackroomLintel",true)
+    _create_backroom_room()
     _box(world, Vector3(0, 3.35, 0), Vector3(17.6, 0.16, 17.6), Color("f7f2e9"), "Ceiling")
     for n in range(3):
         _box(world, Vector3(-7.6, 1.75, -5.8 + float(n) * 5.3), Vector3(0.08, 2.75, 3.6), Color("82917b"), "GreenInset")
@@ -2807,7 +2949,7 @@ func _refresh_world_wayfinder() -> void:
         stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
         stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
 
-func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false) -> void:
+func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_reserve: bool = false) -> void:
     if context_action_panel == null:
         return
     _refresh_world_wayfinder()
@@ -2820,12 +2962,17 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false) -> vo
         var collider: Object = _query_view_collider()
         hit = _shelf_from_view_collider(collider)
         at_counter = _counter_from_view_collider(collider)
+        at_reserve = _backroom_from_collider(collider) and not tutorial_active
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
-    if _near_matching_shelf() and not at_counter:
+    if at_reserve:
+        icon_number = 0
+        key_line = use_key + "   BACKROOM"
+        detail = "Manage paid reserve stock"
+    elif _near_matching_shelf() and not at_counter:
         icon_number = 1
         key_line = use_key + "   PLACE HERE"
         detail = "Put the item on this shelf"
@@ -6531,6 +6678,7 @@ func _buy_to_backroom(index: int) -> bool:
     total_wholesale += cost
     supplier_remaining[index] -= 1
     backroom_stock[index] += 1
+    _refresh_backroom_room()
     _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),BACKROOM_CAPACITY])
     _save_game()
     _request_ui_cue("confirm")
@@ -6547,6 +6695,7 @@ func _store_carried_backroom(index: int) -> bool:
         _message("Backroom is full. Place the item on its sales display instead.")
         return false
     backroom_stock[index] += 1
+    _refresh_backroom_room()
     carrying = -1
     _set_carried_model(-1)
     _message("Stored: %s. No extra charge." % str(PRODUCTS[index]["name"]))
@@ -6568,6 +6717,7 @@ func _refill_from_backroom(index: int) -> bool:
         _message("Shared display is full. Sell an item before refilling.")
         return false
     backroom_stock[index] -= 1
+    _refresh_backroom_room()
     stock[index] += 1
     _refresh_shelf(index)
     _message("Refilled: %s. One paid reserve item is now on sale." % str(PRODUCTS[index]["name"]))
@@ -6791,6 +6941,7 @@ func _buy_display_upgrade() -> void:
         ui_vfx.call("play_accent", "sweep")
 
 func _recreate_shelf_views() -> void:
+    _refresh_backroom_room()
     for i in range(SHELF_POINTS.size()):
         _refresh_shelf(i)
     _update_display_decor()
@@ -6908,10 +7059,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var collider: Object = _query_view_collider()
     var hit: int = _shelf_from_view_collider(collider)
     var at_counter: bool = _counter_from_view_collider(collider)
-    _refresh_context_action_hint(hit, at_counter)
+    var at_reserve: bool = _backroom_from_collider(collider) and not tutorial_active
+    _refresh_context_action_hint(hit, at_counter, at_reserve)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
-    if _near_matching_shelf() and not at_counter:
+    if at_reserve:
+        hud_hint.text = "[%s] BACKROOM  ·  %d/%d" % [use_key,_backroom_total(),BACKROOM_CAPACITY]
+    elif _near_matching_shelf() and not at_counter:
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif customer_phase == "needs_help" and _player_can_assist_customer():
         hud_hint.text = "[%s] Offer requested item · %s for choices" % [use_key, desk_key] if _requested_item_available() and not at_counter else "[%s] Help shopper · restock or price" % use_key
@@ -7137,6 +7291,9 @@ func _looking_at_counter() -> bool:
 
 func _interact_shelf() -> void:
     if control_practice_stage > 0:
+        return
+    if _backroom_from_collider(_query_view_collider()) and not tutorial_active:
+        _open_world_backroom()
         return
     # Stocking takes priority over a nearby shopper, unless the owner
     # deliberately points at the checkout counter.

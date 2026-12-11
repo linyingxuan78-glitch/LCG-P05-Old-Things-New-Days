@@ -3368,11 +3368,15 @@ func _apply_ceramic_variant(root: Node3D, sku: int, variant: int) -> void:
         _sync_one_ceramic_mesh(mesh)
 
 func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
-    var key: String="%d:%d" % [sku,style]
+    var center: Vector3=bounds.get_center()
+    var key: String="%d:%d:%.5f:%.5f:%.5f:%.5f:%.5f" % [sku,style,center.x,center.y,center.z,bounds.position.y,bounds.size.y]
     if not ceramic_finish_cache.has(key):
         var colors: Array[Color]=[Color("e5d7bd"),Color("81a58e"),Color("e1ded2"),Color("ae806b"),Color("718ba1")]
         var accent: Array[Color]=[Color("ae9271"),Color("597c6b"),Color("53738d"),Color("755342"),Color("d7cbb6")]
         var roughnesses: Array[float]=[0.22,0.32,0.28,0.79,0.45]
+        var crazing: Array[float]=[0.06,0.18,0.035,0.0,0.10]
+        var pooling: Array[float]=[0.065,0.085,0.025,0.055,0.070]
+        var flecks: Array[float]=[0.025,0.015,0.0,0.12,0.045]
         if ceramic_glaze_shader==null:
             ceramic_glaze_shader=preload("res://scripts/ceramic_glaze.gdshader")
         var finish:=ShaderMaterial.new()
@@ -3381,7 +3385,10 @@ func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
         finish.set_shader_parameter("accent_color",accent[style-1])
         finish.set_shader_parameter("glaze_roughness",roughnesses[style-1])
         finish.set_shader_parameter("pattern_id",style)
-        finish.set_shader_parameter("pot_center",bounds.get_center())
+        finish.set_shader_parameter("crackle_strength",crazing[style-1])
+        finish.set_shader_parameter("glaze_variation",pooling[style-1])
+        finish.set_shader_parameter("speckle_strength",flecks[style-1])
+        finish.set_shader_parameter("pot_center",center)
         finish.set_shader_parameter("pot_bottom",bounds.position.y)
         finish.set_shader_parameter("pot_height",maxf(bounds.size.y,0.001))
         var plain:=StandardMaterial3D.new()

@@ -397,6 +397,12 @@ var clothing_rack_samples: Array[MeshInstance3D] = []
 var clothing_rack_label: Label3D
 var clothing_rack_frame: MeshInstance3D
 var clothing_rack_frame_finish: BaseMaterial3D
+var display_textile_cache: Dictionary = {}
+var mannequin_display: Node3D
+var mannequin_surface: MeshInstance3D
+var textile_contact_mesh: PlaneMesh
+var textile_contact_material: ShaderMaterial
+var textile_contact_shadows: Array[MeshInstance3D] = []
 
 var stock_motion_target: Node3D
 var stock_motion_home: Vector3
@@ -884,6 +890,8 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
             (instance as Node3D).scale = Vector3.ONE * size_factor
         if filename in ["expanded/computerKeyboard","kitchenCoffeeMachine","pottedPlant","kitchenBlender"]:
             _apply_product_surface_finish(instance,filename)
+        if filename in ["expanded/pillow","expanded/rugRound"]:
+            _apply_imported_textile(instance,filename)
     else:
         # Development fallback is only visible if the source model fails to import.
         _box(anchor, Vector3.ZERO, Vector3(0.42, 0.43, 0.42), Color("c28b68"))
@@ -2141,7 +2149,7 @@ func _create_world() -> void:
     _third_party_decoration(world, "res://assets/third_party_kenney/building/column-thin.glb", Vector3(5.80, 0.03, 8.77), 1.2)
     # v0.14.7: curated CC0 resale-shop set dressing. Decorative only; no gameplay collisions.
     # Nine display slots persist, with a 27-SKU catalogue added in v0.15.3.
-    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/mannequin.glb", Vector3(-5.2, 0.02, 5.85), 2.3)
+    _create_mannequin_display(world)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shopping-basket.glb", Vector3(-4.0, 0.02, 5.5), 0.85)
     _create_receiving_rack()
     # Existing hand-truck model is now used by the reserve dispatch fixture.
@@ -2481,6 +2489,144 @@ func _rack_subset(source: Array, indices: PackedInt32Array, material: Material) 
     result.custom_aabb = bounds
     return result
 
+# The imported palette atlas assigns each audited triangle to a color column.
+# Keep every index and source vertex; split only the material assignment.
+func _partition_atlas_textile(mesh: Mesh, cloth_columns: Array) -> ArrayMesh:
+    if mesh==null or mesh.get_surface_count()!=1:
+        return null
+    var source: Array=mesh.surface_get_arrays(0)
+    var uv: PackedVector2Array=source[Mesh.ARRAY_TEX_UV]
+    var indices: PackedInt32Array=source[Mesh.ARRAY_INDEX]
+    if uv.is_empty() or indices.is_empty() or indices.size()%3!=0:
+        return null
+    var hard:=PackedInt32Array()
+    var cloth:=PackedInt32Array()
+    for i in range(0,indices.size(),3):
+        var is_cloth: bool=false
+        for column in cloth_columns:
+            if absf(uv[indices[i]].x-float(column))<0.002 and absf(uv[indices[i+1]].x-float(column))<0.002 and absf(uv[indices[i+2]].x-float(column))<0.002:
+                is_cloth=true
+                break
+        for j in range(3):
+            if is_cloth:
+                cloth.append(indices[i+j])
+            else:
+                hard.append(indices[i+j])
+    if hard.is_empty() or cloth.is_empty():
+        return null
+    var result:=ArrayMesh.new()
+    for bucket in [hard,cloth]:
+        var arrays: Array=source.duplicate()
+        arrays[Mesh.ARRAY_INDEX]=bucket
+        result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+        result.surface_set_material(result.get_surface_count()-1,mesh.surface_get_material(0))
+    if mesh is ArrayMesh:
+        result.custom_aabb=(mesh as ArrayMesh).custom_aabb
+    return result
+
+func _register_display_textile(mesh: MeshInstance3D, surface: int, profile: int) -> void:
+    var original: StandardMaterial3D=mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+    if original==null:
+        return
+    var key: String="%d:%d" % [original.get_instance_id(),profile]
+    if not display_textile_cache.has(key):
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/display_textile.gdshader")
+        finish.set_shader_parameter("textile_color",original.albedo_color)
+        finish.set_shader_parameter("use_palette",original.albedo_texture!=null)
+        if original.albedo_texture!=null:
+            finish.set_shader_parameter("palette_texture",original.albedo_texture)
+        finish.set_shader_parameter("textile_profile",profile)
+        finish.set_shader_parameter("detail_strength",0.07 if profile==0 else (0.06 if profile==1 else 0.10))
+        display_textile_cache[key]=finish
+    var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+    finishes[surface]=display_textile_cache[key]
+    mesh.set_meta("display_textile_finishes",finishes)
+    if not mesh.is_in_group("display_textile_surface"):
+        mesh.add_to_group("display_textile_surface")
+    mesh.set_surface_override_material(surface,null if high_contrast else finishes[surface])
+
+func _apply_imported_textile(node: Node, filename: String) -> void:
+    if node is MeshInstance3D:
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh!=null:
+            for i in range(mesh.mesh.get_surface_count()):
+                var original: Material=mesh.mesh.surface_get_material(i)
+                if original!=null and original.resource_name.to_lower() in ["carpet","carpetdarker"]:
+                    _register_display_textile(mesh,i,1 if filename=="expanded/pillow" else 2)
+    for child in node.get_children():
+        _apply_imported_textile(child,filename)
+
+func _sync_display_textiles() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("display_textile_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion():
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh==null:
+            continue
+        var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+        for i in finishes:
+            mesh.set_surface_override_material(int(i),null if high_contrast else finishes[i])
+
+# Retain the original decorative model and original floor location.
+# Palette columns are an art interpretation of the imported mannequin.
+func _create_mannequin_display(parent: Node3D) -> void:
+    var packed: PackedScene=load("res://assets/curated_v0147/mini_shop/mannequin.glb") as PackedScene
+    if packed==null:
+        return
+    mannequin_display=packed.instantiate() as Node3D
+    if mannequin_display==null:
+        return
+    mannequin_display.name="FashionMannequin"
+    parent.add_child(mannequin_display)
+    mannequin_display.position=Vector3(-5.2,0.02,5.85)
+    mannequin_display.scale=Vector3.ONE*2.3
+    mannequin_surface=mannequin_display as MeshInstance3D
+    if mannequin_surface==null:
+        var candidates: Array[Node]=mannequin_display.find_children("*","MeshInstance3D",true,false)
+        if not candidates.is_empty():
+            mannequin_surface=candidates[0] as MeshInstance3D
+    if mannequin_surface!=null:
+        var separated: ArrayMesh=_partition_atlas_textile(mannequin_surface.mesh,[0.21875,0.46875,0.53125])
+        if separated!=null:
+            mannequin_surface.mesh=separated
+            var hard_source: StandardMaterial3D=separated.surface_get_material(0) as StandardMaterial3D
+            if hard_source!=null:
+                var resin: StandardMaterial3D=hard_source.duplicate() as StandardMaterial3D
+                resin.roughness=0.72
+                resin.metallic=0.0
+                resin.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                mannequin_surface.set_meta("display_textile_finishes",{0:resin})
+            _register_display_textile(mannequin_surface,1,0)
+    _add_textile_contact_shadow(mannequin_display,Vector3(0,-0.001,0),Vector2(0.30,0.30))
+
+func _add_textile_contact_shadow(parent: Node3D, at: Vector3, footprint: Vector2) -> void:
+    if textile_contact_mesh==null:
+        textile_contact_mesh=PlaneMesh.new()
+        textile_contact_mesh.size=Vector2.ONE
+        textile_contact_material=ShaderMaterial.new()
+        textile_contact_material.shader=preload("res://scripts/showroom_contact_shadow.gdshader")
+    var contact:=MeshInstance3D.new()
+    contact.name="TextileFixtureContact"
+    contact.mesh=textile_contact_mesh
+    contact.material_override=textile_contact_material
+    contact.position=at
+    contact.scale=Vector3(footprint.x,1.0,footprint.y)
+    contact.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    parent.add_child(contact)
+    textile_contact_shadows.append(contact)
+    _sync_textile_contact_shadows()
+
+func _sync_textile_contact_shadows() -> void:
+    if textile_contact_material==null:
+        return
+    textile_contact_material.set_shader_parameter("strength",0.12 if soft_lighting else 0.18)
+    for contact in textile_contact_shadows:
+        if is_instance_valid(contact):
+            contact.visible=not high_contrast
+
 func _split_clothing_rack(mesh: Mesh) -> Array[ArrayMesh]:
     var result: Array[ArrayMesh] = []
     if mesh == null or mesh.get_surface_count() != 1:
@@ -2576,9 +2722,14 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
         var sample := MeshInstance3D.new()
         sample.name = "GarmentSample%d" % (i+1)
         sample.mesh = parts[i+1]
+        var separated: ArrayMesh = _partition_atlas_textile(sample.mesh,[0.46875,0.84375,0.21875])
+        if separated!=null:
+            sample.mesh=separated
+            _register_display_textile(sample,1,0)
         sample.visible = false
         rack.add_child(sample)
         clothing_rack_samples.append(sample)
+    _add_textile_contact_shadow(rack,Vector3(0,0.012,0),Vector2(0.84,0.49))
     # Mount the sample notice above the existing rack rail on a small sign.
     _box(body,Vector3(1.90,0.78,-1.10),Vector3(0.075,0.24,0.07),Color("756c5b"),"SampleSignSupport")
     _box(body,Vector3(1.90,0.99,-1.05),Vector3(1.45,0.30,0.065),Color("25302c"),"SampleSignBacking")
@@ -6567,6 +6718,7 @@ func _apply_visual_comfort() -> void:
     _sync_storefront_metal_material()
     _sync_vintage_cloth_materials()
     _sync_clothing_rack_finish()
+    _sync_display_textiles()
     _sync_product_surface_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
@@ -6576,6 +6728,7 @@ func _apply_visual_comfort() -> void:
     _apply_day_atmosphere()
 
 func _apply_day_atmosphere() -> void:
+    _sync_textile_contact_shadows()
     _sync_showroom_contact_shadows()
     # Weather is a presentation of the already-persisted day event.
     # Keep the indoor ambient energy and comfort setting intact.

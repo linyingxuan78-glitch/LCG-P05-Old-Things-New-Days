@@ -339,6 +339,7 @@ var storefront_metal_material: ShaderMaterial
 var storefront_metal_plain: StandardMaterial3D
 var vintage_cloth_materials: Array[ShaderMaterial] = []
 var vintage_cloth_plain: Array[StandardMaterial3D] = []
+var vintage_folded_mesh: ArrayMesh
 var weather_sidewalk_material: StandardMaterial3D
 var weather_sidewalk_mesh: MeshInstance3D
 var weather_sidewalk_shader: ShaderMaterial
@@ -803,9 +804,12 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
         # A humble stack of three folded garments, made from native primitive meshes.
         var colors: Array[Color] = [Color("ba9876"), Color("7f9a86"), Color("c1b0b4")]
         _ensure_vintage_cloth_materials(colors)
+        if vintage_folded_mesh==null:
+            vintage_folded_mesh = _make_folded_cloth_mesh()
         for j in range(3):
             var garment: Node3D = _box(anchor, Vector3(0, 0.08 + float(j) * 0.13, 0), Vector3(0.54, 0.12, 0.40), colors[j], "FoldedGarment")
             var garment_mesh: MeshInstance3D = garment.get_child(0) as MeshInstance3D
+            garment_mesh.mesh = vintage_folded_mesh
             garment_mesh.set_meta("vintage_cloth_index", j)
             garment_mesh.add_to_group("vintage_cloth_surface")
             garment_mesh.material_override = vintage_cloth_plain[j] if high_contrast else vintage_cloth_materials[j]
@@ -823,6 +827,44 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
         # Development fallback is only visible if the source model fails to import.
         _box(anchor, Vector3.ZERO, Vector3(0.42, 0.43, 0.42), Color("c28b68"))
     return anchor
+
+# Rounded folded garment, built once and shared by shelf, held and reserve models.
+# Start with Godot's closed, indexed box topology, keeping its winding and UVs.
+# The fold lies inside the previous size envelope; no animation or simulation.
+func _folded_cloth_height(x: float, z: float) -> float:
+    var mask: float = (1.0-smoothstep(0.18,0.23,absf(x)))*(1.0-smoothstep(0.11,0.16,absf(z)))
+    var lane: float = z-0.035*sin(x*11.0)
+    return -0.012*exp(-pow(lane/0.037,2.0))*mask
+
+func _make_folded_cloth_mesh() -> ArrayMesh:
+    var source := BoxMesh.new()
+    source.size = Vector3(0.54,0.12,0.40)
+    source.subdivide_width = 16
+    source.subdivide_height = 4
+    source.subdivide_depth = 16
+    var arrays: Array = source.get_mesh_arrays()
+    var vertices: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+    var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+    var core := Vector3(0.252,0.042,0.182)
+    for i in range(vertices.size()):
+        var p: Vector3 = vertices[i]
+        var c: Vector3 = p.clamp(-core,core)
+        var n: Vector3 = (p-c).normalized()
+        p = c+n*0.018
+        if n.y>0.999 and absf(p.x)<0.23 and absf(p.z)<0.16:
+            p.y += _folded_cloth_height(p.x,p.z)
+            var dx: float = (_folded_cloth_height(p.x+0.001,p.z)-_folded_cloth_height(p.x-0.001,p.z))/0.002
+            var dz: float = (_folded_cloth_height(p.x,p.z+0.001)-_folded_cloth_height(p.x,p.z-0.001))/0.002
+            n = Vector3(-dx,1.0,-dz).normalized()
+        vertices[i] = p
+        normals[i] = n
+    arrays[Mesh.ARRAY_VERTEX] = vertices
+    arrays[Mesh.ARRAY_NORMAL] = normals
+    # Original tangents no longer describe the curved surface.
+    arrays[Mesh.ARRAY_TANGENT] = null
+    var result := ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES,arrays)
+    return result
 
 func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
     if not vintage_cloth_materials.is_empty():

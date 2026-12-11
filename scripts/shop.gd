@@ -348,6 +348,10 @@ var ray: RayCast3D
 var held_item: Node3D
 var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
+var clothing_rack_samples: Array[MeshInstance3D] = []
+var clothing_rack_label: Label3D
+var clothing_rack_frame: MeshInstance3D
+
 var stock_motion_target: Node3D
 var stock_motion_home: Vector3
 var stock_motion_tween: Tween
@@ -1047,7 +1051,6 @@ func _create_world() -> void:
     _third_party_decoration(world, "res://assets/third_party_kenney/building/column-thin.glb", Vector3(5.80, 0.03, 8.77), 1.2)
     # v0.14.7: curated CC0 resale-shop set dressing. Decorative only; no gameplay collisions.
     # Nine display slots persist, with a 27-SKU catalogue added in v0.15.3.
-    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/clothing-rack.glb", Vector3(7.7, 0.02, 1.90), 2.0)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/mannequin.glb", Vector3(-5.2, 0.02, 5.85), 2.3)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shopping-basket.glb", Vector3(-4.0, 0.02, 5.5), 0.85)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shelf-bags.glb", Vector3(7.80, 0.02, -6.6), 2.0)
@@ -1311,6 +1314,138 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
             _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth")
     _box(body,Vector3(0,0.95,0.12),Vector3(2.05,0.12,0.75),Color("25302c"),"ShelfTop")
 
+# The original CC0 rack is a single mesh: four frame components and
+# three pairs of disconnected garment/hanger components. Split once at
+# scene construction; original imported UVs, normals and material survive.
+func _rack_root(parents: Array[int], i: int) -> int:
+    while parents[i] != i:
+        i = parents[i]
+    return i
+
+func _rack_subset(source: Array, indices: PackedInt32Array, material: Material) -> ArrayMesh:
+    var vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+    var arrays: Array = source.duplicate()
+    arrays[Mesh.ARRAY_INDEX] = indices
+    var result := ArrayMesh.new()
+    result.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+    result.surface_set_material(0, material)
+    var bounds := AABB(vertices[indices[0]], Vector3.ZERO)
+    for i in indices:
+        bounds = bounds.expand(vertices[i])
+    result.custom_aabb = bounds
+    return result
+
+func _split_clothing_rack(mesh: Mesh) -> Array[ArrayMesh]:
+    var result: Array[ArrayMesh] = []
+    if mesh == null or mesh.get_surface_count() != 1:
+        return result
+    var source: Array = mesh.surface_get_arrays(0)
+    var vertices: PackedVector3Array = source[Mesh.ARRAY_VERTEX]
+    var indices: PackedInt32Array = source[Mesh.ARRAY_INDEX]
+    if vertices.is_empty() or indices.is_empty() or indices.size() % 3 != 0:
+        return result
+    var parents: Array[int] = []
+    var welded: Dictionary = {}
+    for i in range(vertices.size()):
+        parents.append(i)
+        var key := Vector3i(roundi(vertices[i].x*100000.0),roundi(vertices[i].y*100000.0),roundi(vertices[i].z*100000.0))
+        if welded.has(key):
+            parents[i] = int(welded[key])
+        else:
+            welded[key] = i
+    for i in range(0,indices.size(),3):
+        var first: int = _rack_root(parents,indices[i])
+        for j in [1,2]:
+            var other: int = _rack_root(parents,indices[i+j])
+            if other != first:
+                parents[other] = first
+    var bounds_by_root: Dictionary = {}
+    for i in range(vertices.size()):
+        var component: int = _rack_root(parents,i)
+        var bounds: AABB = bounds_by_root.get(component,AABB(vertices[i],Vector3.ZERO))
+        bounds_by_root[component] = bounds.expand(vertices[i])
+    var component_partition: Dictionary = {}
+    var counts: Array[int] = [0,0,0,0]
+    for component in bounds_by_root:
+        var bounds: AABB = bounds_by_root[component]
+        var center: float = bounds.get_center().x
+        var partition: int = 0
+        if bounds.size.x <= 0.11 and bounds.position.y >= 0.28:
+            var column: int = roundi((center+0.2)/0.2)
+            if column >= 0 and column < 3 and absf(center-(-0.2+0.2*column)) < 0.025:
+                partition = column+1
+        component_partition[component] = partition
+        counts[partition] += 1
+    # Reject changed/unsupported source geometry instead of showing
+    # phantom merchandise or silently dropping fixture triangles.
+    if counts != [4,2,2,2]:
+        return result
+    var buckets: Array[Array] = [[],[],[],[]]
+    for i in range(0,indices.size(),3):
+        var partition: int = int(component_partition[_rack_root(parents,indices[i])])
+        for j in range(3):
+            buckets[partition].append(indices[i+j])
+    for bucket in buckets:
+        if bucket.is_empty():
+            return []
+        result.append(_rack_subset(source,PackedInt32Array(bucket),mesh.surface_get_material(0)))
+    return result
+
+func _create_clothing_sample_rack(body: Node3D) -> void:
+    var packed: PackedScene = load("res://assets/curated_v0147/mini_shop/clothing-rack.glb") as PackedScene
+    if packed == null:
+        push_warning("Textile display source missing; folded stock remains available")
+        return
+    var imported: Node = packed.instantiate()
+    var source: MeshInstance3D = imported as MeshInstance3D
+    if source == null:
+        var candidates: Array[Node] = imported.find_children("*","MeshInstance3D",true,false)
+        if not candidates.is_empty():
+            source = candidates[0] as MeshInstance3D
+    var parts: Array[ArrayMesh] = []
+    if source != null:
+        parts = _split_clothing_rack(source.mesh)
+    imported.free()
+    if parts.size() != 4:
+        push_warning("Textile rack source layout changed; folded stock remains available")
+        return
+    # Existing gap between the travel/clothing counter and home display.
+    # This is a sample fixture, not an additional storage location.
+    var rack := Node3D.new()
+    rack.name = "ClothingSampleRack"
+    rack.position = Vector3(1.90,-0.93,-1.10)
+    rack.scale = Vector3.ONE*2.0
+    body.add_child(rack)
+    clothing_rack_frame = MeshInstance3D.new()
+    clothing_rack_frame.name = "EmptyRackFrame"
+    clothing_rack_frame.mesh = parts[0]
+    rack.add_child(clothing_rack_frame)
+    for i in range(3):
+        var sample := MeshInstance3D.new()
+        sample.name = "GarmentSample%d" % (i+1)
+        sample.mesh = parts[i+1]
+        sample.visible = false
+        rack.add_child(sample)
+        clothing_rack_samples.append(sample)
+    clothing_rack_label = Label3D.new()
+    clothing_rack_label.name = "ClothingSampleCount"
+    clothing_rack_label.position = Vector3(1.90,0.94,-0.51)
+    clothing_rack_label.font_size = 28
+    clothing_rack_label.pixel_size = 0.0034
+    clothing_rack_label.outline_size = 6
+    clothing_rack_label.modulate = Color("f6f0d5")
+    body.add_child(clothing_rack_label)
+    _refresh_clothing_sample_rack()
+
+func _refresh_clothing_sample_rack() -> void:
+    if clothing_rack_label == null or stock.size() <= 25:
+        return
+    var quantity: int = stock[25]
+    for i in range(clothing_rack_samples.size()):
+        clothing_rack_samples[i].visible = i < mini(quantity,3)
+    # Hanging examples do not add units: the purchasable SKU stays folded.
+    clothing_rack_label.text = "HANGING SAMPLES\n%d FOLDED BUNDLES · $%d" % [quantity,prices[25]] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
+
 func _create_shelves() -> void:
     # Share one material across all 27 fixture wood surfaces. Keep a
     # conventional material for the high-contrast accessibility setting.
@@ -1366,6 +1501,8 @@ func _create_shelves() -> void:
         body.add_child(placard)
         price_tags.append(placard)
         shelves.append(body)
+        if i == _product_shelf(25):
+            _create_clothing_sample_rack(body)
     for i in range(SHELF_POINTS.size()):
         _refresh_shelf(i)
     stock_wayfinder = Label3D.new()
@@ -1502,6 +1639,8 @@ func _sync_stock_object_motion(window_focused: bool) -> void:
 
 # Repricing only changes the placard; never rebuild unchanged stock meshes.
 func _refresh_shelf_price_tag(slot: int) -> void:
+    if slot == _product_shelf(25):
+        _refresh_clothing_sample_rack()
     if slot < 0 or slot >= price_tags.size():
         return
     var total: int = _shelf_inventory_count(slot)

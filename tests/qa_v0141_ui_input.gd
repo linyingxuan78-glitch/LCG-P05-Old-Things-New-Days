@@ -1917,6 +1917,76 @@ func _check_backroom_workstations(shop: Node, problems: Array[String]) -> void:
         problems.append("Fresh game retained cabinet state or reserve")
     print("BACKROOM WORKSTATIONS QA: imported carton, paid-item transfer, real cabinet ray, four lots, no duplication, refill and reset")
 
+# Bin inserts are presentation only; verify shared capacity and sample reuse.
+func _check_backroom_bins(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var reserve: Array = shop.get("backroom_stock")
+    var slots: Array = shop.get("backroom_slots")
+    var labels: Array = shop.get("backroom_slot_labels")
+    reserve[1]=6
+    reserve[10]=6
+    reserve[19]=6
+    reserve[0]=2
+    reserve[16]=2
+    reserve[15]=2
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_backroom_room")
+    var ids: Dictionary = {}
+    var counted: int = 0
+    for i in range(slots.size()):
+        var cell: Node3D = slots[i]
+        var sku: int = int(cell.get_meta("reserve_sku",-1))
+        var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
+        if sku in [1,10,19]:
+            counted+=1
+            if bin==null or not bin.visible or (cell.get_node("ReservePackage") as Node3D).visible:
+                problems.append("Bin SKU missing its dedicated insert or duplicated carton")
+                continue
+            var sample: Node3D = bin.get_node_or_null("BinSample_%02d" % (19 if sku==19 else 1)) as Node3D
+            if sample==null or not sample.is_visible_in_tree():
+                problems.append("Bin SKU missing its existing product sample")
+            else:
+                var bounds: AABB = shop.call("_preview_mesh_bounds",sample,sample.transform)
+                if absf(bounds.position.y-0.05)>0.002 or bounds.size.x>0.482 or bounds.size.y>0.292 or bounds.size.z>0.442:
+                    problems.append("Bin sample exceeds interior dimensions")
+            if not (labels[i] as Label3D).text.contains("BIN STORAGE"):
+                problems.append("Bin reserve label missing storage type")
+            ids[cell.get_instance_id()]=bin.get_instance_id()
+        elif bin!=null and bin.visible:
+            problems.append("Non-bin SKU retained visible bin insert")
+    if counted!=18 or int(shop.call("_backroom_total"))!=24:
+        problems.append("Bins changed shared reserve capacity or unit count")
+    shop.call("_refresh_backroom_room")
+    for cell in slots:
+        if ids.has(cell.get_instance_id()):
+            var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
+            if bin==null or bin.get_instance_id()!=int(ids[cell.get_instance_id()]):
+                problems.append("Bin refresh replaced cached geometry")
+    if snapshot!=shop.call("_build_save_payload"):
+        problems.append("Bin display altered saved business state")
+    reserve.fill(0)
+    shop.call("_refresh_backroom_room")
+    for cell in slots:
+        var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
+        if cell.visible or (bin!=null and bin.visible):
+            problems.append("Empty reserve retained visible bin stock")
+    if not bool(shop.call("_apply_save_payload",snapshot)):
+        problems.append("Bin reserve save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        for cell in slots:
+            if ids.has(cell.get_instance_id()):
+                var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D
+                if bin==null or not bin.visible or bin.get_instance_id()!=int(ids[cell.get_instance_id()]):
+                    problems.append("Bin save restoration or reuse failed")
+        var cash_before: int = int(shop.get("cash"))
+        if not bool(shop.call("_refill_from_backroom",1)) or (shop.get("backroom_stock") as Array)[1]!=5 or (shop.get("stock") as Array)[1]!=1 or int(shop.get("cash"))!=cash_before:
+            problems.append("Bin refill did not transfer existing paid stock")
+    shop.call("_new_game")
+    print("BACKROOM BIN QA: mixed 24 units, 18 bins, model bounds, reuse, save restore and paid refill")
+
 func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4545,6 +4615,7 @@ func _run() -> void:
     await _check_backroom_room(shop, problems)
     await _check_backroom_storage_types(shop, problems)
     await _check_backroom_workstations(shop, problems)
+    _check_backroom_bins(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

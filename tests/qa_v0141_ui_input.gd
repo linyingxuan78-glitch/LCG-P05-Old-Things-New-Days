@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3882,6 +3882,11 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     toy_found=toy!=null and toy.visible and int(toy.get_meta("toy_style",-1))==variant
             if not toy_found:
                 problems.append("Toy reserve sample differs from purchased appearance")
+        if sku==20:
+            var bays: Dictionary=shop.get("backroom_bulk_bays")
+            var lamp: Node3D=bays[20]["model"] as Node3D
+            if not lamp.visible or int(lamp.get_meta("lamp_style",-1))!=variant:
+                problems.append("Floor lamp reserve appearance mismatch")
         if sku==16:
             var luggage_found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3990,6 +3995,18 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched=true
             if not matched:
                 problems.append("Toy shelf appearance differs from paid stock")
+        if sku==20:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("lamp_style",-1))==variant:
+                    matched=true
+            var showroom: Dictionary=shop.get("furniture_showroom")
+            var sample: Node3D=showroom[20]["visual"] as Node3D
+            if not matched or not sample.visible or int(sample.get_meta("lamp_style",-1))!=variant:
+                problems.append("Floor lamp shelf or showroom appearance mismatch")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -4246,6 +4263,57 @@ func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     shop.remove_child(holder)
     holder.queue_free()
     print("TOY ASSORTMENT QA: proportions, body components, mesh reuse and wear detail")
+
+func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var model: Node3D=shop.call("_model",holder,"expanded/lampRoundFloor",Vector3.ZERO,1.0) as Node3D
+    var before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+    for style in range(6):
+        shop.call("_apply_floor_lamp_variant",model,style)
+        var after: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        if before!=after or int(model.get_meta("lamp_style",-1))!=style:
+            problems.append("Floor lamp geometry or metadata changed incorrectly")
+        var shade_count: int=0
+        var metal_count: int=0
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            var surfaces: Dictionary=mesh.get_meta("floor_lamp_surfaces",{})
+            for surface in surfaces:
+                var applied: Material=mesh.get_surface_override_material(int(surface))
+                if surfaces[surface]=="lamp":
+                    shade_count+=1
+                    if style>0 and not applied is ShaderMaterial:
+                        problems.append("Floor lamp cloth shader missing")
+                else:
+                    metal_count+=1
+                    if style>0 and not applied is StandardMaterial3D:
+                        problems.append("Floor lamp metal finish missing")
+                if style==0 and applied!=null:
+                    problems.append("Floor lamp original finish not restored")
+        if shade_count!=1 or metal_count!=1:
+            problems.append("Unexpected floor lamp surface roles")
+    var table: Node3D=shop.call("_make_lamp_variant",holder,2,Vector3.ZERO,1.0,2) as Node3D
+    var table_shade: Node3D=table.find_child("LampShade",true,false) as Node3D
+    if not table_shade is MeshInstance3D or not (table_shade as MeshInstance3D).material_override is ShaderMaterial:
+        problems.append("Table lamp cloth finish missing")
+    shop.set("high_contrast",true)
+    shop.call("_sync_merchandise_lamp_finishes")
+    for node in holder.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("floor_lamp_surfaces"):
+            for surface in mesh.get_meta("floor_lamp_surfaces"):
+                if not mesh.get_surface_override_material(int(surface)) is StandardMaterial3D:
+                    problems.append("Floor lamp plain contrast fallback missing")
+        elif mesh.has_meta("merchandise_lamp_tint") and not mesh.material_override is StandardMaterial3D:
+            problems.append("Table lamp plain contrast fallback missing")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",previous)
+    shop.call("_sync_merchandise_lamp_finishes")
+    print("FLOOR LAMP QA: six finishes, unchanged bounds, cloth and contrast fallbacks")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6644,6 +6712,7 @@ func _run() -> void:
     _check_book_assortment(shop, problems)
     _check_ceramic_assortment(shop, problems)
     _check_toy_assortment(shop, problems)
+    _check_floor_lamp_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

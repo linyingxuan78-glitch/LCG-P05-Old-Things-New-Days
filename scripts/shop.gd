@@ -229,6 +229,9 @@ var backroom_cabinet_lots: Dictionary = {}
 var backroom_cabinet_open: bool = false
 var backroom_receiving: StaticBody3D
 var backroom_receiving_sign: Label3D
+var backroom_dispatch: StaticBody3D
+var backroom_dispatch_sign: Label3D
+var backroom_dispatch_card: MeshInstance3D
 var prices: Array[int] = []
 var supplier_remaining: Array[int] = [] # Per-SKU daily supplier offers. Persisted in saves.
 # One optional neighbourhood resale offer per business day (after opening day).
@@ -873,6 +876,7 @@ func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
         var material := ShaderMaterial.new()
         material.shader = preload("res://scripts/vintage_cloth.gdshader")
         material.set_shader_parameter("cloth_color", tint)
+        material.set_shader_parameter("weave_strength",0.025)
         vintage_cloth_materials.append(material)
         var plain := StandardMaterial3D.new()
         plain.albedo_color = tint
@@ -1328,6 +1332,7 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     monitor.name = "ReceivingMonitor"
     _fit_reserve_model(monitor,Vector3(0.48,0.44,0.38),Vector3(0.36,0.04,0.0))
     _create_backroom_cabinet(room,steel,board)
+    _create_backroom_dispatch(room,steel,board)
 
 # A modular roll-front cabinet for small electronic lots. Its shutter
 # retracts within the frame; no door swing enters the player aisle.
@@ -1386,7 +1391,92 @@ func _create_backroom_cabinet(room: Node3D, steel: Color, board: Color) -> void:
     backroom_cabinet.add_child(backroom_cabinet_sign)
     _set_reserve_cabinet_open(false)
 
+# A parked hand truck is a dispatch fixture, not a second inventory.
+# Its next-item label is derived from the existing reserve quantities.
+func _create_backroom_dispatch(room: Node3D, steel: Color, board: Color) -> void:
+    var packed: PackedScene = load("res://assets/curated_v0147/mini_shop/hand-truck.glb") as PackedScene
+    if packed==null:
+        push_warning("Dispatch trolley source missing")
+        return
+    var cart: Node3D = packed.instantiate() as Node3D
+    if cart==null:
+        return
+    backroom_dispatch = StaticBody3D.new()
+    backroom_dispatch.name = "ReserveDispatchTrolley"
+    backroom_dispatch.position = Vector3(3.76,0,-9.20)
+    backroom_dispatch.rotation.y = -PI/2.0
+    backroom_dispatch.set_meta("kind","reserve_dispatch")
+    room.add_child(backroom_dispatch)
+    var model := Node3D.new()
+    model.name = "ImportedHandTruck"
+    backroom_dispatch.add_child(model)
+    model.add_child(cart)
+    _fit_reserve_model(model,Vector3(0.68,1.25,0.64),Vector3(0,0,0))
+    var shape := BoxShape3D.new()
+    shape.size = Vector3(0.78,1.62,0.76)
+    var collider := CollisionShape3D.new()
+    collider.shape = shape
+    collider.position.y = 0.81
+    backroom_dispatch.add_child(collider)
+    _backroom_surface_box(backroom_dispatch,Vector3(0,1.37,-0.25),Vector3(0.06,0.36,0.06),steel,"DispatchSignSupport","paint")
+    _backroom_surface_box(backroom_dispatch,Vector3(0,1.43,0),Vector3(0.76,0.29,0.055),steel,"DispatchSignFrame","paint")
+    var card: Node3D = _box(backroom_dispatch,Vector3(0,1.43,0.035),Vector3(0.72,0.25,0.015),Color("e5d5b6"),"DispatchPaperCard")
+    backroom_dispatch_card = card.get_child(0) as MeshInstance3D
+    var paper := StandardMaterial3D.new()
+    paper.albedo_color = Color("e5d5b6")
+    paper.roughness = 0.94
+    paper.metallic = 0.0
+    paper.metallic_specular = 0.27
+    backroom_dispatch_card.material_override = paper
+    backroom_dispatch_sign = Label3D.new()
+    backroom_dispatch_sign.name = "DispatchStatus"
+    backroom_dispatch_sign.position = Vector3(0,1.43,0.050)
+    backroom_dispatch_sign.font_size = 22
+    backroom_dispatch_sign.pixel_size = 0.0019
+    backroom_dispatch_sign.outline_size = 0
+    backroom_dispatch_sign.modulate = Color("332c25")
+    backroom_dispatch.add_child(backroom_dispatch_sign)
+
+func _dispatch_next_sku() -> int:
+    for sku in BACKROOM_BULK_SKUS:
+        if sku<backroom_stock.size() and backroom_stock[sku]>0:
+            return sku
+    for sku in range(backroom_stock.size()):
+        if backroom_stock[sku]>0:
+            return sku
+    return -1
+
+func _refresh_dispatch_sign() -> void:
+    if backroom_dispatch_sign==null:
+        return
+    var sku: int = _dispatch_next_sku()
+    backroom_dispatch_sign.text = "DISPATCH EMPTY\nMANAGE RESERVE AT DESK" if sku<0 else "%s\n%d RESERVE · E / A TAKE ONE" % [str(PRODUCTS[sku]["name"]),backroom_stock[sku]]
+
+func _take_dispatch_item() -> bool:
+    if not _world_guides_available() or tutorial_active or control_practice_stage>0:
+        return false
+    if carrying>=0:
+        _message("Place or store the item already in hand first.")
+        return false
+    var sku: int = _dispatch_next_sku()
+    if sku<0:
+        _message("No paid reserve stock to dispatch.")
+        return false
+    if _delivery_space(sku)<=0:
+        _message("This item's sales display is full. Manage reserve at the desk.")
+        return false
+    backroom_stock[sku]-=1
+    carrying = sku
+    _set_carried_model(sku)
+    _refresh_backroom_room()
+    _message("Collected: %s. Place on its sales display or return at receiving." % str(PRODUCTS[sku]["name"]))
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
 func _refresh_backroom_workstations() -> void:
+    _refresh_dispatch_sign()
     if backroom_receiving_sign!=null:
         backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
     var count: int = 0
@@ -1412,6 +1502,8 @@ func _set_reserve_cabinet_open(open: bool) -> void:
     _refresh_backroom_workstations()
 
 func _reserve_action_label(collider: Object) -> String:
+    if collider==backroom_dispatch and backroom_dispatch!=null:
+        return "TAKE RESERVE" if carrying<0 else "HANDS FULL"
     if collider==backroom_cabinet:
         return "CLOSE CABINET" if backroom_cabinet_open else "OPEN CABINET"
     if collider==backroom_receiving and carrying>=0:
@@ -1425,6 +1517,8 @@ func _use_backroom_fixture(collider: Object) -> void:
         _set_reserve_cabinet_open(not backroom_cabinet_open)
         _request_ui_cue("panel_open" if backroom_cabinet_open else "panel_close")
         _refresh_ui()
+    elif collider==backroom_dispatch and backroom_dispatch!=null:
+        _take_dispatch_item()
     elif collider==backroom_receiving and carrying>=0:
         _store_carried_backroom(carrying)
     else:
@@ -1558,7 +1652,7 @@ func _refresh_backroom_room() -> void:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
 func _backroom_from_collider(collider: Object) -> bool:
-    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet"]
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch"]
 
 func _open_world_backroom() -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
@@ -1716,7 +1810,7 @@ func _create_world() -> void:
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/mannequin.glb", Vector3(-5.2, 0.02, 5.85), 2.3)
     _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/shopping-basket.glb", Vector3(-4.0, 0.02, 5.5), 0.85)
     _create_receiving_rack()
-    _third_party_decoration(world, "res://assets/curated_v0147/mini_shop/hand-truck.glb", Vector3(7.8, 0.02, -5.15), 2.4)
+    # Existing hand-truck model is now used by the reserve dispatch fixture.
     _third_party_decoration(world, "res://assets/curated_v0147/furniture/coatRackStanding.glb", Vector3(-7.65, 0.02, 2.85), 2.2)
     # v0.15.0: single storefront canopy; no game logic attached to decoration.
     _third_party_decoration(world, "res://assets/selected_v015/urban/detail-awning-wide.glb", Vector3(0.0, 2.93, 8.88), 2.3)

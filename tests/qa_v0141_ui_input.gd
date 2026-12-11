@@ -2609,6 +2609,29 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     var carried: Node3D = held.get_child(0) as Node3D if held.get_child_count() > 0 else null
     var materials: Array = shop.get("vintage_cloth_materials")
     var plain: Array = shop.get("vintage_cloth_plain")
+    var folded: ArrayMesh = shop.get("vintage_folded_mesh") as ArrayMesh
+    if folded==null or folded.get_surface_count()!=1:
+        problems.append("Missing cached folded textile mesh")
+    else:
+        var bounds: AABB = folded.get_aabb()
+        if not bounds.size.is_equal_approx(Vector3(0.54,0.12,0.40)):
+            problems.append("Rounded cloth must preserve original size envelope")
+        var arrays: Array = folded.surface_get_arrays(0)
+        var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+        var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+        var fold_found: bool = false
+        var rounded_found: bool = false
+        for i in range(verts.size()):
+            var p: Vector3 = verts[i]
+            if absf(p.x)<0.15 and absf(p.z)<0.06 and p.y>0.04 and p.y<0.055:
+                fold_found=true
+            if absf(normals[i].x)>0.15 and absf(normals[i].y)>0.15:
+                rounded_found=true
+        if not fold_found or not rounded_found:
+            problems.append("Folded cloth lacks sculpted crease or rounded edges")
+    for material in materials:
+        if not is_equal_approx(float(material.get_shader_parameter("weave_strength")),0.025):
+            problems.append("Textile weave profile mismatch")
     if shelf_item == null or carried == null or materials.size() != 3 or plain.size() != 3 or shelf_item.get_child_count() != 3 or carried.get_child_count() != 3:
         problems.append("Vintage cloth must use the real shelf and carried models with three cached color pairs")
     else:
@@ -2617,6 +2640,8 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
         for anchor in [shelf_item, carried]:
             for garment in anchor.get_children():
                 var mesh: MeshInstance3D = garment.get_child(0) as MeshInstance3D
+                if mesh.mesh!=folded:
+                    problems.append("Shelf and carried cloth must share rounded geometry")
                 meshes.append(mesh)
                 transforms.append(mesh.transform)
         for contrast in [false, true, false]:

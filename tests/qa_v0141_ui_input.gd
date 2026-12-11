@@ -2523,6 +2523,93 @@ func _check_backroom_room(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("BACKROOM ROOM QA: 24 persistent slots, 8 occupancy states, exact SKU counts, capsule entry and exit, wall and real ray interaction")
 
+# This exercise uses the actual shop world, not stand-alone fixture factories.
+# The expanded tier is intentionally QA-only and cannot be purchased or saved.
+func _check_live_backroom_expansion(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var room: Node3D = (shop.get("world") as Node3D).get_node("BackroomRoom")
+    var wall: StaticBody3D = room.get_node("StockroomRight")
+    var wall_shape: CollisionShape3D = wall.get_child(0) as CollisionShape3D
+    var cabinet: StaticBody3D = shop.get("backroom_cabinet")
+    var player: CharacterBody3D = shop.get("player")
+    var reserve: Array = shop.get("backroom_stock")
+    var original_cabinet: Vector3 = cabinet.position
+    var original_lamps: int = (shop.get("shop_lamps") as Array).size()
+    var base_ids: Array[int] = []
+    for cell in shop.get("backroom_slots"):
+        base_ids.append(cell.get_instance_id())
+    reserve[0]=24
+    shop.call("_refresh_backroom_room")
+    var before: Dictionary = shop.call("_build_save_payload")
+    for level in [1,2]:
+        var capacity: int = 24+level*12
+        if not bool(shop.call("_qa_set_backroom_layout_level",level)):
+            problems.append("Live annex scene staging failed for level %d" % level)
+            break
+        var annex: Node3D = room.get_node_or_null("EastReserveAnnex")
+        if annex==null:
+            problems.append("Live annex was not published")
+            break
+        var slots: Array = shop.get("backroom_slots")
+        var labels: Array = shop.get("backroom_slot_labels")
+        if slots.size()!=capacity or labels.size()!=capacity or wall.visible or not wall_shape.disabled:
+            problems.append("Live annex capacity or former wall collision mismatch")
+        if cabinet.position.is_equal_approx(original_cabinet) or not cabinet.position.is_equal_approx(Vector3(10.73,0,-10.0)):
+            problems.append("Live annex cabinet relocation mismatch")
+        if (shop.get("shop_lamps") as Array).size()!=original_lamps+1:
+            problems.append("Live annex light missing or duplicated")
+        if before!=shop.call("_build_save_payload"):
+            problems.append("Internal layout preview changed persisted business state")
+        for i in range(mini(24,slots.size())):
+            if slots[i].get_instance_id()!=base_ids[i]:
+                problems.append("Expansion rebuilt original reserve locations")
+        reserve[0]=capacity
+        shop.call("_refresh_backroom_room")
+        var occupied: int = 0
+        for cell in slots:
+            if cell.visible:
+                occupied+=1
+                if int(cell.get_meta("reserve_sku",-1))!=0:
+                    problems.append("Annex displayed wrong reserve SKU")
+        if occupied!=capacity or not (shop.get("backroom_count_sign") as Label3D).text.contains("%d/%d" % [capacity,capacity]):
+            problems.append("Live annex full-stock display mismatch")
+        if bool(shop.call("_qa_set_backroom_layout_level",0)):
+            problems.append("Expansion downgrade discarded stock")
+        if int(shop.call("_backroom_total"))!=capacity:
+            problems.append("Rejected downgrade changed stock")
+        reserve[0]=24
+        shop.call("_refresh_backroom_room")
+        await physics_frame
+        await physics_frame
+        var entry := Transform3D(Basis.IDENTITY,Vector3(3.0,0.12,-11.95))
+        if player.test_move(entry,Vector3(3.4,0,0)):
+            problems.append("Live annex doorway blocks real player capsule")
+        var inside := Transform3D(Basis.IDENTITY,Vector3(6.4,0.12,-11.95))
+        if player.test_move(inside,Vector3(-3.4,0,0)):
+            problems.append("Live annex return path blocks real player capsule")
+        player.position=Vector3(6.8,0.12,-12.65)
+        player.rotation=Vector3.ZERO
+        (shop.get("head") as Node3D).rotation=Vector3.ZERO
+        await physics_frame
+        var hit: Object = shop.call("_query_view_collider")
+        if not bool(shop.call("_backroom_from_collider",hit)):
+            problems.append("Actual camera cannot identify annex rack")
+        if bool(shop.call("_qa_set_backroom_layout_level",0)):
+            problems.append("Layout downgrade stranded player inside annex")
+        player.position=Vector3(3.0,0.12,-11.95)
+    reserve.fill(0)
+    player.position=Vector3(0,0.12,5.2)
+    if not bool(shop.call("_qa_set_backroom_layout_level",0)):
+        problems.append("Live annex could not revert to base layout")
+    if room.has_node("EastReserveAnnex") or not wall.visible or wall_shape.disabled or not cabinet.position.is_equal_approx(original_cabinet):
+        problems.append("Base room architecture not restored")
+    if (shop.get("backroom_slots") as Array).size()!=24 or (shop.get("shop_lamps") as Array).size()!=original_lamps:
+        problems.append("Base rack or lamp count not restored")
+    shop.call("_new_game")
+    print("LIVE ANNEX QA: real scene 36/48 slots, SKU counts, unchanged save, capsule access, ray and base restoration")
+
 func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8396,6 +8483,7 @@ func _run() -> void:
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)
     await _check_backroom_room(shop, problems)
+    await _check_live_backroom_expansion(shop, problems)
     await _check_backroom_storage_types(shop, problems)
     _check_packing_preparation(shop, problems)
     await _check_backroom_workstations(shop, problems)

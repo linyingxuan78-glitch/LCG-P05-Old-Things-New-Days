@@ -19,6 +19,7 @@ const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
 const BackroomCapacity = preload("res://scripts/backroom_capacity.gd")
 const BackroomRack = preload("res://scripts/backroom_rack.gd")
+const BackroomAnnex = preload("res://scripts/backroom_annex.gd")
 # The expansion scene and purchase transaction must be integrated before
 # raising this gate. An unsupported upgraded save must not be truncated.
 const BACKROOM_ACTIVE_LEVEL: int = 0
@@ -216,6 +217,8 @@ var stock: Array[int] = []
 # Paid reserve stock. Never included in saleable shelf counts.
 var backroom_stock: Array[int] = []
 var backroom_slots: Array[Node3D] = []
+# Scene level is separate from the persisted base tier until upgrade commit is enabled.
+var backroom_layout_level: int = 0
 var backroom_slot_labels: Array[Label3D] = []
 var backroom_slot_materials: Array[StandardMaterial3D] = []
 var backroom_slot_paper_materials: Array[ShaderMaterial] = []
@@ -933,6 +936,11 @@ func _reset_model() -> void:
         consignment_stock.append(0)
         prices.append(int(product["base"]))
         supplier_remaining.append(_daily_supplier_quota(i))
+    if backroom_layout_level!=BACKROOM_ACTIVE_LEVEL and qa_mode:
+        if is_instance_valid(player):
+            player.position=Vector3(0,0.12,5.2)
+        if not _qa_set_backroom_layout_level(BACKROOM_ACTIVE_LEVEL):
+            push_error("Could not reset internal expansion layout")
     _roll_resident_offer()
     if secondhand_events != null:
         secondhand_events.call("reset_state")
@@ -1853,7 +1861,7 @@ func _refresh_packing_status() -> void:
         return
     if carrying<0 or carrying>=PRODUCTS.size():
         packing_status_sign.text="PACKING SUPPLIES\nNOT STOCK"
-    elif _backroom_total()>=BACKROOM_CAPACITY:
+    elif _backroom_total()>=_active_backroom_capacity():
         packing_status_sign.text="RESERVE FULL\nUSE SALES DISPLAY"
     elif _uses_reserve_carton(carrying):
         packing_status_sign.text="CARTON STORAGE\nE / A · STORE"
@@ -2022,9 +2030,9 @@ func _refresh_receiving_status() -> void:
         var record: int=_held_condition_record()
         var estimate: int=_condition_estimate(carrying,record)
         var quote: String="—" if estimate<0 else "$%d" % estimate
-        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nEST. %s · RESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),_condition_label(record),quote,_backroom_total(),BACKROOM_CAPACITY]
+        backroom_receiving_sign.text = "SKU %02d · %s\nCONDITION: %s\nEST. %s · RESERVE %d/%d" % [carrying+1,str(PRODUCTS[carrying]["name"]),_condition_label(record),quote,_backroom_total(),_active_backroom_capacity()]
     else:
-        backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
+        backroom_receiving_sign.text = "RECEIVE / CHECK\nRESERVE %d/%d\nE / A · STORE OR MANAGE" % [_backroom_total(),_active_backroom_capacity()]
 
 func _refresh_backroom_workstations() -> void:
     _refresh_dispatch_sign()
@@ -2196,6 +2204,82 @@ func _create_backroom_room() -> void:
     _create_backroom_workstations(room,steel,board)
     _refresh_backroom_room()
 
+# Actual world capacity follows its physical layout. Only QA may activate
+# expanded tiers until the paid transaction and save migration are integrated.
+func _active_backroom_capacity() -> int:
+    return BackroomCapacity.capacity_for_level(backroom_layout_level)
+
+func _prune_backroom_mesh_refs() -> void:
+    for i in range(backroom_surface_meshes.size()-1,-1,-1):
+        if not is_instance_valid(backroom_surface_meshes[i]):
+            backroom_surface_meshes.remove_at(i)
+    for i in range(packing_tape_meshes.size()-1,-1,-1):
+        if not is_instance_valid(packing_tape_meshes[i]):
+            packing_tape_meshes.remove_at(i)
+
+# Internal scene integration: stage new geometry off-tree, verify its capacity,
+# then publish the layout synchronously. No cash change or persistent save write.
+func _qa_set_backroom_layout_level(level: int) -> bool:
+    if not qa_mode or not is_instance_valid(world):
+        return false
+    var capacity: int = BackroomCapacity.capacity_for_level(level)
+    if capacity<0 or _backroom_total()>capacity:
+        return false
+    if not BackroomCapacity.physical_capacity_matches(backroom_layout_level,backroom_slots.size()) or backroom_slot_labels.size()!=backroom_slots.size():
+        return false
+    if level==backroom_layout_level:
+        return true
+    var room: Node3D = world.get_node_or_null("BackroomRoom") as Node3D
+    if room==null or not is_instance_valid(backroom_cabinet):
+        return false
+    var wall: StaticBody3D = room.get_node_or_null("StockroomRight") as StaticBody3D
+    if wall==null:
+        return false
+    var wall_shape: CollisionShape3D = wall.get_child(0) as CollisionShape3D
+    if wall_shape==null:
+        return false
+    if level==0 and is_instance_valid(player) and player.position.x>BackroomAnnex.JOIN_X and player.position.z<-8.55:
+        return false
+    var old_annex: Node3D = room.get_node_or_null("EastReserveAnnex") as Node3D
+    if (old_annex!=null)!=(backroom_layout_level>0):
+        return false
+    var candidate: Dictionary = {}
+    var staging: Node3D = Node3D.new()
+    if level>0:
+        candidate=BackroomAnnex.build(staging,level,Callable(self,"_box"),Callable(self,"_backroom_surface_box"),Callable(self,"_box"),Callable(self,"_packing_tape_strip"))
+        if candidate.is_empty() or (candidate["cells"] as Array).size()!=capacity-BACKROOM_CAPACITY or (candidate["labels"] as Array).size()!=capacity-BACKROOM_CAPACITY:
+            staging.free()
+            _prune_backroom_mesh_refs()
+            return false
+    # No operation above this point removes any live fixture.
+    backroom_slots.resize(BACKROOM_CAPACITY)
+    backroom_slot_labels.resize(BACKROOM_CAPACITY)
+    if old_annex!=null:
+        var old_light: OmniLight3D = old_annex.get_node_or_null("AnnexWarmLight") as OmniLight3D
+        if old_light!=null:
+            shop_lamps.erase(old_light)
+        old_annex.free()
+    if level>0:
+        var annex: Node3D = candidate["annex"]
+        staging.remove_child(annex)
+        room.add_child(annex)
+        backroom_slots.append_array(candidate["cells"])
+        backroom_slot_labels.append_array(candidate["labels"])
+        shop_lamps.append(candidate["light"] as OmniLight3D)
+        backroom_cabinet.position=candidate["cabinet_position"]
+        backroom_cabinet.rotation.y=float(candidate["cabinet_rotation_y"])
+    else:
+        backroom_cabinet.position=Vector3(4.73,0,-12.02)
+        backroom_cabinet.rotation.y=-PI/2.0
+    staging.free()
+    wall.visible=level==0
+    wall_shape.disabled=level>0
+    backroom_layout_level=level
+    _prune_backroom_mesh_refs()
+    _refresh_backroom_room()
+    _apply_day_atmosphere()
+    return true
+
 # Deterministic category/SKU order; allocation is derived, never saved.
 # No frame-loop work or new nodes during purchasing/refilling.
 func _reserve_paper_finish(category: int) -> Material:
@@ -2214,7 +2298,7 @@ func _sync_reserve_paper_materials() -> void:
             mesh.material_override = _reserve_paper_finish(int(PRODUCT_CATEGORIES[sku]))
 
 func _refresh_backroom_room() -> void:
-    if backroom_slots.size()!=BACKROOM_CAPACITY:
+    if backroom_slots.size()!=_active_backroom_capacity():
         return
     var slot: int = 0
     for category in range(CATEGORY_NAMES.size()):
@@ -2291,7 +2375,7 @@ func _refresh_backroom_room() -> void:
     _refresh_bulk_lots()
     _refresh_backroom_workstations()
     if backroom_count_sign!=null:
-        backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
+        backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),_active_backroom_capacity()]
 
 func _backroom_from_collider(collider: Object) -> bool:
     return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection","reserve_cleaning","reserve_repair"]
@@ -4457,7 +4541,7 @@ func _current_textile_shelf(sku: int, count: int) -> Array:
 func _current_textile_reserve(sku: int, count: int) -> Array:
     var recorded: Array=textile_reserve_variants.get(str(sku),[])
     var sequence: Array=[]
-    for unit in range(clampi(count,0,BACKROOM_CAPACITY)):
+    for unit in range(clampi(count,0,_active_backroom_capacity())):
         sequence.append(int(recorded[unit]) if unit<recorded.size() else -1)
     return sequence
 
@@ -4540,7 +4624,7 @@ func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Vari
         return
     for sku in APPEARANCE_VARIANT_SKUS:
         var raw: Variant=saved_reserve.get(str(sku),[])
-        if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
+        if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>_active_backroom_capacity():
             continue
         var sequence: Array=[]
         for entry in raw:
@@ -10561,7 +10645,7 @@ func _backroom_buy_block(index: int) -> String:
         return "locked"
     if not _supplier_available(index):
         return "supply"
-    if not BackroomCapacity.can_accept(BACKROOM_ACTIVE_LEVEL,_backroom_total()):
+    if not BackroomCapacity.can_accept(backroom_layout_level,_backroom_total()):
         return "storage_full"
     if carrying >= 0:
         return "carrying"
@@ -10592,7 +10676,7 @@ func _buy_to_backroom(index: int) -> bool:
     _record_textile_reserve_arrival(index)
     _condition_arrival(condition_reserve,index,backroom_stock[index],1)
     _refresh_backroom_room()
-    _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),BACKROOM_CAPACITY])
+    _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),_active_backroom_capacity()])
     _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
@@ -10604,7 +10688,7 @@ func _store_carried_backroom(index: int) -> bool:
     if tutorial_active or control_practice_stage > 0 or carrying != index:
         _message("Only a purchased item in hand can be stored after the opening guide.")
         return false
-    if not BackroomCapacity.can_accept(BACKROOM_ACTIVE_LEVEL,_backroom_total()):
+    if not BackroomCapacity.can_accept(backroom_layout_level,_backroom_total()):
         _message("Backroom is full. Place the item on its sales display instead.")
         return false
     backroom_stock[index] += 1
@@ -11003,7 +11087,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if at_finish:
         hud_hint.text = "[%s] %s" % [use_key,finish_action]
     elif at_reserve:
-        hud_hint.text = "[%s] %s  ·  %d/%d" % [use_key,reserve_action,_backroom_total(),BACKROOM_CAPACITY]
+        hud_hint.text = "[%s] %s  ·  %d/%d" % [use_key,reserve_action,_backroom_total(),_active_backroom_capacity()]
     elif _near_matching_shelf() and not at_counter:
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
     elif customer_phase == "needs_help" and _player_can_assist_customer():
@@ -11033,8 +11117,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if desk_backroom_button != null:
         desk_backroom_button.text = "SALES" if desk_backroom_mode else "BACKROOM"
         desk_backroom_button.disabled = tutorial_active or control_practice_stage > 0
-        desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Backroom %d/%d. Manage paid reserve stock. Customers only purchase items on sales displays." % [_backroom_total(),BACKROOM_CAPACITY]
-        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),BACKROOM_CAPACITY] if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
+        desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Backroom %d/%d. Manage paid reserve stock. Customers only purchase items on sales displays." % [_backroom_total(),_active_backroom_capacity()]
+        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),_active_backroom_capacity()] if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
     if desk_advanced_button != null:
         desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
         desk_advanced_button.disabled = desk_backroom_mode
@@ -11134,7 +11218,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             (row["supplier"] as Label).tooltip_text = _backroom_explanation(i,reserve_block)
             move_button.text = "STORE" if carrying == i else "REFILL"
             move_button.visible = show_this_card and (carrying == i or backroom_stock[i] > 0)
-            move_button.disabled = (_backroom_total() >= BACKROOM_CAPACITY) if carrying == i else (carrying >= 0 or backroom_stock[i] <= 0 or _delivery_space(i) <= 0)
+            move_button.disabled = (_backroom_total() >= _active_backroom_capacity()) if carrying == i else (carrying >= 0 or backroom_stock[i] <= 0 or _delivery_space(i) <= 0)
             move_button.tooltip_text = "Move the paid item in hand to the backroom, without another charge." if carrying == i else ("Move one paid reserve item to its sales display at no additional cost." if _delivery_space(i)>0 else "Sales display is full.")
         # Measure the final mode-specific text rather than the previous label.
         _layout_catalogue_card(row,show_advanced)

@@ -387,6 +387,8 @@ var shelves: Array[StaticBody3D] = []
 var product_visuals: Array[Node3D] = []
 # Samples reflect the existing stock; no additional saleable units.
 var furniture_showroom: Dictionary = {}
+var furniture_finish_cache: Dictionary = {}
+const WOOD_FURNITURE_SKUS = [15,23,24]
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -1322,6 +1324,8 @@ func _refresh_furniture_showroom(slot: int) -> void:
         var sign: Label3D = bay["sign"]
         var collision: CollisionShape3D = bay["collision"]
         var quantity: int = stock[sku]
+        if sku in WOOD_FURNITURE_SKUS and quantity>0:
+            _apply_furniture_variant(visual,_textile_variant_for_unit(sku,0))
         var available: bool = quantity > 0
         if visual.visible != available:
             visual.visible = available
@@ -1454,6 +1458,9 @@ func _refresh_bulk_lots() -> void:
         var quantity: int = backroom_stock[sku] if sku<backroom_stock.size() else 0
         var model: Node3D = bay["model"]
         var collision: CollisionShape3D = bay["collision"]
+        if sku in WOOD_FURNITURE_SKUS and quantity>0:
+            var sequence: Array=_current_textile_reserve(sku,quantity)
+            _apply_furniture_variant(model,maxi(0,int(sequence[0])))
         if model.visible != (quantity>0):
             model.visible = quantity>0
             collision.set_deferred("disabled",quantity<=0)
@@ -2987,6 +2994,64 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
         _box(body,Vector3(0,lift+h*0.94,-d*0.5-0.008),Vector3(w*0.48,0.018,0.025),trim,"PullHandle")
     return anchor
 
+# Use only the authored wood surface of each imported model. Geometry,
+# original non-wood surfaces and collision bounds never change.
+func _apply_furniture_variant(root: Node3D, variant: int) -> void:
+    var style: int=clampi(variant,0,5)
+    if int(root.get_meta("furniture_style",-1))==style:
+        return
+    root.set_meta("furniture_style",style)
+    root.set_meta("textile_display_variant",style)
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null:
+            continue
+        var wood_surfaces: Array[int]=[]
+        for i in range(mesh.mesh.get_surface_count()):
+            var original: Material=mesh.mesh.surface_get_material(i)
+            if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+                wood_surfaces.append(i)
+                mesh.set_surface_override_material(i,_furniture_finish(style) if style>0 else null)
+        if not wood_surfaces.is_empty():
+            mesh.set_meta("furniture_wood_surfaces",wood_surfaces)
+            mesh.set_meta("furniture_style",style)
+            if not mesh.is_in_group("furniture_variant_surface"):
+                mesh.add_to_group("furniture_variant_surface")
+
+# Five shared static finishes, with plain colour fallbacks for visual comfort.
+# Oak/pine/walnut are stylized appearances, not botanical identification.
+func _furniture_finish(style: int) -> Material:
+    if style<=0 or style>5:
+        return null
+    if not furniture_finish_cache.has(style):
+        var colors: Array[Color]=[Color("c19a68"),Color("75513c"),Color("d8bb85"),Color("d9d5c5"),Color("839783")]
+        var grain: Array[float]=[0.10,0.12,0.08,0.025,0.035]
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/shelf_wood.gdshader")
+        finish.set_shader_parameter("wood_color",colors[style-1])
+        finish.set_shader_parameter("grain_strength",grain[style-1])
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=colors[style-1]
+        plain.roughness=0.78
+        furniture_finish_cache[style]=[finish,plain]
+    var pair: Array=furniture_finish_cache[style]
+    return pair[1] if high_contrast else pair[0]
+
+func _sync_furniture_variant_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("furniture_variant_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion():
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh==null:
+            continue
+        var style: int=int(mesh.get_meta("furniture_style",0))
+        var desired: Material=_furniture_finish(style)
+        for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+            if mesh.get_surface_override_material(int(surface))!=desired:
+                mesh.set_surface_override_material(int(surface),desired)
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -2994,7 +3059,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,2,11,16,22,25,26]:
+    if sku not in [0,2,11,15,16,22,23,24,25,26]:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -3022,12 +3087,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,2,11,16,22,25,26]:
+    if sku not in [0,2,11,15,16,22,23,24,25,26]:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,2,11,16,22,25,26]:
+    if sku not in [0,2,11,15,16,22,23,24,25,26]:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -3038,7 +3103,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,2,11,16,22,25,26]:
+    if sku not in [0,2,11,15,16,22,23,24,25,26]:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -3048,11 +3113,11 @@ func _take_textile_reserve_variant(sku: int) -> int:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
         # Old luggage saves show the original model in reserve, so preserve it.
-        variant=0 if sku==16 else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        variant=0 if sku==16 or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,2,11,16,22,25,26] or amount<=0:
+    if sku not in [0,2,11,15,16,22,23,24,25,26] or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -3076,7 +3141,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,2,11,16,22,25,26]:
+    for sku in [0,2,11,15,16,22,23,24,25,26]:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -3091,11 +3156,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,2,11,16,22,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in [0,2,11,15,16,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,2,11,16,22,25,26]:
+    for sku in [0,2,11,15,16,22,23,24,25,26]:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -3834,7 +3899,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,2,11,16,22,25,26]
+            var has_appearance: bool=sku in [0,2,11,15,16,22,23,24,25,26]
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -3855,6 +3920,9 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual = _make_lamp_variant(holder,sku,location,fitted_scale,desired_variant)
                 elif sku==16:
                     visual = _make_luggage_variant(holder,location,fitted_scale,desired_variant)
+                elif sku in WOOD_FURNITURE_SKUS:
+                    visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
+                    _apply_furniture_variant(visual,desired_variant)
                 else:
                     visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
                 if sku==22:
@@ -7445,6 +7513,7 @@ func _apply_visual_comfort() -> void:
     _sync_clothing_rack_finish()
     _sync_display_textiles()
     _sync_product_surface_finishes()
+    _sync_furniture_variant_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
@@ -8969,6 +9038,9 @@ func _set_carried_model(index: int) -> void:
             model=_make_lamp_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         elif index==16:
             model=_make_luggage_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
+        elif index in WOOD_FURNITURE_SKUS:
+            model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
+            _apply_furniture_variant(model,held_textile_variant if index==carrying else 0)
         else:
             model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
             if index==carrying and index in [22,25,26] and held_textile_variant>=0:
@@ -11068,7 +11140,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,2,11,16,22,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in [0,2,11,15,16,22,23,24,25,26] else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

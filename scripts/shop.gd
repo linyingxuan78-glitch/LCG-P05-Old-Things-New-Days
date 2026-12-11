@@ -215,6 +215,8 @@ var backroom_slot_labels: Array[Label3D] = []
 var backroom_slot_materials: Array[StandardMaterial3D] = []
 var backroom_count_sign: Label3D
 var backroom_terminal: StaticBody3D
+const BACKROOM_BULK_SKUS = [15,17,20,23,24,26]
+var backroom_bulk_bays: Dictionary = {}
 var prices: Array[int] = []
 var supplier_remaining: Array[int] = [] # Per-SKU daily supplier offers. Persisted in saves.
 # One optional neighbourhood resale offer per business day (after opening day).
@@ -1008,6 +1010,96 @@ func _refresh_furniture_showroom(slot: int) -> void:
 
 # Independent, walkable staff stockroom. Slots visualize reserve units,
 # not extra inventory. Existing donation rack remains a separate system.
+# Bulk quantities use the same reserve array and 24-unit limit.
+# One real-sized representative per stocked SKU, with the exact lot count,
+# keeps large goods off the shelves without inventing additional stock.
+func _create_backroom_bulk_annex(room: Node3D, wall: Color, steel: Color, board: Color) -> void:
+    var annex := Node3D.new()
+    annex.name = "BulkStorageAnnex"
+    room.add_child(annex)
+    _box(annex,Vector3(-3.75,-0.17,-11.55),Vector3(6.0,0.34,6.0),Color("9a8d77"),"BulkFloor",true)
+    _box(annex,Vector3(-6.75,1.65,-11.55),Vector3(0.20,3.3,6.0),wall,"BulkOuterWall",true)
+    _box(annex,Vector3(-3.75,1.65,-14.55),Vector3(6.0,3.3,0.20),wall,"BulkBackWall",true)
+    _box(annex,Vector3(-3.75,3.35,-11.55),Vector3(6.0,0.16,6.0),Color("f7f2e9"),"BulkCeiling")
+    # Existing shop back wall encloses the south edge of this annex.
+    for side in [-1,1]:
+        var sign := Label3D.new()
+        sign.text = "BULK STORAGE" if side == 1 else "RESERVE RACKS"
+        sign.position = Vector3(-0.75+float(side)*0.13,2.57,-11.55)
+        sign.rotation.y = float(side)*PI/2.0
+        sign.font_size = 30
+        sign.pixel_size = 0.003
+        sign.outline_size = 4
+        sign.modulate = Color("fff1d7")
+        room.add_child(sign)
+    var heights: Array[float] = [0.76,1.12,1.60,1.65,0.98,0.25]
+    for i in range(BACKROOM_BULK_SKUS.size()):
+        var sku: int = BACKROOM_BULK_SKUS[i]
+        var front: bool = i>=3
+        var facing: float = -1.0 if front else 1.0
+        var body: StaticBody3D = _box(annex,Vector3(-5.60+float(i%3)*1.80,0.055,-9.65 if front else -13.45),Vector3(1.42,0.09,1.42),board,"BulkBay_%02d" % sku,true) as StaticBody3D
+        body.set_meta("kind","reserve_bulk")
+        body.set_meta("reserve_sku",sku)
+        var model: Node3D = _model(body,str(PRODUCTS[sku]["model"]),Vector3.ZERO,1.0)
+        model.name = "BulkLotModel"
+        _fit_reserve_model(model,Vector3(1.24,heights[i],1.16),Vector3(0,0.045,-facing*0.08))
+        var fitted: AABB = _preview_mesh_bounds(model,model.transform)
+        var collision := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = fitted.size
+        collision.shape = shape
+        collision.position = fitted.get_center()
+        collision.disabled = true
+        body.add_child(collision)
+        model.visible = false
+        _box(body,Vector3(0,0.12,facing*0.70),Vector3(1.34,0.24,0.05),steel,"BulkLotSignBacking")
+        var label := Label3D.new()
+        label.name = "BulkLotCount"
+        label.position = Vector3(0,0.12,facing*0.735)
+        label.rotation.y = 0.0 if facing>0 else PI
+        label.font_size = 25
+        label.pixel_size = 0.0027
+        label.outline_size = 0
+        label.modulate = Color("fff1d7")
+        body.add_child(label)
+        backroom_bulk_bays[sku] = {"body":body,"model":model,"label":label,"collision":collision}
+
+func _fit_reserve_model(model: Node3D, limit: Vector3, support: Vector3) -> void:
+    var bounds: AABB = _preview_mesh_bounds(model,Transform3D.IDENTITY)
+    if bounds.size.length_squared()<=0.000001:
+        model.position=support
+        return
+    var factor: float = minf(limit.x/maxf(bounds.size.x,0.001),minf(limit.y/maxf(bounds.size.y,0.001),limit.z/maxf(bounds.size.z,0.001)))
+    var center: Vector3 = bounds.get_center()
+    model.scale = Vector3.ONE*factor
+    model.position = support-Vector3(center.x,bounds.position.y,center.z)*factor
+
+func _refresh_bulk_lots() -> void:
+    for sku in backroom_bulk_bays:
+        var bay: Dictionary = backroom_bulk_bays[sku]
+        var quantity: int = backroom_stock[sku] if sku<backroom_stock.size() else 0
+        var model: Node3D = bay["model"]
+        var collision: CollisionShape3D = bay["collision"]
+        if model.visible != (quantity>0):
+            model.visible = quantity>0
+            collision.set_deferred("disabled",quantity<=0)
+        (bay["label"] as Label3D).text = "%s\nLOT · %d RESERVE" % [str(PRODUCTS[sku]["name"]),quantity]
+
+# Use existing clothing and suitcase geometry on normal rack locations.
+# Lazily create at most two variants per slot, then reuse them.
+func _refresh_reserve_slot_model(cell: Node3D, sku: int) -> void:
+    var parcel: Node3D = cell.get_node("ReservePackage")
+    parcel.visible = sku>=0 and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS
+    for id in [16,25]:
+        var name_tag: String = "ReserveTextile_%d" % id
+        var model: Node3D = cell.get_node_or_null(name_tag) as Node3D
+        if sku==id and model==null:
+            model = _model(cell,str(PRODUCTS[id]["model"]),Vector3.ZERO,1.0)
+            model.name = name_tag
+            _fit_reserve_model(model,Vector3(0.57,0.36,0.52),Vector3(0,0.0,-0.04))
+        if model!=null:
+            model.visible = sku==id
+
 func _create_backroom_room() -> void:
     var room := Node3D.new()
     room.name = "BackroomRoom"
@@ -1016,7 +1108,11 @@ func _create_backroom_room() -> void:
     var steel: Color = Color("61756c")
     var board: Color = Color("c1af91")
     _box(room,Vector3(2.25,-0.17,-11.55),Vector3(6.0,0.34,6.0),Color("9a8d77"),"StockroomFloor",true)
-    _box(room,Vector3(-0.75,1.65,-11.55),Vector3(0.20,3.3,6.0),wall,"StockroomLeft",true)
+    # An open staff doorway into the neighbouring bulky-storage annex.
+    for z in [-13.425,-9.675]:
+        _box(room,Vector3(-0.75,1.65,z),Vector3(0.20,3.3,2.25),wall,"StockroomLeft",true)
+    _box(room,Vector3(-0.75,2.85,-11.55),Vector3(0.20,0.90,1.50),wall,"BulkDoorLintel",true)
+    _create_backroom_bulk_annex(room,wall,steel,board)
     _box(room,Vector3(5.25,1.65,-11.55),Vector3(0.20,3.3,6.0),wall,"StockroomRight",true)
     _box(room,Vector3(2.25,1.65,-14.55),Vector3(6.0,3.3,0.20),wall,"StockroomBack",true)
     _box(room,Vector3(2.25,3.35,-11.55),Vector3(6.0,0.16,6.0),Color("f7f2e9"),"StockroomCeiling")
@@ -1070,6 +1166,7 @@ func _create_backroom_room() -> void:
                 _box(parcel,Vector3(0,0,0.335),Vector3(0.09,0.40,0.006),Color("e5d8bc"),"Tape")
                 _box(parcel,Vector3(0,0.203,0),Vector3(0.09,0.006,0.66),Color("e5d8bc"),"TapeTop")
                 _box(cell,Vector3(0,0.15,0.345),Vector3(0.58,0.22,0.018),Color("f0e7d3"),"StockLabelBacking")
+                _box(cell,Vector3(0,0.02,0.30),Vector3(0.58,0.04,0.12),Color("9b8d73"),"StockLabelFoot")
                 var label := Label3D.new()
                 label.name = "ReserveSkuLabel"
                 label.position = Vector3(0,0.15,0.36)
@@ -1115,17 +1212,21 @@ func _refresh_backroom_room() -> void:
                 cell.set_meta("reserve_sku",sku)
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
                 mesh.material_override = backroom_slot_materials[category]
-                backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category]]
+                _refresh_reserve_slot_model(cell,sku)
+                var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category])
+                backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
     for i in range(slot,backroom_slots.size()):
         backroom_slots[i].visible = false
         backroom_slots[i].set_meta("reserve_sku",-1)
+        _refresh_reserve_slot_model(backroom_slots[i],-1)
         backroom_slot_labels[i].text = ""
+    _refresh_bulk_lots()
     if backroom_count_sign!=null:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
 func _backroom_from_collider(collider: Object) -> bool:
-    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk"]
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk"]
 
 func _open_world_backroom() -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:

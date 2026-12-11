@@ -486,6 +486,15 @@ var interior_wall_board: StaticBody3D
 var interior_floor_board: StaticBody3D
 var interior_wall_sign: Label3D
 var interior_floor_sign: Label3D
+var interior_apply_board: StaticBody3D
+var interior_cancel_board: StaticBody3D
+var interior_apply_sign: Label3D
+var interior_cancel_sign: Label3D
+# Draft values never enter a save until explicitly applied.
+var decoration_preview_active: bool=false
+var decoration_draft_wall: int=0
+var decoration_draft_floor: int=0
+var decoration_draft_wood: int=0
 var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
 var retail_finish_target: int = 0
 var retail_local_materials: Array[ShaderMaterial] = []
@@ -824,6 +833,7 @@ func _reset_model() -> void:
     retail_finish_index=0
     interior_wall_index=0
     interior_floor_index=0
+    decoration_preview_active=false
     retail_local_finishes.fill(-1)
     retail_divided_slots.clear()
     showroom_layout_index=0
@@ -6015,7 +6025,13 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     if at_finish:
         icon_number=1
         key_line=use_key+"   "+finish_action
-        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle interior colours for free" if finish_action in ["WALL FINISH","FLOOR FINISH"] else "Cycle wood finishes for free"))
+        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
+        if finish_action in ["WALL FINISH","FLOOR FINISH"]:
+            detail="Preview colours; apply or cancel above"
+        elif finish_action=="APPLY DECOR":
+            detail="Save the current decoration draft"
+        elif finish_action=="CANCEL DECOR":
+            detail="Restore the last saved decoration"
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -8407,19 +8423,90 @@ func _create_interior_finish_controls() -> void:
     interior_floor_board.rotation.y=-PI/2.0
     interior_wall_sign=_make_finish_control_label(interior_wall_board)
     interior_floor_sign=_make_finish_control_label(interior_floor_board)
+    interior_apply_board=_box(world,Vector3(8.46,2.40,6.65),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorApplyBoard",true) as StaticBody3D
+    interior_apply_board.rotation.y=-PI/2.0
+    interior_cancel_board=_box(world,Vector3(8.46,2.40,7.85),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorCancelBoard",true) as StaticBody3D
+    interior_cancel_board.rotation.y=-PI/2.0
+    interior_apply_sign=_make_finish_control_label(interior_apply_board)
+    interior_cancel_sign=_make_finish_control_label(interior_cancel_board)
     _sync_interior_finish()
 
 func _sync_interior_finish() -> void:
-    var palette: Array=INTERIOR_FLOOR_COLORS[interior_floor_index]
-    var colors: Dictionary={"wall":INTERIOR_WALL_COLORS[interior_wall_index],"inset":INTERIOR_INSET_COLORS[interior_wall_index],"floor_base":palette[0],"floor_dark":palette[1],"floor_light":palette[2]}
+    var wall: int=decoration_draft_wall if decoration_preview_active else interior_wall_index
+    var floor_style: int=decoration_draft_floor if decoration_preview_active else interior_floor_index
+    var palette: Array=INTERIOR_FLOOR_COLORS[floor_style]
+    var colors: Dictionary={"wall":INTERIOR_WALL_COLORS[wall],"inset":INTERIOR_INSET_COLORS[wall],"floor_base":palette[0],"floor_dark":palette[1],"floor_light":palette[2]}
     for kind in colors:
         if interior_finish_materials.has(kind):
             var material: StandardMaterial3D=interior_finish_materials[kind]
             material.albedo_color=colors[kind]
     if interior_wall_sign!=null:
-        interior_wall_sign.text="WALL FINISH\n%s\nE / A · CHANGE" % INTERIOR_WALL_NAMES[interior_wall_index]
+        interior_wall_sign.text="WALL %s\n%s\nE / A · PREVIEW" % ["DRAFT" if decoration_preview_active else "FINISH",INTERIOR_WALL_NAMES[wall]]
     if interior_floor_sign!=null:
-        interior_floor_sign.text="FLOOR FINISH\n%s\nE / A · CHANGE" % INTERIOR_FLOOR_NAMES[interior_floor_index]
+        interior_floor_sign.text="FLOOR %s\n%s\nE / A · PREVIEW" % ["DRAFT" if decoration_preview_active else "FINISH",INTERIOR_FLOOR_NAMES[floor_style]]
+    if interior_apply_sign!=null:
+        interior_apply_sign.text="APPLY DECOR\nE / A · SAVE" if decoration_preview_active else "APPLY DECOR\nNO DRAFT"
+    if interior_cancel_sign!=null:
+        interior_cancel_sign.text="CANCEL DECOR\nE / A · REVERT" if decoration_preview_active else "CANCEL DECOR\nNO DRAFT"
+
+func _start_decoration_preview() -> void:
+    if decoration_preview_active:
+        return
+    decoration_draft_wall=interior_wall_index
+    decoration_draft_floor=interior_floor_index
+    decoration_draft_wood=retail_finish_index
+    decoration_preview_active=true
+
+func _preview_decoration_finish(target: String) -> bool:
+    if not _can_change_retail_finish() or target not in ["wall","floor","wood"]:
+        return false
+    _start_decoration_preview()
+    match target:
+        "wall": decoration_draft_wall=(decoration_draft_wall+1)%INTERIOR_WALL_NAMES.size()
+        "floor": decoration_draft_floor=(decoration_draft_floor+1)%INTERIOR_FLOOR_NAMES.size()
+        "wood": decoration_draft_wood=(decoration_draft_wood+1)%RETAIL_FINISH_NAMES.size()
+    _sync_retail_finish()
+    # Draft changes are cosmetic only; no save or persistent notice.
+    _refresh_ui()
+    return true
+
+func _apply_decoration_preview() -> bool:
+    if not decoration_preview_active or not _can_change_retail_finish():
+        return false
+    var old_wall: int=interior_wall_index
+    var old_floor: int=interior_floor_index
+    var old_wood: int=retail_finish_index
+    interior_wall_index=decoration_draft_wall
+    interior_floor_index=decoration_draft_floor
+    retail_finish_index=decoration_draft_wood
+    decoration_preview_active=false
+    if not _save_game():
+        interior_wall_index=old_wall
+        interior_floor_index=old_floor
+        retail_finish_index=old_wood
+        decoration_preview_active=true
+        _sync_retail_finish()
+        _message("Decoration not saved. Draft retained; retry or cancel.")
+        _request_ui_cue("error")
+        _refresh_ui()
+        return false
+    _sync_retail_finish()
+    _message("Decoration saved. No charge.")
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
+func _discard_decoration_preview() -> void:
+    if decoration_preview_active:
+        decoration_preview_active=false
+        _sync_retail_finish()
+
+func _cancel_decoration_preview() -> bool:
+    if not decoration_preview_active or not _can_change_retail_finish():
+        return false
+    _discard_decoration_preview()
+    _refresh_ui()
+    return true
 
 func _cycle_interior_finish(wall: bool) -> bool:
     if not _can_change_retail_finish():
@@ -8492,6 +8579,10 @@ func _cycle_local_retail_finish() -> bool:
 func _finish_control_action(collider: Object) -> String:
     if collider==null or not _can_change_retail_finish():
         return ""
+    if collider==interior_apply_board:
+        return "APPLY DECOR" if decoration_preview_active else ""
+    if collider==interior_cancel_board:
+        return "CANCEL DECOR" if decoration_preview_active else ""
     if collider==interior_wall_board:
         return "WALL FINISH"
     if collider==interior_floor_board:
@@ -8512,11 +8603,12 @@ func _sync_retail_finish() -> void:
     _sync_interior_finish()
     if shelf_wood_material==null or shelf_wood_plain==null:
         return
-    var tint: Color = RETAIL_FINISH_COLORS[retail_finish_index]
+    var wood_style: int=decoration_draft_wood if decoration_preview_active else retail_finish_index
+    var tint: Color = RETAIL_FINISH_COLORS[wood_style]
     shelf_wood_material.set_shader_parameter("wood_color",tint)
     shelf_wood_plain.albedo_color=tint
     if retail_finish_sign!=null:
-        retail_finish_sign.text="SHELF FINISH\n%s\nE / A · CHANGE" % RETAIL_FINISH_NAMES[retail_finish_index]
+        retail_finish_sign.text="SHELF %s\n%s\nE / A · %s" % ["DRAFT" if decoration_preview_active else "FINISH",RETAIL_FINISH_NAMES[wood_style],"PREVIEW" if decoration_preview_active else "CHANGE"]
     _sync_local_finish_signs()
     _sync_shelf_wood_material()
     for slot in range(shelves.size()):
@@ -8528,6 +8620,8 @@ func _can_change_retail_finish() -> bool:
 func _cycle_retail_finish() -> bool:
     if not _can_change_retail_finish():
         return false
+    if decoration_preview_active:
+        return _preview_decoration_finish("wood")
     retail_finish_index=(retail_finish_index+1)%RETAIL_FINISH_NAMES.size()
     _sync_retail_finish()
     _message("Shelf finish: %s. No charge." % RETAIL_FINISH_NAMES[retail_finish_index])
@@ -9553,6 +9647,7 @@ func _skip_splash() -> void:
     _show_title()
 
 func _show_title() -> void:
+    _discard_decoration_preview()
     if ui_vfx != null:
         ui_vfx.call("reset_session_feedback")
     control_practice_stage = 0
@@ -10640,8 +10735,10 @@ func _interact_shelf() -> void:
     var finish_action: String = _finish_control_action(reserve_hit)
     if not finish_action.is_empty():
         match finish_action:
-            "WALL FINISH": _cycle_interior_finish(true)
-            "FLOOR FINISH": _cycle_interior_finish(false)
+            "WALL FINISH": _preview_decoration_finish("wall")
+            "FLOOR FINISH": _preview_decoration_finish("floor")
+            "APPLY DECOR": _apply_decoration_preview()
+            "CANCEL DECOR": _cancel_decoration_preview()
             "SHOP FINISH": _cycle_retail_finish()
             "NEXT SHELF": _next_retail_finish_target()
             "SHELF FINISH": _cycle_local_retail_finish()
@@ -12438,6 +12535,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     day_goal_awarded = bool(data.get("day_goal_awarded",false))
     display_level = clampi(int(data.get("display_level",0)),0,DISPLAY_LEVEL_PRICES.size())
     retail_raised_slots.clear()
+    decoration_preview_active=false
     interior_wall_index=0
     interior_floor_index=0
     var saved_wall: Variant=data.get("interior_wall_index",0)

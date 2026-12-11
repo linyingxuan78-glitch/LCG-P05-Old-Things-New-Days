@@ -389,6 +389,7 @@ var product_visuals: Array[Node3D] = []
 var furniture_showroom: Dictionary = {}
 var furniture_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
+const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -3281,6 +3282,37 @@ func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, va
         _toy_part(body,"RepairPatch",Vector3(w*0.17,h*0.32,w*0.26),Vector3(w*0.16,h*0.10,w*0.035),Color("a2937a"))
     return anchor
 
+# All retail/held/checkout merchandise use one appearance constructor.
+# Ordinal-dependent shelf presentation remains separate from SKU identity.
+func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, size_factor: float, style: int, ordinal: int = -1) -> Node3D:
+    var visual: Node3D
+    if sku==0:
+        visual=_make_radio_variant(parent,location,size_factor,style)
+    elif sku in [2,11]:
+        visual=_make_lamp_variant(parent,sku,location,size_factor,style)
+    elif sku==16:
+        visual=_make_luggage_variant(parent,location,size_factor,style)
+    elif sku in [1,10]:
+        visual=_make_book_variant(parent,sku,location,size_factor,style)
+    elif sku==19:
+        visual=_make_toy_variant(parent,location,size_factor,style)
+    elif sku==26 and ordinal>=0 and ordinal%2==1:
+        visual=_make_rolled_rug_display(parent)
+        visual.position=location
+    else:
+        visual=_model(parent,str(PRODUCTS[sku]["model"]),location,size_factor)
+        if sku in [4,13]:
+            _apply_ceramic_variant(visual,sku,style)
+        elif sku in WOOD_FURNITURE_SKUS:
+            _apply_furniture_variant(visual,style)
+    if sku==22 and ordinal>=0:
+        _shape_cushion_display(visual,ordinal)
+    if sku in [22,25,26]:
+        _apply_textile_display_variant(visual,style)
+    if sku in APPEARANCE_VARIANT_SKUS:
+        visual.set_meta("textile_display_variant",style)
+    return visual
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -3288,7 +3320,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    if sku not in APPEARANCE_VARIANT_SKUS:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -3316,12 +3348,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    if sku not in APPEARANCE_VARIANT_SKUS:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    if sku not in APPEARANCE_VARIANT_SKUS:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -3332,7 +3364,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    if sku not in APPEARANCE_VARIANT_SKUS:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -3346,7 +3378,7 @@ func _take_textile_reserve_variant(sku: int) -> int:
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] or amount<=0:
+    if sku not in APPEARANCE_VARIANT_SKUS or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -3356,12 +3388,15 @@ func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> 
         sequence.append(variant)
     textile_stock_variants[str(sku)]=sequence
 
-func _record_textile_sale(sku: int) -> void:
-    var key: String=str(sku)
-    if not textile_stock_variants.has(key):
+func _record_textile_sale(sku: int, selected_ordinal: int = -1) -> void:
+    if sku not in APPEARANCE_VARIANT_SKUS:
         return
-    var sequence: Array=textile_stock_variants[key]
+    var key: String=str(sku)
+    var sequence: Array=_current_textile_shelf(sku,stock[sku]+1)
+    if selected_ordinal>=0 and selected_ordinal<sequence.size():
+        sequence.remove_at(selected_ordinal)
     sequence.resize(mini(sequence.size(),maxi(0,stock[sku])))
+    textile_stock_variants[key]=sequence
     if sequence.is_empty():
         textile_stock_variants.erase(key)
 
@@ -3370,7 +3405,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    for sku in APPEARANCE_VARIANT_SKUS:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -3385,11 +3420,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in APPEARANCE_VARIANT_SKUS and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    for sku in APPEARANCE_VARIANT_SKUS:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -4128,7 +4163,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]
+            var has_appearance: bool=sku in APPEARANCE_VARIANT_SKUS
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -4141,33 +4176,10 @@ func _refresh_shelf(index: int) -> Node3D:
                 visual.position = location
             else:
                 var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
-                if sku==26 and unit%2==1:
-                    visual=_make_rolled_rug_display(holder)
-                elif sku==0:
-                    visual = _make_radio_variant(holder,location,fitted_scale,desired_variant)
-                elif sku in [2,11]:
-                    visual = _make_lamp_variant(holder,sku,location,fitted_scale,desired_variant)
-                elif sku==16:
-                    visual = _make_luggage_variant(holder,location,fitted_scale,desired_variant)
-                elif sku in [1,10]:
-                    visual = _make_book_variant(holder,sku,location,fitted_scale,desired_variant)
-                elif sku==19:
-                    visual=_make_toy_variant(holder,location,fitted_scale,desired_variant)
-                elif sku in [4,13]:
-                    visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
-                    _apply_ceramic_variant(visual,sku,desired_variant)
-                elif sku in WOOD_FURNITURE_SKUS:
-                    visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
-                    _apply_furniture_variant(visual,desired_variant)
-                else:
-                    visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
-                if sku==22:
-                    _shape_cushion_display(visual,unit)
-                visual.set_meta("stock_sku", sku)
+                visual=_make_merchandise_appearance(holder,sku,location,fitted_scale,desired_variant,unit)
+                visual.set_meta("stock_sku",sku)
                 if has_appearance:
                     visual.set_meta("textile_display_ordinal",unit)
-                    if sku in [22,25,26]:
-                        _apply_textile_display_variant(visual,desired_variant)
                 if sku == index:
                     added_visual = visual
             if slot in retail_raised_slots and str(SHELF_FIXTURE_PROFILES[slot])=="open_display":
@@ -9269,27 +9281,8 @@ func _set_carried_model(index: int) -> void:
     held_item.visible = index >= 0
     if index >= 0:
         var held_scale: float = clampf(float(PRODUCTS[index]["scale"]) * 0.48, 0.44, 1.15)
-        var model: Node3D
-        if index==0:
-            model=_make_radio_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
-        elif index in [2,11]:
-            model=_make_lamp_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
-        elif index==16:
-            model=_make_luggage_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
-        elif index in [1,10]:
-            model=_make_book_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
-        elif index==19:
-            model=_make_toy_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
-        elif index in [4,13]:
-            model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
-            _apply_ceramic_variant(model,index,held_textile_variant if index==carrying else 0)
-        elif index in WOOD_FURNITURE_SKUS:
-            model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
-            _apply_furniture_variant(model,held_textile_variant if index==carrying else 0)
-        else:
-            model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
-            if index==carrying and index in [22,25,26] and held_textile_variant>=0:
-                _apply_textile_display_variant(model,held_textile_variant)
+        var style: int=maxi(0,held_textile_variant) if index==carrying else 0
+        _make_merchandise_appearance(held_item,index,Vector3.ZERO,held_scale,style)
     _refresh_receiving_status()
 
 # Keep focus near the product after a control becomes hidden or disabled.
@@ -10949,7 +10942,13 @@ func _show_checkout_basket() -> void:
         _box(basket, Vector3(float(side) * 0.17, 0.005, 0), Vector3(0.028, 0.13, 0.28), Color("b89467"), "BasketSide")
         _box(basket, Vector3(0, 0.005, float(side) * 0.125), Vector3(0.34, 0.13, 0.028), Color("b89467"), "BasketEnd")
     var fitted_scale: float = float(PRODUCTS[customer_target]["scale"]) * float(DISPLAY_FIT_FACTORS.get(customer_target, 1.0))
-    var preview: Node3D = _model(basket, str(PRODUCTS[customer_target]["model"]), Vector3(0, -0.035, 0), fitted_scale)
+    # The last displayed unit is the existing sale-removal convention.
+    # Store the choice on the unpaid basket; this never mutates stock.
+    var ordinal: int=stock[customer_target]-1
+    var appearance: int=_textile_variant_for_unit(customer_target,ordinal) if customer_target in APPEARANCE_VARIANT_SKUS else -1
+    basket.set_meta("preview_appearance",appearance)
+    basket.set_meta("preview_ordinal",ordinal)
+    var preview: Node3D=_make_merchandise_appearance(basket,customer_target,Vector3(0,-0.035,0),fitted_scale,maxi(0,appearance),ordinal)
     preview.name = "SelectedItemPreview"
     # Fit the imported geometry, not just the catalogue scale. Tall lamps,
     # furniture and off-centre model origins otherwise escape the basket.
@@ -11058,12 +11057,14 @@ func _clear_checkout_basket() -> void:
         customer.remove_child(basket)
         basket.queue_free()
 
-func _show_purchased_parcel(from_counter: bool = false) -> void:
+func _show_purchased_parcel(from_counter: bool = false, sold_appearance: int = -1) -> void:
     if customer == null or not is_instance_valid(customer) or customer.has_node("PurchasedParcel"):
         return
     # A symbolic paper-wrapped purchase, not a replacement for the actual stock model.
     # Attached to the shopper, so it leaves with them and never blocks an aisle.
     var parcel: Node3D = _box(customer, PARCEL_CARRY_POSITION, Vector3(0.34, 0.29, 0.25), Color("c6a47c"), "PurchasedParcel")
+    parcel.set_meta("sold_product",customer_target)
+    parcel.set_meta("sold_appearance",sold_appearance)
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.055, 0.008, 0.25), Color("698571"), "PaperRibbonTop")
     _box(parcel, Vector3(0, 0, -0.128), Vector3(0.055, 0.29, 0.008), Color("698571"), "PaperRibbonFront")
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
@@ -11106,6 +11107,11 @@ func _advance_paid_parcel(delta: float) -> void:
 func _complete_sale(allow_purchase: bool = true) -> void:
     var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
+    var requested_appearance: int=-1
+    var requested_ordinal: int=-1
+    if checkout_basket!=null and int(checkout_basket.get_meta("preview_product",-1))==customer_target:
+        requested_appearance=int(checkout_basket.get_meta("preview_appearance",-1))
+        requested_ordinal=int(checkout_basket.get_meta("preview_ordinal",-1))
     _clear_checkout_basket()
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return
@@ -11146,8 +11152,26 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if shopper_reaction != null:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
+    var sold_ordinal: int=stock[customer_target]-1
+    var sold_appearance: int=-1
+    if customer_target in APPEARANCE_VARIANT_SKUS:
+        var sequence: Array=_current_textile_shelf(customer_target,stock[customer_target])
+        if requested_appearance>=0:
+            if requested_ordinal>=0 and requested_ordinal<sequence.size() and int(sequence[requested_ordinal])==requested_appearance:
+                sold_ordinal=requested_ordinal
+            else:
+                sold_ordinal=sequence.rfind(requested_appearance)
+            if sold_ordinal<0:
+                # Do not silently substitute an unavailable appearance.
+                if shopper_reaction!=null:
+                    shopper_reaction.text="!"
+                if shopper_speech!=null:
+                    shopper_speech.text="Maybe later."
+                _message("No sale: selected appearance is no longer available.")
+                return
+        sold_appearance=int(sequence[sold_ordinal])
     stock[customer_target] -= 1
-    _record_textile_sale(customer_target)
+    _record_textile_sale(customer_target,sold_ordinal)
     var supplier_settlement: int = 0
     if consignment_stock[customer_target] > 0:
         consignment_stock[customer_target] -= 1
@@ -11204,7 +11228,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     day_revenue += actual_price
     total_revenue += actual_price
     _refresh_shelf(customer_target)
-    _show_purchased_parcel(handoff_from_counter)
+    _show_purchased_parcel(handoff_from_counter,sold_appearance)
     # Counts above have been committed by the successful checkout; never
     # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
@@ -11385,7 +11409,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in APPEARANCE_VARIANT_SKUS else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

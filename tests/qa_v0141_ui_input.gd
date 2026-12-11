@@ -1926,6 +1926,70 @@ func _check_backroom_workstations(shop: Node, problems: Array[String]) -> void:
     print("BACKROOM WORKSTATIONS QA: imported carton, paid-item transfer, real cabinet ray, four lots, no duplication, refill and reset")
 
 # Bin inserts are presentation only; verify shared capacity and sample reuse.
+func _check_dispatch_trolley(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var trolley: StaticBody3D = shop.get("backroom_dispatch") as StaticBody3D
+    var sign: Label3D = shop.get("backroom_dispatch_sign") as Label3D
+    var paper: MeshInstance3D = shop.get("backroom_dispatch_card") as MeshInstance3D
+    var reserve: Array = shop.get("backroom_stock")
+    var stock: Array = shop.get("stock")
+    if trolley==null or sign==null or paper==null:
+        problems.append("Missing reserve dispatch trolley")
+        return
+    var model: Node3D = trolley.get_node_or_null("ImportedHandTruck") as Node3D
+    if model==null or model.get_child_count()!=1 or model.get_child(0).scene_file_path!="res://assets/curated_v0147/mini_shop/hand-truck.glb":
+        problems.append("Dispatch must reuse exact original imported hand truck")
+    else:
+        var bounds: AABB = shop.call("_preview_mesh_bounds",model,model.transform)
+        if absf(bounds.position.y)>0.002 or bounds.size.x>0.682 or bounds.size.y>1.252 or bounds.size.z>0.642:
+            problems.append("Dispatch hand truck exceeds parked envelope")
+    var mat: StandardMaterial3D = paper.material_override as StandardMaterial3D
+    if mat==null or not is_equal_approx(mat.roughness,0.94) or not is_zero_approx(mat.metallic):
+        problems.append("Dispatch paper card lacks matte dielectric finish")
+    var initial: Dictionary = shop.call("_build_save_payload")
+    if not sign.text.contains("EMPTY") or bool(shop.call("_take_dispatch_item")) or initial!=shop.call("_build_save_payload"):
+        problems.append("Empty dispatch should not create inventory")
+    # A real paid order; no test-only reserve mutation for the transfer.
+    if not bool(shop.call("_buy_to_backroom",0)):
+        problems.append("Could not order paid reserve item for dispatch QA")
+        return
+    var cash_after: int = int(shop.get("cash"))
+    var costs_after: int = int(shop.get("day_cost"))
+    var quota_after: int = int((shop.get("supplier_remaining") as Array)[0])
+    var sales_before: int = int(stock[0])
+    if not sign.text.contains("1 RESERVE") or int(shop.call("_dispatch_next_sku"))!=0:
+        problems.append("Dispatch label does not identify actual paid item")
+    var player: CharacterBody3D = shop.get("player")
+    player.position=Vector3(2.30,0.12,-9.20)
+    player.rotation=Vector3(0,-PI/2.0,0)
+    (shop.get("head") as Node3D).rotation=Vector3.ZERO
+    await physics_frame
+    await physics_frame
+    var hit: Object = shop.call("_query_view_collider")
+    if hit!=trolley or str(shop.call("_reserve_action_label",hit))!="TAKE RESERVE":
+        problems.append("Actual dispatch camera ray or action label failed")
+    else:
+        shop.call("_interact_shelf")
+    if reserve[0]!=0 or int(shop.get("carrying"))!=0 or stock[0]!=sales_before or int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=costs_after or int((shop.get("supplier_remaining") as Array)[0])!=quota_after:
+        problems.append("Dispatch must transfer one paid item to hand without extra charge")
+    var held_snapshot: Dictionary = shop.call("_build_save_payload")
+    if bool(shop.call("_take_dispatch_item")) or held_snapshot!=shop.call("_build_save_payload"):
+        problems.append("Dispatch must reject another pickup while holding an item")
+    if not bool(shop.call("_store_carried_backroom",0)) or reserve[0]!=1 or int(shop.get("carrying"))!=-1:
+        problems.append("Dispatched item must be returnable at receiving")
+    if not bool(shop.call("_take_dispatch_item")):
+        problems.append("Returned paid item could not be collected again")
+    else:
+        shop.call("_stock_from_desk",0)
+        if stock[0]!=sales_before+1 or reserve[0]!=0 or int(shop.get("carrying"))!=-1 or int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=costs_after:
+            problems.append("Dispatch to sales shelf must preserve paid item and finances")
+    shop.call("_new_game")
+    if not sign.text.contains("EMPTY"):
+        problems.append("Dispatch label must reset with new game")
+    print("DISPATCH QA: imported trolley, matte paper, real ray, paid pickup, hands-full rejection, return and shelf transfer")
+
 func _check_backroom_bins(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4796,6 +4860,7 @@ func _run() -> void:
     await _check_backroom_room(shop, problems)
     await _check_backroom_storage_types(shop, problems)
     await _check_backroom_workstations(shop, problems)
+    await _check_dispatch_trolley(shop, problems)
     _check_backroom_bins(shop, problems)
     _check_bulk_pallets(shop, problems)
     _check_backroom_surface_finishes(shop, problems)

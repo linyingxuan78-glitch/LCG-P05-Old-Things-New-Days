@@ -4321,8 +4321,22 @@ func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
                         if style>0:
                             if not applied is ShaderMaterial:
                                 problems.append("Ceramic pot shader missing")
-                            elif int((applied as ShaderMaterial).get_shader_parameter("pattern_id"))!=style:
-                                problems.append("Ceramic pattern parameter mismatch")
+                            else:
+                                var finish: ShaderMaterial=applied as ShaderMaterial
+                                if int(finish.get_shader_parameter("pattern_id"))!=style:
+                                    problems.append("Ceramic pattern parameter mismatch")
+                                var expected_crackle: Array[float]=[0.06,0.18,0.035,0.0,0.10]
+                                var expected_flecks: Array[float]=[0.025,0.015,0.0,0.12,0.045]
+                                var expected_pooling: Array[float]=[0.065,0.085,0.025,0.055,0.070]
+                                if not is_equal_approx(float(finish.get_shader_parameter("crackle_strength")),expected_crackle[style-1]) or not is_equal_approx(float(finish.get_shader_parameter("speckle_strength")),expected_flecks[style-1]) or not is_equal_approx(float(finish.get_shader_parameter("glaze_variation")),expected_pooling[style-1]):
+                                    problems.append("Ceramic aging profile mismatch")
+                                var glaze_bounds: AABB=mesh.get_meta("ceramic_bounds",AABB())
+                                var center: Vector3=finish.get_shader_parameter("pot_center")
+                                if not center.is_equal_approx(glaze_bounds.get_center()) or not is_equal_approx(float(finish.get_shader_parameter("pot_height")),maxf(glaze_bounds.size.y,0.001)):
+                                    problems.append("Ceramic texture coordinates do not match pot bounds")
+                                var cached: Material=shop.call("_ceramic_finish",sku,style,glaze_bounds) as Material
+                                if cached!=finish:
+                                    problems.append("Ceramic finish cache not reused")
                     elif applied!=null:
                         problems.append("Ceramic finish leaked onto foliage")
             if pot_count!=(2 if sku==4 else 1):
@@ -4340,7 +4354,7 @@ func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
     holder.queue_free()
     shop.set("high_contrast",previous)
     shop.call("_sync_ceramic_variant_finishes")
-    print("CERAMIC ASSORTMENT QA: pot-only glazes, patterns, unchanged bounds and contrast")
+    print("CERAMIC ASSORTMENT QA: pot-only crackle, pooling, flecks, patterns, bounds and contrast")
 
 func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()

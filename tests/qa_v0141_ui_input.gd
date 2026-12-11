@@ -3680,6 +3680,77 @@ func _check_textile_shelf_shadows(shop: Node, problems: Array[String]) -> void:
     shop.call("_sync_textile_contact_shadows")
     print("TEXTILE SHELF SHADOW QA: three pools, 18 masks, six stock states per SKU, comfort and support alignment")
 
+func _check_textile_assortment(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var stock: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    var samples: Array=shop.get("clothing_rack_samples")
+    var mannequin: MeshInstance3D=shop.get("mannequin_surface")
+    for i in range(samples.size()):
+        if int(samples[i].get_meta("textile_display_variant",0))!=i+1:
+            problems.append("Hanging garment assortment missing")
+    if mannequin==null or int(mannequin.get_meta("textile_display_variant",0))!=4:
+        problems.append("Mannequin outfit needs separate colorway")
+    for sku in [22,25,26]:
+        var slot: int=int(shop.call("_product_shelf",sku))
+        for other in range(stock.size()):
+            if int(shop.call("_product_shelf",other))==slot:
+                stock[other]=0
+        stock[sku]=6
+        shop.set("high_contrast",false)
+        shop.call("_refresh_shelf",sku)
+        shop.call("_sync_display_textiles")
+        shop.call("_sync_vintage_cloth_materials")
+        var holder: Node3D=holders[slot]
+        var ids: Array[int]=[]
+        var colors: Array[Color]=[]
+        var before: Dictionary=shop.call("_build_save_payload")
+        for unit in range(holder.get_child_count()):
+            var visual: Node3D=holder.get_child(unit)
+            ids.append(visual.get_instance_id())
+            if int(visual.get_meta("textile_display_variant",0))!=unit:
+                problems.append("Textile assortment ordinal mismatch")
+            var meshes: Array[Node]=visual.find_children("*","MeshInstance3D",true,false)
+            if meshes.is_empty():
+                problems.append("Textile variant has no mesh")
+                continue
+            var mesh: MeshInstance3D=meshes[0]
+            var material: ShaderMaterial=(mesh.material_override if sku==25 else mesh.get_surface_override_material(0)) as ShaderMaterial
+            if material==null:
+                problems.append("Textile variant material missing")
+                continue
+            if unit>0:
+                var tint: Color=material.get_shader_parameter("cloth_color" if sku==25 else "variant_color")
+                if tint in colors:
+                    problems.append("Textile assortment repeated a curated colorway")
+                colors.append(tint)
+        if holder.get_child_count()!=6 or colors.size()!=5:
+            problems.append("Textile assortment must retain six merchandise units and five alternate colors")
+        for contrast in [true,false]:
+            shop.set("high_contrast",contrast)
+            shop.call("_sync_display_textiles")
+            shop.call("_sync_vintage_cloth_materials")
+            shop.call("_refresh_shelf",sku)
+            for unit in range(holder.get_child_count()):
+                var visual: Node3D=holder.get_child(unit)
+                if visual.get_instance_id()!=ids[unit] or int(visual.get_meta("textile_display_variant",0))!=unit:
+                    problems.append("Textile assortment changed during refresh")
+        if before!=shop.call("_build_save_payload"):
+            problems.append("Textile assortment changed commerce save")
+        stock[sku]=0
+        shop.call("_refresh_shelf",sku)
+        stock[sku]=6
+        shop.call("_refresh_shelf",sku)
+        for unit in range(holder.get_child_count()):
+            if int(holder.get_child(unit).get_meta("textile_display_variant",0))!=unit:
+                problems.append("Textile assortment failed deterministic reconstruction")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_new_game")
+    shop.call("_sync_display_textiles")
+    shop.call("_sync_vintage_cloth_materials")
+    print("TEXTILE ASSORTMENT QA: six colorways, three stock categories, mannequin and hanging samples, refresh and deterministic reconstruction")
+
 func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool = bool(shop.get("high_contrast"))
@@ -5876,6 +5947,7 @@ func _run() -> void:
     _check_clothing_sample_rack(shop, problems)
     _check_display_textiles(shop, problems)
     _check_textile_shelf_shadows(shop, problems)
+    _check_textile_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

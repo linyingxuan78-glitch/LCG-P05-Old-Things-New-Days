@@ -3398,6 +3398,69 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
 
 # TR-16: all recorded appearances, not merely the first six ordinal samples.
 # Test both shelf configurations without changing stock, prices, cash or saves.
+func _check_mixed_fixture_groups(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var stock: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    var labels: Array=shop.get("retail_slot_labels")
+    var prices: Array=shop.get("prices")
+    # A 2+2 arrangement used to split the second group across tiers.
+    stock[0]=2
+    stock[9]=2
+    shop.call("_refresh_shelf",0)
+    var holder: Node3D=holders[0]
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    var rng: RandomNumberGenerator=shop.get("textile_variant_rng")
+    var state: int=rng.state
+    var ids: Array[int]=[]
+    var cells: Array[int]=[]
+    var expected: Array[int]=[0,1,3,4]
+    for visual in holder.get_children():
+        var sku: int=int(visual.get_meta("stock_sku",-1))
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        ids.append(visual.get_instance_id())
+        cells.append(cell)
+        if cell<0 or cell>=6:
+            problems.append("Mixed fixture assigned invalid cell")
+            continue
+        var label: Label3D=labels[0][cell]
+        if not label.visible or int(label.get_meta("stock_sku",-1))!=sku or label.text!="#%02d  $%d" % [sku+1,prices[sku]]:
+            problems.append("Mixed fixture price label not attached to actual stock")
+    if cells!=expected or holder.get_child_count()!=4:
+        problems.append("Mixed SKU 2+2 grouping failed")
+    shop.call("_refresh_shelf",9)
+    var repeated: Array[int]=[]
+    var repeated_cells: Array[int]=[]
+    for visual in holder.get_children():
+        repeated.append(visual.get_instance_id())
+        repeated_cells.append(int(visual.get_meta("fixture_slot",-1)))
+    if repeated!=ids or repeated_cells!=cells or snapshot!=shop.call("_build_save_payload") or rng.state!=state:
+        problems.append("Mixed SKU refresh rebuilt stock, changed layout or mutated commerce")
+    # Fill the two remaining positions without duplicate cells or hidden stock.
+    stock[18]=2
+    shop.call("_refresh_shelf",18)
+    var used: Array[int]=[]
+    for visual in holder.get_children():
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if cell<0 or cell>=6 or cell in used:
+            problems.append("Mixed SKU full capacity produced duplicate or invalid cell")
+        used.append(cell)
+    if used.size()!=6:
+        problems.append("Mixed SKU grouping reduced capacity")
+    stock[9]=0
+    shop.call("_refresh_shelf",9)
+    for label in labels[0]:
+        if label.visible and int(label.get_meta("stock_sku",-1))==9:
+            problems.append("Mixed SKU removed group retained price label")
+    # Verify lower-tier priority remains available to large merchandise.
+    var empty: Array[int]=[]
+    var lower: Array=shop.call("_mixed_fixture_group_cells",8,17,2,empty)
+    if lower!=[3,4]:
+        problems.append("Mixed fixture large merchandise lost lower tier priority")
+    shop.call("_new_game")
+    print("TR-16 MIXED SKU QA: contiguous grouping, full capacity, price labels, stable refresh, removal and lower tier priority")
+
 func _check_full_appearance_fixture_audit(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var before: Dictionary=shop.call("_build_save_payload")
@@ -7391,6 +7454,7 @@ func _run() -> void:
     _check_floor_lamp_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_full_appearance_fixture_audit(shop, problems)
+    _check_mixed_fixture_groups(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)
     _check_size_aware_and_product_finish(shop, problems)

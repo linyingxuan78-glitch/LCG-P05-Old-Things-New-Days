@@ -394,6 +394,7 @@ var showroom_layout_sign: Label3D
 var clothing_rack_samples: Array[MeshInstance3D] = []
 var clothing_rack_label: Label3D
 var clothing_rack_frame: MeshInstance3D
+var clothing_rack_frame_finish: BaseMaterial3D
 
 var stock_motion_target: Node3D
 var stock_motion_home: Vector3
@@ -932,6 +933,7 @@ func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
         material.shader = preload("res://scripts/vintage_cloth.gdshader")
         material.set_shader_parameter("cloth_color", tint)
         material.set_shader_parameter("weave_strength",0.025)
+        material.set_shader_parameter("stitch_strength",0.07)
         vintage_cloth_materials.append(material)
         var plain := StandardMaterial3D.new()
         plain.albedo_color = tint
@@ -2504,7 +2506,13 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
     clothing_rack_frame = MeshInstance3D.new()
     clothing_rack_frame.name = "EmptyRackFrame"
     clothing_rack_frame.mesh = parts[0]
+    # Preserve the imported frame texture, vertex colors and metallic settings.
+    var original_frame_material: BaseMaterial3D = parts[0].surface_get_material(0) as BaseMaterial3D
+    if original_frame_material!=null:
+        clothing_rack_frame_finish=original_frame_material.duplicate() as BaseMaterial3D
+        clothing_rack_frame_finish.roughness=0.68
     rack.add_child(clothing_rack_frame)
+    _sync_clothing_rack_finish()
     for i in range(3):
         var sample := MeshInstance3D.new()
         sample.name = "GarmentSample%d" % (i+1)
@@ -2525,6 +2533,10 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
     body.add_child(clothing_rack_label)
     _refresh_clothing_sample_rack()
 
+func _sync_clothing_rack_finish() -> void:
+    if is_instance_valid(clothing_rack_frame) and clothing_rack_frame_finish!=null:
+        clothing_rack_frame.material_override=null if high_contrast else clothing_rack_frame_finish
+
 func _refresh_clothing_sample_rack() -> void:
     if clothing_rack_label == null or stock.size() <= 25:
         return
@@ -2532,7 +2544,7 @@ func _refresh_clothing_sample_rack() -> void:
     for i in range(clothing_rack_samples.size()):
         clothing_rack_samples[i].visible = i < mini(quantity,3)
     # Hanging examples do not add units: the purchasable SKU stays folded.
-    clothing_rack_label.text = "HANGING SAMPLES\n%d FOLDED BUNDLES · $%d" % [quantity,prices[25]] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
+    clothing_rack_label.text = "HANGING SAMPLES %d/3\n%d FOLDED BUNDLES · $%d" % [mini(quantity,3),quantity,prices[25]] if quantity > 0 else "CLOTHES BUNDLES\nOUT OF STOCK"
 
 # The six physical cells on each fixture have a common layout descriptor.
 # This remains derived presentation data, not an additional stock ledger.
@@ -6495,6 +6507,7 @@ func _apply_visual_comfort() -> void:
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()
     _sync_vintage_cloth_materials()
+    _sync_clothing_rack_finish()
     _sync_product_surface_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.

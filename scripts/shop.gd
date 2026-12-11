@@ -4754,6 +4754,29 @@ func _select_raised_fixture_cell(bounds: AABB, preference: Array, occupied: Arra
             best_scale=factor
     return best
 
+# TR-16: keep mixed SKU groups together when possible without changing
+# inventory order, prices, shelf capacity or the single-SKU legacy layouts.
+# A whole group is moved only when a contiguous run fits on one tier.
+func _mixed_fixture_group_cells(slot: int, sku: int, quantity: int, occupied: Array[int]) -> Array[int]:
+    var result: Array[int]=[]
+    if quantity<=0 or quantity>3:
+        return result
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var lower_first: bool=profile=="open_display" and sku in [15,17,20,23,24,26]
+    var tiers: Array[int]=[0,3]
+    if lower_first:
+        tiers.assign([3,0])
+    for tier in tiers:
+        for start in range(tier,tier+4-quantity):
+            var run: Array[int]=[]
+            for cell in range(start,start+quantity):
+                if cell in occupied:
+                    break
+                run.append(cell)
+            if run.size()==quantity:
+                return run
+    return result
+
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
@@ -4802,13 +4825,25 @@ func _refresh_shelf(index: int) -> Node3D:
         if _product_shelf(sku) == slot and not sku in ordered_skus:
             ordered_skus.append(sku)
     var occupied: Array[int] = []
+    var active_groups: int=0
     for sku in ordered_skus:
+        if stock[sku]>0:
+            active_groups+=1
+    for sku in ordered_skus:
+        var group_cells: Array[int]=[]
+        # Raised fixtures retain their geometry-first placement logic.
+        if active_groups>1 and not slot in retail_raised_slots:
+            group_cells=_mixed_fixture_group_cells(slot,sku,stock[sku],occupied)
         for unit in range(stock[sku]):
             if offset >= SHELF_CAPACITY:
                 break
             var display_offset: int = offset
             var preference: Array = [3,4,5,0,1,2] if sku in [15,17,20,23,24,26] else [0,1,2,3,4,5]
-            if str(SHELF_FIXTURE_PROFILES[slot]) == "open_display":
+            if unit<group_cells.size():
+                display_offset=group_cells[unit]
+            else:
+                if str(SHELF_FIXTURE_PROFILES[slot])!="open_display":
+                    preference=[0,1,2,3,4,5]
                 for candidate_offset in preference:
                     if not candidate_offset in occupied:
                         display_offset = int(candidate_offset)

@@ -145,6 +145,10 @@ jobs:
               ("ledger_customer_1280x720.png",(1280,720)),
               ("ledger_customer_comfort_1280x720.png",(1280,720)),
               ("ledger_customer_empty_1280x720.png",(1280,720)),
+              ("ledger_memory_1280x720.png",(1280,720)),
+              ("ledger_memory_comfort_1280x720.png",(1280,720)),
+              ("ledger_day_1280x720.png",(1280,720)),
+              ("ledger_day_relaxed_comfort_1280x720.png",(1280,720)),
           ]:
               path=root/name
               raw=path.read_bytes()

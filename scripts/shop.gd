@@ -445,6 +445,10 @@ var ledger_market_button: Button
 var ledger_customer_mode: bool = false
 var ledger_customer_chart: Control
 var ledger_customer_button: Button
+var ledger_memory_mode: bool = false
+var ledger_memory_button: Button
+var ledger_memory_panel: Control
+var ledger_memory_labels: Array[Label] = []
 var ledger_heading: Label
 var notice_history: Array[String] = []
 var notice_history_mode: bool = false
@@ -3499,6 +3503,24 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_ui.add_child(ledger_customer_chart)
     ledger_customer_chart.hide()
     ledger_customer_button.hide()
+    ledger_memory_button = _button(ledger_ui, "MEMORY", Vector2(380,20), Vector2(145,41), _toggle_ledger_memory, "navigation")
+    ledger_memory_button.tooltip_text = "Read the six shoppers' recorded visits, purchases and preferences."
+    ledger_memory_button.hide()
+    ledger_memory_panel = Control.new()
+    ledger_memory_panel.position = Vector2(32,88)
+    ledger_memory_panel.size = Vector2(706,405)
+    ledger_memory_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_memory_panel.clip_contents = true
+    ledger_ui.add_child(ledger_memory_panel)
+    for i in range(SHOPPER_NAMES.size()):
+        for j in range(4):
+            var lab: Label = _text(ledger_memory_panel, Vector2.ZERO, Vector2(300,31), 16 if j >= 2 else 17, Color("eee8d8"))
+            lab.autowrap_mode = TextServer.AUTOWRAP_OFF
+            lab.clip_text = true
+            lab.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+            ledger_memory_labels.append(lab)
+    _layout_ledger_memory()
+    ledger_memory_panel.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -3518,6 +3540,7 @@ func _open_ledger() -> void:
     ledger_stock_mode = false
     ledger_market_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -3544,6 +3567,7 @@ func _toggle_ledger_trend() -> void:
     ledger_stock_mode = false
     ledger_market_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -3556,6 +3580,7 @@ func _toggle_ledger_stock() -> void:
     ledger_stock_mode = not ledger_stock_mode
     ledger_market_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -3568,6 +3593,7 @@ func _toggle_ledger_market() -> void:
     ledger_market_mode = not ledger_market_mode
     ledger_stock_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
@@ -3578,6 +3604,7 @@ func _toggle_ledger_customer() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or keepsake_album_mode or notice_history_mode:
         return
     ledger_customer_mode = not ledger_customer_mode
+    ledger_memory_mode = false
     ledger_stock_mode = false
     ledger_market_mode = false
     _refresh_keepsake_album()
@@ -3585,6 +3612,65 @@ func _toggle_ledger_customer() -> void:
     _focus_menu_controls(ledger_ui, ledger_customer_button.text, true)
     if spoken_ui:
         _speak_short(ledger_text.text)
+
+func _toggle_ledger_memory() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_customer_mode:
+        return
+    ledger_memory_mode = not ledger_memory_mode
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui, ledger_memory_button.text, true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _customer_memory_snapshot() -> Array[Dictionary]:
+    var rows: Array[Dictionary] = []
+    for i in range(SHOPPER_NAMES.size()):
+        var last: int = customer_last_purchase[i]
+        var pref: int = customer_favourite_categories[i]
+        rows.append({
+            "name": str(SHOPPER_NAMES[i]),
+            "visits": customer_visit_counts[i],
+            "purchases": customer_purchase_counts[i],
+            "preference": str(CATEGORY_NAMES[pref]) if pref >= 0 and pref < CATEGORY_NAMES.size() else "Not recorded",
+            "last_item": str(PRODUCTS[last]["name"]) if last >= 0 and last < PRODUCTS.size() else "Not recorded",
+            "has_purchase": last >= 0 and last < PRODUCTS.size(),
+            "helped": last >= 0 and last < PRODUCTS.size() and customer_last_purchase_helped[i]
+        })
+    return rows
+
+func _layout_ledger_memory() -> void:
+    if ledger_memory_panel == null:
+        return
+    for i in range(SHOPPER_NAMES.size()):
+        var y: float = float(i) * 66.0
+        var base: int = i * 4
+        ledger_memory_labels[base].position = Vector2(0,y)
+        ledger_memory_labels[base].set_size(Vector2(405,31))
+        ledger_memory_labels[base+1].position = Vector2(410,y)
+        ledger_memory_labels[base+1].set_size(Vector2(296,31))
+        ledger_memory_labels[base+2].position = Vector2(0,y+32)
+        ledger_memory_labels[base+2].set_size(Vector2(317,31))
+        ledger_memory_labels[base+3].position = Vector2(322,y+32)
+        ledger_memory_labels[base+3].set_size(Vector2(384,31))
+
+func _refresh_ledger_memory() -> void:
+    var rows: Array[Dictionary] = _customer_memory_snapshot()
+    var summary: PackedStringArray = []
+    for i in range(rows.size()):
+        var row: Dictionary = rows[i]
+        var base: int = i * 4
+        var assistance: String = "No recorded buy"
+        if row["has_purchase"]:
+            assistance = "Helped last buy" if row["helped"] else "Last buy: no help"
+        ledger_memory_labels[base].text = "%s | %d visits | %d buys" % [row["name"], row["visits"], row["purchases"]]
+        ledger_memory_labels[base+1].text = assistance
+        ledger_memory_labels[base+2].text = "Preference: " + str(row["preference"])
+        ledger_memory_labels[base+3].text = "Last item: " + str(row["last_item"])
+        for j in range(4):
+            summary.append(ledger_memory_labels[base+j].text)
+    ledger_text.text = ". ".join(summary)
+    _layout_ledger_memory()
 
 func _layout_ledger_analytics_buttons() -> void:
     if ledger_customer_button == null:
@@ -3637,6 +3723,7 @@ func _customer_insight_snapshot() -> Dictionary:
 func _toggle_keepsake_album() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -3680,6 +3767,7 @@ func _turn_keepsake_page(direction: int) -> void:
 func _toggle_notice_history() -> void:
     ledger_market_mode = false
     ledger_customer_mode = false
+    ledger_memory_mode = false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -3729,12 +3817,18 @@ func _refresh_keepsake_album() -> void:
         ui_vfx.call("cancel_ledger_bookmark")
     if keepsake_album_caption == null:
         return
-    ledger_heading.text = "CUSTOMER INSIGHT" if ledger_customer_mode else ("MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")))))
+    ledger_heading.text = ("SHOPPER MEMORY" if ledger_memory_mode else "CUSTOMER INSIGHT") if ledger_customer_mode else ("MARKET OVERVIEW" if ledger_market_mode else ("DISPLAY STOCK" if ledger_stock_mode else ("CASH FLOW TREND" if ledger_trend_mode else ("RECENT NOTICES" if notice_history_mode else ("OLD THINGS ALBUM" if keepsake_album_mode else "BUSINESS LEDGER")))))
+    ledger_heading.set_size(Vector2(345 if ledger_customer_mode else 495,53))
+    if ledger_memory_button != null:
+        ledger_memory_button.visible = ledger_trend_mode and ledger_customer_mode
+        ledger_memory_button.text = "INSIGHT" if ledger_memory_mode else "MEMORY"
+    if ledger_memory_panel != null:
+        ledger_memory_panel.visible = ledger_trend_mode and ledger_customer_mode and ledger_memory_mode
     ledger_text.visible = not keepsake_album_mode and not ledger_trend_mode
     if ledger_trend_chart != null:
         ledger_trend_chart.visible = ledger_trend_mode and not ledger_stock_mode and not ledger_market_mode and not ledger_customer_mode
     if ledger_customer_chart != null:
-        ledger_customer_chart.visible = ledger_trend_mode and ledger_customer_mode
+        ledger_customer_chart.visible = ledger_trend_mode and ledger_customer_mode and not ledger_memory_mode
     if ledger_customer_button != null:
         ledger_customer_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_customer_button.text = "CASH FLOW" if ledger_customer_mode else "SHOPPER"
@@ -3788,6 +3882,9 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_customer_mode and ledger_memory_mode:
+        _refresh_ledger_memory()
         return
     if ledger_trend_mode and ledger_customer_mode and ledger_customer_chart != null:
         ledger_customer_chart.call("set_snapshot", _customer_insight_snapshot(), high_contrast)
@@ -4448,6 +4545,7 @@ func _apply_accessibility() -> void:
     if ledger_customer_chart != null:
         ledger_customer_chart.call("set_contrast", high_contrast)
         ledger_customer_chart.call("layout_content")
+    _layout_ledger_memory()
     _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)

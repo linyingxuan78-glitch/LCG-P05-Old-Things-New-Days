@@ -4392,7 +4392,9 @@ func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast",false)
     var sizes: Array[Vector3]=[]
     var shared: Mesh=null
-    for style in range(6):
+    if int(shop.call("_appearance_variant_count",19))!=10:
+        problems.append("Toy appearance count must include ten profiles")
+    for style in range(10):
         var model: Node3D=shop.call("_make_toy_variant",holder,Vector3.ZERO,1.0,style) as Node3D
         if model==null:
             problems.append("Toy model missing")
@@ -4441,8 +4443,20 @@ func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
                 var key: String=str(part.get_meta("toy_finish_key",""))
                 if not cache.has(key) or cache[key][0]!=part.material_override:
                     problems.append("Toy material cache inconsistent")
-            if style==5 and model.find_children("RepairPatch","MeshInstance3D",true,false).is_empty():
+            if style in [5,7] and model.find_children("RepairPatch","MeshInstance3D",true,false).is_empty():
                 problems.append("Vintage toy repair patch missing")
+    var broad: Node3D=holder.get_child(6) as Node3D
+    var long_limb: Node3D=holder.get_child(7) as Node3D
+    var seated: Node3D=holder.get_child(8) as Node3D
+    var wide_ear: Node3D=holder.get_child(9) as Node3D
+    if broad.find_children("Torso","MeshInstance3D",true,false)[0].scale.x<=holder.get_child(1).find_children("Torso","MeshInstance3D",true,false)[0].scale.x:
+        problems.append("Broad bear lacks wider torso")
+    if long_limb.find_children("Arm_L","MeshInstance3D",true,false)[0].scale.y<=holder.get_child(2).find_children("Arm_L","MeshInstance3D",true,false)[0].scale.y:
+        problems.append("Long-limbed bear lacks elongated arms")
+    if seated.find_children("Foot_L","MeshInstance3D",true,false)[0].scale.z<=holder.get_child(3).find_children("Foot_L","MeshInstance3D",true,false)[0].scale.z:
+        problems.append("Seated bear lacks extended feet")
+    if wide_ear.find_children("BowKnot","MeshInstance3D",true,false).is_empty():
+        problems.append("New bow bear missing accessory")
     shop.set("high_contrast",true)
     shop.call("_sync_toy_finishes")
     for node in holder.find_children("*","MeshInstance3D",true,false):
@@ -4453,7 +4467,26 @@ func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
     shop.call("_sync_toy_finishes")
     shop.remove_child(holder)
     holder.queue_free()
-    print("TOY ASSORTMENT QA: proportions, shared mesh, plush roles, patch and button details, contrast")
+    shop.call("_new_game")
+    var stock: Array=shop.get("stock")
+    var reserve: Array=shop.get("backroom_stock")
+    stock[19]=2
+    reserve[19]=2
+    shop.set("carrying",19)
+    shop.call("_restore_textile_variants",{"19":[6,9]})
+    shop.call("_restore_textile_transfer_variants",{"19":[7,8]},9)
+    if (shop.get("textile_stock_variants") as Dictionary).get("19",[])!=[6,9] or (shop.get("textile_reserve_variants") as Dictionary).get("19",[])!=[7,8] or int(shop.get("held_textile_variant"))!=9:
+        problems.append("High toy appearance IDs rejected")
+    if int(shop.call("_choose_textile_variant",19,[0,1,2,3,4],[5,6,7,8]))!=9:
+        problems.append("Toy selection excludes high ID")
+    shop.call("_restore_textile_variants",{"19":[0,10]})
+    if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+        problems.append("Invalid toy save ID accepted")
+    shop.call("_restore_textile_variants",{"19":[0,5]})
+    if (shop.get("textile_stock_variants") as Dictionary).get("19",[])!=[0,5]:
+        problems.append("Legacy toy save IDs rejected")
+    shop.call("_new_game")
+    print("TOY ASSORTMENT QA: ten profiles, shared mesh, geometry and finishes, legacy and high save IDs, contrast")
 
 func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()

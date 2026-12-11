@@ -3592,6 +3592,14 @@ func _check_display_textiles(shop: Node, problems: Array[String]) -> void:
             for i in finishes:
                 if mesh.get_surface_override_material(int(i))!=(null if contrast else finishes[i]):
                     problems.append("Display textile accessibility fallback failed")
+                if finishes[i] is ShaderMaterial:
+                    var fabric: ShaderMaterial=finishes[i]
+                    var bounds: AABB=shop.call("_textile_surface_bounds",mesh.mesh,int(i))
+                    var profile: int=int(fabric.get_shader_parameter("textile_profile"))
+                    if not (fabric.get_shader_parameter("surface_origin") as Vector3).is_equal_approx(bounds.position) or not (fabric.get_shader_parameter("surface_extent") as Vector3).is_equal_approx(bounds.size):
+                        problems.append("Textile seam bounds must match actual surface vertices")
+                    if not is_equal_approx(float(fabric.get_shader_parameter("seam_strength")),0.11 if profile==0 else (0.12 if profile==1 else 0.08)) or not is_equal_approx(float(fabric.get_shader_parameter("crease_strength")),0.07 if profile==0 else (0.045 if profile==1 else 0.04)):
+                        problems.append("Textile seam or crease profile incorrect")
         for soft in [false,true]:
             shop.set("soft_lighting",soft)
             shop.call("_sync_textile_contact_shadows")
@@ -3661,8 +3669,10 @@ func _check_textile_shelf_shadows(shop: Node, problems: Array[String]) -> void:
                     var center: Vector3=bounds.get_center()
                     if absf(mask.position.x-center.x)>0.001 or absf(mask.position.z-center.z)>0.001 or not is_equal_approx(mask.position.y,float(visual.get_meta("fixture_support_y"))+0.002):
                         problems.append("Textile mask lost support surface alignment")
-                    if mask.scale.x>0.55 or mask.scale.z>0.87:
-                        problems.append("Textile mask exceeds merchandise cell footprint")
+                    # Vector3 components can round upward at the exact decimal cap.
+                    var expected_scale:=Vector3(clampf(bounds.size.x+0.03,0.10,0.55),1.0,clampf(bounds.size.z+0.03,0.10,0.87))
+                    if mask.scale.x>0.55001 or mask.scale.z>0.87001 or not mask.scale.is_equal_approx(expected_scale):
+                        problems.append("Textile mask differs from clamped cell footprint: %s expected %s" % [mask.scale,expected_scale])
             if snapshot!=shop.call("_build_save_payload"):
                 problems.append("Textile shadow synchronization altered commerce save")
     shop.set("high_contrast",old_contrast)

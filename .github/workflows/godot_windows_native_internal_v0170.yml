@@ -15,6 +15,9 @@ on:
       - "assets/ui_story_icons/**"
       - "licenses/USED_ASSET_PROVENANCE.csv"
       - "licenses/PLAYER_THIRD_PARTY_NOTICES.txt"
+      - "tools/run_native_acceptance_windows.ps1"
+      - "tools/windows_native_acceptance_v0170.py"
+      - "tools/check_ci_pipeline.py"
       - "tools/static_preflight.py"
       - "tools/sync_release_notices.py"
       - "tools/check_creator_provenance_v0166.py"
@@ -78,9 +81,9 @@ jobs:
           # selftest_acceptance_runner.py intentionally invokes the Linux Bash runner via
           # 'bash'; on Windows 'bash' resolves to WSL, which is not installed in hosted CI.
           # That Linux-only mock has already been validated in the Ubuntu workflow.
-          # The Windows runner verifies its own 23-suite manifest and actually executes Godot.
-          Write-Host 'Skipping Linux Bash mock harness on native Windows runner; Windows 23-suite QA follows.'
-      - name: Independently verify real Windows resource import, scene startup and 23 QA scripts
+          # The Windows runner verifies its own 24-suite manifest and actually executes Godot.
+          Write-Host 'Skipping Linux Bash mock harness on native Windows runner; Windows 24-suite QA follows.'
+      - name: Independently verify real Windows resource import, scene startup and 24 QA scripts
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

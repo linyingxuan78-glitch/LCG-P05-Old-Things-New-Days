@@ -2,7 +2,7 @@
 """Windows Godot 4.4.1 native QA: NO false green status and NO public release.
 
 Runs an actual GL Compatibility editor import on Windows, main scene startup,
-and exactly the 23 existing GDScript suites with their existing PASS markers.
+and exactly the 24 existing GDScript suites with their existing PASS markers.
 A build is only attempted by CI after every strict stage passes.
 """
 from __future__ import annotations
@@ -48,8 +48,8 @@ def suite_contract():
     if not match:raise RuntimeError("Could not parse the canonical Windows QA suite list")
     names=re.findall(r"'(qa_[a-z0-9_]+)'",match.group(1))
     markers=dict(re.findall(r"'(qa_[a-z0-9_]+)'\s*=\s*'([^']+)'",script))
-    if len(names)!=23 or len(set(names))!=23 or any(n not in markers for n in names):
-        raise RuntimeError("Windows QA runner contract changed: expected 23 unique mapped suites")
+    if len(names)!=24 or len(set(names))!=24 or any(n not in markers for n in names):
+        raise RuntimeError("Windows QA runner contract changed: expected 24 unique mapped suites")
     for n in names:
         if not (ROOT/"tests"/(n+".gd")).is_file():
             raise RuntimeError("Missing required test "+n)
@@ -100,10 +100,10 @@ def main():
                    result["exit_code"],result["godot_error_lines"]),flush=True)
 
         summary["passed_suites"]=sum(r["passed"] for r in summary["test_results"])
-        summary["total_suites"]=23
+        summary["total_suites"]=24
         summary["strict_windows_native_qa_passed"]=(
             summary["clean_editor_import"] and summary["clean_scene_startup"]
-            and summary["passed_suites"]==23)
+            and summary["passed_suites"]==24)
         return 0 if summary["strict_windows_native_qa_passed"] else 1
     except Exception as exc:
         summary["blocked_or_failed"]=str(exc)
@@ -111,7 +111,7 @@ def main():
         return 1
     finally:
         if summary.get("total_suites") is None:
-            summary["total_suites"]=23
+            summary["total_suites"]=24
             summary["passed_suites"]=sum(r.get("passed",False) for r in summary["test_results"])
             summary["strict_windows_native_qa_passed"]=False
         (OUT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
@@ -119,7 +119,7 @@ def main():
             "Windows native QA pass: "+str(summary.get("strict_windows_native_qa_passed",False))+"\n"+
             "Editor import clean: "+str(summary.get("clean_editor_import","NOT RUN"))+"\n"+
             "Main scene clean: "+str(summary.get("clean_scene_startup","NOT RUN"))+"\n"+
-            "Suites passed: "+str(summary["passed_suites"])+"/23\n"+
+            "Suites passed: "+str(summary["passed_suites"])+"/24\n"+
             "No public build or storefront upload performed by diagnostic.\n",
             encoding="utf-8")
 

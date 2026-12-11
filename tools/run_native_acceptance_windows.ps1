@@ -77,7 +77,7 @@ try {
     Add-Status ('Engine version: ' + $version)
     if (-not (Run-Stage 'editor_import' @('--headless','--path', $root, '--editor','--import','--quit'))) {exit 1}
     if (-not (Run-Stage 'main_scene_startup' @('--headless','--path', $root, '--quit-after', '15'))) {exit 1}
-    $tests = @('qa_smoke','qa_economy','qa_customer_flow','qa_v012_continuity','qa_v013_demand_and_recovery','qa_v014_onboarding_and_accessibility','qa_v0141_ui_input','qa_v0147_assets_and_audio','qa_v0152_finale_and_animations','qa_v0153_catalog_and_save_migration','qa_v0154_supplier_animation_routes','qa_v0155_resident_trade_ins','qa_v0156_events_and_usability','qa_v0157_customer_help','qa_v0158_visual_comfort_and_tutorial','qa_v0159_world_shelf_wayfinding','qa_v0160_healthy_play','qa_v0161_privacy_and_pictograms','qa_v0162_picture_catalog_and_safe_close','qa_v0163_save_recovery','qa_v0165_engine_licenses','qa_v0167_brand_intro_and_exit','qa_v0168_safe_desktop_exit_and_intro')
+    $tests = @('qa_smoke','qa_economy','qa_customer_flow','qa_v012_continuity','qa_v013_demand_and_recovery','qa_v014_onboarding_and_accessibility','qa_v0141_ui_input','qa_v0147_assets_and_audio','qa_v0152_finale_and_animations','qa_v0153_catalog_and_save_migration','qa_v0154_supplier_animation_routes','qa_v0155_resident_trade_ins','qa_v0156_events_and_usability','qa_v0157_customer_help','qa_v0158_visual_comfort_and_tutorial','qa_v0159_world_shelf_wayfinding','qa_v0160_healthy_play','qa_v0161_privacy_and_pictograms','qa_v0162_picture_catalog_and_safe_close','qa_v0163_save_recovery','qa_v0165_engine_licenses','qa_v0167_brand_intro_and_exit','qa_v0168_safe_desktop_exit_and_intro','qa_tr15_capacity_contract')
     $expectedMarkers = @{
         'qa_smoke' = '(?m)^QA SMOKE PASSED:'
         'qa_economy' = '(?m)^QA ECONOMY PASSED:'
@@ -102,13 +102,28 @@ try {
         'qa_v0167_brand_intro_and_exit' = '(?m)^QA BRAND 0167 PASSED:'
         'qa_v0168_safe_desktop_exit_and_intro' = '(?m)^QA 0168 PASSED:'
         'qa_v0155_resident_trade_ins' = '(?m)^QA 0155 PASSED:'
+        'qa_tr15_capacity_contract' = '(?m)^TR15 CAPACITY CONTRACT PASS: [0-9]+ checks
     }
     $failed = 0
     foreach ($test in $tests) {
         if (-not (Run-Stage $test @('--headless','--path', $root, '--script', ('res://tests/'+$test+'.gd')) $expectedMarkers[$test])) {$failed++}
     }
     if ($failed -gt 0) {Add-Status "FAILED: $failed QA suites did not pass";exit 1}
-    Add-Status 'PASSED: Godot import, scene startup and all 23 headless QA suites'
+    Add-Status 'PASSED: Godot import, scene startup and all 24 headless QA suites'
+    Add-Status 'NOT TESTED: interactive graphics/audio on a real computer, Windows EXE export or release readiness'
+    exit 0
+} catch {
+    Add-Status ('FAILED: ' + $_.Exception.Message)
+    exit 1
+}
+
+    }
+    $failed = 0
+    foreach ($test in $tests) {
+        if (-not (Run-Stage $test @('--headless','--path', $root, '--script', ('res://tests/'+$test+'.gd')) $expectedMarkers[$test])) {$failed++}
+    }
+    if ($failed -gt 0) {Add-Status "FAILED: $failed QA suites did not pass";exit 1}
+    Add-Status 'PASSED: Godot import, scene startup and all 24 headless QA suites'
     Add-Status 'NOT TESTED: interactive graphics/audio on a real computer, Windows EXE export or release readiness'
     exit 0
 } catch {

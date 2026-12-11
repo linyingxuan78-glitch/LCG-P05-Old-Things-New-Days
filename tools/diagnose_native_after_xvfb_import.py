@@ -2,7 +2,7 @@
 """Diagnostic-only full native QA after real Xvfb OpenGL asset import.
 
 Never calls a failing Godot editor import a clean PASS; logs all errors and
-runs all 23 original test scripts to expose real gameplay problems.
+runs all 24 original test scripts to expose real gameplay problems.
 """
 from __future__ import annotations
 import json
@@ -33,11 +33,11 @@ def invoke(name,args,timeout_seconds=120,env_extra=None):
 def main():
     src=(ROOT/"tools/run_native_acceptance.sh").read_text(encoding="utf-8")
     m=re.search(r"for name in (.+?);\s*do",src,flags=re.S)
-    if not m:raise RuntimeError("Could not read project 23-suite acceptance list")
+    if not m:raise RuntimeError("Could not read project 24-suite acceptance list")
     names=m.group(1).split()
     markers=dict(re.findall(r"^\s*(qa_[a-z0-9_]+)\)\s+expected='([^']+)'",src,flags=re.M))
-    if len(names)!=23 or any(n not in markers for n in names):
-        raise RuntimeError("Acceptance list does not contain exactly 23 mapped test scripts")
+    if len(names)!=24 or len(set(names))!=24 or any(n not in markers for n in names):
+        raise RuntimeError("Acceptance list does not contain exactly 24 mapped test scripts")
     import_cmd=[
         "xvfb-run","-a","-s","-screen 0 1280x720x24",ENGINE,
         "--path",str(ROOT),"--editor","--import","--quit",
@@ -67,7 +67,7 @@ def main():
     suites_pass=sum(r["qa_pass"] for r in results)
     import_clean=imported["error_count"]==0
     main_clean=startup["exit_code"]==0 and startup["error_count"]==0
-    certified=import_clean and main_clean and suites_pass==23
+    certified=import_clean and main_clean and suites_pass==24
     summary={
         "type":"diagnostic-run-after-Xvfb-not-a-public-release-certification",
         "godot_expected_version":"4.4.1",
@@ -84,7 +84,7 @@ def main():
     (OUT/"summary.txt").write_text(
         f"Xvfb import: exit {imported['exit_code']}, errors {imported['error_count']}\n"
         f"Main startup: exit {startup['exit_code']}, errors {startup['error_count']}\n"
-        f"23 Godot suites: {suites_pass}/23 clean PASS\n"
+        f"24 Godot suites: {suites_pass}/24 clean PASS\n"
         f"Diagnostic native QA certified: {certified}\n",
         encoding="utf-8")
     print(json.dumps({k:summary[k] for k in ["import_clean","main_clean","suite_pass_count","suite_failed_count","native_qa_certified"]},indent=2),flush=True)

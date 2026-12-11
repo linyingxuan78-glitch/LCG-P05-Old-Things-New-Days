@@ -29,6 +29,7 @@ MARKERS = {
     "qa_v0165_engine_licenses": "QA ENGINE RIGHTS 0165 PASSED: simulated",
     "qa_v0167_brand_intro_and_exit": "QA BRAND 0167 PASSED: simulated",
     "qa_v0168_safe_desktop_exit_and_intro": "QA 0168 PASSED: simulated",
+    "qa_tr15_capacity_contract": "TR15 CAPACITY CONTRACT PASS: 1 checks",
 }
 MOCK = r'''#!/usr/bin/env bash
 # Test harness: this script is a stub, never Godot.
@@ -61,6 +62,7 @@ case "$name" in
     qa_v0165_engine_licenses) marker='QA ENGINE RIGHTS 0165 PASSED: simulated';;
     qa_v0167_brand_intro_and_exit) marker='QA BRAND 0167 PASSED: simulated';;
     qa_v0168_safe_desktop_exit_and_intro) marker='QA 0168 PASSED: simulated';;
+    qa_tr15_capacity_contract) marker='TR15 CAPACITY CONTRACT PASS: 1 checks';;
     *) marker='unknown';;
 esac
 case "${MOCK_QA_MODE:-pass}" in

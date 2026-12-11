@@ -2939,6 +2939,95 @@ func _check_route_and_lamp_finish(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("ROUTE AND LAMP QA: 81 display paths, preserved corners, lengths, destination, static shared shade finish and soft lighting")
 
+func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var boards: Array = shop.get("shelf_wood_meshes")
+    var finish: ShaderMaterial = shop.get("shelf_wood_material")
+    var plain: StandardMaterial3D = shop.get("shelf_wood_plain")
+    var selector: StaticBody3D = shop.get("retail_finish_board")
+    var sign: Label3D = shop.get("retail_finish_sign")
+    if boards.size()!=27 or selector==null or sign==null or finish==null or plain==null:
+        problems.append("Retail finish selector or shared board resources missing")
+        return
+    var stock: Array = shop.get("stock")
+    stock[0]=2
+    shop.call("_refresh_shelf",0)
+    var ids: Array[int] = []
+    var transforms: Array[Transform3D] = []
+    for board in boards:
+        ids.append(board.get_instance_id())
+        transforms.append(board.global_transform)
+    var holder: Node3D = (shop.get("product_visuals") as Array)[0]
+    var products: Array[int] = []
+    for visual in holder.get_children():
+        products.append(visual.get_instance_id())
+    var before: Dictionary = shop.call("_build_save_payload")
+    var player: CharacterBody3D = shop.get("player")
+    player.position=Vector3(-6.65,0.12,6.70)
+    player.rotation=Vector3(0,PI,0)
+    (shop.get("head") as Node3D).rotation=Vector3.ZERO
+    await physics_frame
+    await physics_frame
+    if shop.call("_query_view_collider")!=selector:
+        problems.append("Retail finish selector must be reachable with the real view ray")
+    else:
+        shop.call("_interact_shelf")
+    if int(shop.get("retail_finish_index"))!=1 or not sign.text.contains("WARM WALNUT"):
+        problems.append("Wall selector did not change the finish")
+    var colors: Array[Color] = [Color("bea16e"),Color("927052"),Color("d5bc90")]
+    for preset in [1,2,0]:
+        if int(shop.get("retail_finish_index"))!=preset:
+            problems.append("Retail finish cycling sequence mismatch")
+        for contrast in [false,true,false]:
+            shop.set("high_contrast",contrast)
+            shop.call("_sync_shelf_wood_material")
+            for i in range(boards.size()):
+                var mesh: MeshInstance3D = boards[i]
+                if mesh.get_instance_id()!=ids[i] or mesh.global_transform!=transforms[i] or mesh.material_override!=(plain if contrast else finish):
+                    problems.append("Cosmetic finish rebuilt or moved shelf geometry")
+            if finish.get_shader_parameter("wood_color")!=colors[preset] or plain.albedo_color!=colors[preset]:
+                problems.append("Retail finish color or high contrast fallback mismatch")
+        if not bool(shop.call("_cycle_retail_finish")):
+            problems.append("Retail finish cannot cycle")
+    var remaining: Array[int] = []
+    for visual in holder.get_children():
+        remaining.append(visual.get_instance_id())
+    var after: Dictionary = shop.call("_build_save_payload")
+    var saved: Dictionary = after.duplicate(true)
+    before.erase("retail_finish_index")
+    before.erase("notice_history")
+    after.erase("retail_finish_index")
+    after.erase("notice_history")
+    if before!=after or remaining!=products:
+        problems.append("Retail finish changed inventory, finances or stock model identity")
+    shop.set("carrying",0)
+    if bool(shop.call("_cycle_retail_finish")):
+        problems.append("Finish selector should not interrupt a held item")
+    shop.set("carrying",-1)
+    shop.call("_new_game")
+    if int(shop.get("retail_finish_index"))!=0:
+        problems.append("New game should reset finish")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Retail finish save could not load")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("retail_finish_index"))!=1 or plain.albedo_color!=colors[1] or (shop.get("stock") as Array)[0]!=2:
+            problems.append("Saved finish or stock did not restore")
+    saved.erase("retail_finish_index")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Legacy save without retail finish should load")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("retail_finish_index"))!=0 or plain.albedo_color!=colors[0]:
+            problems.append("Legacy finish did not default to honey oak")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_shelf_wood_material")
+    shop.call("_new_game")
+    print("RETAIL FINISH QA: world ray, three finishes, shared material, unchanged stock and geometry, contrast and legacy saves")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5260,6 +5349,7 @@ func _run() -> void:
     _check_adjustable_fixture(shop, problems)
     _check_size_aware_and_product_finish(shop, problems)
     _check_route_and_lamp_finish(shop, problems)
+    await _check_retail_finish_presets(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

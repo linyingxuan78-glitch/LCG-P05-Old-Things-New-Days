@@ -204,6 +204,29 @@ func _run() -> void:
         staged.store_string(JSON.stringify(newest))
         staged.close()
     _expect(int((shop.call("_select_valid_save_data", TEMP_PATH) as Dictionary).get("cash", -1)) == 210, "validated pending state not recovered", problems)
+    # Live shop must preserve the original 24-cell contract until scene expansion
+    # and upgrade purchases are integrated. Unknown future saves are not loaded.
+    shop.call("_new_game")
+    var reserve_before: Dictionary = shop.call("_build_save_payload")
+    _expect(int(reserve_before.get("backroom_upgrade_level",-1)) == 0,"base tier missing in save",problems)
+    var reserve_case: Dictionary = reserve_before.duplicate(true)
+    reserve_case["backroom_stock"][0] = 24
+    _expect(bool(shop.call("_valid_save_core",reserve_case)),"full base reserve rejected",problems)
+    reserve_case.erase("backroom_upgrade_level")
+    _expect(bool(shop.call("_valid_save_core",reserve_case)),"legacy full reserve rejected",problems)
+    reserve_case["backroom_stock"][0] = 25
+    _expect(not bool(shop.call("_valid_save_core",reserve_case)),"legacy overflow accepted",problems)
+    reserve_case["backroom_upgrade_level"] = 1
+    _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"unsupported expansion applied",problems)
+    reserve_case["backroom_stock"][0] = 0
+    for invalid_tier in [-1,1,2,3,0.5,"0",null,true]:
+        reserve_case["backroom_upgrade_level"] = invalid_tier
+        _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"invalid or unavailable live tier accepted",problems)
+    _expect(reserve_before == shop.call("_build_save_payload"),"rejected reserve changed live data",problems)
+    reserve_case["backroom_upgrade_level"] = 0
+    reserve_case["backroom_stock"][0] = 12
+    _expect(bool(shop.call("_apply_save_payload",reserve_case)),"base reserve round trip failed",problems)
+    _expect(int(shop.call("_backroom_total")) == 12,"base reserve quantity lost",problems)
     # Round-trip the actual game serialization and restoration functions.
     shop.call("_new_game")
     shop.call("_buy_product", 0)

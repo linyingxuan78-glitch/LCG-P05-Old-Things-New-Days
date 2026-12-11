@@ -30,6 +30,21 @@ def invoke(name,args,timeout_seconds=120,env_extra=None):
     (OUT/(name+".log")).write_text(output,encoding="utf-8")
     errors=[line for line in output.splitlines() if ("ERROR:" in line or "SCRIPT ERROR:" in line or "Parse Error:" in line or "Parser Error:" in line)]
     return {"exit_code":rc,"error_count":len(errors),"first_errors":errors[:12],"log":str((OUT/(name+".log")).relative_to(ROOT))}
+def fatal_script_failure(result):
+    # Parse failures invalidate every scene-dependent test; preserve the actual
+    # error log instead of waiting through dozens of dependent timeouts.
+    body=(ROOT/result["log"]).read_text(encoding="utf-8")
+    return any(marker in body for marker in ("Parse Error:","Parser Error:","Failed to load script"))
+
+def block(reason, imported, startup=None):
+    summary={"status":reason,"import":imported,"startup":startup,
+             "suite_pass_count":0,"suite_failed_count":0,"suite_not_run_count":24,
+             "native_qa_certified":False,"test_results":[]}
+    (OUT/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
+    (OUT/"summary.txt").write_text(reason+"\n24 gameplay suites NOT RUN; no certification.\n",encoding="utf-8")
+    print(reason,flush=True)
+    return 1
+
 def main():
     src=(ROOT/"tools/run_native_acceptance.sh").read_text(encoding="utf-8")
     m=re.search(r"for name in (.+?);\s*do",src,flags=re.S)
@@ -47,13 +62,15 @@ def main():
     imported=invoke("xvfb_editor_import",import_cmd,180)
     print("Editor import:",imported,flush=True)
     if imported["exit_code"]!=0:
-        summary={"status":"BLOCKED_EDITOR_IMPORT_EXIT_NONZERO","import":imported,"test_results":[]}
-        (OUT/"summary.json").write_text(json.dumps(summary,indent=2),encoding="utf-8")
-        raise SystemExit(1)
+        return block("BLOCKED_EDITOR_IMPORT_EXIT_NONZERO",imported)
+    if fatal_script_failure(imported):
+        return block("BLOCKED_EDITOR_SCRIPT_PARSE",imported)
     startup=invoke("main_scene_startup",[
         ENGINE,"--headless","--path",str(ROOT),"--quit-after","15"
     ],90)
     print("Main startup:",startup,flush=True)
+    if startup["exit_code"]!=0 or fatal_script_failure(startup):
+        return block("BLOCKED_MAIN_SCENE_STARTUP",imported,startup)
     results=[]
     for i,name in enumerate(names,1):
         check=invoke(name,[ENGINE,"--headless","--path",str(ROOT),"--script","res://tests/"+name+".gd"],75)

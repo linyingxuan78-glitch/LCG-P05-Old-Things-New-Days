@@ -1,5 +1,5 @@
 extends RefCounted
-## TR-15 capacity contract. Isolated from shop.gd until restoration QA passes.
+## TR-15 capacity contract. Live shop uses the base tier until expansion integration.
 ## A level is a zero-based save value; the UI may display Level 1..3.
 ## No scene creation, purchase, save mutation, or implicit capacity grant here.
 

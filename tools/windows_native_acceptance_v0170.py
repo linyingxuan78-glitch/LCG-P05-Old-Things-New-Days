@@ -42,6 +42,10 @@ def invoke(name,cmd,timeout):
     return {"name":name,"exit_code":status,"godot_error_lines":len(errors),
             "first_errors":errors[:20],"log":name+".log"}
 
+def fatal_script_failure(result):
+    body=(OUT/result["log"]).read_text(encoding="utf-8")
+    return any(marker in body for marker in ("Parse Error:","Parser Error:","Failed to load script"))
+
 def suite_contract():
     script=(ROOT/"tools/run_native_acceptance_windows.ps1").read_text(encoding="utf-8-sig")
     match=re.search(r"\$tests\s*=\s*@\((.*?)\)\s*\$expectedMarkers\s*=\s*@\{",script,re.S)
@@ -79,13 +83,15 @@ def main():
         summary["editor_import"]=imported
         summary["clean_editor_import"]=(imported["exit_code"]==0 and imported["godot_error_lines"]==0)
         print("EDITOR IMPORT:",json.dumps(imported),flush=True)
-        if imported["exit_code"]!=0:
-            raise RuntimeError("Windows real editor import failed; no gameplay tests/build attempted")
+        if imported["exit_code"]!=0 or fatal_script_failure(imported):
+            raise RuntimeError("Windows real editor import or script parse failed; no gameplay tests/build attempted")
 
         startup=invoke("main_scene_startup",[engine,"--headless","--path",str(ROOT),"--quit-after","15"],75)
         summary["scene_startup"]=startup
         summary["clean_scene_startup"]=(startup["exit_code"]==0 and startup["godot_error_lines"]==0)
         print("MAIN SCENE:",json.dumps(startup),flush=True)
+        if startup["exit_code"]!=0 or fatal_script_failure(startup):
+            raise RuntimeError("Windows main-scene startup failed; no gameplay tests/build attempted")
 
         for i,name in enumerate(names,1):
             result=invoke(name,[engine,"--headless","--path",str(ROOT),
@@ -114,6 +120,7 @@ def main():
             summary["total_suites"]=24
             summary["passed_suites"]=sum(r.get("passed",False) for r in summary["test_results"])
             summary["strict_windows_native_qa_passed"]=False
+        summary["not_run_suites"]=24-len(summary["test_results"])
         (OUT/"summary.json").write_text(json.dumps(summary,ensure_ascii=False,indent=2),encoding="utf-8")
         (OUT/"summary.txt").write_text(
             "Windows native QA pass: "+str(summary.get("strict_windows_native_qa_passed",False))+"\n"+

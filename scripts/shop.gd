@@ -17,7 +17,11 @@ const PRIVACY_SAFETY_SCRIPT: Script = preload("res://scripts/privacy_safety.gd")
 const SECONDHAND_EVENTS_SCRIPT: Script = preload("res://scripts/secondhand_events.gd")
 const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
-const BACKROOM_CAPACITY: int = 24
+const BackroomCapacity = preload("res://scripts/backroom_capacity.gd")
+# The expansion scene and purchase transaction must be integrated before
+# raising this gate. An unsupported upgraded save must not be truncated.
+const BACKROOM_ACTIVE_LEVEL: int = 0
+const BACKROOM_CAPACITY: int = BackroomCapacity.BASE_CAPACITY
 const CONSIGNMENT_PRODUCT_INDEX: int = 1 # Old Book Set: supplier-funded recovery stock.
 const LEDGER_MAX_DAYS: int = 14
 const TUTORIAL_ACTIONS = ["open_desk", "buy", "stock", "price", "sale"]
@@ -10586,7 +10590,7 @@ func _backroom_buy_block(index: int) -> String:
         return "locked"
     if not _supplier_available(index):
         return "supply"
-    if _backroom_total() >= BACKROOM_CAPACITY:
+    if not BackroomCapacity.can_accept(BACKROOM_ACTIVE_LEVEL,_backroom_total()):
         return "storage_full"
     if carrying >= 0:
         return "carrying"
@@ -10629,7 +10633,7 @@ func _store_carried_backroom(index: int) -> bool:
     if tutorial_active or control_practice_stage > 0 or carrying != index:
         _message("Only a purchased item in hand can be stored after the opening guide.")
         return false
-    if _backroom_total() >= BACKROOM_CAPACITY:
+    if not BackroomCapacity.can_accept(BACKROOM_ACTIVE_LEVEL,_backroom_total()):
         _message("Backroom is full. Place the item on its sales display instead.")
         return false
     backroom_stock[index] += 1
@@ -12895,6 +12899,7 @@ func _build_save_payload() -> Dictionary:
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
         "backroom_stock":backroom_stock.duplicate(),
+        "backroom_upgrade_level":BACKROOM_ACTIVE_LEVEL,
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
         "held_textile_variant":held_textile_variant if carrying in APPEARANCE_VARIANT_SKUS else -1,
@@ -13019,19 +13024,11 @@ func _valid_save_core(data: Dictionary) -> bool:
         for value in data[key]:
             if not _valid_save_number(value):
                 return false
-    # Optional additive field: old saves have an empty reserve. Reject
-    # malformed new reserves before applying any business state.
-    if data.has("backroom_stock"):
-        var reserve: Variant = data["backroom_stock"]
-        if not reserve is Array or reserve.size() != PRODUCTS.size():
-            return false
-        var reserved_total: int = 0
-        for value in reserve:
-            if not _valid_save_number(value) or float(value) != floorf(float(value)) or float(value) < 0 or float(value) > BACKROOM_CAPACITY:
-                return false
-            reserved_total += int(value)
-        if reserved_total > BACKROOM_CAPACITY:
-            return false
+    # Validate the incoming tier before any mutation. The live shop still
+    # supports only the base room; expanded saves are explicitly rejected.
+    var reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
+    if not bool(reserve.get("ok",false)) or int(reserve.get("level",-1)) != BACKROOM_ACTIVE_LEVEL:
+        return false
     for key in ["cash", "total_sales", "total_revenue", "total_wholesale", "day", "day_clock", "day_sales", "day_revenue", "day_cost", "carrying", "display_level"]:
         if data.has(key) and not _valid_save_number(data[key]):
             return false
@@ -13228,9 +13225,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
     backroom_stock.clear()
     desk_backroom_mode = false
     prices.clear()
-    var saved_backroom: Array = data.get("backroom_stock",[])
+    var decoded_reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
+    var saved_backroom: Array = decoded_reserve["stock"]
     for i in range(PRODUCTS.size()):
-        backroom_stock.append(int(saved_backroom[i]) if i < saved_backroom.size() else 0)
+        backroom_stock.append(int(saved_backroom[i]))
         var old_quantity: int = int((data["stock"] as Array)[i]) if i < stored_count else 0
         stock.append(clampi(old_quantity, 0, SHELF_CAPACITY))
         var consigned: int = 0

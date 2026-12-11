@@ -388,8 +388,10 @@ var product_visuals: Array[Node3D] = []
 # Samples reflect the existing stock; no additional saleable units.
 var furniture_showroom: Dictionary = {}
 var furniture_finish_cache: Dictionary = {}
+var lamp_cloth_cache: Dictionary = {}
+var floor_lamp_metal_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
-const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]
+const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -1331,6 +1333,8 @@ func _refresh_furniture_showroom(slot: int) -> void:
         var quantity: int = stock[sku]
         if sku in WOOD_FURNITURE_SKUS and quantity>0:
             _apply_furniture_variant(visual,_textile_variant_for_unit(sku,0))
+        elif sku==20 and quantity>0:
+            _apply_floor_lamp_variant(visual,_textile_variant_for_unit(sku,0))
         var available: bool = quantity > 0
         if visual.visible != available:
             visual.visible = available
@@ -1466,6 +1470,9 @@ func _refresh_bulk_lots() -> void:
         if sku in WOOD_FURNITURE_SKUS and quantity>0:
             var sequence: Array=_current_textile_reserve(sku,quantity)
             _apply_furniture_variant(model,maxi(0,int(sequence[0])))
+        elif sku==20 and quantity>0:
+            var sequence: Array=_current_textile_reserve(sku,quantity)
+            _apply_floor_lamp_variant(model,maxi(0,int(sequence[0])))
         if model.visible != (quantity>0):
             model.visible = quantity>0
             collision.set_deferred("disabled",quantity<=0)
@@ -2919,6 +2926,7 @@ func _make_lamp_variant(parent: Node3D, sku: int, location: Vector3, size_factor
         var top: float=r*(0.55 if style in [1,3] else (0.96 if style in [2,5] else 0.76))
         _lamp_frustum(body,Vector3(0,shade_y,0),top,r,shade_height,shade,0.0,0.88,"LampShade")
         _lamp_frustum(body,Vector3(0,h-shade_height+0.005,0),r*1.01,r*1.01,0.010,base,metallic,0.65,"ShadeTrim")
+    _apply_table_lamp_cloth(anchor,shade,style)
     return anchor
 
 func _lamp_frustum(parent: Node3D, at: Vector3, top: float, bottom: float, height: float, tint: Color, metallic: float, roughness: float, label: String) -> void:
@@ -3284,6 +3292,89 @@ func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, va
 
 # All retail/held/checkout merchandise use one appearance constructor.
 # Ordinal-dependent shelf presentation remains separate from SKU identity.
+# Lamp finish library: five cloth profiles with a static plain fallback.
+# Imported floor lamps retain geometry, including their original collision fit.
+func _lamp_cloth_finish(tint: Color, style: int) -> Material:
+    var key: String="%s:%d" % [tint.to_html(),style]
+    if not lamp_cloth_cache.has(key):
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/merchandise_lamp_cloth.gdshader")
+        finish.set_shader_parameter("cloth_color",tint)
+        finish.set_shader_parameter("weave_strength",0.035 if style==3 else 0.055)
+        finish.set_shader_parameter("cloth_pattern",1 if style in [2,5] else 0)
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=tint
+        plain.roughness=0.86
+        lamp_cloth_cache[key]=[finish,plain]
+    var pair: Array=lamp_cloth_cache[key]
+    return pair[1] if high_contrast else pair[0]
+
+func _floor_lamp_metal_finish(style: int) -> Material:
+    if not floor_lamp_metal_cache.has(style):
+        var colors: Array[Color]=[Color("ad8c55"),Color("65746e"),Color("d1bfa2"),Color("565958"),Color("a77e6c")]
+        var material:=StandardMaterial3D.new()
+        material.albedo_color=colors[style-1]
+        material.metallic=0.48 if style in [1,4] else 0.15
+        material.roughness=0.46 if style in [1,4] else 0.72
+        var plain: StandardMaterial3D=material.duplicate() as StandardMaterial3D
+        plain.metallic=0.0
+        plain.roughness=0.8
+        floor_lamp_metal_cache[style]=[material,plain]
+    var pair: Array=floor_lamp_metal_cache[style]
+    return pair[1] if high_contrast else pair[0]
+
+func _apply_table_lamp_cloth(root: Node3D, tint: Color, style: int) -> void:
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.name in ["LampShade","ShadeCrown"] or mesh.get_parent().name in ["LampShade","ShadeCrown"]:
+            mesh.set_meta("merchandise_lamp_tint",tint)
+            mesh.set_meta("merchandise_lamp_style",style)
+            mesh.add_to_group("merchandise_lamp_finish")
+            mesh.material_override=_lamp_cloth_finish(tint,style)
+
+func _apply_floor_lamp_variant(root: Node3D, variant: int) -> void:
+    var style: int=clampi(variant,0,5)
+    if int(root.get_meta("lamp_style",-1))==style:
+        return
+    root.set_meta("lamp_style",style)
+    root.set_meta("textile_display_variant",style)
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null:
+            continue
+        var surfaces: Dictionary={}
+        for surface in range(mesh.mesh.get_surface_count()):
+            var original: Material=mesh.mesh.surface_get_material(surface)
+            if original!=null and original.resource_name.to_lower() in ["metal","lamp"]:
+                surfaces[surface]=original.resource_name.to_lower()
+        if surfaces.is_empty():
+            continue
+        mesh.set_meta("floor_lamp_surfaces",surfaces)
+        mesh.set_meta("merchandise_lamp_style",style)
+        if not mesh.is_in_group("merchandise_lamp_finish"):
+            mesh.add_to_group("merchandise_lamp_finish")
+        _sync_one_merchandise_lamp(mesh)
+
+func _sync_one_merchandise_lamp(mesh: MeshInstance3D) -> void:
+    var style: int=int(mesh.get_meta("merchandise_lamp_style",0))
+    if mesh.has_meta("floor_lamp_surfaces"):
+        var shades: Array[Color]=[Color("e2caa2"),Color("9cb1a0"),Color("ded8bf"),Color("8b9b9d"),Color("c69d8d")]
+        var surfaces: Dictionary=mesh.get_meta("floor_lamp_surfaces",{})
+        for surface in surfaces:
+            var desired: Material=null
+            if style>0:
+                desired=_lamp_cloth_finish(shades[style-1],style) if surfaces[surface]=="lamp" else _floor_lamp_metal_finish(style)
+            mesh.set_surface_override_material(int(surface),desired)
+    elif style>0 and mesh.has_meta("merchandise_lamp_tint"):
+        mesh.material_override=_lamp_cloth_finish(mesh.get_meta("merchandise_lamp_tint"),style)
+
+func _sync_merchandise_lamp_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("merchandise_lamp_finish"):
+        if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
+            _sync_one_merchandise_lamp(node as MeshInstance3D)
+
 func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, size_factor: float, style: int, ordinal: int = -1) -> Node3D:
     var visual: Node3D
     if sku==0:
@@ -3305,6 +3396,8 @@ func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, s
             _apply_ceramic_variant(visual,sku,style)
         elif sku in WOOD_FURNITURE_SKUS:
             _apply_furniture_variant(visual,style)
+        elif sku==20:
+            _apply_floor_lamp_variant(visual,style)
     if sku==22 and ordinal>=0:
         _shape_cushion_display(visual,ordinal)
     if sku in [22,25,26]:
@@ -3374,7 +3467,7 @@ func _take_textile_reserve_variant(sku: int) -> int:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
         # Old luggage saves show the original model in reserve, so preserve it.
-        variant=0 if sku in [1,4,10,13,16,19] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        variant=0 if sku in [1,4,10,13,16,19,20] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
@@ -7763,6 +7856,7 @@ func _apply_visual_comfort() -> void:
     _sync_product_surface_finishes()
     _sync_furniture_variant_finishes()
     _sync_ceramic_variant_finishes()
+    _sync_merchandise_lamp_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.

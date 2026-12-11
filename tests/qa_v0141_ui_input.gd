@@ -3801,6 +3801,101 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
+func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var rng: RandomNumberGenerator=shop.get("textile_variant_rng")
+    rng.seed=24680
+    var stock: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    for sku in [22,25,26]:
+        var slot: int=int(shop.call("_product_shelf",sku))
+        var holder: Node3D=holders[slot]
+        for other in range(stock.size()):
+            if int(shop.call("_product_shelf",other))==slot:
+                stock[other]=0
+        # Real shelf placement, then actual supplier bundle and reserve refill.
+        shop.set("carrying",sku)
+        shop.call("_stock_from_desk",sku)
+        var key: String=str(sku)
+        var ledger: Dictionary=shop.get("textile_stock_variants")
+        var first: Array=ledger.get(key,[]).duplicate()
+        if stock[sku]!=1 or first.size()!=1:
+            problems.append("Paid placement failed to record one textile appearance")
+            continue
+        shop.set("total_sales",12)
+        shop.set("cash",1000)
+        var supply: Array=shop.get("supplier_remaining")
+        supply[sku]=3
+        shop.call("_buy_bulk",sku)
+        var sequence: Array=ledger.get(key,[]).duplicate()
+        if stock[sku]!=4 or sequence.size()!=4 or sequence[0]!=first[0]:
+            problems.append("Bulk arrival must preserve existing textile and add three variants")
+            continue
+        var reserve: Array=shop.get("backroom_stock")
+        reserve[sku]=1
+        if not bool(shop.call("_refill_from_backroom",sku)):
+            problems.append("Textile reserve refill failed")
+            continue
+        sequence=ledger.get(key,[]).duplicate()
+        if sequence.size()!=5 or stock[sku]!=5 or reserve[sku]!=0:
+            problems.append("Textile refill must add one appearance and consume reserve")
+            continue
+        var unique: Dictionary={}
+        var ids: Array[int]=[]
+        for unit in range(sequence.size()):
+            unique[sequence[unit]]=true
+            var visual: Node3D=holder.get_child(unit)
+            ids.append(visual.get_instance_id())
+            if int(visual.get_meta("textile_display_variant",-1))!=int(sequence[unit]):
+                problems.append("Shelf appearance differs from recorded arrival")
+        if unique.size()!=5:
+            problems.append("Textile arrival repeated an occupied colorway")
+        var before: Dictionary=shop.call("_build_save_payload")
+        var state_before: int=rng.state
+        shop.call("_refresh_shelf",sku)
+        if before!=shop.call("_build_save_payload") or rng.state!=state_before:
+            problems.append("Refresh must not reroll appearance or alter save")
+        for unit in range(sequence.size()):
+            if holder.get_child(unit).get_instance_id()!=ids[unit]:
+                problems.append("Refresh recreated recorded textile")
+        # Simulate inventory decrement at the existing sale boundary.
+        stock[sku]-=1
+        shop.call("_record_textile_sale",sku)
+        shop.call("_refresh_shelf",sku)
+        sequence.resize(4)
+        if ledger.get(key,[])!=sequence or holder.get_child_count()!=4:
+            problems.append("Sale must trim only the removed visual record")
+        var saved: Dictionary=shop.call("_build_save_payload")
+        if not bool(shop.call("_apply_save_payload",saved)):
+            problems.append("Saved textile sequence could not load")
+        else:
+            shop.call("_recreate_shelf_views")
+            ledger=shop.get("textile_stock_variants")
+            if ledger.get(key,[])!=sequence:
+                problems.append("Reload changed the recorded textile sequence")
+            for unit in range(holder.get_child_count()):
+                if int(holder.get_child(unit).get_meta("textile_display_variant",-1))!=int(sequence[unit]):
+                    problems.append("Reloaded shelf variant differs from recorded appearance")
+        # Legacy/malformed optional data must not reject valid commerce.
+        var legacy: Dictionary=saved.duplicate(true)
+        legacy.erase("textile_stock_variants")
+        if not bool(shop.call("_apply_save_payload",legacy)):
+            problems.append("Legacy save without textile metadata rejected")
+        else:
+            shop.call("_recreate_shelf_views")
+            for unit in range(holder.get_child_count()):
+                if int(holder.get_child(unit).get_meta("textile_display_variant",-1))!=unit:
+                    problems.append("Legacy textile fallback must retain ordinal appearance")
+        var invalid: Dictionary=saved.duplicate(true)
+        invalid["textile_stock_variants"]={key:[1,1,2,9]}
+        if not bool(shop.call("_apply_save_payload",invalid)) or not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+            problems.append("Malformed textile metadata must not invalidate commerce")
+        shop.call("_recreate_shelf_views")
+        stock=shop.get("stock")
+    shop.call("_new_game")
+    print("SAVED TEXTILE ARRIVAL QA: paid placement, bulk purchase, reserve refill, unique appearances, sale boundary, reload and legacy fallback")
+
 func _check_textile_assortment(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool=bool(shop.get("high_contrast"))
@@ -6094,6 +6189,7 @@ func _run() -> void:
     _check_textile_shelf_shadows(shop, problems)
     _check_textile_assortment(shop, problems)
     _check_layered_textile_display(shop, problems)
+    _check_saved_textile_arrivals(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

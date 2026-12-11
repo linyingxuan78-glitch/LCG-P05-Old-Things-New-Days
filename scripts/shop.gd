@@ -399,6 +399,7 @@ var clothing_rack_frame: MeshInstance3D
 var clothing_rack_frame_finish: BaseMaterial3D
 var display_textile_cache: Dictionary = {}
 var textile_variant_cache: Dictionary = {}
+var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
 const TEXTILE_VARIANT_COLORS = [Color("ffffff"),Color("829d9f"),Color("b49b68"),Color("8e9e79"),Color("a67f89"),Color("c5bca8")]
 const TEXTILE_VARIANT_PATTERNS = [0,1,2,0,3,1]
@@ -2592,6 +2593,47 @@ func _apply_imported_textile(node: Node, filename: String) -> void:
 
 # Clone only the finished material, never imported geometry or the source atlas.
 # Fixed ordinal assortment stays stable through repricing and old-save rebuilds.
+# A rolled presentation represents exactly one existing Round Rug SKU.
+# Kept within the normal fitting pipeline; no additional merchandise nodes.
+func _make_rolled_rug_display(parent: Node3D) -> Node3D:
+    if rolled_rug_mesh==null:
+        rolled_rug_mesh=CylinderMesh.new()
+        rolled_rug_mesh.top_radius=0.085
+        rolled_rug_mesh.bottom_radius=0.085
+        rolled_rug_mesh.height=0.44
+        rolled_rug_mesh.radial_segments=32
+        rolled_rug_mesh.rings=1
+        var cloth:=StandardMaterial3D.new()
+        cloth.albedo_color=Color("bd796e")
+        cloth.roughness=0.97
+        rolled_rug_mesh.material=cloth
+    var anchor:=Node3D.new()
+    parent.add_child(anchor)
+    anchor.set_meta("rolled_rug_display",true)
+    var roll:=MeshInstance3D.new()
+    roll.name="RolledRug"
+    roll.mesh=rolled_rug_mesh
+    roll.position.y=0.22
+    anchor.add_child(roll)
+    _register_display_textile(roll,0,3)
+    return anchor
+
+# Different thickness, tilt and silhouette using the existing cushion model.
+# Fit the final local bounds after adjustment, so no cell gains capacity.
+func _shape_cushion_display(anchor: Node3D, ordinal: int) -> void:
+    if anchor.get_child_count()==0:
+        return
+    var model: Node3D=anchor.get_child(0) as Node3D
+    if model==null:
+        return
+    var style: int=posmod(ordinal,6)
+    var widths: Array[float]=[1.0,0.94,1.06,0.88,1.0,1.04]
+    var depths: Array[float]=[1.0,1.18,0.86,1.12,0.92,1.25]
+    var tilts: Array[float]=[0.0,-8.0,10.0,-13.0,6.0,14.0]
+    model.scale*=Vector3(widths[style],1.0,depths[style])
+    model.rotation.z+=deg_to_rad(tilts[style])
+    anchor.set_meta("cushion_display_style",style)
+
 func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
     if variant<=0 or variant>=TEXTILE_VARIANT_COLORS.size():
         return
@@ -3259,7 +3301,12 @@ func _refresh_shelf(index: int) -> Node3D:
                 visual.position = location
             else:
                 var fitted_scale: float = float(PRODUCTS[sku]["scale"]) * float(DISPLAY_FIT_FACTORS.get(sku, 1.0))
-                visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
+                if sku==26 and unit%2==1:
+                    visual=_make_rolled_rug_display(holder)
+                else:
+                    visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
+                if sku==22:
+                    _shape_cushion_display(visual,unit)
                 visual.set_meta("stock_sku", sku)
                 if sku in [22,25,26]:
                     _apply_textile_display_variant(visual,posmod(unit,6))

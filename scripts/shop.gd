@@ -1308,12 +1308,19 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
         _box(body,Vector3(0,-0.46,-0.20),Vector3(2.06,0.96,0.23),finish,"CounterBack")
         for x in [-0.995,0.995]:
             _box(body,Vector3(x,-0.46,0.43),Vector3(0.10,0.96,0.90),finish,"CounterLeg")
-        _fixture_board(body,Vector3(0,0.69,-0.26),Vector3(1.91,0.38,0.09),"ShelfRearHeader")
+        # Rear uprights physically support the header, outside merchandise space.
+        for x in [-0.91,0.91]:
+            _box(body,Vector3(x,0.58,-0.26),Vector3(0.09,1.24,0.12),finish,"HeaderUpright")
+        _fixture_board(body,Vector3(0,1.02,-0.26),Vector3(1.91,0.38,0.09),"ShelfRearHeader")
         if profile == "textile_counter":
             _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"TextilePlinth")
         elif profile == "tech_bench":
             _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth")
-    _box(body,Vector3(0,0.95,0.12),Vector3(2.05,0.12,0.75),Color("25302c"),"ShelfTop")
+    # A narrow fascia is attached to the fixture instead of floating above it.
+    if profile == "bookcase":
+        _box(body,Vector3(0,0.79,0.47),Vector3(1.91,0.23,0.08),Color("25302c"),"ShelfSignBacking")
+    else:
+        _box(body,Vector3(0,1.02,-0.20),Vector3(1.86,0.32,0.04),Color("25302c"),"ShelfSignBacking")
 
 # The original CC0 rack is a single mesh: four frame components and
 # three pairs of disconnected garment/hanger components. Split once at
@@ -1428,12 +1435,15 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
         sample.visible = false
         rack.add_child(sample)
         clothing_rack_samples.append(sample)
+    # Mount the sample notice above the existing rack rail on a small sign.
+    _box(body,Vector3(1.90,0.78,-1.10),Vector3(0.075,0.24,0.07),Color("756c5b"),"SampleSignSupport")
+    _box(body,Vector3(1.90,0.99,-1.05),Vector3(1.45,0.30,0.065),Color("25302c"),"SampleSignBacking")
     clothing_rack_label = Label3D.new()
     clothing_rack_label.name = "ClothingSampleCount"
-    clothing_rack_label.position = Vector3(1.90,0.94,-0.51)
-    clothing_rack_label.font_size = 28
-    clothing_rack_label.pixel_size = 0.0034
-    clothing_rack_label.outline_size = 6
+    clothing_rack_label.position = Vector3(1.90,0.99,-1.0)
+    clothing_rack_label.font_size = 24
+    clothing_rack_label.pixel_size = 0.0028
+    clothing_rack_label.outline_size = 0
     clothing_rack_label.modulate = Color("f6f0d5")
     body.add_child(clothing_rack_label)
     _refresh_clothing_sample_rack()
@@ -1478,8 +1488,9 @@ func _create_shelves() -> void:
         tag.name = "ProductSign"
         tag.text = str(SHELF_LABELS[i])
         tag.font_size = 36
-        tag.pixel_size = 0.0055
-        tag.position = Vector3(0, 1.11, 0.23)
+        tag.pixel_size = 0.0035
+        tag.position = Vector3(0,0.79,0.525) if str(SHELF_FIXTURE_PROFILES[i]) == "bookcase" else Vector3(0,1.02,-0.16)
+        tag.outline_size = 0
         tag.modulate = Color("f8f2e5")
         body.add_child(tag)
         var visuals := Node3D.new()

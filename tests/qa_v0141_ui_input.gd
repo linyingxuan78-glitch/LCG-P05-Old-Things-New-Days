@@ -4020,6 +4020,8 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
     var silhouettes: Array[Vector3]=[]
+    var prior_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
     for style in range(6):
         var model: Node3D=shop.call("_make_radio_variant",holder,Vector3.ZERO,1.0,style) as Node3D
         if model==null:
@@ -4036,8 +4038,36 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
         if size in silhouettes:
             problems.append("Radio profiles repeat the same model dimensions")
         silhouettes.append(size)
-        if style>0 and model.find_children("SpeakerGrille","Node3D",true,false).is_empty():
-            problems.append("Radio profile missing speaker geometry")
+        if style>0:
+            var housing: Node3D=model.find_child("RadioHousing",true,false) as Node3D
+            var speaker: Node3D=model.find_child("SpeakerGrille",true,false) as Node3D
+            var knob: MeshInstance3D=model.find_child("TuningKnob",true,false) as MeshInstance3D
+            if housing==null or speaker==null or knob==null:
+                problems.append("Radio finish role geometry missing")
+                continue
+            var housing_mesh: MeshInstance3D=housing.get_child(0) as MeshInstance3D
+            var speaker_mesh: MeshInstance3D=speaker.get_child(0) as MeshInstance3D
+            var kind: int=0 if style==1 else (2 if style==4 else 1)
+            for pair in [[housing_mesh,kind],[speaker_mesh,3],[knob,2]]:
+                var mesh: MeshInstance3D=pair[0] as MeshInstance3D
+                var finish: ShaderMaterial=mesh.material_override as ShaderMaterial
+                if finish==null or int(finish.get_shader_parameter("finish_kind"))!=int(pair[1]):
+                    problems.append("Radio finish role mismatch")
+            var repeated: Node3D=shop.call("_make_radio_variant",holder,Vector3.ZERO,1.0,style) as Node3D
+            var repeated_housing: Node3D=repeated.find_child("RadioHousing",true,false) as Node3D
+            var repeated_mesh: MeshInstance3D=repeated_housing.get_child(0) as MeshInstance3D
+            if repeated_mesh.material_override!=housing_mesh.material_override:
+                problems.append("Radio material cache not reused")
+            holder.remove_child(repeated)
+            repeated.queue_free()
+    shop.set("high_contrast",true)
+    shop.call("_sync_radio_finishes")
+    for node in holder.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("radio_finish_key") and not mesh.material_override is StandardMaterial3D:
+            problems.append("Radio contrast fallback missing")
+    shop.set("high_contrast",prior_contrast)
+    shop.call("_sync_radio_finishes")
     shop.remove_child(holder)
     holder.queue_free()
     print("RADIO ASSORTMENT QA: six real silhouettes, metadata and visual-only geometry")

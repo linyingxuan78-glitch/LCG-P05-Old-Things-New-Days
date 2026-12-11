@@ -20,3 +20,13 @@ Owner requirements retained from development handoff. Preserve the existing 27 e
 5. Actual render captures, accessibility, performance and human playtest. Verify checkout preview matches appearance ledger (not yet generalized to all styles); distinguish SKU-level appearance records from unique unit IDs.
 
 Status in this document describes source changes, not a claim of passing QA or release readiness.
+
+
+## Phase 1 checkpoint — Development 37
+All seven requested categories now have initial source implementation: radio (6), two table lamps (12), luggage (6), three wood furniture models (18), two book SKUs (12), two ceramic-style pot SKUs (12), teddy bear (6), including original styles. Three existing textile SKUs also have six appearance IDs each. These are 90 appearance-ID cases across 15 SKUs, not 90 distinct merchandise SKUs or independently imported meshes.
+
+The shared merchandise constructor now covers shelf, held and checkout previews. Checkout records the last displayed unit's appearance and ordinal, settles the selected appearance if still available after restock, otherwise refuses substitution. The paid symbolic parcel records SKU and sold appearance metadata. No reservation, unique item ID, per-unit consignment accounting or new price mechanism is introduced.
+
+Evidence: ceramic repair 3ab9f0e and teddy 62f9484 native QA passed; ceramic visual capture workflow succeeded, images not yet reviewed. Windows QA and latest integration 8eb18d5 remain pending at this checkpoint. Do not infer visual acceptance from CI success.
+
+Next: validate integration; floor lamp variants with unchanged collision geometry; material refinements across all seven categories (including luggage leather and wear, radio wood and plastic, lamp fabric, furniture paint wear, book art, ceramic patterns, toy fabric); visual and performance profiling; expand compatible CC0 assets as needed. All previous retail, warehouse, NPC and customization work remains in scope. Release HOLD.

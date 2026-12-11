@@ -473,6 +473,19 @@ func _speak_event() -> void:
     DisplayServer.tts_speak(spoken, voices[0], volume, 1.0, 0.85, 0, true)
     speech_used = true
 
+# Presentation-only view. Do not open an incident, make a choice, or save here.
+func overview_snapshot() -> Dictionary:
+    var index: int = _find_case(active_id)
+    var current: Dictionary = _current_case()
+    return {"incident":str(CASES[index]["title"]) if index >= 0 else "None today",
+        "status":("Handled" if handled else "Awaiting decision") if index >= 0 else "No scheduled incident",
+        "available":not current.is_empty(),
+        "next":str(current.get("title","None")),
+        "boxes":backroom_boxes,"box_limit":MAX_BACKROOM,
+        "goodwill":goodwill,"goodwill_limit":MAX_GOODWILL,
+        "arrival_factor":visitor_interval_factor(),
+        "outcome":outcome_summary,"save_pending":result_save_pending}
+
 func visitor_interval_factor() -> float:
     # A small, capped positive effect—not a magical guaranteed sale.
     return 0.95 if goodwill >= 4 else 1.0

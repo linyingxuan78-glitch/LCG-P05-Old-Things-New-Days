@@ -383,7 +383,7 @@ var stock_motion_count: int = 0
 var price_tags: Array[Label3D] = []
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
-var collectible_glass_material: StandardMaterial3D
+var collectible_glass_material: ShaderMaterial
 var shelf_wood_material: ShaderMaterial
 var shelf_wood_plain: StandardMaterial3D
 # A single non-flashing, camera-facing sign for the shelf matching the carried item.
@@ -1577,6 +1577,11 @@ func _create_world() -> void:
     storefront_glass_material = ShaderMaterial.new()
     storefront_glass_material.shader = preload("res://scripts/storefront_glass.gdshader")
     storefront_glass_material.set_shader_parameter("edge_strength", 0.06)
+    storefront_glass_material.set_shader_parameter("pane_half_extent",Vector2(0.65,1.45))
+    storefront_glass_material.set_shader_parameter("side_pane",false)
+    storefront_glass_material.set_shader_parameter("fresnel_strength",0.05)
+    storefront_glass_material.set_shader_parameter("glass_roughness",0.16)
+    storefront_glass_material.set_shader_parameter("alpha_limit",0.42)
     for x_coord in [-4.4, 4.4]:
         var pane := _box(world, Vector3(x_coord, 1.7, 8.59), Vector3(1.3, 2.9, 0.09), Color("afd5d5"), "Window")
         var mesh: MeshInstance3D = pane.get_child(0) as MeshInstance3D
@@ -1904,11 +1909,15 @@ func _fixture_board(body: Node3D, at: Vector3, dimensions: Vector3, label: Strin
 # The glazing stays outside the actual merchandise bounds.
 func _build_collectible_case_sides(body: Node3D) -> void:
     var frame: Color = Color("6d513a")
-    collectible_glass_material = StandardMaterial3D.new()
-    collectible_glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-    collectible_glass_material.albedo_color = Color(0.74,0.88,0.85,0.19)
-    collectible_glass_material.roughness = 0.32
-    collectible_glass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    collectible_glass_material = ShaderMaterial.new()
+    collectible_glass_material.shader = preload("res://scripts/storefront_glass.gdshader")
+    collectible_glass_material.set_shader_parameter("pane_tint",Color(0.74,0.88,0.85,0.19))
+    collectible_glass_material.set_shader_parameter("pane_half_extent",Vector2(0.50,0.31))
+    collectible_glass_material.set_shader_parameter("side_pane",true)
+    collectible_glass_material.set_shader_parameter("edge_strength",0.04)
+    collectible_glass_material.set_shader_parameter("fresnel_strength",0.04)
+    collectible_glass_material.set_shader_parameter("glass_roughness",0.32)
+    collectible_glass_material.set_shader_parameter("alpha_limit",0.30)
     for side in [-1,1]:
         var x: float = float(side)*0.995
         for z in [-0.19,0.91]:

@@ -4537,6 +4537,32 @@ func _check_floor_lamp_assortment(shop: Node, problems: Array[String]) -> void:
     holder.queue_free()
     shop.set("high_contrast",previous)
     shop.call("_sync_merchandise_lamp_finishes")
+    shop.call("_new_game")
+    var stock: Array=shop.get("stock")
+    var reserve: Array=shop.get("backroom_stock")
+    stock[20]=2
+    reserve[20]=2
+    shop.set("carrying",20)
+    shop.call("_restore_textile_variants",{"20":[6,9]})
+    shop.call("_restore_textile_transfer_variants",{"20":[7,8]},9)
+    if (shop.get("textile_stock_variants") as Dictionary).get("20",[])!=[6,9] or (shop.get("textile_reserve_variants") as Dictionary).get("20",[])!=[7,8] or int(shop.get("held_textile_variant"))!=9:
+        problems.append("Modular floor lamp save IDs rejected")
+    if int(shop.call("_choose_textile_variant",20,[0,1,2,3,4],[5,6,7,8]))!=9:
+        problems.append("Modular floor lamp selection excludes high ID")
+    shop.call("_refresh_furniture_showroom",-1)
+    shop.call("_refresh_bulk_lots")
+    var showroom: Dictionary=shop.get("furniture_showroom")
+    var bays: Dictionary=shop.get("backroom_bulk_bays")
+    var sample: Node3D=showroom[20]["visual"] as Node3D
+    var pallet: Node3D=bays[20]["model"] as Node3D
+    if not sample.visible or int(sample.get_meta("lamp_style",-1))!=6 or sample.get_node_or_null("FloorLampModular")==null:
+        problems.append("Modular showroom sample mismatch")
+    if not pallet.visible or int(pallet.get_meta("lamp_style",-1))!=7 or pallet.get_node_or_null("FloorLampModular")==null:
+        problems.append("Modular reserve pallet mismatch")
+    shop.call("_restore_textile_variants",{"20":[6,10]})
+    if not (shop.get("textile_stock_variants") as Dictionary).is_empty():
+        problems.append("Invalid floor lamp save ID accepted")
+    shop.call("_new_game")
     print("FLOOR LAMP QA: six legacy finishes, four modular silhouettes, envelope and contrast")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:

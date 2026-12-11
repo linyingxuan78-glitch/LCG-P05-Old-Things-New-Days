@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3874,6 +3874,14 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     glaze_found=int(cells[i].get_meta("ceramic_reserve_style",-1))==variant and (labels[i] as Label3D).text.contains("G%d" % variant)
             if not glaze_found:
                 problems.append("Ceramic reserve label differs from purchased glaze")
+        if sku==19:
+            var toy_found: bool=false
+            for cell in shop.get("backroom_slots"):
+                if cell.visible and int(cell.get_meta("reserve_sku",-1))==sku:
+                    var toy: Node3D=cell.get_node_or_null("ReserveBin/BinSample_19") as Node3D
+                    toy_found=toy!=null and toy.visible and int(toy.get_meta("toy_style",-1))==variant
+            if not toy_found:
+                problems.append("Toy reserve sample differs from purchased appearance")
         if sku==16:
             var luggage_found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3972,6 +3980,16 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched=true
             if not matched:
                 problems.append("Ceramic shelf glaze differs from purchased appearance")
+        if sku==19:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("toy_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Toy shelf appearance differs from paid stock")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -4191,6 +4209,43 @@ func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast",previous)
     shop.call("_sync_ceramic_variant_finishes")
     print("CERAMIC ASSORTMENT QA: pot-only glazes, patterns, unchanged bounds and contrast")
+
+func _check_toy_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var sizes: Array[Vector3]=[]
+    var shared: Mesh=null
+    for style in range(6):
+        var model: Node3D=shop.call("_make_toy_variant",holder,Vector3.ZERO,1.0,style) as Node3D
+        if model==null:
+            problems.append("Toy model missing")
+            continue
+        var bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        if bounds.size.x<=0.0 or bounds.size.y<=0.0 or bounds.size.z<=0.0 or int(model.get_meta("toy_style",-1))!=style:
+            problems.append("Toy geometry or style invalid")
+        if bool(shop.call("_stock_visual_has_collision",model)):
+            problems.append("Toy merchandise has unexpected collision")
+        if style>0:
+            var size: Vector3=bounds.size.snapped(Vector3(0.001,0.001,0.001))
+            if size in sizes:
+                problems.append("Toy profiles repeat proportions")
+            sizes.append(size)
+            for label in ["Torso","Head","Ear_L","Ear_R","Arm_L","Arm_R","Foot_L","Foot_R","BellyPatch"]:
+                if model.find_children(label,"MeshInstance3D",true,false).is_empty():
+                    problems.append("Toy body component missing: "+label)
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var part: MeshInstance3D=node as MeshInstance3D
+                if shared==null:
+                    shared=part.mesh
+                elif part.mesh!=shared:
+                    problems.append("Procedural toy failed to share geometry resource")
+                if not part.material_override is StandardMaterial3D:
+                    problems.append("Toy static material missing")
+            if style==5 and model.find_children("RepairPatch","MeshInstance3D",true,false).is_empty():
+                problems.append("Vintage toy repair patch missing")
+    shop.remove_child(holder)
+    holder.queue_free()
+    print("TOY ASSORTMENT QA: proportions, body components, mesh reuse and wear detail")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6588,6 +6643,7 @@ func _run() -> void:
     _check_furniture_assortment(shop, problems)
     _check_book_assortment(shop, problems)
     _check_ceramic_assortment(shop, problems)
+    _check_toy_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

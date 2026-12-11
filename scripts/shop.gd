@@ -418,13 +418,15 @@ var textile_stock_variants: Dictionary = {}
 var textile_reserve_variants: Dictionary = {}
 var held_textile_variant: int = -1
 # Condition records are per unit and parallel the appearance ordinal.
-# 0..2 = uninspected grade; 3..5 = inspected grade; -1 = legacy fallback.
+# 0..2 = uninspected grade; 3..5 = inspected grade; 6..8 = cleaned grade; -1 = legacy fallback.
 const ITEM_CONDITION_NAMES = ["Well-Loved","Good","Excellent"]
 var condition_shelf: Dictionary={}
 var condition_reserve: Dictionary={}
 var held_condition: int=-1
 var backroom_inspection: StaticBody3D
 var backroom_inspection_sign: Label3D
+var backroom_cleaning: StaticBody3D
+var backroom_cleaning_sign: Label3D
 var textile_variant_rng:=RandomNumberGenerator.new()
 var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
@@ -1711,6 +1713,12 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     backroom_inspection_sign=_make_finish_control_label(backroom_inspection)
     backroom_inspection_sign.pixel_size=0.0022
     backroom_inspection_sign.position.z=0.047
+    # Keep the existing inspection and receiving hitboxes unchanged.
+    backroom_cleaning=_box(backroom_receiving,Vector3(0,2.41,-0.31),Vector3(1.30,0.39,0.07),Color("35463b"),"CleaningControl",true) as StaticBody3D
+    backroom_cleaning.set_meta("kind","reserve_cleaning")
+    backroom_cleaning_sign=_make_finish_control_label(backroom_cleaning)
+    backroom_cleaning_sign.pixel_size=0.0022
+    backroom_cleaning_sign.position.z=0.047
     var carton: Node3D = _model(worktop,"cardboardBoxOpen",Vector3.ZERO,1.0)
     carton.name = "ReceivingOpenCarton"
     _fit_reserve_model(carton,Vector3(0.60,0.40,0.49),Vector3(-0.35,0.04,0.02))
@@ -1912,6 +1920,9 @@ func _take_reserve_item(sku: int) -> bool:
 
 func _refresh_receiving_status() -> void:
     _refresh_packing_status()
+    if backroom_cleaning_sign!=null:
+        var record: int=_held_condition_record()
+        backroom_cleaning_sign.text="CLEANING\nBRING AN ITEM" if carrying<0 else ("INSPECT FIRST" if record<3 else ("CLEANED · "+_condition_label(record) if record>=6 else "CLEAN ITEM\nE / A · CLEAN"))
     if backroom_inspection_sign!=null:
         backroom_inspection_sign.text="INSPECT ITEM\nE / A · CHECK" if carrying>=0 and _held_condition_record()<3 else ("CHECKED · "+_condition_label(_held_condition_record()) if carrying>=0 else "INSPECTION\nBRING AN ITEM")
     if backroom_receiving_sign==null:
@@ -1964,6 +1975,11 @@ func _set_reserve_cabinet_open(open: bool) -> void:
     _refresh_backroom_workstations()
 
 func _reserve_action_label(collider: Object) -> String:
+    if collider==backroom_cleaning and backroom_cleaning!=null:
+        if carrying<0:
+            return "NO ITEM"
+        var record: int=_held_condition_record()
+        return "INSPECT FIRST" if record<3 else ("ALREADY CLEANED" if record>=6 else "CLEAN ITEM")
     if collider==backroom_inspection and backroom_inspection!=null:
         return "INSPECT ITEM" if carrying>=0 else "NO ITEM"
     if collider is StaticBody3D and str(collider.get_meta("kind",""))=="reserve_bulk":
@@ -1981,7 +1997,9 @@ func _reserve_action_label(collider: Object) -> String:
 func _use_backroom_fixture(collider: Object) -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
         return
-    if collider==backroom_inspection:
+    if collider==backroom_cleaning:
+        _clean_held_condition()
+    elif collider==backroom_inspection:
         _inspect_held_condition()
     elif collider==backroom_cabinet:
         _set_reserve_cabinet_open(not backroom_cabinet_open)
@@ -2204,7 +2222,7 @@ func _refresh_backroom_room() -> void:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),BACKROOM_CAPACITY]
 
 func _backroom_from_collider(collider: Object) -> bool:
-    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection"]
+    return collider is StaticBody3D and str((collider as StaticBody3D).get_meta("kind","")) in ["reserve_rack","reserve_desk","reserve_bulk","reserve_receiving","reserve_cabinet","reserve_dispatch","reserve_inspection","reserve_cleaning"]
 
 func _open_world_backroom() -> void:
     if not _world_guides_available() or tutorial_active or control_practice_stage>0:
@@ -4116,7 +4134,7 @@ func _restore_condition_ledger(raw: Variant, counts: Array) -> Dictionary:
             continue
         var sequence: Array=[]
         for value in values:
-            if not _valid_save_number(value) or float(value)!=floorf(float(value)) or float(value)<0.0 or float(value)>5.0:
+            if not _valid_save_number(value) or float(value)!=floorf(float(value)) or float(value)<0.0 or float(value)>8.0:
                 break
             sequence.append(int(value))
         if sequence.size()==values.size():
@@ -4138,11 +4156,46 @@ func _inspect_held_condition() -> bool:
         _request_ui_cue("error")
         _refresh_receiving_status()
         return false
+    _refresh_held_condition_metadata()
     _refresh_receiving_status()
     _message("Inspected: %s · %s." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition)])
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
+
+# Cleaning is a single cosmetic care step, not a repair or price increase.
+# One level of improvement only for Well-Loved items. Other grades stay the same.
+func _clean_held_condition() -> bool:
+    if carrying<0 or tutorial_active or control_practice_stage>0 or not _world_guides_available():
+        return false
+    var record: int=_held_condition_record()
+    if record<3:
+        _message("Inspect the item before cleaning.")
+        return false
+    if record>=6:
+        _message("This item is already cleaned.")
+        return false
+    var old: int=held_condition
+    held_condition=6+maxi(1,posmod(record,3))
+    if not _save_game():
+        held_condition=old
+        _message("Cleaning not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_receiving_status()
+        return false
+    _refresh_held_condition_metadata()
+    _refresh_receiving_status()
+    _message("Cleaned: %s · %s." % [str(PRODUCTS[carrying]["name"]),_condition_label(held_condition)])
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
+func _refresh_held_condition_metadata() -> void:
+    if held_item==null or carrying<0:
+        return
+    for visual in held_item.get_children():
+        visual.set_meta("condition_record",_held_condition_record())
+        visual.set_meta("condition_cleaned",_held_condition_record()>=6)
 
 func _current_textile_shelf(sku: int, count: int) -> Array:
     var sequence: Array=[]
@@ -5077,7 +5130,9 @@ func _refresh_shelf(index: int) -> Node3D:
                 if preferred_cell>=0:
                     display_offset=preferred_cell
             occupied.append(display_offset)
-            visual.set_meta("condition_record",_condition_sequence(condition_shelf,sku,stock[sku])[unit])
+            var record: int=int(_condition_sequence(condition_shelf,sku,stock[sku])[unit])
+            visual.set_meta("condition_record",record)
+            visual.set_meta("condition_cleaned",record>=6)
             _fit_fixture_stock(visual,slot,display_offset,active_groups>1 and stock[sku]<=2 and not slot in retail_raised_slots)
             holder.move_child(visual, offset)
             offset += 1
@@ -6161,6 +6216,12 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         detail = "Store the paid item without extra cost" if reserve_action=="STORE ITEM" else ("Inspect stored electronics" if reserve_action.contains("CABINET") else "Manage paid reserve stock")
         if reserve_action=="TAKE RESERVE":
             detail = "Collect one paid item for its sales display"
+        elif reserve_action=="CLEAN ITEM":
+            detail = "Clean the inspected item once, free of charge"
+        elif reserve_action=="INSPECT FIRST":
+            detail = "Use the inspection control before cleaning"
+        elif reserve_action=="ALREADY CLEANED":
+            detail = "This item has already been cleaned"
         elif reserve_action=="HANDS FULL":
             detail = "Place or store the item in hand first"
     elif _near_matching_shelf() and not at_counter:
@@ -10376,6 +10437,7 @@ func _set_carried_model(index: int) -> void:
         var held_scale: float = clampf(float(PRODUCTS[index]["scale"]) * 0.48, 0.44, 1.15)
         var style: int=maxi(0,held_textile_variant) if index==carrying else 0
         _make_merchandise_appearance(held_item,index,Vector3.ZERO,held_scale,style)
+        _refresh_held_condition_metadata()
     _refresh_receiving_status()
 
 # Keep focus near the product after a control becomes hidden or disabled.
@@ -12893,7 +12955,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     condition_reserve=_restore_condition_ledger(data.get("condition_reserve",{}),backroom_stock)
     held_condition=-1
     var saved_condition: Variant=data.get("held_condition",-1)
-    if carrying>=0 and _valid_save_number(saved_condition) and float(saved_condition)==floorf(float(saved_condition)) and float(saved_condition)>=0.0 and float(saved_condition)<=5.0:
+    if carrying>=0 and _valid_save_number(saved_condition) and float(saved_condition)==floorf(float(saved_condition)) and float(saved_condition)>=0.0 and float(saved_condition)<=8.0:
         held_condition=int(saved_condition)
     # Prefer separate audio preferences; v0.9 saves can still restore legacy values.
     if not FileAccess.file_exists(SETTINGS_PATH):

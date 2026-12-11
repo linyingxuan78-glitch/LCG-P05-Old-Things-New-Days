@@ -448,6 +448,10 @@ var retail_raised_slots: Array[int] = []
 var retail_support_material: StandardMaterial3D
 var retail_support_plain: StandardMaterial3D
 var retail_support_meshes: Array[MeshInstance3D] = []
+var merchandising_risers: Array[Array] = []
+var merchandising_riser_mesh: BoxMesh
+const MERCHANDISING_RISER_HEIGHT: float=0.045
+const MERCHANDISING_RISER_SKUS = [7,9,18,19]
 var product_finish_cache: Dictionary = {}
 var kitchen_finish_cache: Dictionary = {}
 var tech_finish_cache: Dictionary = {}
@@ -4485,7 +4489,45 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.set_meta("stock_sku",sku)
         label.visible = true
 
+# Visual-only platforms live outside StockVisuals and are reused by cell.
+func _create_merchandising_risers(body: Node3D) -> void:
+    if merchandising_riser_mesh==null:
+        merchandising_riser_mesh=BoxMesh.new()
+        merchandising_riser_mesh.size=Vector3.ONE
+    var risers: Array[MeshInstance3D]=[]
+    for cell in range(SHELF_CAPACITY):
+        var platform:=MeshInstance3D.new()
+        platform.name="MerchandisingRiser%d" % cell
+        platform.mesh=merchandising_riser_mesh
+        platform.material_override=retail_support_plain if high_contrast else retail_support_material
+        platform.visible=false
+        body.add_child(platform)
+        risers.append(platform)
+    merchandising_risers.append(risers)
+
+func _refresh_merchandising_risers(slot: int) -> void:
+    if slot<0 or slot>=merchandising_risers.size():
+        return
+    var risers: Array=merchandising_risers[slot]
+    for platform in risers:
+        platform.visible=false
+    for visual in product_visuals[slot].get_children():
+        var rise: float=float(visual.get_meta("fixture_riser_height",0.0))
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if rise<=0.0 or cell<0 or cell>=risers.size():
+            continue
+        var fitted: AABB=visual.transform*_fixture_stock_bounds(visual)
+        var platform: MeshInstance3D=risers[cell]
+        var center: Vector3=fitted.get_center()
+        platform.position=Vector3(center.x,fitted.position.y-rise*0.5,center.z)
+        platform.scale=Vector3(clampf(fitted.size.x+0.02,0.10,0.55),rise,clampf(fitted.size.z+0.02,0.10,0.86))
+        platform.visible=true
+
 func _sync_retail_slot_finish() -> void:
+    for risers in merchandising_risers:
+        for platform in risers:
+            if is_instance_valid(platform):
+                platform.material_override=retail_support_plain if high_contrast else retail_support_material
     for cradle in rug_display_supports:
         if is_instance_valid(cradle):
             for rail in cradle.get_children():
@@ -4639,6 +4681,7 @@ func _create_shelves() -> void:
         visuals.name = "StockVisuals"
         body.add_child(visuals)
         product_visuals.append(visuals)
+        _create_merchandising_risers(body)
         if i in [_product_shelf(22),_product_shelf(25),_product_shelf(26)]:
             _create_textile_shelf_shadows(body,i)
         # The middle board extends to z=0.97. Mount the price on a
@@ -4777,7 +4820,7 @@ func _mixed_fixture_group_cells(slot: int, sku: int, quantity: int, occupied: Ar
                 return run
     return result
 
-func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
+func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: bool = false) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
     var center_x: float = cell.x
@@ -4789,6 +4832,12 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
         visual.position = Vector3(center_x,surface_y,center_z)
         return
     var factor: float = _fixture_fit_scale(bounds,height)
+    var rise: float=0.0
+    # Only use spare vertical space; never shrink an item to fit a riser.
+    if allow_riser and int(visual.get_meta("stock_sku",-1)) in MERCHANDISING_RISER_SKUS and bounds.size.y*factor+MERCHANDISING_RISER_HEIGHT+0.01<=height:
+        rise=MERCHANDISING_RISER_HEIGHT
+        surface_y+=rise
+    visual.set_meta("fixture_riser_height",rise)
     # Two depth layers within each original cell. A narrowed depth envelope
     # leaves room for the offset, without crossing into another cell.
     if int(visual.get_meta("stock_sku",-1))==22:
@@ -4874,7 +4923,7 @@ func _refresh_shelf(index: int) -> Node3D:
                 if preferred_cell>=0:
                     display_offset=preferred_cell
             occupied.append(display_offset)
-            _fit_fixture_stock(visual,slot,display_offset)
+            _fit_fixture_stock(visual,slot,display_offset,active_groups>1 and stock[sku]<=2 and not slot in retail_raised_slots)
             holder.move_child(visual, offset)
             offset += 1
     # Remove obsolete models from the rendered tree immediately, even
@@ -4882,6 +4931,7 @@ func _refresh_shelf(index: int) -> Node3D:
     for item in unused:
         holder.remove_child(item)
         item.queue_free()
+    _refresh_merchandising_risers(slot)
     _refresh_textile_shelf_shadows(slot)
     _refresh_rug_display_supports(slot)
     _refresh_retail_slot_labels(slot)

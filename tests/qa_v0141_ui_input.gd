@@ -3398,6 +3398,78 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
 
 # TR-16: all recorded appearances, not merely the first six ordinal samples.
 # Test both shelf configurations without changing stock, prices, cash or saves.
+func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var risers: Array=shop.get("merchandising_risers")
+    var stock: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    var mesh: Mesh=shop.get("merchandising_riser_mesh")
+    var plain: Material=shop.get("retail_support_plain")
+    var finish: Material=shop.get("retail_support_material")
+    var ids: Array[int]=[]
+    for row in risers:
+        for platform in row:
+            ids.append(platform.get_instance_id())
+            if platform.visible or platform.mesh!=mesh or platform.get_parent().name=="StockVisuals" or bool(shop.call("_stock_visual_has_collision",platform)):
+                problems.append("Riser must be shared, hidden when empty and visual only")
+    if ids.size()!=54:
+        problems.append("Riser pool must cover 54 existing cells")
+    stock[0]=2
+    stock[18]=2
+    var before: Dictionary=shop.call("_build_save_payload")
+    shop.call("_refresh_shelf",18)
+    var holder: Node3D=holders[0]
+    var visible_count: int=0
+    var model_ids: Array[int]=[]
+    for visual in holder.get_children():
+        model_ids.append(visual.get_instance_id())
+        var sku: int=int(visual.get_meta("stock_sku",-1))
+        var offset: int=int(visual.get_meta("fixture_slot",-1))
+        var rise: float=float(visual.get_meta("fixture_riser_height",0.0))
+        var platform: MeshInstance3D=risers[0][offset]
+        var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",offset,false)
+        var fitted: AABB=shop.call("_preview_mesh_bounds",visual,visual.transform)
+        if sku==18:
+            if not is_equal_approx(rise,0.045) or not platform.visible:
+                problems.append("Mixed compact keyboard did not receive riser")
+            else:
+                visible_count+=1
+                var platform_bounds: AABB=platform.transform*platform.get_aabb()
+                if absf(platform_bounds.end.y-fitted.position.y)>0.002 or absf(platform_bounds.position.y-cell.y)>0.002 or fitted.end.y>cell.y+cell.z+0.002 or platform_bounds.size.x>0.55+0.002 or platform_bounds.position.z<0.048 or platform_bounds.end.z>0.912:
+                    problems.append("Riser and product failed contact or clearance")
+        elif platform.visible or not is_zero_approx(rise):
+            problems.append("Unselected product received riser")
+    if visible_count!=2 or holder.get_child_count()!=4 or before!=shop.call("_build_save_payload"):
+        problems.append("Riser count or saved business state changed")
+    for contrast in [true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_retail_slot_finish")
+        for row in risers:
+            for platform in row:
+                if platform.material_override!=(plain if contrast else finish):
+                    problems.append("Riser accessibility material mismatch")
+    shop.call("_refresh_shelf",0)
+    var repeated: Array[int]=[]
+    for visual in holder.get_children():
+        repeated.append(visual.get_instance_id())
+    if repeated!=model_ids:
+        problems.append("Riser refresh rebuilt merchandise")
+    stock[0]=0
+    shop.call("_refresh_shelf",0)
+    for platform in risers[0]:
+        if platform.visible:
+            problems.append("Riser remained after mixed display became single SKU")
+    for visual in holder.get_children():
+        if not is_zero_approx(float(visual.get_meta("fixture_riser_height",0.0))):
+            problems.append("Single SKU product remained elevated")
+    shop.set("high_contrast",previous)
+    shop.call("_sync_retail_slot_finish")
+    shop.call("_new_game")
+    print("TR-16 RISER QA: 54 shared visual cells, contact, clearance, commerce, contrast, removal and model reuse")
+
 func _check_mixed_fixture_groups(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7455,6 +7527,7 @@ func _run() -> void:
     _check_fixture_geometry(shop, problems)
     _check_full_appearance_fixture_audit(shop, problems)
     _check_mixed_fixture_groups(shop, problems)
+    _check_merchandising_risers(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)
     _check_size_aware_and_product_finish(shop, problems)

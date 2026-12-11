@@ -408,6 +408,14 @@ var collectible_glass_material: ShaderMaterial
 const RETAIL_FINISH_NAMES = ["HONEY OAK","WARM WALNUT","LIGHT BIRCH"]
 const RETAIL_FINISH_COLORS = [Color("bea16e"),Color("927052"),Color("d5bc90")]
 var retail_finish_index: int = 0
+var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
+var retail_finish_target: int = 0
+var retail_local_materials: Array[ShaderMaterial] = []
+var retail_local_plain: Array[StandardMaterial3D] = []
+var retail_target_board: StaticBody3D
+var retail_local_board: StaticBody3D
+var retail_target_sign: Label3D
+var retail_local_sign: Label3D
 var retail_finish_board: StaticBody3D
 var retail_finish_sign: Label3D
 var shelf_wood_material: ShaderMaterial
@@ -730,6 +738,8 @@ func _reset_model() -> void:
     display_level = 0
     retail_raised_slots.clear()
     retail_finish_index=0
+    retail_local_finishes.fill(-1)
+    retail_finish_target=0
     carrying = -1
     sold_milestone = false
     community_finale_seen = false
@@ -2164,6 +2174,7 @@ func _fixture_board(body: Node3D, at: Vector3, dimensions: Vector3, label: Strin
     var board: Node3D = _box(body, at, dimensions, Color("bea16e"), label)
     var mesh: MeshInstance3D = board.get_child(0) as MeshInstance3D
     shelf_wood_meshes.append(mesh)
+    mesh.set_meta("retail_finish_slot",int(body.get_meta("item_index",-1)))
     mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
 
 # Glass-sided open-front cabinet: same stock slots and interaction ray.
@@ -2518,6 +2529,13 @@ func _create_shelves() -> void:
     shelf_wood_plain = StandardMaterial3D.new()
     shelf_wood_plain.albedo_color = Color("bea16e")
     shelf_wood_plain.roughness = 0.78
+    for tint in RETAIL_FINISH_COLORS:
+        var local: ShaderMaterial = shelf_wood_material.duplicate() as ShaderMaterial
+        local.set_shader_parameter("wood_color",tint)
+        retail_local_materials.append(local)
+        var fallback: StandardMaterial3D = shelf_wood_plain.duplicate() as StandardMaterial3D
+        fallback.albedo_color=tint
+        retail_local_plain.append(fallback)
     retail_slot_paper = ShaderMaterial.new()
     retail_slot_paper.shader = preload("res://scripts/reserve_paper.gdshader")
     retail_slot_paper.set_shader_parameter("paper_color",Color("e5d5b6"))
@@ -3799,7 +3817,7 @@ func _refresh_world_wayfinder() -> void:
         stock_wayfinder.position = SHELF_POINTS[_product_shelf(item)] + Vector3(0.0, 1.85, 0.0)
         stock_wayfinder.modulate = Color.WHITE if high_contrast else Color("ffefbd")
 
-func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_reserve: bool = false, reserve_action: String = "BACKROOM", at_finish: bool = false) -> void:
+func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_reserve: bool = false, reserve_action: String = "BACKROOM", at_finish: bool = false, finish_action: String = "SHOP FINISH") -> void:
     if context_action_panel == null:
         return
     _refresh_world_wayfinder()
@@ -3814,7 +3832,8 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         at_counter = _counter_from_view_collider(collider)
         at_reserve = _backroom_from_collider(collider) and not tutorial_active
         reserve_action = _reserve_action_label(collider) if at_reserve else "BACKROOM"
-        at_finish=collider!=null and collider==retail_finish_board and _can_change_retail_finish()
+        finish_action=_finish_control_action(collider)
+        at_finish=not finish_action.is_empty()
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     var icon_number: int = -1
@@ -3822,8 +3841,8 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     var detail: String = ""
     if at_finish:
         icon_number=1
-        key_line=use_key+"   SHELF FINISH"
-        detail="Cycle wood finishes for free"
+        key_line=use_key+"   "+finish_action
+        detail="Choose a shelf" if finish_action=="NEXT SHELF" else "Cycle wood finishes for free"
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -6135,7 +6154,64 @@ func _create_retail_finish_board() -> void:
         var mesh: MeshInstance3D = sample.get_child(0) as MeshInstance3D
         var material: StandardMaterial3D = mesh.material_override as StandardMaterial3D
         material.roughness=0.78
+    retail_target_board = _box(world,Vector3(-8.46,1.65,6.0),Vector3(1.10,0.64,0.12),Color("35463b"),"RetailTargetBoard",true) as StaticBody3D
+    retail_target_board.rotation.y=PI/2.0
+    retail_local_board = _box(world,Vector3(-8.46,1.65,4.82),Vector3(1.10,0.64,0.12),Color("35463b"),"RetailLocalBoard",true) as StaticBody3D
+    retail_local_board.rotation.y=PI/2.0
+    retail_target_sign=_make_finish_control_label(retail_target_board)
+    retail_local_sign=_make_finish_control_label(retail_local_board)
     _sync_retail_finish()
+
+func _make_finish_control_label(body: Node3D) -> Label3D:
+    var label := Label3D.new()
+    label.position=Vector3(0,0,0.075)
+    label.font_size=24
+    label.pixel_size=0.0026
+    label.outline_size=2
+    label.modulate=Color("fff1ce")
+    body.add_child(label)
+    return label
+
+func _local_finish_name() -> String:
+    var preset: int = retail_local_finishes[retail_finish_target]
+    return "FOLLOW SHOP" if preset<0 else RETAIL_FINISH_NAMES[preset]
+
+func _sync_local_finish_signs() -> void:
+    if retail_target_sign!=null:
+        retail_target_sign.text="SHELF %02d\nE / A · NEXT" % (retail_finish_target+1)
+    if retail_local_sign!=null:
+        retail_local_sign.text="SHELF %02d\n%s\nE / A · CHANGE" % [retail_finish_target+1,_local_finish_name()]
+
+func _next_retail_finish_target() -> bool:
+    if not _can_change_retail_finish():
+        return false
+    retail_finish_target=(retail_finish_target+1)%SHELF_POINTS.size()
+    _sync_local_finish_signs()
+    _refresh_ui()
+    return true
+
+func _cycle_local_retail_finish() -> bool:
+    if not _can_change_retail_finish():
+        return false
+    var current: int = retail_local_finishes[retail_finish_target]
+    retail_local_finishes[retail_finish_target]=-1 if current>=2 else current+1
+    _sync_retail_finish()
+    _message("Shelf %02d: %s. No charge." % [retail_finish_target+1,_local_finish_name()])
+    _save_game()
+    _request_ui_cue("confirm")
+    _refresh_ui()
+    return true
+
+func _finish_control_action(collider: Object) -> String:
+    if collider==null or not _can_change_retail_finish():
+        return ""
+    if collider==retail_finish_board:
+        return "SHOP FINISH"
+    if collider==retail_target_board:
+        return "NEXT SHELF"
+    if collider==retail_local_board:
+        return "SHELF FINISH"
+    return ""
 
 func _sync_retail_finish() -> void:
     if shelf_wood_material==null or shelf_wood_plain==null:
@@ -6145,6 +6221,7 @@ func _sync_retail_finish() -> void:
     shelf_wood_plain.albedo_color=tint
     if retail_finish_sign!=null:
         retail_finish_sign.text="SHELF FINISH\n%s\nE / A · CHANGE" % RETAIL_FINISH_NAMES[retail_finish_index]
+    _sync_local_finish_signs()
     _sync_shelf_wood_material()
 
 func _can_change_retail_finish() -> bool:
@@ -6164,10 +6241,17 @@ func _cycle_retail_finish() -> bool:
 func _sync_shelf_wood_material() -> void:
     if shelf_wood_material == null or shelf_wood_plain == null:
         return
-    var desired: Material = shelf_wood_plain if high_contrast else shelf_wood_material
     for board in shelf_wood_meshes:
-        if is_instance_valid(board) and board.material_override != desired:
-            board.material_override = desired
+        if not is_instance_valid(board):
+            continue
+        var desired: Material = shelf_wood_plain if high_contrast else shelf_wood_material
+        var slot: int = int(board.get_meta("retail_finish_slot",-1))
+        if slot>=0 and slot<retail_local_finishes.size():
+            var preset: int = retail_local_finishes[slot]
+            if preset>=0 and preset<retail_local_materials.size():
+                desired=retail_local_plain[preset] if high_contrast else retail_local_materials[preset]
+        if board.material_override!=desired:
+            board.material_override=desired
 
 func _sync_storefront_glass_material() -> void:
     if storefront_glass_material == null:
@@ -7977,12 +8061,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var at_counter: bool = _counter_from_view_collider(collider)
     var at_reserve: bool = _backroom_from_collider(collider) and not tutorial_active
     var reserve_action: String = _reserve_action_label(collider) if at_reserve else "BACKROOM"
-    var at_finish: bool = collider!=null and collider==retail_finish_board and _can_change_retail_finish()
-    _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action, at_finish)
+    var finish_action: String = _finish_control_action(collider)
+    var at_finish: bool = not finish_action.is_empty()
+    _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action, at_finish, finish_action)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
     if at_finish:
-        hud_hint.text = "[%s] CHANGE SHELF FINISH · %s" % [use_key,RETAIL_FINISH_NAMES[retail_finish_index]]
+        hud_hint.text = "[%s] %s" % [use_key,finish_action]
     elif at_reserve:
         hud_hint.text = "[%s] %s  ·  %d/%d" % [use_key,reserve_action,_backroom_total(),BACKROOM_CAPACITY]
     elif _near_matching_shelf() and not at_counter:
@@ -8215,8 +8300,12 @@ func _interact_shelf() -> void:
     if control_practice_stage > 0:
         return
     var reserve_hit: Object = _query_view_collider()
-    if reserve_hit!=null and reserve_hit==retail_finish_board and _can_change_retail_finish():
-        _cycle_retail_finish()
+    var finish_action: String = _finish_control_action(reserve_hit)
+    if not finish_action.is_empty():
+        match finish_action:
+            "SHOP FINISH": _cycle_retail_finish()
+            "NEXT SHELF": _next_retail_finish_target()
+            "SHELF FINISH": _cycle_local_retail_finish()
         return
     if _backroom_from_collider(reserve_hit) and not tutorial_active:
         _use_backroom_fixture(reserve_hit)
@@ -9777,6 +9866,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
+        "retail_local_finishes":retail_local_finishes.duplicate(),
         "supplier_remaining":supplier_remaining.duplicate(),
         "resident_offer_index":resident_offer_index,"resident_offer_cost":resident_offer_cost,"resident_offer_decided":resident_offer_decided,
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
@@ -9972,6 +10062,14 @@ func _apply_save_payload(data: Dictionary) -> bool:
     retail_finish_index=0
     if _valid_save_number(saved_finish) and float(saved_finish)==floorf(float(saved_finish)) and float(saved_finish)>=0.0 and float(saved_finish)<float(RETAIL_FINISH_NAMES.size()):
         retail_finish_index=int(saved_finish)
+    retail_local_finishes.fill(-1)
+    retail_finish_target=0
+    var saved_local: Variant = data.get("retail_local_finishes",[])
+    if saved_local is Array and saved_local.size()==SHELF_POINTS.size():
+        for i in range(saved_local.size()):
+            var entry: Variant = saved_local[i]
+            if _valid_save_number(entry) and float(entry)==floorf(float(entry)) and float(entry)>=-1.0 and float(entry)<=2.0:
+                retail_local_finishes[i]=int(entry)
     var saved_layout: Variant = data.get("retail_raised_slots",[])
     if saved_layout is Array:
         for value in saved_layout:

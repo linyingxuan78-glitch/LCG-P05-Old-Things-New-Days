@@ -50,6 +50,13 @@ jobs:
           version: "4.4.1"
           use-dotnet: false
           include-templates: true
+      - name: Run isolated TR-15 capacity contract
+        shell: bash
+        run: |
+          set -euo pipefail
+          timeout 90s godot --headless --path . --script tests/qa_tr15_capacity_contract.gd 2>&1 | tee documentation/tr15_capacity_contract.log
+          grep -E '^TR15 CAPACITY CONTRACT PASS: [0-9]+ checks$' documentation/tr15_capacity_contract.log
+          if grep -E 'SCRIPT ERROR:|ERROR:|TR15 CAPACITY CONTRACT FAIL:' documentation/tr15_capacity_contract.log; then exit 1; fi
       - name: Verify Mesa OpenGL compatibility under Xvfb
         shell: bash
         run: |
@@ -96,6 +103,7 @@ jobs:
             documentation/CI_PIPELINE_STATIC_CHECK_v0169.json
             documentation/CURRENT_RIGHTS_AUDIT.json
             documentation/STATIC_QA_CURRENT.json
+            documentation/tr15_capacity_contract.log
           if-no-files-found: warn
           retention-days: 14
 

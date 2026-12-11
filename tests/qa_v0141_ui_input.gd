@@ -3396,6 +3396,52 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("MODULAR DIVIDER QA: 36 separators, stock clearance, raised tiers, shared finish, reversible save and legacy default")
 
+# TR-16: all recorded appearances, not merely the first six ordinal samples.
+# Test both shelf configurations without changing stock, prices, cash or saves.
+func _check_full_appearance_fixture_audit(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var before: Dictionary=shop.call("_build_save_payload")
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var profiles: Array[String]=["tech_bench","collectibles_case","open_display","tech_bench","bookcase","open_display","open_display","textile_counter","open_display"]
+    var raised_slots: Array[int]=shop.get("retail_raised_slots")
+    var original_raised: Array[int]=raised_slots.duplicate()
+    var checked: int=0
+    var placements: int=0
+    for sku in range(27):
+        var slot: int=int(shop.call("_product_shelf",sku))
+        var count: int=int(shop.call("_appearance_variant_count",sku))
+        for style in range(count):
+            var visual: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,style,style%6) as Node3D
+            visual.set_meta("stock_sku",sku)
+            var local: AABB=shop.call("_fixture_stock_bounds",visual)
+            if local.size.x<=0.000001 or local.size.y<=0.000001 or local.size.z<=0.000001:
+                problems.append("Appearance has empty bounds: %d/%d" % [sku,style])
+            if bool(shop.call("_stock_visual_has_collision",visual)):
+                problems.append("Appearance has unexpected collision: %d/%d" % [sku,style])
+            for raised in [false,true]:
+                raised_slots.clear()
+                if raised and profiles[slot]=="open_display":
+                    raised_slots.append(slot)
+                for offset in range(6):
+                    shop.call("_fit_fixture_stock",visual,slot,offset)
+                    var cell: Vector3=shop.call("_fixture_cell_layout",profiles[slot],offset,raised)
+                    var actual: AABB=shop.call("_preview_mesh_bounds",visual,visual.transform)
+                    if actual.size.x>0.532 or actual.size.y>cell.z+0.002 or actual.position.z<0.058 or actual.end.z>0.902 or absf(actual.position.y-cell.y)>0.002 or absf(actual.get_center().x-cell.x)>0.002:
+                        problems.append("Appearance fixture clearance: SKU %d style %d cell %d raised %s" % [sku,style,offset,str(raised)])
+                    placements+=1
+            if int(visual.get_meta("textile_display_variant",-1))!=style or local!=shop.call("_fixture_stock_bounds",visual):
+                problems.append("Fixture fitting changed appearance or cached bounds: %d/%d" % [sku,style])
+            holder.remove_child(visual)
+            visual.free()
+            checked+=1
+    raised_slots.assign(original_raised)
+    shop.remove_child(holder)
+    holder.free()
+    if checked!=182 or placements!=2184 or before!=shop.call("_build_save_payload"):
+        problems.append("Appearance fixture audit coverage or business-state mutation")
+    print("TR-16 APPEARANCE AUDIT: %d profiles, %d placements, support, clearance and unchanged business state" % [checked,placements])
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7344,6 +7390,7 @@ func _run() -> void:
     _check_toy_assortment(shop, problems)
     _check_floor_lamp_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
+    _check_full_appearance_fixture_audit(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)
     _check_size_aware_and_product_finish(shop, problems)

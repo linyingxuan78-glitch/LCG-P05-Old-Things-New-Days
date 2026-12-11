@@ -1949,7 +1949,12 @@ func _check_dispatch_trolley(shop: Node, problems: Array[String]) -> void:
     if mat==null or not is_equal_approx(mat.roughness,0.94) or not is_zero_approx(mat.metallic):
         problems.append("Dispatch paper card lacks matte dielectric finish")
     var initial: Dictionary = shop.call("_build_save_payload")
-    if not sign.text.contains("EMPTY") or bool(shop.call("_take_dispatch_item")) or initial!=shop.call("_build_save_payload"):
+    var empty_take: bool = bool(shop.call("_take_dispatch_item"))
+    var empty_after: Dictionary = shop.call("_build_save_payload")
+    # A rejected action intentionally records a user-facing notice.
+    initial.erase("notice_history")
+    empty_after.erase("notice_history")
+    if not sign.text.contains("EMPTY") or empty_take or initial!=empty_after:
         problems.append("Empty dispatch should not create inventory")
     # A real paid order; no test-only reserve mutation for the transfer.
     if not bool(shop.call("_buy_to_backroom",0)):
@@ -1975,7 +1980,11 @@ func _check_dispatch_trolley(shop: Node, problems: Array[String]) -> void:
     if reserve[0]!=0 or int(shop.get("carrying"))!=0 or stock[0]!=sales_before or int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=costs_after or int((shop.get("supplier_remaining") as Array)[0])!=quota_after:
         problems.append("Dispatch must transfer one paid item to hand without extra charge")
     var held_snapshot: Dictionary = shop.call("_build_save_payload")
-    if bool(shop.call("_take_dispatch_item")) or held_snapshot!=shop.call("_build_save_payload"):
+    var second_take: bool = bool(shop.call("_take_dispatch_item"))
+    var held_after: Dictionary = shop.call("_build_save_payload")
+    held_snapshot.erase("notice_history")
+    held_after.erase("notice_history")
+    if second_take or held_snapshot!=held_after:
         problems.append("Dispatch must reject another pickup while holding an item")
     if not bool(shop.call("_store_carried_backroom",0)) or reserve[0]!=1 or int(shop.get("carrying"))!=-1:
         problems.append("Dispatched item must be returnable at receiving")
@@ -1989,6 +1998,64 @@ func _check_dispatch_trolley(shop: Node, problems: Array[String]) -> void:
     if not sign.text.contains("EMPTY"):
         problems.append("Dispatch label must reset with new game")
     print("DISPATCH QA: imported trolley, matte paper, real ray, paid pickup, hands-full rejection, return and shelf transfer")
+
+func _check_bulk_pickup_and_paper(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var reserve: Array = shop.get("backroom_stock")
+    var stock: Array = shop.get("stock")
+    var bays: Dictionary = shop.get("backroom_bulk_bays")
+    var slots: Array = shop.get("backroom_slots")
+    var paper: Array = shop.get("backroom_slot_paper_materials")
+    var plain: Array = shop.get("backroom_slot_materials")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    reserve[15]=1
+    reserve[17]=1
+    reserve[2]=2
+    shop.call("_refresh_backroom_room")
+    var before_cash: int = int(shop.get("cash"))
+    var before_cost: int = int(shop.get("day_cost"))
+    var before_stock: Array = stock.duplicate()
+    var before_quota: Array = (shop.get("supplier_remaining") as Array).duplicate()
+    var body: StaticBody3D = bays[17]["body"]
+    var receiving: Label3D = shop.get("backroom_receiving_sign")
+    if str(shop.call("_reserve_action_label",body))!="TAKE RESERVE":
+        problems.append("Occupied bulk bay must expose pickup action")
+    shop.call("_use_backroom_fixture",body)
+    if int(shop.get("carrying"))!=17 or reserve[17]!=0 or reserve[15]!=1 or stock!=before_stock:
+        problems.append("Selected bulk bay must transfer its own SKU, not dispatch priority")
+    if not receiving.text.contains("SKU 18") or not receiving.text.contains("CONDITION:"):
+        problems.append("Receiving readout must show held catalogue condition")
+    if not bool(shop.call("_store_carried_backroom",17)) or reserve[17]!=1 or int(shop.get("carrying"))!=-1 or not receiving.text.contains("RECEIVE / CHECK"):
+        problems.append("Bulk pickup return or receiving status reset failed")
+    if int(shop.get("cash"))!=before_cash or int(shop.get("day_cost"))!=before_cost or (shop.get("supplier_remaining") as Array)!=before_quota:
+        problems.append("Bulk transfer changed finances or supplier quota")
+    if paper.size()!=6 or plain.size()!=6:
+        problems.append("Paper must use six shared category profiles")
+    else:
+        var found: int = 0
+        var snapshot: Dictionary = shop.call("_build_save_payload")
+        for contrast in [false,true,false]:
+            shop.set("high_contrast",contrast)
+            shop.call("_sync_reserve_paper_materials")
+            found=0
+            for cell in slots:
+                if not cell.visible or int(cell.get_meta("reserve_sku",-1))!=2:
+                    continue
+                found+=1
+                var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0)
+                var category: int = plain.find(mesh.material_override) if contrast else paper.find(mesh.material_override)
+                if category<0 or not is_equal_approx(float((paper[category] as ShaderMaterial).get_shader_parameter("fibre_strength")),0.025):
+                    problems.append("Paper finish or high contrast fallback failed")
+            if found!=2:
+                problems.append("Paper refinement altered reserve carton count")
+        if snapshot!=shop.call("_build_save_payload"):
+            problems.append("Paper finish changed saved business state")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_reserve_paper_materials")
+    shop.call("_new_game")
+    print("BULK PICKUP AND PAPER QA: exact SKU transfer, return, catalogue condition, material profiles and financial invariants")
 
 func _check_backroom_bins(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -4861,6 +4928,7 @@ func _run() -> void:
     await _check_backroom_storage_types(shop, problems)
     await _check_backroom_workstations(shop, problems)
     await _check_dispatch_trolley(shop, problems)
+    _check_bulk_pickup_and_paper(shop, problems)
     _check_backroom_bins(shop, problems)
     _check_bulk_pallets(shop, problems)
     _check_backroom_surface_finishes(shop, problems)

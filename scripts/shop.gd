@@ -2023,11 +2023,20 @@ func _refresh_backroom_room() -> void:
                         var colorway: int=int(sequence[unit]) if unit<sequence.size() else 0
                         _sync_reserved_folded_variant(reserved,maxi(0,colorway))
                 var storage_label: String = "BULK LOT" if sku in BACKROOM_BULK_SKUS else ("CABINET LOT" if sku in BACKROOM_CABINET_SKUS else ("BIN STORAGE" if sku in BACKROOM_BIN_SKUS else str(["TECH","HOME","KITCHEN","TEXTILES","TOYS","FURNITURE"][category])))
+                if sku in [2,11]:
+                    var recorded: Array=textile_reserve_variants.get(str(sku),[])
+                    var style: int=maxi(0,int(recorded[unit])) if unit<recorded.size() else 0
+                    cell.set_meta("lamp_reserve_style",style)
+                    storage_label="HOME · L%d" % style
+                elif cell.has_meta("lamp_reserve_style"):
+                    cell.remove_meta("lamp_reserve_style")
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
     for i in range(slot,backroom_slots.size()):
         backroom_slots[i].visible = false
         backroom_slots[i].set_meta("reserve_sku",-1)
+        if backroom_slots[i].has_meta("lamp_reserve_style"):
+            backroom_slots[i].remove_meta("lamp_reserve_style")
         _refresh_reserve_slot_model(backroom_slots[i],-1)
         backroom_slot_labels[i].text = ""
     _refresh_bulk_lots()
@@ -2820,6 +2829,72 @@ func _radio_disc(parent: Node3D, location: Vector3, radius: float, color: Color,
     part.position=location
     parent.add_child(part)
 
+# Static merchandise lamps: two existing SKUs, six styles per SKU.
+# Keep original import as style zero. No new light nodes or animated glow.
+func _make_lamp_variant(parent: Node3D, sku: int, location: Vector3, size_factor: float, variant: int) -> Node3D:
+    var style: int=clampi(variant,0,5)
+    if style==0:
+        var original: Node3D=_model(parent,str(PRODUCTS[sku]["model"]),location,size_factor)
+        original.set_meta("textile_display_variant",0)
+        original.set_meta("lamp_style",0)
+        return original
+    var anchor:=Node3D.new()
+    anchor.position=location
+    parent.add_child(anchor)
+    anchor.set_meta("textile_display_variant",style)
+    anchor.set_meta("lamp_style",style)
+    var body:=Node3D.new()
+    anchor.add_child(body)
+    body.scale=Vector3.ONE*size_factor
+    var heights: Array[float]=[0.31,0.38,0.29,0.42,0.35]
+    var radii: Array[float]=[0.112,0.095,0.122,0.105,0.09]
+    var shades: Array[Color]=[Color("e2caa2"),Color("9cb1a0"),Color("ded8bf"),Color("8b9b9d"),Color("c69d8d")]
+    var bases: Array[Color]=[Color("91664a"),Color("b89b62"),Color("6c8b81"),Color("4b5656"),Color("d8c6a8")]
+    var h: float=heights[style-1]
+    var r: float=radii[style-1]
+    var shade: Color=shades[style-1]
+    var base: Color=bases[style-1]
+    var metallic: float=0.45 if style in [2,4] else 0.0
+    var base_height: float=0.028
+    var shade_height: float=h*0.39
+    var stem_height: float=h-shade_height-base_height
+    if sku==11:
+        _box(body,Vector3(0,base_height*0.5,0),Vector3(r*1.6,base_height,r*1.6),base,"LampBase",false,metallic)
+    else:
+        _lamp_frustum(body,Vector3(0,base_height*0.5,0),r*0.63,r*0.79,base_height,base,metallic,0.62,"LampBase")
+    if style in [3,5]:
+        _lamp_frustum(body,Vector3(0,base_height+stem_height*0.39,0),r*0.24,r*0.49,stem_height*0.78,base,0.0,0.38,"CeramicBody")
+    _lamp_frustum(body,Vector3(0,base_height+stem_height*0.5,0),0.012,0.015,stem_height,base,metallic,0.65,"LampStem")
+    var shade_y: float=h-shade_height*0.5
+    if sku==11:
+        var top_width: float=r*(1.20 if style in [1,3] else 1.62)
+        # Two nested square shade tiers create a stepped silhouette.
+        _box(body,Vector3(0,shade_y-shade_height*0.20,0),Vector3(r*2.0,shade_height*0.60,r*1.65),shade,"LampShade")
+        _box(body,Vector3(0,shade_y+shade_height*0.30,0),Vector3(top_width,shade_height*0.40,top_width*0.82),shade,"ShadeCrown")
+        _box(body,Vector3(0,h-shade_height+0.005,0),Vector3(r*2.02,0.010,r*1.67),base,"ShadeTrim",false,metallic)
+    else:
+        var top: float=r*(0.55 if style in [1,3] else (0.96 if style in [2,5] else 0.76))
+        _lamp_frustum(body,Vector3(0,shade_y,0),top,r,shade_height,shade,0.0,0.88,"LampShade")
+        _lamp_frustum(body,Vector3(0,h-shade_height+0.005,0),r*1.01,r*1.01,0.010,base,metallic,0.65,"ShadeTrim")
+    return anchor
+
+func _lamp_frustum(parent: Node3D, at: Vector3, top: float, bottom: float, height: float, tint: Color, metallic: float, roughness: float, label: String) -> void:
+    var part:=MeshInstance3D.new()
+    part.name=label
+    var mesh:=CylinderMesh.new()
+    mesh.top_radius=top
+    mesh.bottom_radius=bottom
+    mesh.height=height
+    mesh.radial_segments=24
+    part.mesh=mesh
+    var material:=StandardMaterial3D.new()
+    material.albedo_color=tint
+    material.metallic=metallic
+    material.roughness=roughness
+    part.material_override=material
+    part.position=at
+    parent.add_child(part)
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -2827,7 +2902,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,22,25,26]:
+    if sku not in [0,2,11,22,25,26]:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -2855,12 +2930,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,22,25,26]:
+    if sku not in [0,2,11,22,25,26]:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,22,25,26]:
+    if sku not in [0,2,11,22,25,26]:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -2871,7 +2946,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,22,25,26]:
+    if sku not in [0,2,11,22,25,26]:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -2884,7 +2959,7 @@ func _take_textile_reserve_variant(sku: int) -> int:
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,22,25,26] or amount<=0:
+    if sku not in [0,2,11,22,25,26] or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -2908,7 +2983,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,22,25,26]:
+    for sku in [0,2,11,22,25,26]:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -2923,11 +2998,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,22,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in [0,2,11,22,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,22,25,26]:
+    for sku in [0,2,11,22,25,26]:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -3666,7 +3741,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,22,25,26]
+            var has_appearance: bool=sku in [0,2,11,22,25,26]
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -3683,6 +3758,8 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual=_make_rolled_rug_display(holder)
                 elif sku==0:
                     visual = _make_radio_variant(holder,location,fitted_scale,desired_variant)
+                elif sku in [2,11]:
+                    visual = _make_lamp_variant(holder,sku,location,fitted_scale,desired_variant)
                 else:
                     visual = _model(holder, str(PRODUCTS[sku]["model"]), location, fitted_scale)
                 if sku==22:
@@ -3690,7 +3767,7 @@ func _refresh_shelf(index: int) -> Node3D:
                 visual.set_meta("stock_sku", sku)
                 if has_appearance:
                     visual.set_meta("textile_display_ordinal",unit)
-                    if sku!=0:
+                    if sku in [22,25,26]:
                         _apply_textile_display_variant(visual,desired_variant)
                 if sku == index:
                     added_visual = visual
@@ -8793,6 +8870,8 @@ func _set_carried_model(index: int) -> void:
         var model: Node3D
         if index==0:
             model=_make_radio_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
+        elif index in [2,11]:
+            model=_make_lamp_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         else:
             model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
             if index==carrying and index in [22,25,26] and held_textile_variant>=0:
@@ -10892,7 +10971,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,22,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in [0,2,11,22,25,26] else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

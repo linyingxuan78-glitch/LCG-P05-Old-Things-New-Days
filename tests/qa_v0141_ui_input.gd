@@ -3608,6 +3608,68 @@ func _check_display_textiles(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("DISPLAY TEXTILE QA: mannequin topology, three garment surfaces, cushion, rug, comfort and contact masks")
 
+func _check_textile_shelf_shadows(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var pools: Dictionary=shop.get("textile_shelf_shadows")
+    var holders: Array=shop.get("product_visuals")
+    var stock: Array=shop.get("stock")
+    var shared_mesh: PlaneMesh=shop.get("textile_contact_mesh")
+    var shared_material: ShaderMaterial=shop.get("textile_contact_material")
+    if pools.size()!=3 or shared_mesh==null or shared_material==null:
+        problems.append("Expected three textile shelf shadow pools")
+        return
+    for sku in [22,25,26]:
+        var slot: int=int(shop.call("_product_shelf",sku))
+        var masks: Array=pools[slot]
+        var holder: Node3D=holders[slot]
+        if masks.size()!=6:
+            problems.append("Textile shadow pool must match existing cell count")
+            continue
+        var ids: Array[int]=[]
+        for mask in masks:
+            ids.append(mask.get_instance_id())
+            if mask.get_parent()!=holder.get_parent() or mask.mesh!=shared_mesh or mask.material_override!=shared_material or mask.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+                problems.append("Textile masks must be visual siblings sharing resources")
+        for other in range(stock.size()):
+            if int(shop.call("_product_shelf",other))==slot:
+                stock[other]=0
+        for quantity in [0,1,3,6,2,0]:
+            stock[sku]=quantity
+            shop.call("_refresh_shelf",sku)
+            if holder.get_child_count()!=quantity:
+                problems.append("Textile masks changed existing stock cell count")
+            var snapshot: Dictionary=shop.call("_build_save_payload")
+            for contrast in [false,true,false]:
+                shop.set("high_contrast",contrast)
+                shop.call("_sync_textile_contact_shadows")
+                var count: int=0
+                for cell in range(masks.size()):
+                    var mask: MeshInstance3D=masks[cell]
+                    count+=int(mask.visible)
+                    if mask.get_instance_id()!=ids[cell]:
+                        problems.append("Textile mask was recreated")
+                if count!=(0 if contrast else quantity):
+                    problems.append("Textile shadow occupancy or contrast mismatch")
+                for visual in holder.get_children():
+                    var cell: int=int(visual.get_meta("fixture_slot",-1))
+                    if cell<0 or cell>=masks.size():
+                        problems.append("Missing textile cell mapping")
+                        continue
+                    var mask: MeshInstance3D=masks[cell]
+                    var bounds: AABB=visual.transform*shop.call("_fixture_stock_bounds",visual)
+                    var center: Vector3=bounds.get_center()
+                    if absf(mask.position.x-center.x)>0.001 or absf(mask.position.z-center.z)>0.001 or not is_equal_approx(mask.position.y,float(visual.get_meta("fixture_support_y"))+0.002):
+                        problems.append("Textile mask lost support surface alignment")
+                    if mask.scale.x>0.55 or mask.scale.z>0.87:
+                        problems.append("Textile mask exceeds merchandise cell footprint")
+            if snapshot!=shop.call("_build_save_payload"):
+                problems.append("Textile shadow synchronization altered commerce save")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_new_game")
+    shop.call("_sync_textile_contact_shadows")
+    print("TEXTILE SHELF SHADOW QA: three pools, 18 masks, six stock states per SKU, comfort and support alignment")
+
 func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool = bool(shop.get("high_contrast"))
@@ -5803,6 +5865,7 @@ func _run() -> void:
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
     _check_display_textiles(shop, problems)
+    _check_textile_shelf_shadows(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

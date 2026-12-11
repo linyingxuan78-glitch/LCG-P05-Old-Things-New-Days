@@ -3802,7 +3802,7 @@ func _check_layered_textile_display(shop: Node, problems: Array[String]) -> void
     print("LAYERED TEXTILE QA: cushion depth layers, six stock states, rug cradle occupancy, materials and unchanged inventory")
 
 func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) -> void:
-    for sku in [0,2,11,16,22,25,26]:
+    for sku in [0,2,11,15,16,22,23,24,25,26]:
         shop.call("_new_game")
         shop.set("tutorial_active",false)
         shop.set("total_sales",20)
@@ -3865,6 +3865,12 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     luggage_found=luggage!=null and luggage.visible and int(luggage.get_meta("luggage_style",-1))==variant
             if not luggage_found:
                 problems.append("Visible reserve luggage differs from stored style")
+        if sku in [15,23,24]:
+            var bays: Dictionary=shop.get("backroom_bulk_bays")
+            var bay: Dictionary=bays.get(sku,{})
+            var furniture: Node3D=bay.get("model") as Node3D
+            if furniture==null or not furniture.visible or int(furniture.get_meta("furniture_style",-1))!=variant:
+                problems.append("Furniture reserve sample does not match stored appearance")
         if sku==25:
             var found: bool=false
             for cell in shop.get("backroom_slots"):
@@ -3915,6 +3921,20 @@ func _check_textile_transfer_persistence(shop: Node, problems: Array[String]) ->
                     matched=true
             if not matched:
                 problems.append("Luggage shelf model differs from purchased style")
+        if sku in [15,23,24]:
+            var slot: int=int(shop.call("_product_shelf",sku))
+            var visuals: Array=shop.get("product_visuals")
+            var holder: Node3D=visuals[slot] as Node3D
+            var matched: bool=false
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==sku and int(child.get_meta("furniture_style",-1))==variant:
+                    matched=true
+            if not matched:
+                problems.append("Furniture shelf appearance differs from paid stock")
+            var showroom: Dictionary=shop.get("furniture_showroom")
+            var sample: Node3D=showroom[sku]["visual"] as Node3D
+            if not sample.visible or int(sample.get_meta("furniture_style",-1))!=variant:
+                problems.append("Furniture showroom sample differs from first shelf appearance")
         if int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or rng.state!=state_after:
             problems.append("Textile transfer charged twice or rerolled appearance")
         if int((shop.get("backroom_stock") as Array)[sku])!=0 or int((shop.get("stock") as Array)[sku])!=1:
@@ -4012,6 +4032,52 @@ func _check_luggage_assortment(shop: Node, problems: Array[String]) -> void:
     shop.remove_child(holder)
     holder.queue_free()
     print("LUGGAGE ASSORTMENT QA: five new shapes, wheels, grip, wear and reserve persistence")
+
+func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    # Read explicit authored model paths without depending on the catalogue UI.
+    var models: Array[String]=["expanded/sideTable","expanded/coatRackStanding","expanded/chairRounded"]
+    var prior_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    for filename in models:
+        var model: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
+        var before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        for style in range(6):
+            shop.call("_apply_furniture_variant",model,style)
+            var after: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+            if before!=after:
+                problems.append("Furniture finish changed model geometry")
+            var wood_count: int=0
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                for surface in range(mesh.mesh.get_surface_count()):
+                    var original: Material=mesh.mesh.surface_get_material(surface)
+                    var applied: Material=mesh.get_surface_override_material(surface)
+                    if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+                        wood_count+=1
+                        if style==0 and applied!=null:
+                            problems.append("Original furniture finish not restored")
+                        if style>0 and not applied is ShaderMaterial:
+                            problems.append("Wood surface missing variant shader")
+                    elif applied!=null:
+                        problems.append("Non-wood furniture surface changed")
+            if wood_count==0:
+                problems.append("No authored wood surface found")
+        shop.set("high_contrast",true)
+        shop.call("_sync_furniture_variant_finishes")
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            for surface in mesh.get_meta("furniture_wood_surfaces",[]):
+                if not mesh.get_surface_override_material(int(surface)) is StandardMaterial3D:
+                    problems.append("Furniture contrast fallback missing")
+        shop.set("high_contrast",false)
+        shop.call("_sync_furniture_variant_finishes")
+    shop.remove_child(holder)
+    holder.queue_free()
+    shop.set("high_contrast",prior_contrast)
+    shop.call("_sync_furniture_variant_finishes")
+    print("FURNITURE ASSORTMENT QA: wood-only material variants, unchanged AABB and contrast fallback")
 
 func _check_saved_textile_arrivals(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -6406,6 +6472,7 @@ func _run() -> void:
     _check_radio_assortment(shop, problems)
     _check_lamp_assortment(shop, problems)
     _check_luggage_assortment(shop, problems)
+    _check_furniture_assortment(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

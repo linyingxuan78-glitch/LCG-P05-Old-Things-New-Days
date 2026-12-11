@@ -880,7 +880,7 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
         anchor.add_child(instance)
         if instance is Node3D:
             (instance as Node3D).scale = Vector3.ONE * size_factor
-        if filename in ["expanded/computerKeyboard","kitchenCoffeeMachine"]:
+        if filename in ["expanded/computerKeyboard","kitchenCoffeeMachine","pottedPlant","kitchenBlender"]:
             _apply_product_surface_finish(instance,filename)
     else:
         # Development fallback is only visible if the source model fails to import.
@@ -958,14 +958,34 @@ func _apply_product_surface_finish(node: Node, filename: String) -> void:
                     finish="plastic"
                 elif filename=="kitchenCoffeeMachine" and str(mesh.name).to_lower()=="mug" and slot_name=="carpetwhite":
                     finish="ceramic"
+                elif filename=="pottedPlant" and slot_name in ["wood","wooddark"]:
+                    # Ceramic-style plant: reinterpret only the two pot surfaces.
+                    # The separate plant material remains untouched.
+                    finish="ceramic_pot"
+                elif filename=="kitchenBlender" and str(mesh.name).to_lower()=="blendertop" and slot_name=="metalmedium":
+                    # Only the separate lid, never the transparent cup or base.
+                    finish="plastic_lid"
                 if finish.is_empty():
                     continue
                 var key: String = finish+":"+str(original.get_instance_id())
                 if not product_finish_cache.has(key):
                     var refined: StandardMaterial3D = original.duplicate() as StandardMaterial3D
                     refined.metallic=0.0
-                    refined.roughness=0.52 if finish=="plastic" else 0.24
-                    refined.metallic_specular=0.40 if finish=="plastic" else 0.50
+                    match finish:
+                        "plastic":
+                            refined.roughness=0.52
+                            refined.metallic_specular=0.40
+                        "ceramic_pot":
+                            refined.roughness=0.32
+                            refined.metallic_specular=0.50
+                            refined.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                        "plastic_lid":
+                            refined.roughness=0.60
+                            refined.metallic_specular=0.40
+                            refined.shading_mode=BaseMaterial3D.SHADING_MODE_PER_PIXEL
+                        _:
+                            refined.roughness=0.24
+                            refined.metallic_specular=0.50
                     product_finish_cache[key]=refined
                 finishes[surface]=product_finish_cache[key]
                 mesh.set_surface_override_material(surface,null if high_contrast else product_finish_cache[key])

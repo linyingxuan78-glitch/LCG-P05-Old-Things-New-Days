@@ -1827,6 +1827,76 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("COLLECTIBLES CASE QA: four reused panes, three actual SKUs, six stock slots, comfort and removal checked")
 
+# Floor samples reference real SKU counts; no second inventory.
+func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var bays: Dictionary = shop.get("furniture_showroom")
+    var stock: Array = shop.get("stock")
+    var prices: Array = shop.get("prices")
+    if bays.size() != 5:
+        problems.append("Furniture showroom must contain five existing SKU bays")
+        return
+    for sku in [15,17,20,23,24]:
+        if not bays.has(sku):
+            problems.append("Missing furniture bay: %d" % sku)
+            continue
+        var bay: Dictionary = bays[sku]
+        var body: StaticBody3D = bay["body"]
+        var visual: Node3D = bay["visual"]
+        var label: Label3D = bay["sign"]
+        var collision: CollisionShape3D = bay["collision"]
+        var mesh_bounds: AABB = shop.call("_preview_mesh_bounds",visual,visual.transform)
+        if absf(mesh_bounds.position.y-0.045)>0.002 or mesh_bounds.size.x>0.822 or mesh_bounds.size.z>0.822:
+            problems.append("Furniture floor contact or footprint mismatch: %d" % sku)
+        if body.position.x-0.50<=-4.55 or body.position.x+0.53>=-0.35 or body.position.z-0.50<=2.35:
+            problems.append("Furniture bay encroaches on protected aisle: %d" % sku)
+        if int(shop.call("_shelf_from_view_collider",body))!=sku or visual.visible or not label.text.contains("OUT OF STOCK"):
+            problems.append("Furniture empty state or exact SKU interaction failed: %d" % sku)
+        var id: int = visual.get_instance_id()
+        for quantity in [1,2,6,0]:
+            stock[sku] = quantity
+            var snapshot: Dictionary = shop.call("_build_save_payload")
+            shop.call("_refresh_shelf",sku)
+            if visual.visible!=(quantity>0) or visual.get_instance_id()!=id:
+                problems.append("Furniture sample visibility/reuse failed: %d" % sku)
+            if quantity>0 and (not label.text.contains("%d STOCK" % quantity) or not label.text.contains("$%d" % prices[sku])):
+                problems.append("Furniture sample label stale: %d" % sku)
+            if quantity==0 and not label.text.contains("OUT OF STOCK"):
+                problems.append("Furniture sample remained stocked: %d" % sku)
+            if snapshot!=shop.call("_build_save_payload") or int(shop.call("_shelf_inventory_count",shop.call("_product_shelf",sku)))!=quantity:
+                problems.append("Floor sample changed shared stock: %d" % sku)
+        stock[sku] = 1
+        shop.call("_refresh_shelf",sku)
+        shop.call("_change_price",sku,1)
+        if not label.text.contains("$%d" % prices[sku]):
+            problems.append("Furniture sample failed repricing: %d" % sku)
+        await process_frame
+        if collision.disabled:
+            problems.append("Stocked furniture model has no physical collision: %d" % sku)
+        stock[sku] = 0
+        shop.call("_refresh_shelf",sku)
+        await process_frame
+        if not collision.disabled:
+            problems.append("Empty showroom has invisible merchandise collision: %d" % sku)
+    stock[24] = 2
+    shop.call("_refresh_shelf",24)
+    var saved: Dictionary = shop.call("_build_save_payload")
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Furniture stock restore failed")
+    else:
+        shop.call("_recreate_shelf_views")
+        var chair: Dictionary = bays[24]
+        if not (chair["visual"] as Node3D).visible or not (chair["sign"] as Label3D).text.contains("2 STOCK"):
+            problems.append("Restored showroom count stale")
+    shop.call("_new_game")
+    await process_frame
+    for bay in bays.values():
+        if (bay["visual"] as Node3D).visible or not (bay["collision"] as CollisionShape3D).disabled:
+            problems.append("Fresh game retained furniture samples")
+    print("FURNITURE SHOWROOM QA: five SKU bays, 20 stock states, exact interaction, footprint, price, collision, reuse and restore")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4120,6 +4190,7 @@ func _run() -> void:
     _check_clothing_sample_rack(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_collectibles_case(shop, problems)
+    await _check_furniture_showroom(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

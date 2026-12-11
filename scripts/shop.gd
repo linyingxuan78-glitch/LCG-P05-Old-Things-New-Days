@@ -439,6 +439,8 @@ var retail_support_meshes: Array[MeshInstance3D] = []
 var product_finish_cache: Dictionary = {}
 var ceramic_finish_cache: Dictionary = {}
 var ceramic_glaze_shader: Shader
+var toy_shared_sphere: SphereMesh
+var toy_material_cache: Dictionary = {}
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -1545,11 +1547,15 @@ func _refresh_reserve_bin(cell: Node3D, sku: int, appearance: int = 0) -> void:
             bin.remove_child(sample)
             sample.queue_free()
             sample=null
+        if id==model_sku and id==19 and sample!=null and int(sample.get_meta("toy_style",0))!=appearance:
+            bin.remove_child(sample)
+            sample.queue_free()
+            sample=null
         if id==model_sku and sample==null:
             if id==1:
                 sample=_make_book_variant(bin,sku,Vector3.ZERO,1.0,appearance)
             else:
-                sample=_model(bin,str(PRODUCTS[id]["model"]),Vector3.ZERO,1.0)
+                sample=_make_toy_variant(bin,Vector3.ZERO,1.0,appearance)
             sample.name = model_name
             _fit_reserve_model(sample,Vector3(0.48,0.29,0.44),Vector3(0,0.05,0))
         if sample!=null:
@@ -2039,7 +2045,7 @@ func _refresh_backroom_room() -> void:
                 var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
                 mesh.material_override = _reserve_paper_finish(category)
                 var appearance: int=0
-                if sku in [1,10,16]:
+                if sku in [1,10,16,19]:
                     var sequence: Array=textile_reserve_variants.get(str(sku),[])
                     appearance=maxi(0,int(sequence[unit])) if unit<sequence.size() else 0
                 _refresh_reserve_slot_model(cell,sku,appearance)
@@ -3203,6 +3209,78 @@ func _sync_ceramic_variant_finishes() -> void:
         if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
             _sync_one_ceramic_mesh(node as MeshInstance3D)
 
+# Five project-authored teddy profiles and the existing imported bear.
+# Share a low-poly sphere and palette materials across every toy instance.
+func _toy_part(parent: Node3D, label: String, at: Vector3, size: Vector3, color: Color, roughness: float = 0.92) -> MeshInstance3D:
+    if toy_shared_sphere==null:
+        toy_shared_sphere=SphereMesh.new()
+        toy_shared_sphere.radius=0.5
+        toy_shared_sphere.height=1.0
+        toy_shared_sphere.radial_segments=16
+        toy_shared_sphere.rings=8
+    var key: String="%s:%.2f" % [color.to_html(),roughness]
+    if not toy_material_cache.has(key):
+        var material:=StandardMaterial3D.new()
+        material.albedo_color=color
+        material.roughness=roughness
+        toy_material_cache[key]=material
+    var part:=MeshInstance3D.new()
+    part.name=label
+    part.mesh=toy_shared_sphere
+    part.material_override=toy_material_cache[key]
+    part.position=at
+    part.scale=size
+    parent.add_child(part)
+    return part
+
+func _make_toy_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
+    var style: int=clampi(variant,0,5)
+    if style==0:
+        var original: Node3D=_model(parent,"expanded/bear",location,size_factor)
+        original.set_meta("textile_display_variant",0)
+        original.set_meta("toy_style",0)
+        return original
+    var anchor:=Node3D.new()
+    anchor.position=location
+    parent.add_child(anchor)
+    anchor.set_meta("textile_display_variant",style)
+    anchor.set_meta("toy_style",style)
+    var body:=Node3D.new()
+    anchor.add_child(body)
+    body.scale=Vector3.ONE*size_factor
+    var colors: Array[Color]=[Color("a77956"),Color("d4c5aa"),Color("8c9d85"),Color("b88f99"),Color("77685f")]
+    var contrast: Array[Color]=[Color("e0c6a0"),Color("efe2cc"),Color("c8d3b5"),Color("e9c6bf"),Color("cbb7a5")]
+    var heights: Array[float]=[0.25,0.31,0.23,0.29,0.34]
+    var widths: Array[float]=[0.17,0.16,0.20,0.18,0.15]
+    var h: float=heights[style-1]
+    var w: float=widths[style-1]
+    var fur: Color=colors[style-1]
+    var trim: Color=contrast[style-1]
+    var dark: Color=Color("3d3430")
+    _toy_part(body,"Torso",Vector3(0,h*0.39,0),Vector3(w*0.69,h*0.52,w*0.58),fur)
+    _toy_part(body,"BellyPatch",Vector3(0,h*0.38,w*0.245),Vector3(w*0.46,h*0.32,w*0.10),trim)
+    _toy_part(body,"Head",Vector3(0,h*0.78,0),Vector3(w*0.80,h*0.40,w*0.68),fur)
+    _toy_part(body,"Muzzle",Vector3(0,h*0.72,w*0.315),Vector3(w*0.38,h*0.15,w*0.20),trim)
+    _toy_part(body,"Nose",Vector3(0,h*0.75,w*0.417),Vector3(w*0.105,h*0.045,w*0.065),dark,0.72)
+    var ear_h: float=h*(0.15 if style in [2,5] else 0.11)
+    for side in [-1,1]:
+        var suffix: String="L" if side<0 else "R"
+        var x: float=float(side)
+        _toy_part(body,"Ear_"+suffix,Vector3(x*w*0.30,h*0.91,0),Vector3(w*0.29,ear_h,w*0.23),fur)
+        _toy_part(body,"InnerEar_"+suffix,Vector3(x*w*0.30,h*0.91,w*0.103),Vector3(w*0.16,ear_h*0.65,w*0.05),trim)
+        _toy_part(body,"Eye_"+suffix,Vector3(x*w*0.16,h*0.81,w*0.325),Vector3(w*0.075,h*0.045,w*0.055),dark,0.65)
+        var arm: MeshInstance3D=_toy_part(body,"Arm_"+suffix,Vector3(x*w*0.40,h*0.42,0),Vector3(w*0.24,h*(0.30 if style!=3 else 0.22),w*0.28),fur)
+        arm.rotation.z=x*0.24
+        _toy_part(body,"Foot_"+suffix,Vector3(x*w*0.24,h*0.09,w*0.15),Vector3(w*0.34,h*0.18,w*0.47),fur)
+        _toy_part(body,"PawPatch_"+suffix,Vector3(x*w*0.24,h*0.09,w*0.36),Vector3(w*0.20,h*0.10,w*0.08),trim)
+    if style in [1,4]:
+        for side in [-1,1]:
+            _toy_part(body,"Bow_"+("L" if side<0 else "R"),Vector3(float(side)*w*0.12,h*0.57,w*0.29),Vector3(w*0.25,h*0.08,w*0.09),Color("8b5350"))
+        _toy_part(body,"BowKnot",Vector3(0,h*0.57,w*0.34),Vector3(w*0.11,h*0.07,w*0.10),Color("8b5350"))
+    if style==5:
+        _toy_part(body,"RepairPatch",Vector3(w*0.17,h*0.32,w*0.26),Vector3(w*0.16,h*0.10,w*0.035),Color("a2937a"))
+    return anchor
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -3210,7 +3288,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -3238,12 +3316,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -3254,7 +3332,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -3264,11 +3342,11 @@ func _take_textile_reserve_variant(sku: int) -> int:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
         # Old luggage saves show the original model in reserve, so preserve it.
-        variant=0 if sku in [1,4,10,13,16] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        variant=0 if sku in [1,4,10,13,16,19] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] or amount<=0:
+    if sku not in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -3292,7 +3370,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -3307,11 +3385,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -4050,7 +4128,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]
+            var has_appearance: bool=sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -4073,6 +4151,8 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual = _make_luggage_variant(holder,location,fitted_scale,desired_variant)
                 elif sku in [1,10]:
                     visual = _make_book_variant(holder,sku,location,fitted_scale,desired_variant)
+                elif sku==19:
+                    visual=_make_toy_variant(holder,location,fitted_scale,desired_variant)
                 elif sku in [4,13]:
                     visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
                     _apply_ceramic_variant(visual,sku,desired_variant)
@@ -9198,6 +9278,8 @@ func _set_carried_model(index: int) -> void:
             model=_make_luggage_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         elif index in [1,10]:
             model=_make_book_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
+        elif index==19:
+            model=_make_toy_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         elif index in [4,13]:
             model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
             _apply_ceramic_variant(model,index,held_textile_variant if index==carrying else 0)
@@ -11303,7 +11385,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26] else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

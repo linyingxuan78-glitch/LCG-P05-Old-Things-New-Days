@@ -3357,6 +3357,94 @@ func _check_item_cleaning(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CLEANING QA: three grades, inspection prerequisite, repeat guard, save rollback, model identity, reserve refill and migration")
 
+func _check_item_repair(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    if bool(shop.call("_repair_held_condition")):
+        problems.append("Repair accepted empty hands")
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Repair QA purchase unavailable")
+        return
+    var control: StaticBody3D=shop.get("backroom_repair")
+    var sign: Label3D=shop.get("backroom_repair_sign")
+    if control==null or sign==null or not bool(shop.call("_backroom_from_collider",control)):
+        problems.append("Repair control not registered")
+        return
+    shop.set("held_condition",0)
+    shop.call("_refresh_receiving_status")
+    if str(shop.call("_reserve_action_label",control))!="INSPECT FIRST" or bool(shop.call("_repair_held_condition")):
+        problems.append("Repair bypassed inspection")
+    if not bool(shop.call("_inspect_held_condition")) or str(shop.call("_reserve_action_label",control))!="CLEAN FIRST" or bool(shop.call("_repair_held_condition")):
+        problems.append("Repair bypassed cleaning")
+    if not bool(shop.call("_clean_held_condition")):
+        problems.append("Repair QA cleaning failed")
+        return
+    shop.set("held_condition",8)
+    if bool(shop.call("_repair_held_condition")) or str(shop.call("_reserve_action_label",control))!="NO REPAIR NEEDED":
+        problems.append("Repair accepted excellent item")
+    shop.set("held_condition",7)
+    shop.set("cash",2)
+    shop.call("_refresh_held_condition_metadata")
+    shop.call("_refresh_receiving_status")
+    if bool(shop.call("_repair_held_condition")) or int(shop.get("cash"))!=2 or str(shop.call("_reserve_action_label",control))!="NEED $3":
+        problems.append("Repair allowed insufficient cash")
+    shop.set("cash",100)
+    shop.call("_refresh_receiving_status")
+    var old_day_cost: int=int(shop.get("day_cost"))
+    var old_appearance: int=int(shop.get("held_textile_variant"))
+    var held: Node3D=shop.get("held_item")
+    var visual: Node3D=held.get_child(0)
+    var visual_id: int=visual.get_instance_id()
+    var before: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_repair_held_condition")) or int(shop.get("held_condition"))!=7 or int(shop.get("cash"))!=100 or int(shop.get("day_cost"))!=old_day_cost or bool(visual.get_meta("condition_repaired",false)):
+        problems.append("Repair save failure did not roll back")
+    shop.set("qa_force_save_failure",false)
+    shop.call("_use_backroom_fixture",control)
+    if int(shop.get("held_condition"))!=11 or int(shop.get("cash"))!=97 or int(shop.get("day_cost"))!=old_day_cost+3 or not sign.text.contains("ALREADY RESTORED"):
+        problems.append("Repair transaction or feedback incorrect")
+    if visual.get_instance_id()!=visual_id or not bool(visual.get_meta("condition_repaired",false)) or int(shop.get("held_textile_variant"))!=old_appearance:
+        problems.append("Repair lost model or appearance identity")
+    if bool(shop.call("_repair_held_condition")) or int(shop.get("cash"))!=97 or bool(shop.call("_clean_held_condition")):
+        problems.append("Repair repeated or allowed recleaning")
+    var after: Dictionary=shop.call("_build_save_payload")
+    for key in ["held_condition","cash","day_cost","notice_history"]:
+        before.erase(key)
+        after.erase(key)
+    if before!=after:
+        problems.append("Repair changed unrelated business state")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    if not bool(shop.call("_apply_save_payload",saved)) or int(shop.get("held_condition"))!=11:
+        problems.append("Repaired held condition not restored")
+        return
+    shop.call("_recreate_shelf_views")
+    if not bool(shop.call("_store_carried_backroom",0)):
+        problems.append("Repaired item could not enter reserve")
+        return
+    saved=shop.call("_build_save_payload")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Repaired reserve save rejected")
+        return
+    shop.call("_recreate_shelf_views")
+    if (shop.get("condition_reserve") as Dictionary).get("0",[])!=[11] or not bool(shop.call("_refill_from_backroom",0)):
+        problems.append("Repaired reserve state or transfer failed")
+        return
+    var holder: Node3D=(shop.get("product_visuals") as Array)[0]
+    if (shop.get("condition_shelf") as Dictionary).get("0",[])!=[11] or holder.get_child_count()!=1 or not bool(holder.get_child(0).get_meta("condition_repaired",false)):
+        problems.append("Repaired shelf state or visual metadata lost")
+    saved=shop.call("_build_save_payload")
+    if not bool(shop.call("_apply_save_payload",saved)) or (shop.get("condition_shelf") as Dictionary).get("0",[])!=[11]:
+        problems.append("Repaired shelf save failed")
+    for invalid in [9,10,12]:
+        saved["condition_shelf"]={"0":[invalid]}
+        if not bool(shop.call("_apply_save_payload",saved)) or not (shop.get("condition_shelf") as Dictionary).is_empty():
+            problems.append("Invalid repair record accepted")
+    shop.call("_new_game")
+    print("REPAIR QA: prerequisites, grade cap, funds, atomic rollback, repeat guard, appearance, transfer and save compatibility")
+
 func _check_item_inspection(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -7903,6 +7991,7 @@ func _run() -> void:
     await _check_accessory_presets(shop, problems)
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
+    _check_item_repair(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

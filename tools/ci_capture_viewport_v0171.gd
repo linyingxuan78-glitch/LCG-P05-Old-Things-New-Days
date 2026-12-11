@@ -1037,6 +1037,14 @@ func _run_capture() -> void:
             for pane in glass_panes:
                 (pane as MeshInstance3D).material_override = glass_material
             glass_shader_ok = (await _capture("storefront_glass_shader_1280x720", Vector2i(1280, 720))) and glass_shader_ok
+            # Isolate the new reflection parameter from the existing Fresnel
+            # and opacity effects. Preserve camera, shader and weather.
+            var prior_reflection: float = float(glass_material.get_shader_parameter("reflection_strength"))
+            glass_material.set_shader_parameter("reflection_strength",0.06)
+            glass_shader_ok = (await _capture("mat07_glass_reflection_on_1280x720",Vector2i(1280,720))) and glass_shader_ok
+            glass_material.set_shader_parameter("reflection_strength",0.0)
+            glass_shader_ok = (await _capture("mat07_glass_reflection_off_1280x720",Vector2i(1280,720))) and glass_shader_ok
+            glass_material.set_shader_parameter("reflection_strength",prior_reflection)
             for i in range(glass_panes.size()):
                 (glass_panes[i] as MeshInstance3D).material_override = glass_fallbacks[i]
             glass_shader_ok = (await _capture("storefront_glass_plain_1280x720", Vector2i(1280, 720))) and glass_shader_ok
@@ -1055,6 +1063,34 @@ func _run_capture() -> void:
                             glass_changed += 1
                 glass_shader_ok = glass_shader_ok and glass_changed >= 100
                 print("GLASS OPENGL QA: panes=%d changed=%d pass=%s" % [glass_panes.size(), glass_changed, glass_shader_ok])
+        # Stocked chair: isolate the contact mask without changing lighting,
+        # camera, merchandise, accessibility or the physical fixture.
+        var showroom: Dictionary = shop.get("furniture_showroom")
+        var sample_stock: Array = shop.get("stock")
+        if not showroom.has(24):
+            glass_shader_ok=false
+        else:
+            var chair_bay: Dictionary = showroom[24]
+            var chair_body: Node3D = chair_bay["body"]
+            var contact: MeshInstance3D = chair_bay["contact_shadow"]
+            var previous_chair_stock: int = int(sample_stock[24])
+            sample_stock[24]=1
+            shop.call("_refresh_shelf",24)
+            var chair_center: Vector3 = chair_body.global_position
+            player.position=chair_center+Vector3(1.75,0.065,0.95)
+            player.rotation=Vector3.ZERO
+            head.rotation=Vector3.ZERO
+            settle_camera.look_at(chair_center+Vector3(0,0.18,0),Vector3.UP)
+            var chair_camera: Transform3D=settle_camera.global_transform
+            var original_contact: bool=contact.visible
+            contact.visible=true
+            glass_shader_ok=(await _capture("mat07_chair_contact_on_1280x720",Vector2i(1280,720))) and glass_shader_ok
+            contact.visible=false
+            glass_shader_ok=(await _capture("mat07_chair_contact_off_1280x720",Vector2i(1280,720))) and glass_shader_ok
+            glass_shader_ok=glass_shader_ok and settle_camera.global_transform.is_equal_approx(chair_camera)
+            contact.visible=original_contact
+            sample_stock[24]=previous_chair_stock
+            shop.call("_refresh_shelf",24)
         # Existing crossbar, identical camera and lighting for shader/plain.
         var metal_meshes: Array = shop.get("storefront_metal_meshes")
         var metal_material: ShaderMaterial = shop.get("storefront_metal_material") as ShaderMaterial
@@ -1219,7 +1255,7 @@ func _run_capture() -> void:
     await process_frame
     await process_frame
     if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok:
-        print("VISUAL QA CAPTURE PASSED: 81 actual Godot PNGs including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+        print("VISUAL QA CAPTURE PASSED: 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

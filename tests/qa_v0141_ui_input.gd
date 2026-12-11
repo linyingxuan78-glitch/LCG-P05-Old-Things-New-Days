@@ -4233,6 +4233,9 @@ func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
 func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
+    var previous: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var titles: Array[String]=[]
     for sku in [1,10]:
         for style in range(6):
             var model: Node3D=shop.call("_make_book_variant",holder,sku,Vector3.ZERO,1.0,style) as Node3D
@@ -4256,9 +4259,42 @@ func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
                     var stacked: bool=style in [2,4]
                     if not is_equal_approx((book as Node3D).rotation.z,PI*0.5 if stacked else 0.0):
                         problems.append("Book collection orientation mismatch")
+                    var title: Label3D=book.get_node_or_null("OriginalCoverTitle") as Label3D
+                    if title==null or title.text.is_empty() or title.text!=str(book.get_meta("book_title","")) or title.text in titles:
+                        problems.append("Book title missing, inconsistent or duplicated")
+                    else:
+                        titles.append(title.text)
+                    for pair in [["PageBlock",0],["BookCover",1],["BookSpine",2],["ComicArtPanel" if sku==10 else "BookEmblem",3]]:
+                        var part: Node3D=book.find_child(str(pair[0]),true,false) as Node3D
+                        var mesh: MeshInstance3D=part.get_child(0) as MeshInstance3D if part!=null else null
+                        var finish: ShaderMaterial=mesh.material_override as ShaderMaterial if mesh!=null else null
+                        if finish==null or int(finish.get_shader_parameter("book_role"))!=int(pair[1]) or int(finish.get_shader_parameter("motif_id"))!=style:
+                            problems.append("Book material role or motif mismatch")
+                        else:
+                            var cache: Dictionary=shop.get("book_finish_cache")
+                            var key: String=str(mesh.get_meta("book_finish_key",""))
+                            if not cache.has(key) or cache[key][0]!=finish:
+                                problems.append("Book finish cache inconsistent")
+                var repeated: Node3D=shop.call("_make_book_variant",holder,sku,Vector3.ZERO,1.0,style) as Node3D
+                var first: Node3D=model.find_child("PageBlock",true,false) as Node3D
+                var second: Node3D=repeated.find_child("PageBlock",true,false) as Node3D
+                if first==null or second==null or (first.get_child(0) as MeshInstance3D).material_override!=(second.get_child(0) as MeshInstance3D).material_override:
+                    problems.append("Book repeated model did not reuse page finish")
+                holder.remove_child(repeated)
+                repeated.queue_free()
+    if titles.size()!=35:
+        problems.append("Expected 35 distinct project book title configurations")
+    shop.set("high_contrast",true)
+    shop.call("_sync_book_finishes")
+    for node in holder.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("book_finish_key") and not mesh.material_override is StandardMaterial3D:
+            problems.append("Book plain contrast fallback missing")
+    shop.set("high_contrast",previous)
+    shop.call("_sync_book_finishes")
     shop.remove_child(holder)
     holder.queue_free()
-    print("BOOK ASSORTMENT QA: collection count, cover, spine, orientation and appearance transfers")
+    print("BOOK ASSORTMENT QA: titles, motifs, page and binding materials, cache and contrast")
 
 func _check_ceramic_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()

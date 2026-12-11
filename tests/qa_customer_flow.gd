@@ -527,7 +527,7 @@ func _run() -> void:
     var appearance_stock: Array=shop.get("stock")
     var appearance_ledger: Dictionary=shop.get("textile_stock_variants")
     var appearance_cash: int=int(shop.get("cash"))
-    for sku in [0,1,2,4,10,11,13,15,16,19,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]:
         for style in range(6):
             appearance_stock[sku]=2
             appearance_ledger[str(sku)]=[0,style]

@@ -3293,6 +3293,93 @@ func _check_event_overview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("SHOP EVENTS QA: seven incidents, pending/handled, storage, goodwill, layout and immutable state checked")
 
+# Integration stress: every parent and subpage shares one ledger viewport.
+func _assert_ledger_page(shop: Node, expected: String, problems: Array[String]) -> void:
+    var pages: Array[String] = ["ledger_trend_chart","ledger_day_panel","ledger_stock_chart","ledger_events_panel","ledger_market_chart","ledger_world_panel","ledger_customer_chart","ledger_memory_panel"]
+    var active_count: int = 0
+    for key in pages:
+        var page: Control = shop.get(key) as Control
+        if page.is_visible_in_tree():
+            active_count += 1
+            if key != expected:
+                problems.append("Ledger stress unexpected visible page: " + key + " expected " + expected)
+    if active_count != (0 if expected.is_empty() else 1):
+        problems.append("Ledger stress visible page count: " + str(active_count) + " expected " + expected)
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var heading: Label = shop.get("ledger_heading") as Label
+    var active_subnav: int = 0
+    for key in ["ledger_day_button","ledger_events_button","ledger_world_button","ledger_memory_button"]:
+        var tab: Button = shop.get(key) as Button
+        if tab.is_visible_in_tree():
+            active_subnav += 1
+            if heading.get_rect().intersects(tab.get_rect()) or not Rect2(Vector2.ZERO,ledger.size).encloses(tab.get_rect()):
+                problems.append("Ledger stress navigation geometry: " + key)
+    if active_subnav != (0 if expected.is_empty() else 1):
+        problems.append("Ledger stress invalid subnavigation count")
+    if not bool(shop.call("_world_ui_blocks_gameplay")):
+        problems.append("Ledger stress: trading must remain blocked while reading")
+
+func _check_ledger_integration_stress(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_relaxed: bool = bool(shop.get("relaxed_mode"))
+    shop.set("relaxed_mode",false)
+    shop.set("day",3)
+    shop.set("day_clock",56.0)
+    shop.set("day_event_id","rain")
+    shop.set("day_visitors",2)
+    var events: Control = shop.get("secondhand_events") as Control
+    events.call("new_day",3,0)
+    events.set("goodwill",4)
+    shop.call("_apply_day_atmosphere")
+    shop.call("_spawn_customer")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var before: Dictionary = shop.call("_build_save_payload")
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    var phase_before: String = str(shop.get("customer_phase"))
+    var transitions: int = 0
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for comfort in [false,true]:
+            shop.set("large_text",comfort)
+            shop.set("high_contrast",comfort)
+            shop.set("reduced_motion",comfort)
+            shop.call("_apply_accessibility")
+            for cycle in range(3):
+                _assert_ledger_page(shop,"",problems)
+                for step in [["ledger_trend_button","ledger_trend_chart"],["ledger_day_button","ledger_day_panel"],["ledger_stock_button","ledger_stock_chart"],["ledger_events_button","ledger_events_panel"],["ledger_market_button","ledger_market_chart"],["ledger_world_button","ledger_world_panel"],["ledger_customer_button","ledger_customer_chart"],["ledger_memory_button","ledger_memory_panel"],["ledger_trend_button",""]]:
+                    var tab: Button = shop.get(step[0]) as Button
+                    if not tab.is_visible_in_tree() or tab.disabled:
+                        problems.append("Ledger stress unavailable navigation: " + str(step[0]))
+                    else:
+                        tab.pressed.emit()
+                    transitions += 1
+                    _assert_ledger_page(shop,str(step[1]),problems)
+                    # Exercise actual processing while a modal is open.
+                    shop.call("_process",0.25)
+                    shop.call("_physics_process",0.25)
+                # Reopen from desk; no old analytics state may leak back.
+                shop.call("_close_ledger")
+                shop.call("_open_ledger")
+                _assert_ledger_page(shop,"",problems)
+    if transitions != 108:
+        problems.append("Ledger stress failed to execute every planned transition")
+    if before != shop.call("_build_save_payload") or rng_before != (shop.get("rng") as RandomNumberGenerator).state or phase_before != str(shop.get("customer_phase")):
+        problems.append("Ledger stress changed saved economy, event, clock or NPC state")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.set("reduced_motion",old_motion)
+    shop.set("relaxed_mode",old_relaxed)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("LEDGER INTEGRATION STRESS: 108 transitions, two fonts, normal/comfort, actual process and physics ticks, immutable save and NPC state checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3882,6 +3969,7 @@ func _run() -> void:
     _check_day_overview(shop, problems)
     _check_world_overview(shop, problems)
     _check_event_overview(shop, problems)
+    _check_ledger_integration_stress(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

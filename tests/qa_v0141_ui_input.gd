@@ -1831,6 +1831,92 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
 # Paid reserve inventory is never counted as stock available to shoppers.
 # Real scene geometry, deterministic reserve counts and physical entry.
 # Bulk-lot models are representative, not independently purchasable stock.
+# Verify the imported carton, genuine paid-item transfer and shutter inspection.
+func _check_backroom_workstations(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var receiving: StaticBody3D = shop.get("backroom_receiving")
+    var cabinet: StaticBody3D = shop.get("backroom_cabinet")
+    var lots: Dictionary = shop.get("backroom_cabinet_lots")
+    var shutter: Node3D = shop.get("backroom_cabinet_shutter")
+    var contents: Node3D = shop.get("backroom_cabinet_contents")
+    var player: CharacterBody3D = shop.get("player")
+    var reserve: Array = shop.get("backroom_stock")
+    if receiving==null or cabinet==null or lots.size()!=4 or shutter==null or contents==null:
+        problems.append("Missing receiving bench or four electronics storage lots")
+        return
+    var carton: Node3D = receiving.get_node_or_null("Worktop/ReceivingOpenCarton") as Node3D
+    if carton==null or carton.get_child_count()!=1 or carton.get_child(0).scene_file_path!="res://assets/models/cardboardBoxOpen.glb":
+        problems.append("Receiving bench did not use the imported original carton")
+    else:
+        var bounds: AABB = shop.call("_preview_mesh_bounds",carton,carton.transform)
+        if absf(bounds.position.y-0.04)>0.002 or bounds.size.x>0.602 or bounds.size.y>0.402 or bounds.size.z>0.492:
+            problems.append("Imported carton exceeded its worktop limits")
+    if not shutter.visible or contents.visible or bool(shop.get("backroom_cabinet_open")):
+        problems.append("Fresh cabinet must start closed")
+    # Purchase via real transaction, then store using the world interaction ray.
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Ordinary paid item unavailable for receiving QA")
+        return
+    var cash_after: int = int(shop.get("cash"))
+    var cost_after: int = int(shop.get("day_cost"))
+    var quota_after: int = int((shop.get("supplier_remaining") as Array)[0])
+    player.position=Vector3(0.08,0.12,-10.85)
+    player.rotation=Vector3(0,PI,0)
+    (shop.get("head") as Node3D).rotation=Vector3.ZERO
+    await physics_frame
+    await physics_frame
+    var collider: Object = shop.call("_query_view_collider")
+    if collider!=receiving or str(shop.call("_reserve_action_label",collider))!="STORE ITEM":
+        problems.append("Actual receiving workbench ray or store prompt failed")
+    else:
+        shop.call("_interact_shelf")
+    if reserve[0]!=1 or int(shop.get("carrying"))!=-1 or int(shop.get("cash"))!=cash_after or int(shop.get("day_cost"))!=cost_after or int((shop.get("supplier_remaining") as Array)[0])!=quota_after:
+        problems.append("Physical receiving changed paid inventory or charged twice")
+    if int(shop.call("_shelf_inventory_count",0))!=0:
+        problems.append("Received stock leaked into saleable shelf")
+    # Open and close on the real cabinet collider, with immutable inventory.
+    for sku in [0,7,9,18]:
+        reserve[sku]=2
+    shop.call("_refresh_backroom_room")
+    player.position=Vector3(2.85,0.12,-12.02)
+    player.rotation=Vector3(0,-PI/2.0,0)
+    await physics_frame
+    await physics_frame
+    collider=shop.call("_query_view_collider")
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    if collider!=cabinet:
+        problems.append("Actual camera ray did not identify electronics cabinet")
+    else:
+        shop.call("_interact_shelf")
+        if not bool(shop.get("backroom_cabinet_open")) or shutter.visible or not contents.visible:
+            problems.append("Cabinet shutter did not open")
+        for sku in [0,7,9,18]:
+            var lot: Dictionary = lots[sku]
+            if not (lot["model"] as Node3D).is_visible_in_tree() or not (lot["label"] as Label3D).text.ends_with("2"):
+                problems.append("Open cabinet lot incorrect: %d" % sku)
+        shop.call("_interact_shelf")
+        if bool(shop.get("backroom_cabinet_open")) or not shutter.visible or contents.visible:
+            problems.append("Cabinet shutter did not close")
+    if snapshot!=shop.call("_build_save_payload"):
+        problems.append("Opening/closing cabinet mutated saved business state")
+    var slots: Array = shop.get("backroom_slots")
+    for cell in slots:
+        if cell.visible and int(cell.get_meta("reserve_sku",-1)) in [0,7,9,18]:
+            if (cell.get_node("ReservePackage") as Node3D).visible:
+                problems.append("Cabinet unit incorrectly shown as a second carton")
+    # Refill from the actual reserve, not the cabinet sample.
+    if not bool(shop.call("_refill_from_backroom",0)) or reserve[0]!=1 or (shop.get("stock") as Array)[0]!=1:
+        problems.append("Refill failed to remove an electronics reserve unit")
+    if not (lots[0]["label"] as Label3D).text.ends_with("1"):
+        problems.append("Cabinet count did not follow refill")
+    shop.call("_new_game")
+    if bool(shop.get("backroom_cabinet_open")) or int(shop.call("_backroom_total"))!=0:
+        problems.append("Fresh game retained cabinet state or reserve")
+    print("BACKROOM WORKSTATIONS QA: imported carton, paid-item transfer, real cabinet ray, four lots, no duplication, refill and reset")
+
 func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4458,6 +4544,7 @@ func _run() -> void:
     _check_backroom_stock(shop, problems)
     await _check_backroom_room(shop, problems)
     await _check_backroom_storage_types(shop, problems)
+    await _check_backroom_workstations(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

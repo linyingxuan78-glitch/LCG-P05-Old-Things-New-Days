@@ -6139,7 +6139,7 @@ func _toggle_accessibility(which: int) -> void:
 
 # Wall-mounted selector on the existing front-left wall. No aisle furniture.
 func _create_retail_finish_board() -> void:
-    retail_finish_board = _box(world,Vector3(-8.46,1.65,7.60),Vector3(1.85,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
+    retail_finish_board = _box(world,Vector3(-8.46,1.65,7.65),Vector3(1.65,0.64,0.12),Color("35463b"),"RetailFinishBoard",true) as StaticBody3D
     retail_finish_board.rotation.y=PI/2.0
     retail_finish_board.set_meta("kind","retail_finish")
     retail_finish_sign=Label3D.new()
@@ -6154,9 +6154,9 @@ func _create_retail_finish_board() -> void:
         var mesh: MeshInstance3D = sample.get_child(0) as MeshInstance3D
         var material: StandardMaterial3D = mesh.material_override as StandardMaterial3D
         material.roughness=0.78
-    retail_target_board = _box(world,Vector3(-8.46,1.65,6.0),Vector3(1.10,0.64,0.12),Color("35463b"),"RetailTargetBoard",true) as StaticBody3D
+    retail_target_board = _box(world,Vector3(-8.46,1.65,6.30),Vector3(1.05,0.64,0.12),Color("35463b"),"RetailTargetBoard",true) as StaticBody3D
     retail_target_board.rotation.y=PI/2.0
-    retail_local_board = _box(world,Vector3(-8.46,1.65,4.82),Vector3(1.10,0.64,0.12),Color("35463b"),"RetailLocalBoard",true) as StaticBody3D
+    retail_local_board = _box(world,Vector3(-8.46,1.65,5.15),Vector3(1.05,0.64,0.12),Color("35463b"),"RetailLocalBoard",true) as StaticBody3D
     retail_local_board.rotation.y=PI/2.0
     retail_target_sign=_make_finish_control_label(retail_target_board)
     retail_local_sign=_make_finish_control_label(retail_local_board)

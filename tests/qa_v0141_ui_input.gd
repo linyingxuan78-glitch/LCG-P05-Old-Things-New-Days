@@ -2604,6 +2604,82 @@ func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
             problems.append("Fresh game retained furniture samples")
     print("FURNITURE SHOWROOM QA: five SKU bays, 20 stock states, exact interaction, footprint, price, collision, reuse and restore")
 
+func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var labels: Array = shop.get("retail_slot_labels")
+    var rails: Array = shop.get("retail_slot_rails")
+    var holders: Array = shop.get("product_visuals")
+    var stock: Array = shop.get("stock")
+    var prices: Array = shop.get("prices")
+    var paper: ShaderMaterial = shop.get("retail_slot_paper")
+    var plain: StandardMaterial3D = shop.get("retail_slot_plain")
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    if labels.size()!=9 or rails.size()!=18 or paper==null or plain==null:
+        problems.append("Missing modular retail price strips or shared finish")
+        return
+    for sku in [0,9,18]:
+        stock[sku]=2
+    shop.call("_refresh_shelf",0)
+    var before: Dictionary = shop.call("_build_save_payload")
+    var ids: Array[int] = []
+    for row in labels:
+        if row.size()!=6:
+            problems.append("Each fixture must expose six price positions")
+        for label in row:
+            ids.append(label.get_instance_id())
+    var seen: Array[int] = []
+    var visual_ids: Array[int] = []
+    for visual in holders[0].get_children():
+        var offset: int = int(visual.get_meta("fixture_slot",-1))
+        var sku: int = int(visual.get_meta("stock_sku",-1))
+        visual_ids.append(visual.get_instance_id())
+        if offset<0 or offset>=6 or offset in seen:
+            problems.append("Retail price test encountered invalid slot")
+            continue
+        seen.append(offset)
+        var tag: Label3D = labels[0][offset]
+        if not tag.visible or int(tag.get_meta("stock_sku",-1))!=sku or tag.text!="#%02d  $%d" % [sku+1,prices[sku]]:
+            problems.append("Retail price must identify actual SKU and current price")
+    if seen.size()!=6 or ids.size()!=54:
+        problems.append("Retail cell capacity or price position count mismatch")
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_retail_slot_finish")
+        for rail in rails:
+            if rail.material_override!=(plain if contrast else paper):
+                problems.append("Retail paper comfort switch failed")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_retail_slot_finish")
+    if before!=shop.call("_build_save_payload"):
+        problems.append("Retail material switches mutated saved business state")
+    prices[9]+=3
+    shop.call("_refresh_shelf_price_tag",0)
+    var after_ids: Array[int] = []
+    for visual in holders[0].get_children():
+        after_ids.append(visual.get_instance_id())
+        var offset: int = int(visual.get_meta("fixture_slot",-1))
+        var sku: int = int(visual.get_meta("stock_sku",-1))
+        if (labels[0][offset] as Label3D).text!="#%02d  $%d" % [sku+1,prices[sku]]:
+            problems.append("Repriced SKU did not update the shelf label")
+    if visual_ids!=after_ids:
+        problems.append("Repricing rebuilt stock models")
+    stock[9]=0
+    shop.call("_refresh_shelf",9)
+    var active: int = 0
+    var repeated: Array[int] = []
+    for row in labels:
+        for label in row:
+            repeated.append(label.get_instance_id())
+            if label.visible:
+                active+=1
+                if int(label.get_meta("stock_sku",-1))==9:
+                    problems.append("Removed merchandise retained a price label")
+    if active!=4 or ids!=repeated:
+        problems.append("Retail labels failed to follow stock changes or reuse nodes")
+    shop.call("_new_game")
+    print("RETAIL PLANOGRAM QA: 54 positions, 18 strips, mixed SKU prices, contrast, repricing, removal and stock preservation")
+
 func _check_fixture_geometry(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4921,6 +4997,7 @@ func _run() -> void:
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
     _check_fixture_geometry(shop, problems)
+    _check_retail_slot_prices(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

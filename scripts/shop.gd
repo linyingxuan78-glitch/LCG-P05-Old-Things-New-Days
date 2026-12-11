@@ -396,6 +396,7 @@ var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 const LUGGAGE_APPEARANCE_COUNT: int=10
+const FLOOR_LAMP_APPEARANCE_COUNT: int=10
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
 const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
@@ -3593,12 +3594,71 @@ func _apply_table_lamp_cloth(root: Node3D, tint: Color, style: int) -> void:
             mesh.add_to_group("merchandise_lamp_finish")
             mesh.material_override=_lamp_cloth_finish(tint,style)
 
+# Four modular floor lamp silhouettes. Fit within the imported asset's
+# original bounds so showroom and warehouse physics remain unchanged.
+func _build_modular_floor_lamp(parent: Node3D, style: int) -> Node3D:
+    var model:=Node3D.new()
+    model.name="FloorLampModular"
+    parent.add_child(model)
+    var profile: int=style-6
+    var shade_colors: Array[Color]=[Color("ded8bf"),Color("c69d8d"),Color("9cb1a0"),Color("e2caa2")]
+    var base_colors: Array[Color]=[Color("ad8c55"),Color("a77e6c"),Color("65746e"),Color("d1bfa2")]
+    var shade: Color=shade_colors[profile]
+    var base: Color=base_colors[profile]
+    var h: float=0.86
+    var radius: float=0.073
+    if style==7:
+        _box(model,Vector3(0,0.014,0),Vector3(0.14,0.028,0.14),base,"FloorSquareBase")
+    elif style==8:
+        for angle in [0.0,TAU/3.0,TAU*2.0/3.0]:
+            var leg: Node3D=_box(model,Vector3(cos(angle)*0.034,0.014,sin(angle)*0.034),Vector3(0.073,0.028,0.018),base,"FloorTripodFoot")
+            leg.rotation.y=-angle
+    else:
+        _lamp_frustum(model,Vector3(0,0.015,0),0.055,0.073,0.03,base,0.35,0.65,"FloorRoundBase")
+    if style==9:
+        # Short offset segments suggest an arched upper stem.
+        var points: Array[Vector3]=[Vector3(-0.034,0.03,0),Vector3(-0.034,0.52,0),Vector3(-0.022,0.61,0),Vector3(0.012,0.67,0),Vector3(0.046,0.69,0)]
+        for i in range(points.size()-1):
+            var a: Vector3=points[i]
+            var b: Vector3=points[i+1]
+            var delta: Vector3=b-a
+            _lamp_frustum(model,(a+b)*0.5,0.007,0.007,delta.length(),base,0.35,0.55,"FloorArcSegment")
+            var segment: MeshInstance3D=model.get_child(model.get_child_count()-1) as MeshInstance3D
+            segment.quaternion=Quaternion(Vector3.UP,delta.normalized())
+    else:
+        _lamp_frustum(model,Vector3(0,0.36,0),0.008,0.011,0.66,base,0.35,0.55,"FloorStraightStem")
+        if style==7:
+            _lamp_frustum(model,Vector3(0,0.17,0),0.027,0.042,0.20,base,0.0,0.40,"FloorCeramicBody")
+    var shade_x: float=0.046 if style==9 else 0.0
+    if style==8:
+        _box(model,Vector3(shade_x,h-0.09,0),Vector3(0.14,0.16,0.14),shade,"LampShade")
+    else:
+        var top_radius: float=radius if style==6 else radius*0.55
+        _lamp_frustum(model,Vector3(shade_x,h-0.09,0),top_radius,radius,0.18,shade,0.0,0.86,"LampShade")
+    _apply_table_lamp_cloth(model,shade,profile+1)
+    return model
+
 func _apply_floor_lamp_variant(root: Node3D, variant: int) -> void:
-    var style: int=clampi(variant,0,5)
+    var style: int=clampi(variant,0,FLOOR_LAMP_APPEARANCE_COUNT-1)
     if int(root.get_meta("lamp_style",-1))==style:
         return
+    if not root.has_meta("floor_lamp_original_bounds"):
+        root.set_meta("floor_lamp_original_bounds",_preview_mesh_bounds(root,Transform3D.IDENTITY))
+    var old: Node3D=root.get_node_or_null("FloorLampModular") as Node3D
+    if old!=null:
+        root.remove_child(old)
+        old.queue_free()
+    for child in root.get_children():
+        if child is Node3D:
+            (child as Node3D).visible=style<6
     root.set_meta("lamp_style",style)
     root.set_meta("textile_display_variant",style)
+    if style>=6:
+        var envelope: AABB=root.get_meta("floor_lamp_original_bounds")
+        var modular: Node3D=_build_modular_floor_lamp(root,style)
+        var center: Vector3=envelope.get_center()
+        _fit_reserve_model(modular,envelope.size,Vector3(center.x,envelope.position.y,center.z))
+        return
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
         if mesh.mesh==null:
@@ -3668,7 +3728,11 @@ func _make_merchandise_appearance(parent: Node3D, sku: int, location: Vector3, s
     return visual
 
 func _appearance_variant_count(sku: int) -> int:
-    return LUGGAGE_APPEARANCE_COUNT if sku==16 else (6 if sku in APPEARANCE_VARIANT_SKUS else 0)
+    if sku==16:
+        return LUGGAGE_APPEARANCE_COUNT
+    if sku==20:
+        return FLOOR_LAMP_APPEARANCE_COUNT
+    return 6 if sku in APPEARANCE_VARIANT_SKUS else 0
 
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])

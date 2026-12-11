@@ -495,6 +495,18 @@ var decoration_preview_active: bool=false
 var decoration_draft_wall: int=0
 var decoration_draft_floor: int=0
 var decoration_draft_wood: int=0
+const ACCESSORY_NAMES = ["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
+var interior_accessory_index: int=0
+var decoration_draft_accessory: int=0
+var interior_accessory_board: StaticBody3D
+var interior_accessory_sign: Label3D
+var accessory_mat_material: StandardMaterial3D
+var accessory_mat_original: Color
+var accessory_stripe_material: StandardMaterial3D
+var accessory_stripes: Array[Node3D]=[]
+var accessory_poster_frames: Array[StandardMaterial3D]=[]
+var accessory_poster_papers: Array[StandardMaterial3D]=[]
+var accessory_poster_labels: Array[Label3D]=[]
 var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
 var retail_finish_target: int = 0
 var retail_local_materials: Array[ShaderMaterial] = []
@@ -834,6 +846,7 @@ func _reset_model() -> void:
     interior_wall_index=0
     interior_floor_index=0
     decoration_preview_active=false
+    interior_accessory_index=0
     retail_local_finishes.fill(-1)
     retail_divided_slots.clear()
     showroom_layout_index=0
@@ -2255,7 +2268,16 @@ func _create_world() -> void:
     store_sign.modulate = Color("f7e8c9")
     store_sign.outline_size = 0
     world.add_child(store_sign)
-    _box(world, Vector3(0, 0.01, 6.5), Vector3(2.4, 0.05, 1.4), COZY_PALETTE[4], "EntranceMat")
+    var entrance_mat: Node3D=_box(world, Vector3(0, 0.01, 6.5), Vector3(2.4, 0.05, 1.4), COZY_PALETTE[4], "EntranceMat")
+    accessory_mat_material=(entrance_mat.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
+    accessory_mat_original=accessory_mat_material.albedo_color
+    accessory_stripe_material=StandardMaterial3D.new()
+    accessory_stripe_material.roughness=0.78
+    for z in [-0.58,-0.47,0.47,0.58]:
+        var stripe: Node3D=_box(entrance_mat,Vector3(0,0.027,z),Vector3(2.22,0.002,0.035),Color("d7c6a4"),"MatBorder")
+        (stripe.get_child(0) as MeshInstance3D).material_override=accessory_stripe_material
+        stripe.visible=false
+        accessory_stripes.append(stripe)
     # Warm shop accents: saturated colors live on small decor, not text panels.
     # Placed out of the aisles, never in the player's or shopper's path.
     for accent in [
@@ -2387,8 +2409,10 @@ func _create_shop_personality() -> void:
         poster.name = "ShopPoster%d" % (i + 1)
         poster.position = Vector3(-6.80 if i == 0 else 6.80, 2.42, -8.43)
         decor.add_child(poster)
-        _box(poster, Vector3.ZERO, Vector3(1.42, 0.82, 0.07), Color("896548"), "WoodFrame")
-        _box(poster, Vector3(0, 0, 0.045), Vector3(1.28, 0.68, 0.025), Color("f1e4c9"), "Paper")
+        var frame: Node3D=_box(poster, Vector3.ZERO, Vector3(1.42, 0.82, 0.07), Color("896548"), "WoodFrame")
+        var paper: Node3D=_box(poster, Vector3(0, 0, 0.045), Vector3(1.28, 0.68, 0.025), Color("f1e4c9"), "Paper")
+        accessory_poster_frames.append((frame.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D)
+        accessory_poster_papers.append((paper.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D)
         var line := Label3D.new()
         line.name = "DecorativeMessage"
         line.text = "OLD THINGS\nNEW DAYS" if i == 0 else "THANK YOU\nFOR SHOPPING SMALL"
@@ -2398,6 +2422,8 @@ func _create_shop_personality() -> void:
         line.modulate = Color("405746")
         line.outline_size = 0
         poster.add_child(line)
+        accessory_poster_labels.append(line)
+    _sync_accessory_finish()
 
 # A small visual index of the existing backroom inventory, not extra sellable stock.
 # Mount against the interior front wall, outside the customer routes.
@@ -6026,7 +6052,7 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         icon_number=1
         key_line=use_key+"   "+finish_action
         detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
-        if finish_action in ["WALL FINISH","FLOOR FINISH"]:
+        if finish_action in ["WALL FINISH","FLOOR FINISH","ACCESSORIES"]:
             detail="Preview colours; apply or cancel above"
         elif finish_action=="APPLY DECOR":
             detail="Save the current decoration draft"
@@ -8429,7 +8455,37 @@ func _create_interior_finish_controls() -> void:
     interior_cancel_board.rotation.y=-PI/2.0
     interior_apply_sign=_make_finish_control_label(interior_apply_board)
     interior_cancel_sign=_make_finish_control_label(interior_cancel_board)
+    interior_accessory_board=_box(world,Vector3(8.46,1.65,5.45),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorAccessoryBoard",true) as StaticBody3D
+    interior_accessory_board.rotation.y=-PI/2.0
+    interior_accessory_sign=_make_finish_control_label(interior_accessory_board)
     _sync_interior_finish()
+
+func _sync_accessory_finish() -> void:
+    var style: int=decoration_draft_accessory if decoration_preview_active else interior_accessory_index
+    var mats: Array[Color]=[accessory_mat_original,Color("788f79"),Color("a77c65"),Color("718b99")]
+    var trim: Array[Color]=[Color("d7c6a4"),Color("e4d7b6"),Color("e1c7a2"),Color("d9e1db")]
+    var frames: Array[Color]=[Color("896548"),Color("87694c"),Color("654b3d"),Color("a58e70")]
+    var papers: Array[Color]=[Color("f1e4c9"),Color("e4e7d3"),Color("ecd8be"),Color("dce6e3")]
+    var inks: Array[Color]=[Color("405746"),Color("405746"),Color("694d3c"),Color("385565")]
+    var messages: Array=[
+        ["OLD THINGS\nNEW DAYS","THANK YOU\nFOR SHOPPING SMALL"],
+        ["GROW SLOWLY","GIVE THINGS\nA NEW LIFE"],
+        ["FOUND & LOVED","KEEP GOOD\nTHINGS CLOSE"],
+        ["A LITTLE\nFRESH START","FIND YOUR\nQUIET CORNER"]
+    ]
+    if accessory_mat_material!=null:
+        accessory_mat_material.albedo_color=mats[style]
+    if accessory_stripe_material!=null:
+        accessory_stripe_material.albedo_color=trim[style]
+    for stripe in accessory_stripes:
+        stripe.visible=style!=0
+    for i in range(accessory_poster_labels.size()):
+        accessory_poster_frames[i].albedo_color=frames[style]
+        accessory_poster_papers[i].albedo_color=papers[style]
+        accessory_poster_labels[i].modulate=inks[style]
+        accessory_poster_labels[i].text=messages[style][i]
+    if interior_accessory_sign!=null:
+        interior_accessory_sign.text="ACCESSORIES\n%s\nE / A · PREVIEW" % ACCESSORY_NAMES[style]
 
 func _sync_interior_finish() -> void:
     var wall: int=decoration_draft_wall if decoration_preview_active else interior_wall_index
@@ -8448,6 +8504,7 @@ func _sync_interior_finish() -> void:
         interior_apply_sign.text="APPLY DECOR\nE / A · SAVE" if decoration_preview_active else "APPLY DECOR\nNO DRAFT"
     if interior_cancel_sign!=null:
         interior_cancel_sign.text="CANCEL DECOR\nE / A · REVERT" if decoration_preview_active else "CANCEL DECOR\nNO DRAFT"
+    _sync_accessory_finish()
 
 func _start_decoration_preview() -> void:
     if decoration_preview_active:
@@ -8455,16 +8512,18 @@ func _start_decoration_preview() -> void:
     decoration_draft_wall=interior_wall_index
     decoration_draft_floor=interior_floor_index
     decoration_draft_wood=retail_finish_index
+    decoration_draft_accessory=interior_accessory_index
     decoration_preview_active=true
 
 func _preview_decoration_finish(target: String) -> bool:
-    if not _can_change_retail_finish() or target not in ["wall","floor","wood"]:
+    if not _can_change_retail_finish() or target not in ["wall","floor","wood","accessory"]:
         return false
     _start_decoration_preview()
     match target:
         "wall": decoration_draft_wall=(decoration_draft_wall+1)%INTERIOR_WALL_NAMES.size()
         "floor": decoration_draft_floor=(decoration_draft_floor+1)%INTERIOR_FLOOR_NAMES.size()
         "wood": decoration_draft_wood=(decoration_draft_wood+1)%RETAIL_FINISH_NAMES.size()
+        "accessory": decoration_draft_accessory=(decoration_draft_accessory+1)%ACCESSORY_NAMES.size()
     _sync_retail_finish()
     # Draft changes are cosmetic only; no save or persistent notice.
     _refresh_ui()
@@ -8476,6 +8535,8 @@ func _apply_decoration_preview() -> bool:
     var old_wall: int=interior_wall_index
     var old_floor: int=interior_floor_index
     var old_wood: int=retail_finish_index
+    var old_accessory: int=interior_accessory_index
+    interior_accessory_index=decoration_draft_accessory
     interior_wall_index=decoration_draft_wall
     interior_floor_index=decoration_draft_floor
     retail_finish_index=decoration_draft_wood
@@ -8484,6 +8545,7 @@ func _apply_decoration_preview() -> bool:
         interior_wall_index=old_wall
         interior_floor_index=old_floor
         retail_finish_index=old_wood
+        interior_accessory_index=old_accessory
         decoration_preview_active=true
         _sync_retail_finish()
         _message("Decoration not saved. Draft retained; retry or cancel.")
@@ -8583,6 +8645,8 @@ func _finish_control_action(collider: Object) -> String:
         return "APPLY DECOR" if decoration_preview_active else ""
     if collider==interior_cancel_board:
         return "CANCEL DECOR" if decoration_preview_active else ""
+    if collider==interior_accessory_board:
+        return "ACCESSORIES"
     if collider==interior_wall_board:
         return "WALL FINISH"
     if collider==interior_floor_board:
@@ -10735,6 +10799,7 @@ func _interact_shelf() -> void:
     var finish_action: String = _finish_control_action(reserve_hit)
     if not finish_action.is_empty():
         match finish_action:
+            "ACCESSORIES": _preview_decoration_finish("accessory")
             "WALL FINISH": _preview_decoration_finish("wall")
             "FLOOR FINISH": _preview_decoration_finish("floor")
             "APPLY DECOR": _apply_decoration_preview()
@@ -12341,6 +12406,7 @@ func _build_save_payload() -> Dictionary:
         "retail_finish_index":retail_finish_index,
         "interior_wall_index":interior_wall_index,
         "interior_floor_index":interior_floor_index,
+        "interior_accessory_index":interior_accessory_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),
         "retail_divided_slots":retail_divided_slots.duplicate(),
         "showroom_layout_index":showroom_layout_index,
@@ -12538,6 +12604,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
     decoration_preview_active=false
     interior_wall_index=0
     interior_floor_index=0
+    interior_accessory_index=0
+    var saved_accessory: Variant=data.get("interior_accessory_index",0)
+    if _valid_save_number(saved_accessory) and float(saved_accessory)==floorf(float(saved_accessory)) and float(saved_accessory)>=0.0 and float(saved_accessory)<float(ACCESSORY_NAMES.size()):
+        interior_accessory_index=int(saved_accessory)
     var saved_wall: Variant=data.get("interior_wall_index",0)
     var saved_floor: Variant=data.get("interior_floor_index",0)
     if _valid_save_number(saved_wall) and float(saved_wall)==floorf(float(saved_wall)) and float(saved_wall)>=0.0 and float(saved_wall)<float(INTERIOR_WALL_NAMES.size()):

@@ -1,0 +1,67 @@
+extends SceneTree
+# Independent pure-data QA. No shop scene, renderer or save writes.
+const Capacity = preload("res://scripts/backroom_capacity.gd")
+var checks: int = 0
+var failures: Array[String] = []
+
+func _expect(ok: bool, label: String) -> void:
+    checks += 1
+    if not ok:
+        failures.append(label)
+
+func _stock(first: int, second: int = 0) -> Array:
+    var values: Array = []
+    values.resize(27)
+    values.fill(0)
+    values[0] = first
+    values[1] = second
+    return values
+
+func _initialize() -> void:
+    for level in range(3):
+        var cap: int = 24 + level * 12
+        _expect(Capacity.capacity_for_level(level) == cap, "capacity")
+        _expect(Capacity.rack_count_for_level(level) == level + 2, "rack count")
+        _expect(Capacity.physical_capacity_matches(level, cap), "physical cells match")
+        _expect(not Capacity.physical_capacity_matches(level, cap - 1), "physical cells short")
+        _expect(not Capacity.physical_capacity_matches(level, cap + 1), "physical cells extra")
+        for used in range(cap + 1):
+            _expect(Capacity.free_cells(level, used) == cap - used, "free cells")
+            _expect(Capacity.can_accept(level, used) == (used < cap), "single stock limit")
+            _expect(not Capacity.can_accept(level, used, cap - used + 1), "overflow purchase")
+        var full: Dictionary = {"backroom_upgrade_level":level,"backroom_stock":_stock(cap - 1, 1)}
+        var parsed: Dictionary = Capacity.decode_reserve(full, 27)
+        _expect(bool(parsed.get("ok",false)) and int(parsed.get("used",-1)) == cap, "exact-capacity save")
+        var before: Dictionary = full.duplicate(true)
+        if bool(parsed.get("ok",false)):
+            parsed["stock"][0] = 0
+        _expect(full == before, "decoded data must not alias or mutate payload")
+        var overflow: Dictionary = {"backroom_upgrade_level":level,"backroom_stock":_stock(cap,1)}
+        _expect(not bool(Capacity.decode_reserve(overflow,27).get("ok",false)), "reject summed overflow")
+    for invalid in [-1,3,0.25,"1",null,true,INF,NAN,[],{}]:
+        _expect(Capacity.capacity_for_level(invalid) == -1, "invalid tier")
+        _expect(not bool(Capacity.decode_reserve({"backroom_upgrade_level":invalid,"backroom_stock":_stock(0)},27).get("ok",false)), "invalid persisted tier")
+    for invalid in [-1,49,1.5,"1",null,true,INF,NAN]:
+        var stock: Array = _stock(0)
+        stock[0] = invalid
+        _expect(not bool(Capacity.decode_reserve({"backroom_stock":stock},27).get("ok",false)), "invalid stock")
+    var legacy: Dictionary = Capacity.decode_reserve({},27)
+    _expect(bool(legacy.get("ok",false)) and legacy.get("capacity") == 24 and legacy.get("used") == 0, "legacy empty reserve")
+    _expect(bool(Capacity.decode_reserve({"backroom_stock":_stock(24)},27).get("ok",false)), "legacy full reserve")
+    _expect(not bool(Capacity.decode_reserve({"backroom_stock":_stock(25)},27).get("ok",false)), "legacy cannot exceed 24")
+    _expect(not bool(Capacity.decode_reserve({"backroom_upgrade_level":1},27).get("ok",false)), "expanded reserve missing")
+    _expect(not bool(Capacity.decode_reserve({"backroom_stock":[1]},27).get("ok",false)), "wrong SKU count")
+    _expect(not bool(Capacity.decode_reserve({"backroom_stock":{}},27).get("ok",false)), "wrong reserve type")
+    _expect(not bool(Capacity.decode_reserve({},0).get("ok",false)), "invalid SKU count")
+    _expect(Capacity.capacity_for_level(1.0) == 36, "JSON whole-number level")
+    _expect(not Capacity.can_accept(1,35,2), "reject batch exceeding free cells")
+    _expect(Capacity.can_accept(1,34,2), "accept exact batch")
+    _expect(not Capacity.can_accept(1,34,0), "reject zero batch")
+    _expect(not Capacity.can_accept(1,-1), "reject invalid used count")
+    if failures.is_empty():
+        print("TR15 CAPACITY CONTRACT PASS: ",checks," checks")
+        quit(0)
+    else:
+        for failure in failures:
+            printerr("TR15 CAPACITY CONTRACT FAIL: ",failure)
+        quit(1)

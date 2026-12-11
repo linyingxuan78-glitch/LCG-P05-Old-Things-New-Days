@@ -399,6 +399,9 @@ var clothing_rack_frame: MeshInstance3D
 var clothing_rack_frame_finish: BaseMaterial3D
 var display_textile_cache: Dictionary = {}
 var textile_variant_cache: Dictionary = {}
+# Optional per-SKU shelf appearance sequence, independent of economy RNG.
+var textile_stock_variants: Dictionary = {}
+var textile_variant_rng:=RandomNumberGenerator.new()
 var rolled_rug_mesh: CylinderMesh
 # Original + five curated secondhand colorways. Purely cosmetic, no economy RNG.
 const TEXTILE_VARIANT_COLORS = [Color("ffffff"),Color("829d9f"),Color("b49b68"),Color("8e9e79"),Color("a67f89"),Color("c5bca8")]
@@ -777,6 +780,8 @@ func _reset_model() -> void:
     retail_divided_slots.clear()
     showroom_layout_index=0
     retail_finish_target=0
+    textile_stock_variants.clear()
+    textile_variant_rng.randomize()
     carrying = -1
     sold_milestone = false
     community_finale_seen = false
@@ -2720,10 +2725,67 @@ func _shape_cushion_display(anchor: Node3D, ordinal: int) -> void:
     model.rotation.z+=deg_to_rad(tilts[style])
     anchor.set_meta("cushion_display_style",style)
 
+# Older saves and fixture-only stock previews use their original ordinal
+# appearance. Actual paid arrivals choose from the remaining colorways.
+func _textile_variant_for_unit(sku: int, unit: int) -> int:
+    var sequence: Array=textile_stock_variants.get(str(sku),[])
+    return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
+
+func _record_textile_arrival(sku: int, amount: int) -> void:
+    if sku not in [22,25,26] or amount<=0:
+        return
+    var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
+    var sequence: Array=[]
+    for unit in range(previous_count):
+        var existing: int=_textile_variant_for_unit(sku,unit)
+        if existing in sequence:
+            for alternate in range(6):
+                if alternate not in sequence:
+                    existing=alternate
+                    break
+        sequence.append(existing)
+    for unit in range(previous_count,mini(stock[sku],SHELF_CAPACITY)):
+        var available: Array[int]=[]
+        for variant in range(6):
+            if variant not in sequence:
+                available.append(variant)
+        if available.is_empty():
+            break
+        sequence.append(available[textile_variant_rng.randi_range(0,available.size()-1)])
+    textile_stock_variants[str(sku)]=sequence
+
+func _record_textile_sale(sku: int) -> void:
+    var key: String=str(sku)
+    if not textile_stock_variants.has(key):
+        return
+    var sequence: Array=textile_stock_variants[key]
+    sequence.resize(mini(sequence.size(),maxi(0,stock[sku])))
+    if sequence.is_empty():
+        textile_stock_variants.erase(key)
+
+# Reject malformed appearance metadata independently of the commerce save.
+func _restore_textile_variants(saved: Variant) -> void:
+    textile_stock_variants.clear()
+    if not saved is Dictionary:
+        return
+    for sku in [22,25,26]:
+        var raw: Variant=saved.get(str(sku),[])
+        if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
+            continue
+        var sequence: Array=[]
+        for entry in raw:
+            if not _valid_save_number(entry) or float(entry)!=floorf(float(entry)) or float(entry)<0.0 or float(entry)>=6.0 or int(entry) in sequence:
+                break
+            sequence.append(int(entry))
+        if sequence.size()==raw.size():
+            textile_stock_variants[str(sku)]=sequence
+
 func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
-    if variant<=0 or variant>=TEXTILE_VARIANT_COLORS.size():
+    if variant<0 or variant>=TEXTILE_VARIANT_COLORS.size():
         return
     root.set_meta("textile_display_variant",variant)
+    if variant==0:
+        return
     var nodes: Array[Node]=root.find_children("*","MeshInstance3D",true,false)
     if root is MeshInstance3D:
         nodes.push_front(root)
@@ -3431,8 +3493,12 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
+            var textile: bool=sku in [22,25,26]
+            var desired_variant: int=_textile_variant_for_unit(sku,unit) if textile else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
+                    if textile and (int(candidate.get_meta("textile_display_ordinal",-1))!=unit or int(candidate.get_meta("textile_display_variant",0))!=desired_variant):
+                        continue
                     visual = candidate as Node3D
                     break
             if visual != null:
@@ -3447,8 +3513,9 @@ func _refresh_shelf(index: int) -> Node3D:
                 if sku==22:
                     _shape_cushion_display(visual,unit)
                 visual.set_meta("stock_sku", sku)
-                if sku in [22,25,26]:
-                    _apply_textile_display_variant(visual,posmod(unit,6))
+                if textile:
+                    visual.set_meta("textile_display_ordinal",unit)
+                    _apply_textile_display_variant(visual,desired_variant)
                 if sku == index:
                     added_visual = visual
             if slot in retail_raised_slots and str(SHELF_FIXTURE_PROFILES[slot])=="open_display":
@@ -8284,6 +8351,7 @@ func _buy_bulk(index: int) -> void:
     day_cost += cost
     total_wholesale += cost
     stock[index] += 3
+    _record_textile_arrival(index,3)
     supplier_remaining[index] -= 3
     _refresh_shelf(index)
     _save_game()
@@ -8479,6 +8547,7 @@ func _refill_from_backroom(index: int) -> bool:
     backroom_stock[index] -= 1
     _refresh_backroom_room()
     stock[index] += 1
+    _record_textile_arrival(index,1)
     _refresh_shelf(index)
     _message("Refilled: %s. One paid reserve item is now on sale." % str(PRODUCTS[index]["name"]))
     _save_game()
@@ -8630,6 +8699,7 @@ func _stock_from_desk(index: int) -> void:
         _message("The shared display is full. Sell stock before placing this item.")
         return
     stock[index] += 1
+    _record_textile_arrival(index,1)
     carrying = -1
     _tutorial_event("stock")
     _set_carried_model(-1)
@@ -10395,6 +10465,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
     stock[customer_target] -= 1
+    _record_textile_sale(customer_target)
     var supplier_settlement: int = 0
     if consignment_stock[customer_target] > 0:
         consignment_stock[customer_target] -= 1
@@ -10630,6 +10701,7 @@ func _build_save_payload() -> Dictionary:
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
         "backroom_stock":backroom_stock.duplicate(),
+        "textile_stock_variants":textile_stock_variants.duplicate(true),
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),
@@ -10987,6 +11059,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
             stock[i] = mini(stock[i], room)
             consignment_stock[i] = mini(consignment_stock[i], stock[i])
             room -= stock[i]
+    _restore_textile_variants(data.get("textile_stock_variants",{}))
     # Prefer separate audio preferences; v0.9 saves can still restore legacy values.
     if not FileAccess.file_exists(SETTINGS_PATH):
         music_volume = clampf(float(data.get("music_volume",0.5)),0.0,1.0)

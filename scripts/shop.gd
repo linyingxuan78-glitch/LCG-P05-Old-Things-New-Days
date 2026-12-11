@@ -437,6 +437,8 @@ var retail_support_material: StandardMaterial3D
 var retail_support_plain: StandardMaterial3D
 var retail_support_meshes: Array[MeshInstance3D] = []
 var product_finish_cache: Dictionary = {}
+var ceramic_finish_cache: Dictionary = {}
+var ceramic_glaze_shader: Shader
 var shelf_wood_meshes: Array[MeshInstance3D] = []
 var collectible_glass_meshes: Array[MeshInstance3D] = []
 var collectible_glass_material: ShaderMaterial
@@ -2055,6 +2057,13 @@ func _refresh_backroom_room() -> void:
                     storage_label="HOME · L%d" % style
                 elif cell.has_meta("lamp_reserve_style"):
                     cell.remove_meta("lamp_reserve_style")
+                if sku in [4,13]:
+                    var glaze_ledger: Array=textile_reserve_variants.get(str(sku),[])
+                    var glaze: int=maxi(0,int(glaze_ledger[unit])) if unit<glaze_ledger.size() else 0
+                    cell.set_meta("ceramic_reserve_style",glaze)
+                    storage_label="HOME · G%d" % glaze
+                elif cell.has_meta("ceramic_reserve_style"):
+                    cell.remove_meta("ceramic_reserve_style")
                 backroom_slot_labels[slot].text = "SKU %02d\n%s" % [sku+1,storage_label]
                 slot+=1
     for i in range(slot,backroom_slots.size()):
@@ -2062,6 +2071,8 @@ func _refresh_backroom_room() -> void:
         backroom_slots[i].set_meta("reserve_sku",-1)
         if backroom_slots[i].has_meta("lamp_reserve_style"):
             backroom_slots[i].remove_meta("lamp_reserve_style")
+        if backroom_slots[i].has_meta("ceramic_reserve_style"):
+            backroom_slots[i].remove_meta("ceramic_reserve_style")
         _refresh_reserve_slot_model(backroom_slots[i],-1)
         backroom_slot_labels[i].text = ""
     _refresh_bulk_lots()
@@ -3119,6 +3130,112 @@ func _make_book_variant(parent: Node3D, sku: int, location: Vector3, size_factor
             _box(book,Vector3(thickness*0.54,-h*0.18,0),Vector3(0.001,h*0.24,w*0.58),cover.lightened(0.22),"ComicArtPanel")
     return anchor
 
+# Only authored pot surfaces are replaced; foliage and original geometry
+# stay intact. Style zero restores the imported or existing refined finish.
+func _apply_ceramic_variant(root: Node3D, sku: int, variant: int) -> void:
+    var style: int=clampi(variant,0,5)
+    root.set_meta("ceramic_style",style)
+    root.set_meta("textile_display_variant",style)
+    for node in root.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null:
+            continue
+        var surfaces: Array[int]=[]
+        var bounds:=AABB()
+        for i in range(mesh.mesh.get_surface_count()):
+            var original: Material=mesh.mesh.surface_get_material(i)
+            if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+                var surface_bounds: AABB=_textile_surface_bounds(mesh.mesh,i)
+                bounds=surface_bounds if surfaces.is_empty() else bounds.merge(surface_bounds)
+                surfaces.append(i)
+        if surfaces.is_empty():
+            continue
+        mesh.set_meta("ceramic_surfaces",surfaces)
+        mesh.set_meta("ceramic_style",style)
+        mesh.set_meta("ceramic_sku",sku)
+        mesh.set_meta("ceramic_bounds",bounds)
+        if not mesh.is_in_group("ceramic_variant_surface"):
+            mesh.add_to_group("ceramic_variant_surface")
+        _sync_one_ceramic_mesh(mesh)
+
+func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
+    var key: String="%d:%d" % [sku,style]
+    if not ceramic_finish_cache.has(key):
+        var colors: Array[Color]=[Color("e5d7bd"),Color("81a58e"),Color("e1ded2"),Color("ae806b"),Color("718ba1")]
+        var accent: Array[Color]=[Color("ae9271"),Color("597c6b"),Color("53738d"),Color("755342"),Color("d7cbb6")]
+        var roughnesses: Array[float]=[0.22,0.32,0.28,0.79,0.45]
+        if ceramic_glaze_shader==null:
+            ceramic_glaze_shader=Shader.new()
+            ceramic_glaze_shader.code="""shader_type spatial;
+uniform vec4 glaze_color : source_color = vec4(0.8,0.8,0.8,1.0);
+uniform vec4 accent_color : source_color = vec4(0.3,0.3,0.3,1.0);
+uniform float glaze_roughness = 0.4;
+uniform int pattern_id = 0;
+uniform vec3 pot_center = vec3(0.0);
+uniform float pot_bottom = 0.0;
+uniform float pot_height = 1.0;
+varying vec3 local_pos;
+void vertex() { local_pos = VERTEX; }
+void fragment() {
+    float y = clamp((local_pos.y-pot_bottom)/max(pot_height,0.001),0.0,1.0);
+    vec2 p = local_pos.xz-pot_center.xz;
+    float angle = atan(p.y,p.x+0.00001);
+    float mask = 0.0;
+    if (pattern_id == 1) {
+        mask = smoothstep(0.46,0.62,y)*0.28;
+    } else if (pattern_id == 2) {
+        mask = (1.0-smoothstep(0.025,0.05,abs(y-0.72)))*0.8;
+    } else if (pattern_id == 3) {
+        float band = smoothstep(0.11,0.18,y)*(1.0-smoothstep(0.80,0.87,y));
+        mask = band*smoothstep(0.35,0.65,sin(angle*5.0)*sin(y*15.0))*0.86;
+    } else if (pattern_id == 4) {
+        mask = smoothstep(0.55,0.85,sin(angle*11.0+sin(y*17.0))*sin(y*23.0))*0.36;
+    } else {
+        mask = (1.0-smoothstep(0.04,0.065,abs(y-0.35)))*0.75;
+    }
+    ALBEDO = mix(glaze_color.rgb,accent_color.rgb,mask);
+    ROUGHNESS = glaze_roughness;
+    METALLIC = 0.0;
+    SPECULAR = 0.5;
+}
+"""
+        var finish:=ShaderMaterial.new()
+        finish.shader=ceramic_glaze_shader
+        finish.set_shader_parameter("glaze_color",colors[style-1])
+        finish.set_shader_parameter("accent_color",accent[style-1])
+        finish.set_shader_parameter("glaze_roughness",roughnesses[style-1])
+        finish.set_shader_parameter("pattern_id",style)
+        finish.set_shader_parameter("pot_center",bounds.get_center())
+        finish.set_shader_parameter("pot_bottom",bounds.position.y)
+        finish.set_shader_parameter("pot_height",maxf(bounds.size.y,0.001))
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=colors[style-1]
+        plain.roughness=0.78
+        ceramic_finish_cache[key]=[finish,plain]
+    var pair: Array=ceramic_finish_cache[key]
+    return pair[1] if high_contrast else pair[0]
+
+func _sync_one_ceramic_mesh(mesh: MeshInstance3D) -> void:
+    var style: int=int(mesh.get_meta("ceramic_style",0))
+    var sku: int=int(mesh.get_meta("ceramic_sku",4))
+    var bounds: AABB=mesh.get_meta("ceramic_bounds",AABB())
+    var original_finishes: Dictionary=mesh.get_meta("product_surface_finishes",{})
+    for surface in mesh.get_meta("ceramic_surfaces",[]):
+        var desired: Material=null
+        if style>0:
+            desired=_ceramic_finish(sku,style,bounds)
+        elif not high_contrast:
+            desired=original_finishes.get(surface,null) as Material
+        if mesh.get_surface_override_material(int(surface))!=desired:
+            mesh.set_surface_override_material(int(surface),desired)
+
+func _sync_ceramic_variant_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("ceramic_variant_surface"):
+        if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
+            _sync_one_ceramic_mesh(node as MeshInstance3D)
+
 func _textile_variant_for_unit(sku: int, unit: int) -> int:
     var sequence: Array=textile_stock_variants.get(str(sku),[])
     return int(sequence[unit]) if unit>=0 and unit<sequence.size() else posmod(unit,6)
@@ -3126,7 +3243,7 @@ func _textile_variant_for_unit(sku: int, unit: int) -> int:
 # Choose an under-represented colorway across displayed and reserve stock.
 # Once purchased, keep its colorway even if a later transfer creates a duplicate.
 func _choose_textile_variant(sku: int, shelf: Array, reserve: Array) -> int:
-    if sku not in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         return -1
     var counts: Array[int]=[0,0,0,0,0,0]
     for sequence in [shelf,reserve]:
@@ -3154,12 +3271,12 @@ func _current_textile_reserve(sku: int, count: int) -> Array:
     return sequence
 
 func _new_textile_purchase(sku: int) -> int:
-    if sku not in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         return -1
     return _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),_current_textile_reserve(sku,backroom_stock[sku]))
 
 func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         return
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]-1)
     var variant: int=fixed_variant
@@ -3170,7 +3287,7 @@ func _record_textile_reserve_arrival(sku: int, fixed_variant: int = -1) -> void:
 
 # Called just after the original quantity decrement. FIFO reserve order.
 func _take_textile_reserve_variant(sku: int) -> int:
-    if sku not in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         return -1
     var sequence: Array=_current_textile_reserve(sku,backroom_stock[sku]+1)
     var variant: int=int(sequence.pop_front()) if not sequence.is_empty() else -1
@@ -3180,11 +3297,11 @@ func _take_textile_reserve_variant(sku: int) -> int:
         textile_reserve_variants[str(sku)]=sequence
     if variant<0:
         # Old luggage saves show the original model in reserve, so preserve it.
-        variant=0 if sku in [1,10,16] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
+        variant=0 if sku in [1,4,10,13,16] or sku in WOOD_FURNITURE_SKUS else _choose_textile_variant(sku,_current_textile_shelf(sku,stock[sku]),sequence)
     return variant
 
 func _record_textile_arrival(sku: int, amount: int, fixed_variant: int = -1) -> void:
-    if sku not in [0,1,2,10,11,15,16,22,23,24,25,26] or amount<=0:
+    if sku not in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] or amount<=0:
         return
     var previous_count: int=clampi(stock[sku]-amount,0,SHELF_CAPACITY)
     var sequence: Array=_current_textile_shelf(sku,previous_count)
@@ -3208,7 +3325,7 @@ func _restore_textile_variants(saved: Variant) -> void:
     textile_stock_variants.clear()
     if not saved is Dictionary:
         return
-    for sku in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         var raw: Variant=saved.get(str(sku),[])
         if not raw is Array or raw.size()!=stock[sku] or raw.is_empty() or raw.size()>SHELF_CAPACITY:
             continue
@@ -3223,11 +3340,11 @@ func _restore_textile_variants(saved: Variant) -> void:
 func _restore_textile_transfer_variants(saved_reserve: Variant, saved_held: Variant) -> void:
     textile_reserve_variants.clear()
     held_textile_variant=-1
-    if carrying in [0,1,2,10,11,15,16,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
+    if carrying in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] and _valid_save_number(saved_held) and float(saved_held)==floorf(float(saved_held)) and float(saved_held)>=0.0 and float(saved_held)<6.0:
         held_textile_variant=int(saved_held)
     if not saved_reserve is Dictionary:
         return
-    for sku in [0,1,2,10,11,15,16,22,23,24,25,26]:
+    for sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]:
         var raw: Variant=saved_reserve.get(str(sku),[])
         if not raw is Array or raw.size()!=backroom_stock[sku] or raw.is_empty() or raw.size()>BACKROOM_CAPACITY:
             continue
@@ -3966,7 +4083,7 @@ func _refresh_shelf(index: int) -> Node3D:
                         break
             var location := Vector3.ZERO
             var visual: Node3D = null
-            var has_appearance: bool=sku in [0,1,2,10,11,15,16,22,23,24,25,26]
+            var has_appearance: bool=sku in [0,1,2,4,10,11,13,15,16,22,23,24,25,26]
             var desired_variant: int=_textile_variant_for_unit(sku,unit) if has_appearance else 0
             for candidate in unused:
                 if candidate is Node3D and not candidate.is_queued_for_deletion() and int(candidate.get_meta("stock_sku", -1)) == sku:
@@ -3989,6 +4106,9 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual = _make_luggage_variant(holder,location,fitted_scale,desired_variant)
                 elif sku in [1,10]:
                     visual = _make_book_variant(holder,sku,location,fitted_scale,desired_variant)
+                elif sku in [4,13]:
+                    visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
+                    _apply_ceramic_variant(visual,sku,desired_variant)
                 elif sku in WOOD_FURNITURE_SKUS:
                     visual = _model(holder,str(PRODUCTS[sku]["model"]),location,fitted_scale)
                     _apply_furniture_variant(visual,desired_variant)
@@ -7583,6 +7703,7 @@ func _apply_visual_comfort() -> void:
     _sync_display_textiles()
     _sync_product_surface_finishes()
     _sync_furniture_variant_finishes()
+    _sync_ceramic_variant_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
@@ -9110,6 +9231,9 @@ func _set_carried_model(index: int) -> void:
             model=_make_luggage_variant(held_item,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
         elif index in [1,10]:
             model=_make_book_variant(held_item,index,Vector3.ZERO,held_scale,held_textile_variant if index==carrying else 0)
+        elif index in [4,13]:
+            model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
+            _apply_ceramic_variant(model,index,held_textile_variant if index==carrying else 0)
         elif index in WOOD_FURNITURE_SKUS:
             model=_model(held_item,str(PRODUCTS[index]["model"]),Vector3.ZERO,held_scale)
             _apply_furniture_variant(model,held_textile_variant if index==carrying else 0)
@@ -11212,7 +11336,7 @@ func _build_save_payload() -> Dictionary:
         "backroom_stock":backroom_stock.duplicate(),
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
-        "held_textile_variant":held_textile_variant if carrying in [0,1,2,10,11,15,16,22,23,24,25,26] else -1,
+        "held_textile_variant":held_textile_variant if carrying in [0,1,2,4,10,11,13,15,16,22,23,24,25,26] else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "retail_local_finishes":retail_local_finishes.duplicate(),

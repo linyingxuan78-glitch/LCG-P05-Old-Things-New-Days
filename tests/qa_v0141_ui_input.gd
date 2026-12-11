@@ -3466,8 +3466,8 @@ func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
     for sample in samples:
         ids.append(sample.get_instance_id())
         meshes.append(sample.mesh)
-        if sample.mesh == frame.mesh or sample.mesh.get_surface_count() != 1:
-            problems.append("Clothing sample must have its own indexed mesh")
+        if sample.mesh == frame.mesh or sample.mesh.get_surface_count() != 2:
+            problems.append("Clothing sample must separate hanger and textile surfaces")
     var holder: Node3D = (shop.get("product_visuals") as Array)[7]
     var stock: Array = shop.get("stock")
     var prices: Array = shop.get("prices")
@@ -3538,6 +3538,75 @@ func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
         if sample.visible:
             problems.append("New game retained a garment sample")
     print("CLOTHING RACK QA: split imported mesh, 10 stock states, shared capacity, repricing, save restoration and reuse checked")
+
+func _check_display_textiles(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    var before: Dictionary=shop.call("_build_save_payload")
+    var mannequin: Node3D=shop.get("mannequin_display")
+    var surface: MeshInstance3D=shop.get("mannequin_surface")
+    var samples: Array=shop.get("clothing_rack_samples")
+    var shadows: Array=shop.get("textile_contact_shadows")
+    if mannequin==null or surface==null or surface.mesh.get_surface_count()!=2 or shadows.size()!=2 or samples.size()!=3:
+        problems.append("Textile fixture resources missing")
+        return
+    var mannequin_triangles: int=0
+    for i in range(surface.mesh.get_surface_count()):
+        var indices: PackedInt32Array=surface.mesh.surface_get_arrays(i)[Mesh.ARRAY_INDEX]
+        mannequin_triangles+=indices.size()/3
+    if mannequin_triangles!=374 or mannequin.position!=Vector3(-5.2,0.02,5.85):
+        problems.append("Mannequin topology or original placement changed")
+    var mannequin_finishes: Dictionary=surface.get_meta("display_textile_finishes",{})
+    if not mannequin_finishes.has(0) or not mannequin_finishes.has(1):
+        problems.append("Mannequin must have independent resin and outfit finishes")
+    elif not mannequin_finishes[0] is StandardMaterial3D or not mannequin_finishes[1] is ShaderMaterial:
+        problems.append("Mannequin finish types incorrect")
+    var root:=Node3D.new()
+    shop.add_child(root)
+    var nodes: Array[MeshInstance3D]=[surface]
+    for sample in samples:
+        nodes.append(sample)
+        if sample.mesh.get_surface_count()!=2 or not (sample.get_meta("display_textile_finishes",{}) as Dictionary).has(1):
+            problems.append("Hanging sample textile surface missing")
+    for filename in ["expanded/pillow","expanded/rugRound"]:
+        var anchor: Node3D=shop.call("_model",root,filename,Vector3.ZERO,1.0)
+        var count: int=0
+        for node in anchor.find_children("*","MeshInstance3D",true,false):
+            var mesh: MeshInstance3D=node as MeshInstance3D
+            var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+            for i in finishes:
+                count+=1
+                var finish: ShaderMaterial=finishes[i]
+                if int(finish.get_shader_parameter("textile_profile"))!=(1 if filename=="expanded/pillow" else 2):
+                    problems.append("Cushion or rug textile profile incorrect")
+            if not finishes.is_empty():
+                nodes.append(mesh)
+        if count!=(1 if filename=="expanded/pillow" else 2):
+            problems.append("Cushion or rug surface coverage incorrect")
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_display_textiles")
+        for mesh in nodes:
+            var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
+            for i in finishes:
+                if mesh.get_surface_override_material(int(i))!=(null if contrast else finishes[i]):
+                    problems.append("Display textile accessibility fallback failed")
+        for soft in [false,true]:
+            shop.set("soft_lighting",soft)
+            shop.call("_sync_textile_contact_shadows")
+            for contact in shadows:
+                if contact.visible==contrast or contact.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or not is_equal_approx(float(contact.material_override.get_shader_parameter("strength")),0.12 if soft else 0.18):
+                    problems.append("Textile fixture contact comfort failed")
+    shop.set("high_contrast",old_contrast)
+    shop.set("soft_lighting",old_soft)
+    shop.call("_sync_display_textiles")
+    shop.call("_sync_textile_contact_shadows")
+    root.free()
+    if before!=shop.call("_build_save_payload"):
+        problems.append("Textile finish changed saved commerce data")
+    shop.call("_new_game")
+    print("DISPLAY TEXTILE QA: mannequin topology, three garment surfaces, cushion, rug, comfort and contact masks")
 
 func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
@@ -5733,6 +5802,7 @@ func _run() -> void:
     _check_storefront_metal_shader(shop, problems)
     _check_vintage_cloth_shader(shop, problems)
     _check_clothing_sample_rack(shop, problems)
+    _check_display_textiles(shop, problems)
     _check_fixture_geometry(shop, problems)
     _check_retail_slot_prices(shop, problems)
     _check_adjustable_fixture(shop, problems)

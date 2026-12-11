@@ -1785,6 +1785,75 @@ func _check_storefront_metal_shader(shop: Node, problems: Array[String]) -> void
     shop.set("reduced_motion", old_motion)
     shop.call("_apply_accessibility")
 
+# The imported garment rack is a sample fixture, never a second inventory.
+func _check_clothing_sample_rack(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var frame: MeshInstance3D = shop.get("clothing_rack_frame") as MeshInstance3D
+    var samples: Array = shop.get("clothing_rack_samples")
+    var sign: Label3D = shop.get("clothing_rack_label") as Label3D
+    if frame == null or sign == null or samples.size() != 3:
+        problems.append("Clothing rack must split the actual imported mesh into frame and three garment samples")
+        return
+    var ids: Array[int] = []
+    var meshes: Array[Mesh] = []
+    for sample in samples:
+        ids.append(sample.get_instance_id())
+        meshes.append(sample.mesh)
+        if sample.mesh == frame.mesh or sample.mesh.get_surface_count() != 1:
+            problems.append("Clothing sample must have its own indexed mesh")
+    var holder: Node3D = (shop.get("product_visuals") as Array)[7]
+    var stock: Array = shop.get("stock")
+    var prices: Array = shop.get("prices")
+    for quantity in [0,1,2,3,4,5,6,3,1,0]:
+        stock[25] = quantity
+        var before: Dictionary = shop.call("_build_save_payload")
+        shop.call("_refresh_shelf",25)
+        var visible_count: int = 0
+        for i in range(samples.size()):
+            var sample: MeshInstance3D = samples[i]
+            visible_count += int(sample.visible)
+            if sample.get_instance_id() != ids[i] or sample.mesh != meshes[i]:
+                problems.append("Clothing rack rebuilt its sample resources")
+        var folded_count: int = 0
+        for node in holder.get_children():
+            if int(node.get_meta("stock_sku",-1)) == 25:
+                folded_count += 1
+        if visible_count != mini(quantity,3) or folded_count != quantity or not frame.visible:
+            problems.append("Clothing rack visibility/actual stock mismatch at %d" % quantity)
+        if quantity == 0:
+            if not sign.text.contains("OUT OF STOCK"):
+                problems.append("Empty textile rack must identify missing stock")
+        elif not sign.text.contains("HANGING SAMPLES") or not sign.text.contains("%d FOLDED BUNDLES" % quantity) or not sign.text.contains("$%d" % prices[25]):
+            problems.append("Clothing rack sign must distinguish samples from purchasable bundles")
+        if before != shop.call("_build_save_payload"):
+            problems.append("Clothing sample update mutated saved inventory or economy")
+    # The old six-place shared capacity and SKU assignment remain intact.
+    stock[7] = 2
+    stock[25] = 4
+    shop.call("_refresh_shelf",25)
+    if int(shop.call("_shelf_inventory_count",7)) != 6 or holder.get_child_count() != 6:
+        problems.append("Samples must not consume or expand shelf capacity")
+    var old_price: int = int(prices[25])
+    shop.call("_change_price",25,1)
+    if int(prices[25]) != old_price+1 or not sign.text.contains("$%d" % prices[25]):
+        problems.append("Clothing sample sign did not follow actual repricing")
+    var saved: Dictionary = shop.call("_build_save_payload")
+    shop.call("_new_game")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Clothing stock could not be restored")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int((shop.get("stock") as Array)[25]) != 4 or not sign.text.contains("4 FOLDED BUNDLES") or not samples[2].visible or int(shop.call("_shelf_inventory_count",7)) != 6:
+            problems.append("Clothing sample display did not follow restored inventory")
+    shop.call("_new_game")
+    if not sign.text.contains("OUT OF STOCK"):
+        problems.append("New game retained clothing sample stock")
+    for sample in samples:
+        if sample.visible:
+            problems.append("New game retained a garment sample")
+    print("CLOTHING RACK QA: split imported mesh, 10 stock states, shared capacity, repricing, save restoration and reuse checked")
+
 func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool = bool(shop.get("high_contrast"))
@@ -3951,6 +4020,7 @@ func _run() -> void:
     _check_storefront_glass_shader(shop, problems)
     _check_storefront_metal_shader(shop, problems)
     _check_vintage_cloth_shader(shop, problems)
+    _check_clothing_sample_rack(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

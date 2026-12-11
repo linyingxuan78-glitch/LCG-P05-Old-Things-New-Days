@@ -164,6 +164,59 @@ func _continuous_campaign(shop: Node, problems: Array[String]) -> void:
     _clean()
     print("CONTINUOUS CAMPAIGN: 21 days, 25 transactions, 7 incidents, 3 checkpoints, 1 restore, 2 save retry paths exercised")
 
+# QA-only persistent expansion contract. Real isolated disk round-trips
+# are separate from injected _save_game failure; the real player file is never used.
+func _expanded_reserve_roundtrip(shop: Node, problems: Array[String]) -> void:
+    _clean()
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",100)
+    shop.set("qa_enable_backroom_upgrades",true)
+    var reserve: Array = shop.get("backroom_stock")
+    reserve[0]=22
+    reserve[16]=2
+    shop.set("textile_reserve_variants",{"16":[1,9]})
+    shop.set("condition_reserve",{"16":[7,11]})
+    shop.call("_refresh_backroom_room")
+    var before: Dictionary = shop.call("_build_save_payload")
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",2,65)),"purchase skipped first tier",problems)
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",1,101)),"unaffordable expansion purchased",problems)
+    shop.set("qa_force_save_failure",true)
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",1,35)),"failed save committed first upgrade",problems)
+    _expect(before==shop.call("_build_save_payload") and (shop.get("backroom_slots") as Array).size()==24,"failed first upgrade did not restore state",problems)
+    shop.set("qa_force_save_failure",false)
+    _expect(bool(shop.call("_qa_purchase_backroom_upgrade",1,35)),"first expansion failed",problems)
+    _expect(int(shop.get("cash"))==65 and int(shop.get("day_cost"))==35 and int(shop.get("backroom_persisted_level"))==1,"first upgrade accounting",problems)
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",1,35)),"repeat expansion purchase",problems)
+    reserve[0]=34
+    shop.call("_refresh_backroom_room")
+    var tier_one: Dictionary = shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",2,65)),"failed save committed second upgrade",problems)
+    _expect(tier_one==shop.call("_build_save_payload") and (shop.get("backroom_slots") as Array).size()==36,"failed second upgrade did not restore state",problems)
+    shop.set("qa_force_save_failure",false)
+    _expect(bool(shop.call("_qa_purchase_backroom_upgrade",2,65)),"second expansion failed",problems)
+    _expect(int(shop.get("cash"))==0 and int(shop.get("day_cost"))==100 and int(shop.get("backroom_persisted_level"))==2,"second upgrade accounting",problems)
+    reserve[0]=46
+    shop.call("_refresh_backroom_room")
+    var expanded: Dictionary = shop.call("_build_save_payload")
+    _expect(bool(shop.call("_write_save_safely",TEMP_PATH,expanded)),"expanded isolated disk write failed",problems)
+    shop.call("_new_game")
+    var loaded: Dictionary = shop.call("_read_save_data",TEMP_PATH)
+    _expect(bool(shop.call("_apply_save_payload",loaded)),"expanded isolated disk restore failed",problems)
+    _expect(int(shop.call("_backroom_total"))==48 and (shop.get("backroom_slots") as Array).size()==48 and int(shop.get("backroom_persisted_level"))==2,"expanded disk restore capacity mismatch",problems)
+    for key in ["cash","day_cost","total_wholesale","backroom_stock","condition_reserve","textile_reserve_variants"]:
+        _expect(shop.call("_build_save_payload").get(key)==expanded.get(key),"expanded disk restore lost "+key,problems)
+    var invalid: Dictionary = expanded.duplicate(true)
+    invalid["backroom_stock"][0]=47
+    var restored: Dictionary = shop.call("_build_save_payload")
+    _expect(not bool(shop.call("_apply_save_payload",invalid)) and restored==shop.call("_build_save_payload"),"overflow save mutated expanded shop",problems)
+    _expect(bool(shop.call("_apply_save_payload",before)),"legacy tier replacement failed",problems)
+    _expect(int(shop.call("_backroom_total"))==24 and (shop.get("backroom_slots") as Array).size()==24,"base reload lost capacity",problems)
+    shop.call("_new_game")
+    shop.set("qa_enable_backroom_upgrades",false)
+    _clean()
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -227,6 +280,7 @@ func _run() -> void:
     reserve_case["backroom_stock"][0] = 12
     _expect(bool(shop.call("_apply_save_payload",reserve_case)),"base reserve round trip failed",problems)
     _expect(int(shop.call("_backroom_total")) == 12,"base reserve quantity lost",problems)
+    _expanded_reserve_roundtrip(shop,problems)
     # Round-trip the actual game serialization and restoration functions.
     shop.call("_new_game")
     shop.call("_buy_product", 0)

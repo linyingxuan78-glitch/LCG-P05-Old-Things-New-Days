@@ -219,6 +219,8 @@ var backroom_stock: Array[int] = []
 var backroom_slots: Array[Node3D] = []
 # Scene level is separate from the persisted base tier until upgrade commit is enabled.
 var backroom_layout_level: int = 0
+var backroom_persisted_level: int = 0
+var qa_enable_backroom_upgrades: bool = false
 var backroom_slot_labels: Array[Label3D] = []
 var backroom_slot_materials: Array[StandardMaterial3D] = []
 var backroom_slot_paper_materials: Array[ShaderMaterial] = []
@@ -941,6 +943,7 @@ func _reset_model() -> void:
             player.position=Vector3(0,0.12,5.2)
         if not _qa_set_backroom_layout_level(BACKROOM_ACTIVE_LEVEL):
             push_error("Could not reset internal expansion layout")
+    backroom_persisted_level=BACKROOM_ACTIVE_LEVEL
     _roll_resident_offer()
     if secondhand_events != null:
         secondhand_events.call("reset_state")
@@ -2219,11 +2222,11 @@ func _prune_backroom_mesh_refs() -> void:
 
 # Internal scene integration: stage new geometry off-tree, verify its capacity,
 # then publish the layout synchronously. No cash change or persistent save write.
-func _qa_set_backroom_layout_level(level: int) -> bool:
+func _qa_set_backroom_layout_level(level: int, replacing_save: bool = false) -> bool:
     if not qa_mode or not is_instance_valid(world):
         return false
     var capacity: int = BackroomCapacity.capacity_for_level(level)
-    if capacity<0 or _backroom_total()>capacity:
+    if capacity<0 or (not replacing_save and _backroom_total()>capacity):
         return false
     if not BackroomCapacity.physical_capacity_matches(backroom_layout_level,backroom_slots.size()) or backroom_slot_labels.size()!=backroom_slots.size():
         return false
@@ -2276,8 +2279,44 @@ func _qa_set_backroom_layout_level(level: int) -> bool:
     wall_shape.disabled=level>0
     backroom_layout_level=level
     _prune_backroom_mesh_refs()
-    _refresh_backroom_room()
+    if not replacing_save:
+        _refresh_backroom_room()
     _apply_day_atmosphere()
+    return true
+
+# The transaction is callable only by the isolated QA harness. Test fees
+# are injected by QA; they are not player-facing prices or balance decisions.
+func _qa_purchase_backroom_upgrade(target: int, fee: int) -> bool:
+    if not qa_mode or not qa_enable_backroom_upgrades or backroom_layout_level!=backroom_persisted_level:
+        return false
+    if tutorial_active or control_practice_stage>0 or carrying>=0:
+        return false
+    var before: Dictionary = _build_save_payload()
+    var expected: int = BackroomCapacity.capacity_for_level(target)
+    var preliminary: Dictionary = BackroomCapacity.prepare_upgrade(before,PRODUCTS.size(),target,fee,expected)
+    if not bool(preliminary.get("ok",false)):
+        return false
+    var old_level: int = backroom_persisted_level
+    if not _qa_set_backroom_layout_level(target):
+        return false
+    var staged: Dictionary = BackroomCapacity.prepare_upgrade(before,PRODUCTS.size(),target,fee,backroom_slots.size())
+    if not bool(staged.get("ok",false)):
+        if not _qa_set_backroom_layout_level(old_level):
+            push_error("Expansion staging rollback failed")
+        return false
+    var payload: Dictionary = staged["payload"]
+    cash=int(payload["cash"])
+    day_cost=int(payload["day_cost"])
+    backroom_persisted_level=target
+    if not _save_game():
+        cash=int(before["cash"])
+        day_cost=int(before["day_cost"])
+        backroom_persisted_level=old_level
+        if not _qa_set_backroom_layout_level(old_level):
+            push_error("Expansion save rollback failed")
+        _refresh_ui()
+        return false
+    _refresh_ui()
     return true
 
 # Deterministic category/SKU order; allocation is derived, never saved.
@@ -12954,7 +12993,7 @@ func _build_save_payload() -> Dictionary:
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
         "display_level":display_level,"carrying":carrying,"stock":stock.duplicate(),"prices":prices.duplicate(),
         "backroom_stock":backroom_stock.duplicate(),
-        "backroom_upgrade_level":BACKROOM_ACTIVE_LEVEL,
+        "backroom_upgrade_level":backroom_persisted_level,
         "textile_stock_variants":textile_stock_variants.duplicate(true),
         "textile_reserve_variants":textile_reserve_variants.duplicate(true),
         "held_textile_variant":held_textile_variant if carrying in APPEARANCE_VARIANT_SKUS else -1,
@@ -13079,10 +13118,11 @@ func _valid_save_core(data: Dictionary) -> bool:
         for value in data[key]:
             if not _valid_save_number(value):
                 return false
-    # Validate the incoming tier before any mutation. The live shop still
-    # supports only the base room; expanded saves are explicitly rejected.
+    # Expanded saves are enabled only inside the isolated integration test.
     var reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
-    if not bool(reserve.get("ok",false)) or int(reserve.get("level",-1)) != BACKROOM_ACTIVE_LEVEL:
+    if not bool(reserve.get("ok",false)):
+        return false
+    if int(reserve["level"])!=BACKROOM_ACTIVE_LEVEL and not (qa_mode and qa_enable_backroom_upgrades):
         return false
     for key in ["cash", "total_sales", "total_revenue", "total_wholesale", "day", "day_clock", "day_sales", "day_revenue", "day_cost", "carrying", "display_level"]:
         if data.has(key) and not _valid_save_number(data[key]):
@@ -13122,6 +13162,13 @@ func _load_game() -> bool:
 func _apply_save_payload(data: Dictionary) -> bool:
     if not _valid_save_core(data):
         return false
+    var decoded_reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
+    var incoming_level: int = int(decoded_reserve["level"])
+    if incoming_level!=backroom_layout_level:
+        # Build the validated incoming layout before replacing any business data.
+        if not _qa_set_backroom_layout_level(incoming_level,true):
+            return false
+    backroom_persisted_level=incoming_level
     var stored_count: int = (data["stock"] as Array).size()
     notice_history.clear()
     notice_history_mode = false
@@ -13280,7 +13327,6 @@ func _apply_save_payload(data: Dictionary) -> bool:
     backroom_stock.clear()
     desk_backroom_mode = false
     prices.clear()
-    var decoded_reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
     var saved_backroom: Array = decoded_reserve["stock"]
     for i in range(PRODUCTS.size()):
         backroom_stock.append(int(saved_backroom[i]))
@@ -13346,6 +13392,8 @@ func _apply_save_payload(data: Dictionary) -> bool:
     # v0.12 and v0.13 can store a closed-day report immediately before
     # the user clicks CONTINUE. Resume safely into the following day instead
     # of closing the same date twice and awarding another report entry.
+    if qa_mode and qa_enable_backroom_upgrades:
+        _refresh_backroom_room()
     if _resume_after_saved_day():
         _save_game()
     return true

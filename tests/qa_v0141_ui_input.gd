@@ -1840,6 +1840,64 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
 # Real scene geometry, deterministic reserve counts and physical entry.
 # Bulk-lot models are representative, not independently purchasable stock.
 # Verify the imported carton, genuine paid-item transfer and shutter inspection.
+func _check_packing_preparation(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var bench: StaticBody3D = shop.get("backroom_receiving")
+    var carton: MeshInstance3D = shop.get("packing_supply_carton")
+    var status: Label3D = shop.get("packing_status_sign")
+    var tapes: Array = shop.get("packing_tape_meshes")
+    var paper: ShaderMaterial = shop.get("packing_paper")
+    var tape: StandardMaterial3D = shop.get("packing_tape")
+    if carton==null or status==null or paper==null or tape==null or tapes.size()!=50:
+        problems.append("Packing supplies or shared tape missing")
+        return
+    if not status.text.contains("NOT STOCK") or int(shop.call("_backroom_total"))!=0:
+        problems.append("Packing supplies falsely represented paid stock")
+    if paper.shader.resource_path!="res://scripts/reserve_paper.gdshader" or not is_equal_approx(float(paper.get_shader_parameter("fibre_strength")),0.025) or not is_equal_approx(tape.roughness,0.44) or not is_equal_approx(tape.metallic,0.0):
+        problems.append("Packing paper or dielectric tape material mismatch")
+    var bounds: AABB = shop.call("_preview_mesh_bounds",carton.get_parent(),carton.get_parent().transform)
+    if bounds.position.y<0.283 or bounds.end.y>0.55 or bounds.position.x< -0.65 or bounds.end.x>0.65 or bounds.position.z< -0.30 or bounds.end.z>0.30:
+        problems.append("Packing supplies exceeded lower shelf envelope")
+    var before: Dictionary = shop.call("_build_save_payload")
+    var original_contrast: bool = bool(shop.get("high_contrast"))
+    var ids: Array[int] = []
+    for mesh in tapes:
+        ids.append(mesh.get_instance_id())
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_reserve_paper_materials")
+        if carton.material_override!=(shop.get("packing_paper_plain") if contrast else paper):
+            problems.append("Packing carton contrast material mismatch")
+        for i in range(tapes.size()):
+            if tapes[i].get_instance_id()!=ids[i] or tapes[i].material_override!=(shop.get("packing_tape_plain") if contrast else tape):
+                problems.append("Packing tape resource reuse or contrast mismatch")
+    shop.set("high_contrast",original_contrast)
+    shop.call("_sync_reserve_paper_materials")
+    if before!=shop.call("_build_save_payload"):
+        problems.append("Packing material changed saved data")
+    var reserve: Array = shop.get("backroom_stock")
+    for sku in range(27):
+        var expected: bool = not sku in [0,1,7,9,10,15,16,17,18,19,20,23,24,25,26]
+        if bool(shop.call("_uses_reserve_carton",sku))!=expected:
+            problems.append("Packing classification mismatch: %d" % sku)
+        shop.set("carrying",sku)
+        shop.call("_refresh_packing_status")
+        if not status.text.begins_with("CARTON STORAGE" if expected else "DIRECT STORAGE"):
+            problems.append("Packing readout mismatch: %d" % sku)
+    reserve[2]=24
+    shop.call("_refresh_packing_status")
+    if not status.text.begins_with("RESERVE FULL"):
+        problems.append("Packing full capacity warning missing")
+    reserve[2]=0
+    shop.set("carrying",-1)
+    shop.call("_refresh_packing_status")
+    if not status.text.contains("NOT STOCK"):
+        problems.append("Packing supply readout failed to reset")
+    shop.call("_new_game")
+    print("PACKING PREPARATION QA: 27 SKU classifications, shelf envelope, 50 shared tape strips, comfort settings, capacity and immutable saved state")
+
 func _check_backroom_workstations(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -5595,6 +5653,7 @@ func _run() -> void:
     _check_backroom_stock(shop, problems)
     await _check_backroom_room(shop, problems)
     await _check_backroom_storage_types(shop, problems)
+    _check_packing_preparation(shop, problems)
     await _check_backroom_workstations(shop, problems)
     await _check_dispatch_trolley(shop, problems)
     _check_bulk_pickup_and_paper(shop, problems)

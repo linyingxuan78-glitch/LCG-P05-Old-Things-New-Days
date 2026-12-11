@@ -42,7 +42,7 @@ const CATEGORY_NAMES = ["Vintage Tech", "Home & Books", "Kitchen Finds", "Clothe
 const PRODUCT_CATEGORIES = [0, 1, 1, 0, 1, 2, 2, 0, 2, 0, 1, 1, 0, 1, 2, 5, 3, 2, 0, 4, 1, 0, 1, 5, 5, 3, 1]
 const SHELF_LABELS = ["TECH", "BOOKS & TOYS", "LAMPS", "SCREENS", "HOME DECOR", "MIXED FINDS", "FURNITURE / COFFEE", "TRAVEL / CLOTHES", "HOME / KITCHEN"]
 # Presentation profiles preserve legacy SKU mapping, interaction and capacity.
-const SHELF_FIXTURE_PROFILES = ["tech_bench","bookcase","open_display","tech_bench","bookcase","open_display","open_display","textile_counter","open_display"]
+const SHELF_FIXTURE_PROFILES = ["tech_bench","collectibles_case","open_display","tech_bench","bookcase","open_display","open_display","textile_counter","open_display"]
 # Fit larger original GLB models to six small shelf slots instead of letting
 # furniture or tall props intersect the board above them. Product scale is
 # retained for carried items; only in-shelf display changes.
@@ -358,6 +358,8 @@ var stock_motion_tween: Tween
 var stock_motion_count: int = 0
 var price_tags: Array[Label3D] = []
 var shelf_wood_meshes: Array[MeshInstance3D] = []
+var collectible_glass_meshes: Array[MeshInstance3D] = []
+var collectible_glass_material: StandardMaterial3D
 var shelf_wood_material: ShaderMaterial
 var shelf_wood_plain: StandardMaterial3D
 # A single non-flashing, camera-facing sign for the shelf matching the carried item.
@@ -1285,6 +1287,34 @@ func _fixture_board(body: Node3D, at: Vector3, dimensions: Vector3, label: Strin
     shelf_wood_meshes.append(mesh)
     mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
 
+# Glass-sided open-front cabinet: same stock slots and interaction ray.
+# The glazing stays outside the actual merchandise bounds.
+func _build_collectible_case_sides(body: Node3D) -> void:
+    var frame: Color = Color("6d513a")
+    collectible_glass_material = StandardMaterial3D.new()
+    collectible_glass_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+    collectible_glass_material.albedo_color = Color(0.74,0.88,0.85,0.19)
+    collectible_glass_material.roughness = 0.32
+    collectible_glass_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    for side in [-1,1]:
+        var x: float = float(side)*0.995
+        for z in [-0.19,0.91]:
+            _box(body,Vector3(x,-0.03,z),Vector3(0.10,1.64,0.10),frame,"CollectibleSidePost")
+        for y in [-0.79,-0.03,0.69]:
+            _box(body,Vector3(x,y,0.36),Vector3(0.10,0.10,1.10),frame,"CollectibleSideRail")
+        for y in [-0.40,0.33]:
+            var pane: Node3D = _box(body,Vector3(x,y,0.36),Vector3(0.025,0.62,1.00),Color(0.74,0.88,0.85,0.19),"CollectibleSideGlass")
+            var mesh: MeshInstance3D = pane.get_child(0) as MeshInstance3D
+            mesh.material_override = collectible_glass_material
+            mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+            collectible_glass_meshes.append(mesh)
+    _sync_collectible_case_glass()
+
+func _sync_collectible_case_glass() -> void:
+    for pane in collectible_glass_meshes:
+        if is_instance_valid(pane):
+            pane.visible = not high_contrast
+
 func _build_retail_fixture(body: Node3D, profile: String) -> void:
     body.set_meta("fixture_profile", profile)
     var finish: Color = Color("8e7154")
@@ -1299,10 +1329,13 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
     var lower_y: float = -0.89 if profile == "open_display" else -0.69
     _fixture_board(body, Vector3(0,lower_y,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardLower")
     _fixture_board(body, Vector3(0,-0.03,0.45), Vector3(1.91,0.09,1.04),"ShelfBoardUpper")
-    if profile == "bookcase":
+    if profile in ["bookcase","collectibles_case"]:
         _box(body, Vector3(0,0,-0.29), Vector3(2.06,1.86,0.15),finish,"ShelfBack")
-        for x in [-0.995,0.995]:
-            _box(body, Vector3(x,0,0.35),Vector3(0.10,1.86,1.04),finish,"BookcaseSide")
+        if profile == "collectibles_case":
+            _build_collectible_case_sides(body)
+        else:
+            for x in [-0.995,0.995]:
+                _box(body, Vector3(x,0,0.35),Vector3(0.10,1.86,1.04),finish,"BookcaseSide")
         _fixture_board(body,Vector3(0,0.63,0.45),Vector3(1.91,0.09,1.04),"ShelfBoardTop")
     else:
         _box(body,Vector3(0,-0.46,-0.20),Vector3(2.06,0.96,0.23),finish,"CounterBack")
@@ -1317,7 +1350,7 @@ func _build_retail_fixture(body: Node3D, profile: String) -> void:
         elif profile == "tech_bench":
             _box(body,Vector3(0,-0.83,0.45),Vector3(1.91,0.20,0.91),finish,"BenchPlinth")
     # A narrow fascia is attached to the fixture instead of floating above it.
-    if profile == "bookcase":
+    if profile in ["bookcase","collectibles_case"]:
         _box(body,Vector3(0,0.79,0.47),Vector3(1.91,0.23,0.08),Color("25302c"),"ShelfSignBacking")
     else:
         _box(body,Vector3(0,1.02,-0.20),Vector3(1.86,0.32,0.04),Color("25302c"),"ShelfSignBacking")
@@ -1489,7 +1522,7 @@ func _create_shelves() -> void:
         tag.text = str(SHELF_LABELS[i])
         tag.font_size = 36
         tag.pixel_size = 0.0035
-        tag.position = Vector3(0,0.79,0.525) if str(SHELF_FIXTURE_PROFILES[i]) == "bookcase" else Vector3(0,1.02,-0.16)
+        tag.position = Vector3(0,0.79,0.525) if str(SHELF_FIXTURE_PROFILES[i]) in ["bookcase","collectibles_case"] else Vector3(0,1.02,-0.16)
         tag.outline_size = 0
         tag.modulate = Color("f8f2e5")
         body.add_child(tag)
@@ -1584,7 +1617,7 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var lower: bool = offset >= 3
     var surface_y: float = (-0.845 if profile == "open_display" else -0.645) if lower else 0.015
-    var height: float = (0.78 if profile == "open_display" else 0.56) if lower else (0.56 if profile == "bookcase" else 0.86)
+    var height: float = (0.78 if profile == "open_display" else 0.56) if lower else (0.56 if profile in ["bookcase","collectibles_case"] else 0.86)
     var center_x: float = -0.57+float(offset%3)*0.57
     var center_z: float = 0.48
     var bounds: AABB
@@ -4998,6 +5031,7 @@ func _sync_storefront_metal_material() -> void:
 
 func _apply_visual_comfort() -> void:
     _sync_shelf_wood_material()
+    _sync_collectible_case_glass()
     _sync_storefront_glass_material()
     _sync_storefront_metal_material()
     _sync_vintage_cloth_materials()

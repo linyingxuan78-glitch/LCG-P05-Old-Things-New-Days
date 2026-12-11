@@ -2258,7 +2258,7 @@ func _refresh_backroom_room() -> void:
                 if sku in [1,10,16,19]:
                     var sequence: Array=textile_reserve_variants.get(str(sku),[])
                     appearance=maxi(0,int(sequence[unit])) if unit<sequence.size() else 0
-                                _refresh_reserve_slot_model(cell,sku,appearance)
+                _refresh_reserve_slot_model(cell,sku,appearance)
                 if sku==16:
                     var luggage: Node3D=cell.get_node_or_null("ReserveTextile_16") as Node3D
                     if luggage!=null:

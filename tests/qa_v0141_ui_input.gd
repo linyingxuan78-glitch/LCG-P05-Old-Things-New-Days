@@ -3132,6 +3132,85 @@ func _check_day_overview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("DAY OVERVIEW QA: real clock, relaxed mode, goal progress, layout, navigation and read-only state checked")
 
+func _check_world_overview(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    shop.set("day",4)
+    shop.set("day_event_id","none")
+    var base_quota: int = shop.call("_daily_supplier_quota",9)
+    var regular_quota: int = shop.call("_daily_supplier_quota",0)
+    var cases: Dictionary = {"none":[1.0,0,false],"rain":[1.45,0,true],"neighbour_tip":[0.75,0,false],"delivery_delay":[1.0,-1,false],"donation_day":[1.0,1,false]}
+    var rng_before: int = (shop.get("rng") as RandomNumberGenerator).state
+    for event in cases:
+        shop.set("day_event_id",event)
+        var snap: Dictionary = shop.call("_world_overview_snapshot")
+        var expected: Array = cases[event]
+        if snap["event"] != event or snap["rain"] != expected[2] or not is_equal_approx(float(snap["arrival_factor"]),float(expected[0])) or snap["quota_delta"] != expected[1]:
+            problems.append("World snapshot mismatch for " + str(event))
+        if int(shop.call("_daily_supplier_quota",9)) != maxi(0,base_quota+int(expected[1])) or int(shop.call("_daily_supplier_quota",0)) != regular_quota:
+            problems.append("World quota changed original supplier rule")
+    if (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("World snapshots must not consume simulation RNG")
+    shop.set("total_sales",20)
+    var supply: Array = shop.get("supplier_remaining")
+    for i in range(supply.size()):
+        supply[i] = 0
+    supply[9] = 3
+    supply[12] = 5
+    # Day four: index 9 passes rotation, index 12 does not.
+    shop.set("day_event_id","rain")
+    shop.set("day_visitors",7)
+    var snap: Dictionary = shop.call("_world_overview_snapshot")
+    if snap["offers"] != 1 or snap["units"] != 3 or snap["visitors"] != 7:
+        problems.append("World overview must count only unlocked rotation-eligible supply")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    var ledger: Control = shop.get("ledger_ui") as Control
+    var tab: Button = shop.get("ledger_world_button") as Button
+    var market: Button = shop.get("ledger_market_button") as Button
+    var panel: Control = shop.get("ledger_world_panel") as Control
+    var summary: Label = shop.get("ledger_text") as Label
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    market.pressed.emit()
+    var before: Dictionary = shop.call("_build_save_payload")
+    rng_before = (shop.get("rng") as RandomNumberGenerator).state
+    tab.pressed.emit()
+    if not panel.is_visible_in_tree() or (shop.get("ledger_market_chart") as Control).visible or not summary.text.contains("+45%") or not summary.text.contains("Actual visitors today: 7"):
+        problems.append("World panel must distinguish interval factor from observed visitors")
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility")
+            var heading: Label = shop.get("ledger_heading") as Label
+            if not Rect2(Vector2.ZERO,ledger.size).encloses(tab.get_rect()) or heading.get_rect().intersects(tab.get_rect()):
+                problems.append("World navigation overlaps heading")
+            for child in panel.get_children():
+                var lab: Label = child as Label
+                var font: Font = lab.get_theme_font("font")
+                var fs: int = lab.get_theme_font_size("font_size")
+                if not Rect2(Vector2.ZERO,panel.size).encloses(lab.get_rect()) or font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x > lab.size.x or font.get_height(fs) > lab.size.y:
+                    problems.append("World overview label outside readable bounds: " + lab.text)
+    tab.pressed.emit()
+    if panel.visible or not (shop.get("ledger_market_chart") as Control).visible:
+        problems.append("World overview must return to market")
+    tab.pressed.emit()
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    if panel.visible or tab.visible:
+        problems.append("World subpage must reset when switching tabs")
+    if before != shop.call("_build_save_payload") or (shop.get("rng") as RandomNumberGenerator).state != rng_before:
+        problems.append("World view changed simulation data")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("WORLD OVERVIEW QA: five daily events, supply rotation, actual visits, layout and immutable state checked")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -3719,6 +3798,7 @@ func _run() -> void:
     _check_customer_insight(shop, problems)
     _check_customer_memory_view(shop, problems)
     _check_day_overview(shop, problems)
+    _check_world_overview(shop, problems)
     # Main menu must not overwhelm new players with every secondary action.
     shop.call("_set_title_extras", false)
     var front_actions: Array = shop.get("title_primary_buttons")

@@ -1830,6 +1830,94 @@ func _check_collectibles_case(shop: Node, problems: Array[String]) -> void:
 # Floor samples reference real SKU counts; no second inventory.
 # Paid reserve inventory is never counted as stock available to shoppers.
 # Real scene geometry, deterministic reserve counts and physical entry.
+# Bulk-lot models are representative, not independently purchasable stock.
+func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var reserve: Array = shop.get("backroom_stock")
+    var slots: Array = shop.get("backroom_slots")
+    var bays: Dictionary = shop.get("backroom_bulk_bays")
+    if bays.size()!=6 or slots.size()!=24:
+        problems.append("Typed storage requires six bulk bays and unchanged 24 shared slots")
+        return
+    var bulk_skus: Array[int] = [15,17,20,23,24,26]
+    var model_ids: Dictionary = {}
+    for sku in bulk_skus:
+        if not bays.has(sku):
+            problems.append("Missing bulk SKU %d" % sku)
+            return
+        model_ids[sku]=(bays[sku]["model"] as Node3D).get_instance_id()
+        reserve[sku]=2
+    reserve[16]=6
+    reserve[25]=6
+    var saved: Dictionary = shop.call("_build_save_payload")
+    shop.call("_refresh_backroom_room")
+    await physics_frame
+    await physics_frame
+    var counted: Dictionary = {}
+    var textile_ids: Dictionary = {}
+    for cell in slots:
+        var sku: int = int(cell.get_meta("reserve_sku",-1))
+        counted[sku]=int(counted.get(sku,0))+1
+        if not cell.visible or (cell.get_node("ReservePackage") as Node3D).visible:
+            problems.append("Bulk and textile units must not be represented as cartons")
+        if sku in [16,25]:
+            var textile: Node3D = cell.get_node_or_null("ReserveTextile_%d" % sku) as Node3D
+            if textile==null or not textile.visible:
+                problems.append("Textile reserve unit lacks actual garment or luggage geometry")
+            else:
+                textile_ids[cell.get_instance_id()]=textile.get_instance_id()
+                var bounds: AABB = shop.call("_preview_mesh_bounds",textile,textile.transform)
+                if absf(bounds.position.y)>0.002 or bounds.size.x>0.572 or bounds.size.y>0.362 or bounds.size.z>0.522:
+                    problems.append("Textile model exceeds shelf footprint")
+    for sku in bulk_skus+[16,25]:
+        if int(counted.get(sku,0))!=reserve[sku]:
+            problems.append("Typed storage count mismatch for SKU %d" % sku)
+    for sku in bulk_skus:
+        var bay: Dictionary = bays[sku]
+        var model: Node3D = bay["model"]
+        var label: Label3D = bay["label"]
+        var collision: CollisionShape3D = bay["collision"]
+        var bounds: AABB = shop.call("_preview_mesh_bounds",model,model.transform)
+        if not model.visible or collision.disabled or not label.text.contains("2 RESERVE") or absf(bounds.position.y-0.045)>0.002 or bounds.size.x>1.242 or bounds.size.z>1.162:
+            problems.append("Bulk lot count, floor contact or collision mismatch for SKU %d" % sku)
+        if not bool(shop.call("_backroom_from_collider",bay["body"])):
+            problems.append("Bulk bay must open reserve management")
+    shop.call("_refresh_backroom_room")
+    for cell in slots:
+        var sku: int = int(cell.get_meta("reserve_sku",-1))
+        if sku in [16,25]:
+            var textile: Node3D = cell.get_node_or_null("ReserveTextile_%d" % sku) as Node3D
+            if textile==null or textile.get_instance_id()!=int(textile_ids.get(cell.get_instance_id(),-1)):
+                problems.append("Textile refresh replaced cached mesh node")
+    if saved!=shop.call("_build_save_payload"):
+        problems.append("Typed storage mutated inventory, finances or saved progress")
+    var player: CharacterBody3D = shop.get("player")
+    var entry: Transform3D = Transform3D(Basis.IDENTITY,Vector3(2.25,0.12,-11.55))
+    var exit: Transform3D = Transform3D(Basis.IDENTITY,Vector3(-3.75,0.12,-11.55))
+    if player.test_move(entry,Vector3(-6,0,0)) or player.test_move(exit,Vector3(6,0,0)):
+        problems.append("Bulk annex aisle does not fit the actual player capsule")
+    # Clear real reserve stock, not merely the visible model nodes.
+    reserve.fill(0)
+    shop.call("_refresh_backroom_room")
+    await physics_frame
+    await physics_frame
+    for sku in bulk_skus:
+        var bay: Dictionary = bays[sku]
+        if (bay["model"] as Node3D).visible or not (bay["collision"] as CollisionShape3D).disabled or not (bay["label"] as Label3D).text.contains("0 RESERVE"):
+            problems.append("Empty bulk lot left visible goods or collision")
+    if not bool(shop.call("_apply_save_payload",saved)):
+        problems.append("Typed reserve save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        for sku in bulk_skus:
+            var bay: Dictionary = bays[sku]
+            if not (bay["model"] as Node3D).visible or (bay["model"] as Node3D).get_instance_id()!=int(model_ids[sku]) or not (bay["label"] as Label3D).text.contains("2 RESERVE"):
+                problems.append("Bulk lot failed save restore/reuse")
+    shop.call("_new_game")
+    print("TYPED BACKROOM QA: 24 mixed units, six bulk models, 12 textile/luggage units, geometry, collision, access, cache and save restore")
+
 func _check_backroom_room(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4369,6 +4457,7 @@ func _run() -> void:
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)
     await _check_backroom_room(shop, problems)
+    await _check_backroom_storage_types(shop, problems)
     _check_weather_sidewalk_shader(shop, problems)
     _check_vfx_theme_library(shop, problems)
     _check_vfx_registry_lifecycle(shop, problems)

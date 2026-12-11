@@ -391,6 +391,7 @@ var furniture_finish_cache: Dictionary = {}
 var lamp_cloth_cache: Dictionary = {}
 var floor_lamp_metal_cache: Dictionary = {}
 var luggage_finish_cache: Dictionary = {}
+var radio_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,4,10,11,13,15,16,19,20,22,23,24,25,26]
 var showroom_shadow_mesh: PlaneMesh
@@ -2815,6 +2816,46 @@ func _shape_cushion_display(anchor: Node3D, ordinal: int) -> void:
 # Six cosmetic radio appearances share SKU 00 and the existing saved
 # appearance ledger. The original imported CC0 model remains variant zero.
 # Other profiles use native meshes and static, non-emissive materials.
+# Cache static finish pairs by material role, tint and mesh dimensions.
+# The original imported radio is deliberately left unmodified.
+func _register_radio_finish(mesh: MeshInstance3D, kind: int, tint: Color, rough: float, metal: float, extent: Vector3) -> void:
+    var key: String="%d:%s:%.3f:%.3f:%.4f:%.4f:%.4f" % [kind,tint.to_html(),rough,metal,extent.x,extent.y,extent.z]
+    if not radio_finish_cache.has(key):
+        var finish:=ShaderMaterial.new()
+        finish.shader=preload("res://scripts/radio_surface.gdshader")
+        finish.set_shader_parameter("tint",tint)
+        finish.set_shader_parameter("finish_kind",kind)
+        finish.set_shader_parameter("finish_roughness",rough)
+        finish.set_shader_parameter("finish_metallic",metal)
+        finish.set_shader_parameter("half_extent",extent)
+        var plain:=StandardMaterial3D.new()
+        plain.albedo_color=tint
+        plain.roughness=maxf(rough,0.65)
+        plain.metallic=0.0
+        radio_finish_cache[key]=[finish,plain]
+    mesh.set_meta("radio_finish_key",key)
+    mesh.set_meta("radio_finish_kind",kind)
+    mesh.add_to_group("radio_finish_surface")
+    var pair: Array=radio_finish_cache[key]
+    mesh.material_override=pair[1] if high_contrast else pair[0]
+
+func _radio_finish_box(parent: Node3D, location: Vector3, dimensions: Vector3, tint: Color, label: String, kind: int, rough: float, metal: float) -> Node3D:
+    var holder: Node3D=_box(parent,location,dimensions,tint,label)
+    _register_radio_finish(holder.get_child(0) as MeshInstance3D,kind,tint,rough,metal,dimensions*0.5)
+    return holder
+
+func _sync_radio_finishes() -> void:
+    if not is_inside_tree():
+        return
+    for node in get_tree().get_nodes_in_group("radio_finish_surface"):
+        if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
+            continue
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        var key: String=str(mesh.get_meta("radio_finish_key",""))
+        if radio_finish_cache.has(key):
+            var pair: Array=radio_finish_cache[key]
+            mesh.material_override=pair[1] if high_contrast else pair[0]
+
 func _make_radio_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,5)
     if style==0:
@@ -2840,19 +2881,20 @@ func _make_radio_variant(parent: Node3D, location: Vector3, size_factor: float, 
     var shell: Color=colors[style-1]
     var trim: Color=Color("bb9a6c") if style in [1,4] else Color("d3c7ac")
     var dark: Color=Color("393c38")
-    _box(body,Vector3(0,h*0.5,0),Vector3(w,h,d),shell,"RadioHousing")
+    var housing_kind: int=0 if style==1 else (2 if style==4 else 1)
+    _radio_finish_box(body,Vector3(0,h*0.5,0),Vector3(w,h,d),shell,"RadioHousing",housing_kind,0.65 if style==1 else (0.45 if style==4 else 0.54),0.45 if style==4 else 0.0)
     var face: float=d*0.5
-    _box(body,Vector3(0,h*0.53,face+0.004),Vector3(w*0.89,h*0.78,0.008),trim,"RadioFace")
+    _radio_finish_box(body,Vector3(0,h*0.53,face+0.004),Vector3(w*0.89,h*0.78,0.008),trim,"RadioFace",2 if style in [1,4] else 1,0.48,0.35 if style in [1,4] else 0.0)
     if style in [2,4]:
-        _box(body,Vector3(0,h*0.62,face+0.010),Vector3(w*0.70,h*0.42,0.008),dark,"SpeakerGrille")
+        _radio_finish_box(body,Vector3(0,h*0.62,face+0.010),Vector3(w*0.70,h*0.42,0.008),dark,"SpeakerGrille",3,0.92,0.0)
         for i in range(5):
-            _box(body,Vector3(0,h*(0.46+float(i)*0.075),face+0.015),Vector3(w*0.63,0.004,0.003),trim,"GrilleBar")
+            _radio_finish_box(body,Vector3(0,h*(0.46+float(i)*0.075),face+0.015),Vector3(w*0.63,0.004,0.003),trim,"GrilleBar",2,0.56,0.30)
         _radio_disc(body,Vector3(-w*0.20,h*0.25,face+0.018),h*0.075,trim,"TuningKnob")
         _radio_disc(body,Vector3(w*0.20,h*0.25,face+0.018),h*0.059,dark,"VolumeKnob")
     else:
-        _box(body,Vector3(-w*0.20,h*0.53,face+0.010),Vector3(w*0.40,h*0.57,0.008),dark,"SpeakerGrille")
+        _radio_finish_box(body,Vector3(-w*0.20,h*0.53,face+0.010),Vector3(w*0.40,h*0.57,0.008),dark,"SpeakerGrille",3,0.92,0.0)
         for i in range(5):
-            _box(body,Vector3(-w*(0.36-float(i)*0.08),h*0.53,face+0.015),Vector3(0.004,h*0.51,0.003),trim,"GrilleBar")
+            _radio_finish_box(body,Vector3(-w*(0.36-float(i)*0.08),h*0.53,face+0.015),Vector3(0.004,h*0.51,0.003),trim,"GrilleBar",2,0.56,0.30)
         _box(body,Vector3(w*0.19,h*0.72,face+0.012),Vector3(w*0.29,h*0.15,0.006),dark,"DialWindow")
         _box(body,Vector3(w*0.21,h*0.72,face+0.016),Vector3(0.004,h*0.10,0.003),Color("efe3c2"),"DialNeedle")
         _radio_disc(body,Vector3(w*0.15,h*0.35,face+0.018),h*0.10,trim,"TuningKnob")
@@ -2872,13 +2914,11 @@ func _radio_disc(parent: Node3D, location: Vector3, radius: float, color: Color,
     mesh.height=0.012
     mesh.radial_segments=16
     part.mesh=mesh
-    var material:=StandardMaterial3D.new()
-    material.albedo_color=color
-    material.roughness=0.72
-    part.material_override=material
     part.rotation.x=PI*0.5
     part.position=location
     parent.add_child(part)
+    var kind: int=2 if label=="TuningKnob" else 1
+    _register_radio_finish(part,kind,color,0.46 if kind==2 else 0.70,0.52 if kind==2 else 0.0,Vector3(radius,0.006,radius))
 
 # Static merchandise lamps: two existing SKUs, six styles per SKU.
 # Keep original import as style zero. No new light nodes or animated glow.
@@ -7937,6 +7977,7 @@ func _apply_visual_comfort() -> void:
     _sync_ceramic_variant_finishes()
     _sync_merchandise_lamp_finishes()
     _sync_luggage_finishes()
+    _sync_radio_finishes()
     _sync_shop_lamp_shades()
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.

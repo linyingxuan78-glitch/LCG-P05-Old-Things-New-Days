@@ -2966,17 +2966,21 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
             _box(body,Vector3(x,y,front+0.009),Vector3(w*0.10,h*0.12,0.014),trim,"CornerGuard",false,metal)
     for i in range(3):
         var mark: Node3D=_box(body,Vector3(w*(-0.16+float(i)*0.14),lift+h*(0.20+float(i%2)*0.08),front+0.018),Vector3(0.032+float(i)*0.006,0.004,0.002),tint.lightened(0.15),"WearMark")
+        mark.name="WearMark_%d" % i
         mark.rotation.z=0.18+float(i)*0.17
     # Fixed carry grip on every case; only rolling cases have wheel geometry.
     for x in [-w*0.15,w*0.15]:
         _box(body,Vector3(x,lift+h+0.012,0),Vector3(0.018,0.024,0.028),trim,"GripSupport")
     _box(body,Vector3(0,lift+h+0.026,0),Vector3(w*0.36,0.014,0.030),trim,"CarryGrip")
     if style!=1:
+        var wheel_index: int=0
         for x in [-w*0.37,w*0.37]:
             var rows: Array=[-d*0.35] if style==2 else [-d*0.35,d*0.35]
             for z in rows:
                 _lamp_frustum(body,Vector3(x,0.025,float(z)),0.025,0.025,0.024,Color("343736"),0.0,0.9,"LuggageWheel")
                 var wheel: Node3D=body.get_child(body.get_child_count()-1) as Node3D
+                wheel.name="LuggageWheel_%d" % wheel_index
+                wheel_index+=1
                 wheel.rotation.x=PI*0.5
         for x in [-w*0.22,w*0.22]:
             _box(body,Vector3(x,lift+h*0.66,-d*0.5-0.008),Vector3(0.014,h*0.56,0.014),Color("8d918d"),"TelescopicRail",false,0.40)

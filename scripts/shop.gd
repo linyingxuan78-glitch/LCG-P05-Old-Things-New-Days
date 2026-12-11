@@ -230,6 +230,13 @@ var backroom_cabinet_lots: Dictionary = {}
 var backroom_cabinet_open: bool = false
 var backroom_receiving: StaticBody3D
 var backroom_receiving_sign: Label3D
+var packing_supply_carton: MeshInstance3D
+var packing_status_sign: Label3D
+var packing_paper: ShaderMaterial
+var packing_paper_plain: StandardMaterial3D
+var packing_tape: StandardMaterial3D
+var packing_tape_plain: StandardMaterial3D
+var packing_tape_meshes: Array[MeshInstance3D] = []
 var backroom_dispatch: StaticBody3D
 var backroom_dispatch_sign: Label3D
 var backroom_dispatch_card: MeshInstance3D
@@ -1445,9 +1452,12 @@ func _refresh_reserve_bin(cell: Node3D, sku: int) -> void:
 
 # Use existing clothing and suitcase geometry on normal rack locations.
 # Lazily create at most two variants per slot, then reuse them.
+func _uses_reserve_carton(sku: int) -> bool:
+    return sku>=0 and sku<PRODUCTS.size() and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS and not sku in BACKROOM_CABINET_SKUS and not sku in BACKROOM_BIN_SKUS
+
 func _refresh_reserve_slot_model(cell: Node3D, sku: int) -> void:
     var parcel: Node3D = cell.get_node("ReservePackage")
-    parcel.visible = sku>=0 and sku!=16 and sku!=25 and not sku in BACKROOM_BULK_SKUS and not sku in BACKROOM_CABINET_SKUS and not sku in BACKROOM_BIN_SKUS
+    parcel.visible = _uses_reserve_carton(sku)
     _refresh_reserve_bin(cell,sku)
     for id in [16,25]:
         var name_tag: String = "ReserveTextile_%d" % id
@@ -1501,8 +1511,51 @@ func _create_backroom_workstations(room: Node3D, steel: Color, board: Color) -> 
     var monitor: Node3D = _model(worktop,"computerScreen",Vector3.ZERO,1.0)
     monitor.name = "ReceivingMonitor"
     _fit_reserve_model(monitor,Vector3(0.48,0.44,0.38),Vector3(0.36,0.04,0.0))
+    _create_packing_supplies(backroom_receiving)
     _create_backroom_cabinet(room,steel,board)
     _create_backroom_dispatch(room,steel,board)
+
+# A preparation module on the existing lower shelf, not extra stock.
+# The receiving interaction still transfers one already-paid item.
+func _create_packing_supplies(bench: Node3D) -> void:
+    var supplies := Node3D.new()
+    supplies.name="PackingSupplies"
+    bench.add_child(supplies)
+    var carton: Node3D = _box(supplies,Vector3(-0.31,0.395,0),Vector3(0.42,0.22,0.35),Color("bba47c"),"EmptySupplyCarton")
+    packing_supply_carton=carton.get_child(0) as MeshInstance3D
+    packing_supply_carton.material_override=packing_paper_plain if high_contrast else packing_paper
+    _packing_tape_strip(carton,Vector3(0,0.113,0),Vector3(0.065,0.006,0.35),"TopTape")
+    _packing_tape_strip(carton,Vector3(0,0,0.178),Vector3(0.065,0.22,0.006),"FrontTape")
+    # A narrow fold mark on either side of the taped flap, kept inside shelf.
+    for x in [-0.105,0.105]:
+        _box(carton,Vector3(x,0.112,0),Vector3(0.003,0.002,0.34),Color("9e865f"),"FlapFold")
+    packing_status_sign=Label3D.new()
+    packing_status_sign.name="PackingPreparationStatus"
+    packing_status_sign.position=Vector3(0.27,0.44,0.31)
+    packing_status_sign.font_size=23
+    packing_status_sign.pixel_size=0.0017
+    packing_status_sign.outline_size=2
+    packing_status_sign.modulate=Color("fff1d7")
+    supplies.add_child(packing_status_sign)
+    _refresh_packing_status()
+
+func _packing_tape_strip(parent: Node3D, at: Vector3, dimensions: Vector3, name_tag: String) -> void:
+    var strip: Node3D = _box(parent,at,dimensions,Color("e5d8bc"),name_tag)
+    var mesh: MeshInstance3D = strip.get_child(0) as MeshInstance3D
+    mesh.material_override=packing_tape_plain if high_contrast else packing_tape
+    packing_tape_meshes.append(mesh)
+
+func _refresh_packing_status() -> void:
+    if packing_status_sign==null:
+        return
+    if carrying<0 or carrying>=PRODUCTS.size():
+        packing_status_sign.text="PACKING SUPPLIES\nNOT STOCK"
+    elif _backroom_total()>=BACKROOM_CAPACITY:
+        packing_status_sign.text="RESERVE FULL\nUSE SALES DISPLAY"
+    elif _uses_reserve_carton(carrying):
+        packing_status_sign.text="CARTON STORAGE\nE / A · STORE"
+    else:
+        packing_status_sign.text="DIRECT STORAGE\nE / A · STORE"
 
 # A modular roll-front cabinet for small electronic lots. Its shutter
 # retracts within the frame; no door swing enters the player aisle.
@@ -1649,6 +1702,7 @@ func _take_reserve_item(sku: int) -> bool:
     return true
 
 func _refresh_receiving_status() -> void:
+    _refresh_packing_status()
     if backroom_receiving_sign==null:
         return
     if carrying>=0 and carrying<PRODUCTS.size():
@@ -1752,6 +1806,20 @@ func _create_backroom_room() -> void:
         paper.set_shader_parameter("paper_color",tint)
         paper.set_shader_parameter("fibre_strength",0.025)
         backroom_slot_paper_materials.append(paper)
+    packing_paper=ShaderMaterial.new()
+    packing_paper.shader=preload("res://scripts/reserve_paper.gdshader")
+    packing_paper.set_shader_parameter("paper_color",Color("bba47c"))
+    packing_paper.set_shader_parameter("fibre_strength",0.025)
+    packing_paper_plain=StandardMaterial3D.new()
+    packing_paper_plain.albedo_color=Color("bba47c")
+    packing_paper_plain.roughness=0.94
+    packing_tape_plain=StandardMaterial3D.new()
+    packing_tape_plain.albedo_color=Color("e5d8bc")
+    packing_tape_plain.roughness=0.78
+    packing_tape=packing_tape_plain.duplicate() as StandardMaterial3D
+    packing_tape.roughness=0.44
+    packing_tape.metallic=0.0
+    packing_tape.metallic_specular=0.38
     for rack_index in range(2):
         var rack := StaticBody3D.new()
         rack.name = "ReserveRack%d" % (rack_index+1)
@@ -1778,8 +1846,8 @@ func _create_backroom_room() -> void:
                 # A labelled reserve package marker, not a scale replica
                 # of a whole chair/fridge. Bulk-storage geometry comes later.
                 var parcel: Node3D = _box(cell,Vector3(0,0.20,0),Vector3(0.62,0.40,0.66),Color("bba47c"),"ReservePackage")
-                _box(parcel,Vector3(0,0,0.335),Vector3(0.09,0.40,0.006),Color("e5d8bc"),"Tape")
-                _box(parcel,Vector3(0,0.203,0),Vector3(0.09,0.006,0.66),Color("e5d8bc"),"TapeTop")
+                _packing_tape_strip(parcel,Vector3(0,0,0.335),Vector3(0.09,0.40,0.006),"Tape")
+                _packing_tape_strip(parcel,Vector3(0,0.203,0),Vector3(0.09,0.006,0.66),"TapeTop")
                 _box(cell,Vector3(0,0.15,0.345),Vector3(0.58,0.22,0.018),Color("f0e7d3"),"StockLabelBacking")
                 _box(cell,Vector3(0,0.02,0.30),Vector3(0.58,0.04,0.12),Color("9b8d73"),"StockLabelFoot")
                 var label := Label3D.new()
@@ -1816,6 +1884,11 @@ func _reserve_paper_finish(category: int) -> Material:
     return backroom_slot_materials[category] if high_contrast else backroom_slot_paper_materials[category]
 
 func _sync_reserve_paper_materials() -> void:
+    if is_instance_valid(packing_supply_carton):
+        packing_supply_carton.material_override=packing_paper_plain if high_contrast else packing_paper
+    for mesh in packing_tape_meshes:
+        if is_instance_valid(mesh):
+            mesh.material_override=packing_tape_plain if high_contrast else packing_tape
     for cell in backroom_slots:
         var sku: int = int(cell.get_meta("reserve_sku",-1))
         if sku>=0 and sku<PRODUCT_CATEGORIES.size():

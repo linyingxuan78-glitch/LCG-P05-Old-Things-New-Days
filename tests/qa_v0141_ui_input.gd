@@ -2763,6 +2763,8 @@ func _check_backroom_confirmation(shop: Node, problems: Array[String]) -> void:
     backroom.pressed.emit()
     tiers.pressed.emit()
     var original: Dictionary = shop.call("_build_save_payload")
+    if bool(shop.call("_commit_confirmed_backroom_upgrade")) or original!=shop.call("_build_save_payload"):
+        problems.append("Unconfirmed player transaction was not rejected")
     if purchase.disabled or purchase.text!="TEST BUY $45":
         problems.append("Eligible internal expansion quote not exposed")
     purchase.pressed.emit()
@@ -2786,6 +2788,20 @@ func _check_backroom_confirmation(shop: Node, problems: Array[String]) -> void:
     purchase.pressed.emit()
     if int(shop.get("cash"))!=145 or int(shop.get("day_cost"))!=int(original["day_cost"])+45 or int(shop.get("backroom_persisted_level"))!=1 or (shop.get("backroom_slots") as Array).size()!=36 or purchase.text!="TEST BUY $85":
         problems.append("Confirmed first expansion did not charge once and build 36 slots")
+    # The next rack replaces annex geometry. No purchase while occupied.
+    var player: CharacterBody3D = shop.get("player")
+    var safe_position: Vector3 = player.position
+    player.position=Vector3(8.0,0.12,-11.95)
+    shop.call("_refresh_ui")
+    var occupied: Dictionary = shop.call("_build_save_payload")
+    if not purchase.disabled or bool(shop.call("_commit_backroom_upgrade",2,85)):
+        problems.append("Expansion allowed while player occupies annex")
+    purchase.pressed.emit()
+    if occupied!=shop.call("_build_save_payload") or (shop.get("backroom_slots") as Array).size()!=36:
+        problems.append("Occupied annex purchase changed live data")
+    player.position=safe_position
+    player.velocity=Vector3.ZERO
+    shop.call("_refresh_ui")
     purchase.pressed.emit()
     purchase.pressed.emit()
     if int(shop.get("cash"))!=60 or int(shop.get("day_cost"))!=int(original["day_cost"])+130 or int(shop.get("total_wholesale"))!=int(original["total_wholesale"]) or int(shop.get("backroom_persisted_level"))!=2 or (shop.get("backroom_slots") as Array).size()!=48 or not purchase.disabled:
@@ -2796,7 +2812,14 @@ func _check_backroom_confirmation(shop: Node, problems: Array[String]) -> void:
         problems.append("Maximum tier allowed another charge")
     shop.call("_new_game")
     shop.set("qa_enable_backroom_upgrades",false)
-    print("WAREHOUSE CONFIRMATION QA: gated quote, cancellation, stale quote, rollback and sequential purchase")
+    shop.set("tutorial_active",false)
+    shop.set("cash",200)
+    shop.set("total_sales",20)
+    var locked: Dictionary = shop.call("_build_save_payload")
+    if bool(shop.call("_commit_backroom_upgrade",1,45)) or locked!=shop.call("_build_save_payload"):
+        problems.append("Shared transaction bypassed disabled purchase permission")
+    shop.call("_new_game")
+    print("WAREHOUSE CONFIRMATION QA: gated quote, cancellation, stale quote, rollback, occupied annex and sequential purchase")
 
 func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

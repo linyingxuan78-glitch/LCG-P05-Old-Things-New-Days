@@ -4578,8 +4578,46 @@ func _check_mixed_fixture_groups(shop: Node, problems: Array[String]) -> void:
     var lower: Array=shop.call("_mixed_fixture_group_cells",8,17,2,empty)
     if lower!=[3,4]:
         problems.append("Mixed fixture large merchandise lost lower tier priority")
+    # Reserve the complete tier for the three-unit group BEFORE fitting
+    # a smaller SKU. Keep the original model/ordinal iteration order.
+    stock[0]=1
+    stock[9]=2
+    stock[18]=3
+    shop.call("_refresh_shelf",0)
+    var planned_cells: Array[int]=[]
+    var planned_ids: Array[int]=[]
+    for visual in holder.get_children():
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        planned_cells.append(cell)
+        planned_ids.append(visual.get_instance_id())
+        if cell>=0 and cell<6:
+            var label: Label3D=labels[0][cell]
+            if not label.visible or int(label.get_meta("stock_sku",-1))!=int(visual.get_meta("stock_sku",-1)):
+                problems.append("Whole-shelf plan detached label from SKU")
+    if planned_cells!=[5,3,4,0,1,2]:
+        problems.append("Whole-shelf 1+2+3 plan split a group: "+str(planned_cells))
+    var planned_snapshot: Dictionary=shop.call("_build_save_payload")
+    var planned_rng: int=rng.state
+    shop.call("_refresh_shelf",18)
+    var again_cells: Array[int]=[]
+    var again_ids: Array[int]=[]
+    for visual in holder.get_children():
+        again_cells.append(int(visual.get_meta("fixture_slot",-1)))
+        again_ids.append(visual.get_instance_id())
+    if again_cells!=planned_cells or again_ids!=planned_ids or planned_snapshot!=shop.call("_build_save_payload") or planned_rng!=rng.state:
+        problems.append("Whole-shelf plan was not deterministic and read-only")
+    # Four identical items must span tiers; protect the smaller whole group.
+    stock[0]=4
+    stock[9]=2
+    stock[18]=0
+    shop.call("_refresh_shelf",0)
+    var four_two_cells: Array[int]=[]
+    for visual in holder.get_children():
+        four_two_cells.append(int(visual.get_meta("fixture_slot",-1)))
+    if four_two_cells!=[2,3,4,5,0,1]:
+        problems.append("Whole-shelf 4+2 plan lost available capacity or split the pair")
     shop.call("_new_game")
-    print("TR-16 MIXED SKU QA: contiguous grouping, full capacity, price labels, stable refresh, removal and lower tier priority")
+    print("TR-16 MIXED SKU QA: contiguous grouping, full capacity, price labels, stable refresh, removal, lower tier priority and whole-shelf planning")
 
 func _check_full_appearance_fixture_audit(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

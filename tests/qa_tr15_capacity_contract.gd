@@ -63,6 +63,7 @@ func _initialize() -> void:
     _check_modular_racks()
     _check_annex_layout()
     _check_upgrade_preparation()
+    _check_upgrade_quotes()
     if failures.is_empty():
         print("TR15 CAPACITY CONTRACT PASS: ",checks," checks")
         quit(0)
@@ -244,3 +245,40 @@ func _check_upgrade_preparation() -> void:
     overflowing["day_cost"]=2147483647
     _expect(not bool(Capacity.prepare_upgrade(overflowing,27,1,1,36).get("ok",false)),"outlay overflow rejected")
     _expect(current==original,"rejected purchases never mutate snapshot")
+
+
+func _check_upgrade_quotes() -> void:
+    var snapshot: Dictionary = {"cash":100,"day_cost":7,"total_sales":7,"backroom_stock":_stock(24)}
+    var before: Dictionary = snapshot.duplicate(true)
+    var quote: Dictionary = Capacity.quote_next_upgrade(snapshot,27)
+    _expect(not bool(quote.get("available",false)) and quote.get("reason")=="sales_locked" and quote.get("sales_remaining")==1,"first tier sales gate")
+    _expect(snapshot==before,"locked quote does not mutate save")
+    snapshot["total_sales"]=8
+    snapshot["cash"]=44
+    quote=Capacity.quote_next_upgrade(snapshot,27)
+    _expect(not bool(quote.get("available",false)) and quote.get("reason")=="insufficient_cash","first tier affordability")
+    snapshot["cash"]=45
+    before=snapshot.duplicate(true)
+    quote=Capacity.quote_next_upgrade(snapshot,27)
+    _expect(bool(quote.get("available",false)) and quote.get("target")==1 and quote.get("capacity")==36 and quote.get("fee")==45 and quote.get("cash_after")==0,"first tier exact funds")
+    _expect(snapshot==before and not quote.has("payload"),"quote cannot commit or expose staged save")
+    snapshot["backroom_upgrade_level"]=1
+    snapshot["backroom_stock"]=_stock(36)
+    snapshot["cash"]=100
+    snapshot["total_sales"]=19
+    quote=Capacity.quote_next_upgrade(snapshot,27)
+    _expect(not bool(quote.get("available",false)) and quote.get("reason")=="sales_locked" and quote.get("required_sales")==20,"second tier sales gate")
+    snapshot["total_sales"]=20
+    quote=Capacity.quote_next_upgrade(snapshot,27)
+    _expect(bool(quote.get("available",false)) and quote.get("target")==2 and quote.get("capacity")==48 and quote.get("fee")==85 and quote.get("cash_after")==15,"second tier quote")
+    snapshot["backroom_upgrade_level"]=2
+    _expect(Capacity.quote_next_upgrade(snapshot,27).get("reason")=="maximum_level","no fourth tier")
+    snapshot["backroom_upgrade_level"]=1
+    for invalid in [-1,1.5,"20",true,null,INF,NAN]:
+        snapshot["total_sales"]=invalid
+        _expect(Capacity.quote_next_upgrade(snapshot,27).get("reason")=="invalid_sales","invalid sales rejected")
+    snapshot["total_sales"]=20
+    snapshot["day_cost"]=2147483647
+    _expect(Capacity.quote_next_upgrade(snapshot,27).get("reason")=="outlay_overflow","quote rejects outlay overflow")
+    snapshot["backroom_stock"]=_stock(37)
+    _expect(Capacity.quote_next_upgrade(snapshot,27).get("reason")=="invalid_current_reserve","quote rejects invalid reserve")

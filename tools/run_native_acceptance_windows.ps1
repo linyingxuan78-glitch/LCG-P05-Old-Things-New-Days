@@ -30,31 +30,42 @@ function Find-Editor {
 function Run-Stage([string]$Name, [string[]]$GodotArgs, [string]$ExpectedMarker = "") {
     $log = Join-Path $logdir ($Name + '.log')
     $all = @()
-    # Windows PowerShell 5.1 can convert native stderr to a terminating
-    # NativeCommandError under Stop, even if Godot only emits a warning.
-    # Capture BOTH streams to completion; the real process exit status,
-    # fatal log markers and required suite PASS marker remain mandatory.
-    $previousErrorPreference = $ErrorActionPreference
+    $stdout = $log + '.stdout'
+    $stderr = $log + '.stderr'
+    # Use the process object's exit code, not PowerShell's scoped
+    # LASTEXITCODE or NativeCommandError handling. Redirect both streams
+    # independently so warnings cannot abort or truncate native execution.
     try {
-        $ErrorActionPreference = 'Continue'
-        $LASTEXITCODE = 1
-        & $script:engine @GodotArgs 2>&1 | ForEach-Object {$all += [string]$_}
-        $exitCode = $LASTEXITCODE
+        foreach ($stream in @($stdout,$stderr)) {
+            if (Test-Path -LiteralPath $stream) { Remove-Item -LiteralPath $stream -Force }
+        }
+        $quotedArgs = ($GodotArgs | ForEach-Object { '"' + $_ + '"' }) -join ' '
+        $process = Start-Process -FilePath $script:engine -ArgumentList $quotedArgs -WorkingDirectory $root -NoNewWindow -Wait -PassThru -RedirectStandardOutput $stdout -RedirectStandardError $stderr
+        $exitCode = $process.ExitCode
+        if ($null -eq $exitCode) { throw 'Native process exit code unavailable' }
     } catch {
         $all += [string]$_
         $exitCode = 1
     } finally {
-        $ErrorActionPreference = $previousErrorPreference
+        foreach ($stream in @($stdout,$stderr)) {
+            if (Test-Path -LiteralPath $stream) {
+                $all += @(Get-Content -LiteralPath $stream -Encoding UTF8)
+            }
+        }
     }
     $all | Set-Content -LiteralPath $log -Encoding UTF8
     $body = ($all -join "`n")
     if ($exitCode -ne 0 -or $body -match '(?im)(^|\s)(SCRIPT ERROR:|Parse Error:|Parser Error:|ERROR:|FAILED:)') {
         Add-Status "FAIL: $Name, exit=$exitCode (details: $log)"
+        $relevant = @($all | Where-Object { $_ -match '(?i)SCRIPT ERROR:|Parse Error:|Parser Error:|ERROR:|FAILED:|NativeCommandError' })
+        if ($relevant.Count -gt 0) { $relevant | Select-Object -First 25 | ForEach-Object { Write-Host ("  " + $_) } }
         $all | Select-Object -Last 25 | ForEach-Object { Write-Host ("  " + $_) }
         return $false
     }
     if ($ExpectedMarker -and $body -notmatch $ExpectedMarker) {
         Add-Status "FAIL: $Name lacks its own expected PASS marker (details: $log)"
+        $relevant = @($all | Where-Object { $_ -match '(?i)SCRIPT ERROR:|Parse Error:|Parser Error:|ERROR:|FAILED:|NativeCommandError' })
+        if ($relevant.Count -gt 0) { $relevant | Select-Object -First 25 | ForEach-Object { Write-Host ("  " + $_) } }
         $all | Select-Object -Last 25 | ForEach-Object { Write-Host ("  " + $_) }
         return $false
     }

@@ -4449,6 +4449,13 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
 func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
+    # Space budgets are measured after the normal fit, not by reducing scale.
+    for example in [[0.20,0.56,0.045],[0.52,0.56,0.03],[0.54,0.56,0.0]]:
+        if not is_equal_approx(float(shop.call("_merchandising_rise",example[0],example[1])),float(example[2])):
+            problems.append("Adaptive riser height did not respect available clearance")
+    for example in [[0.20,0.045,0.055],[0.80,0.03,0.018],[0.84,0.045,0.0],[0.20,0.0,0.0]]:
+        if not is_equal_approx(float(shop.call("_merchandising_forward_offset",example[0],example[1])),float(example[2])):
+            problems.append("Merchandising forward emphasis exceeded depth budget")
     var previous: bool=bool(shop.get("high_contrast"))
     shop.set("high_contrast",false)
     var risers: Array=shop.get("merchandising_risers")
@@ -4472,14 +4479,22 @@ func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
     var holder: Node3D=holders[0]
     var visible_count: int=0
     var model_ids: Array[int]=[]
+    var model_scales: Array[Vector3]=[]
+    var model_positions: Array[Vector3]=[]
     for visual in holder.get_children():
         model_ids.append(visual.get_instance_id())
+        model_scales.append(visual.scale)
+        model_positions.append(visual.position)
         var sku: int=int(visual.get_meta("stock_sku",-1))
         var offset: int=int(visual.get_meta("fixture_slot",-1))
         var rise: float=float(visual.get_meta("fixture_riser_height",0.0))
         var platform: MeshInstance3D=risers[0][offset]
         var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",offset,false)
         var fitted: AABB=shop.call("_preview_mesh_bounds",visual,visual.transform)
+        var forward: float=float(visual.get_meta("fixture_forward_offset",-1.0))
+        var expected_forward: float=shop.call("_merchandising_forward_offset",fitted.size.z,rise)
+        if not is_equal_approx(forward,expected_forward) or absf(fitted.get_center().z-(0.48+forward))>0.002 or fitted.position.z<0.058 or fitted.end.z>0.902:
+            problems.append("Merchandising emphasis failed product depth clearance")
         if sku==18:
             if not is_equal_approx(rise,0.045) or not platform.visible:
                 problems.append("Mixed compact keyboard did not receive riser")
@@ -4501,8 +4516,12 @@ func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
                     problems.append("Riser accessibility material mismatch")
     shop.call("_refresh_shelf",0)
     var repeated: Array[int]=[]
+    var ordinal: int=0
     for visual in holder.get_children():
         repeated.append(visual.get_instance_id())
+        if ordinal>=model_scales.size() or not visual.scale.is_equal_approx(model_scales[ordinal]) or not visual.position.is_equal_approx(model_positions[ordinal]):
+            problems.append("Merchandising emphasis changed on repeat refresh")
+        ordinal+=1
     if repeated!=model_ids:
         problems.append("Riser refresh rebuilt merchandise")
     stock[0]=0
@@ -4511,8 +4530,8 @@ func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
         if platform.visible:
             problems.append("Riser remained after mixed display became single SKU")
     for visual in holder.get_children():
-        if not is_zero_approx(float(visual.get_meta("fixture_riser_height",0.0))):
-            problems.append("Single SKU product remained elevated")
+        if not is_zero_approx(float(visual.get_meta("fixture_riser_height",0.0))) or not is_zero_approx(float(visual.get_meta("fixture_forward_offset",0.0))):
+            problems.append("Single SKU product retained mixed-group emphasis")
     shop.set("high_contrast",previous)
     shop.call("_sync_retail_slot_finish")
     shop.call("_new_game")

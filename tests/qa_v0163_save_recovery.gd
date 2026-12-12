@@ -6,7 +6,7 @@ func _initialize() -> void:
     call_deferred("_run")
 
 func _clean() -> void:
-    for path in [TEMP_PATH, TEMP_PATH + ".bak", TEMP_PATH + ".pending"]:
+    for path in [TEMP_PATH, TEMP_PATH + ".bak", TEMP_PATH + ".pending", TEMP_PATH + ".draft"]:
         if FileAccess.file_exists(path):
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
@@ -225,6 +225,56 @@ func _expanded_reserve_roundtrip(shop: Node, problems: Array[String]) -> void:
     shop.set("qa_enable_backroom_upgrades",false)
     _clean()
 
+# Exercise the actual warehouse transaction and disk writer together.
+# A fault before publication must roll back; one after publication must not.
+func _durable_expansion_transaction(shop: Node, problems: Array[String]) -> void:
+    _clean()
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",200)
+    shop.set("total_sales",20)
+    shop.set("qa_enable_backroom_upgrades",true)
+    var reserve: Array = shop.get("backroom_stock")
+    reserve[0]=22
+    reserve[16]=2
+    shop.set("textile_reserve_variants",{"16":[1,9]})
+    shop.set("condition_reserve",{"16":[7,11]})
+    shop.call("_refresh_backroom_room")
+    var before: Dictionary = shop.call("_build_save_payload")
+    _expect(bool(shop.call("_write_save_safely",TEMP_PATH,before)),"durable transaction baseline save failed",problems)
+    shop.set("qa_isolated_save_path",TEMP_PATH)
+    shop.set("qa_save_fault_stage","before_publish")
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",1,45)),"unpublished transaction reported success",problems)
+    _expect(before==shop.call("_build_save_payload") and (shop.get("backroom_slots") as Array).size()==24,"pre-publication failure did not roll back",problems)
+    _expect(FileAccess.file_exists(TEMP_PATH+".draft") and not FileAccess.file_exists(TEMP_PATH+".pending"),"failed transaction was published or draft fixture missing",problems)
+    var recovered: Dictionary = shop.call("_select_valid_save_data",TEMP_PATH)
+    _expect(recovered.get("cash")==200 and recovered.get("backroom_upgrade_level")==0,"recovery selected unpublished purchase",problems)
+    shop.set("qa_save_fault_stage","promote")
+    _expect(bool(shop.call("_qa_purchase_backroom_upgrade",1,45)),"published transaction incorrectly reported failure",problems)
+    var first: Dictionary = shop.call("_build_save_payload")
+    _expect(first.get("cash")==155 and first.get("day_cost")==45 and first.get("backroom_upgrade_level")==1 and (shop.get("backroom_slots") as Array).size()==36,"published purchase incorrectly rolled back",problems)
+    recovered=shop.call("_select_valid_save_data",TEMP_PATH)
+    _expect(FileAccess.file_exists(TEMP_PATH+".pending") and recovered.get("cash")==155 and recovered.get("backroom_upgrade_level")==1,"published purchase not recoverable",problems)
+    var pending_bytes: String = FileAccess.get_file_as_string(TEMP_PATH+".pending")
+    _expect(not bool(shop.call("_qa_purchase_backroom_upgrade",2,85)),"second transaction bypassed blocked prior publication",problems)
+    _expect(first==shop.call("_build_save_payload") and (shop.get("backroom_slots") as Array).size()==36,"blocked second transaction lost first expansion",problems)
+    _expect(FileAccess.get_file_as_string(TEMP_PATH+".pending")==pending_bytes,"prior committed pending save was overwritten",problems)
+    shop.set("qa_save_fault_stage","")
+    _expect(bool(shop.call("_qa_purchase_backroom_upgrade",2,85)),"second upgrade retry failed",problems)
+    var final_state: Dictionary = shop.call("_build_save_payload")
+    _expect(final_state.get("cash")==70 and final_state.get("day_cost")==130 and final_state.get("backroom_upgrade_level")==2 and final_state.get("total_wholesale")==before.get("total_wholesale"),"durable expansion accounting mismatch",problems)
+    recovered=shop.call("_select_valid_save_data",TEMP_PATH)
+    _expect(recovered.get("cash")==70 and recovered.get("backroom_upgrade_level")==2 and not FileAccess.file_exists(TEMP_PATH+".pending"),"successful retry did not finalize save",problems)
+    shop.set("qa_isolated_save_path","")
+    shop.call("_new_game")
+    shop.set("qa_enable_backroom_upgrades",false)
+    _expect(bool(shop.call("_apply_save_payload",recovered)),"durable purchase save could not reload",problems)
+    _expect((shop.get("backroom_slots") as Array).size()==48 and int(shop.call("_backroom_total"))==24,"durable purchase reload capacity or inventory lost",problems)
+    for key in ["cash","day_cost","total_wholesale","backroom_stock","condition_reserve","textile_reserve_variants"]:
+        _expect(shop.call("_build_save_payload").get(key)==final_state.get(key),"durable purchase reload lost "+key,problems)
+    shop.call("_new_game")
+    _clean()
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -295,6 +345,7 @@ func _run() -> void:
     _expect(bool(shop.call("_apply_save_payload",reserve_case)),"base reserve round trip failed",problems)
     _expect(int(shop.call("_backroom_total")) == 12,"base reserve quantity lost",problems)
     _expanded_reserve_roundtrip(shop,problems)
+    _durable_expansion_transaction(shop,problems)
     # Round-trip the actual game serialization and restoration functions.
     shop.call("_new_game")
     shop.call("_buy_product", 0)
@@ -328,7 +379,7 @@ func _run() -> void:
         pending_only.close()
     _expect(bool(shop.call("_has_any_saved_file", TEMP_PATH)), "pending-only save not protected", problems)
     _clean()
-    _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending"), "test files left behind", problems)
+    _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending") and not FileAccess.file_exists(TEMP_PATH + ".draft"), "test files left behind", problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

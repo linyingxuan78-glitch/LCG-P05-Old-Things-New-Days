@@ -722,7 +722,8 @@ var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
 var desk_advanced: bool = false
 var desk_backroom_mode: bool = false
-var desk_backroom_preview: bool = false # UI-only, never saved or purchased.
+var desk_backroom_preview: bool = false # UI-only, never saved.
+var desk_backroom_confirm_quote: Dictionary = {} # Ephemeral QA confirmation.
 var desk_backroom_button: Button
 var desk_advanced_button: Button
 var desk_page_label: Label
@@ -931,6 +932,7 @@ func _reset_model() -> void:
     backroom_stock.clear()
     desk_backroom_mode = false
     desk_backroom_preview = false
+    desk_backroom_confirm_quote.clear()
     prices.clear()
     supplier_remaining.clear()
     for i in range(PRODUCTS.size()):
@@ -2430,6 +2432,7 @@ func _open_world_backroom() -> void:
     if desk_ui.visible:
         desk_backroom_mode = true
         desk_backroom_preview = false
+        desk_backroom_confirm_quote.clear()
         _refresh_ui()
         _focus_menu_controls(desk_ui,"",true)
         desk_backroom_button.grab_focus()
@@ -7172,7 +7175,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_assist_button = _button(desk_ui, "HELP SHOPPER", Vector2(314, 510), Vector2(260, 38), _assist_from_desk)
     desk_assist_button.tooltip_text = "Suggest an affordable in-stock alternative without walking to the shopper. No automatic charge."
     desk_assist_button.visible = false
-    desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _buy_display_upgrade)
+    desk_upgrade_button = _button(desk_ui, "UPGRADE", Vector2(23, 585), Vector2(163, 48), _desk_upgrade_action)
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
     desk_consignment_button = _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
@@ -7202,6 +7205,7 @@ func _jump_to_customer_request() -> void:
         return
     desk_backroom_mode = false
     desk_backroom_preview = false
+    desk_backroom_confirm_quote.clear()
     var target_page: int = floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
     if desk_show_all and desk_page == target_page:
         # A reversible shortcut back to the illustrated service choices.
@@ -7228,6 +7232,7 @@ func _toggle_desk_advanced() -> void:
         if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0:
             return
         desk_backroom_preview = not desk_backroom_preview
+        desk_backroom_confirm_quote.clear()
         _refresh_ui()
         _focus_menu_controls(desk_ui, "", true)
         if spoken_ui:
@@ -10416,6 +10421,7 @@ func _toggle_desk() -> void:
     desk_ui.visible = not desk_ui.visible
     desk_backroom_mode = false
     desk_backroom_preview = false
+    desk_backroom_confirm_quote.clear()
     _request_ui_cue("panel_open" if desk_ui.visible else "panel_close")
     if desk_ui.visible:
         if customer_phase == "needs_help":
@@ -10787,6 +10793,7 @@ func _toggle_backroom_desk() -> void:
         return
     desk_backroom_mode = not desk_backroom_mode
     desk_backroom_preview = false
+    desk_backroom_confirm_quote.clear()
     _request_ui_cue("panel_open" if desk_backroom_mode else "panel_close")
     _refresh_ui()
     _focus_menu_controls(desk_ui,"",true)
@@ -10983,6 +10990,36 @@ func _change_price(index: int, delta: int) -> void:
     if spoken_ui:
         _speak_short("%s selling price %d dollars." % [str(PRODUCTS[index]["name"]), prices[index]])
 
+# A two-step confirmation reuses the existing footer button and focus path.
+# Only isolated QA may invoke the staged physical expansion transaction.
+func _backroom_upgrade_quote() -> Dictionary:
+    return BackroomCapacity.quote_next_upgrade(_build_save_payload(),PRODUCTS.size())
+
+func _can_confirm_backroom_quote(quote: Dictionary) -> bool:
+    return qa_mode and qa_enable_backroom_upgrades and playing and desk_ui.visible and desk_backroom_mode and desk_backroom_preview and not _world_ui_blocks_gameplay() and not tutorial_active and control_practice_stage==0 and carrying<0 and backroom_layout_level==backroom_persisted_level and bool(quote.get("available",false))
+
+func _desk_upgrade_action() -> void:
+    if not desk_backroom_mode or not desk_backroom_preview:
+        _buy_display_upgrade()
+        return
+    var quote: Dictionary = _backroom_upgrade_quote()
+    if not _can_confirm_backroom_quote(quote):
+        desk_backroom_confirm_quote.clear()
+        _refresh_ui()
+        return
+    if desk_backroom_confirm_quote.is_empty() or desk_backroom_confirm_quote!=quote:
+        desk_backroom_confirm_quote=quote.duplicate(true)
+        _refresh_ui()
+        if spoken_ui:
+            _speak_short(desk_price_legend.text,false)
+        return
+    # Recheck the live quote rather than trusting a stale UI fee or target.
+    desk_backroom_confirm_quote.clear()
+    var success: bool = _qa_purchase_backroom_upgrade(int(quote["target"]),int(quote["fee"]))
+    _message("Warehouse expanded (internal test)." if success else "Warehouse expansion failed. Check funds and storage.")
+    _refresh_ui()
+    _focus_menu_controls(desk_ui,"",true)
+
 func _buy_display_upgrade() -> void:
     if display_level >= DISPLAY_LEVEL_PRICES.size():
         _request_ui_cue("notification")
@@ -11027,7 +11064,15 @@ func _backroom_header_text() -> String:
         var capacities: Array[String] = []
         for level in range(BackroomCapacity.MAX_LEVEL+1):
             capacities.append(str(BackroomCapacity.capacity_for_level(level)))
-        return "TIERS: %s\nUPGRADES NOT YET AVAILABLE" % " / ".join(capacities)
+        var quote: Dictionary = _backroom_upgrade_quote()
+        if not desk_backroom_confirm_quote.is_empty() and desk_backroom_confirm_quote!=quote:
+            desk_backroom_confirm_quote.clear()
+        if not desk_backroom_confirm_quote.is_empty():
+            return "CONFIRM %d SLOTS | $%d\nCASH AFTER $%d" % [int(quote["capacity"]),int(quote["fee"]),int(quote["cash_after"])]
+        var summary: String = "TIERS: %s" % " / ".join(capacities)
+        if quote.has("target"):
+            return summary+"\nNEXT $%d | %d SALES (TEST)" % [int(quote["fee"]),int(quote["required_sales"])]
+        return summary+"\n"+("MAXIMUM TIER" if quote.get("reason")=="maximum_level" else "QUOTE UNAVAILABLE")
     var capacity: int = _active_backroom_capacity()
     var used: int = _backroom_total()
     return "LV%d | RESERVE %d/%d | %d FREE" % [backroom_layout_level+1,used,capacity,capacity-used]
@@ -11330,7 +11375,17 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if secondhand_events != null:
         secondhand_events.call("refresh_entry")
     if desk_upgrade_button != null:
-        if display_level < DISPLAY_LEVEL_PRICES.size():
+        if desk_backroom_mode and desk_backroom_preview:
+            var quote: Dictionary = _backroom_upgrade_quote()
+            var ready: bool = _can_confirm_backroom_quote(quote)
+            desk_upgrade_button.disabled = not ready
+            if ready:
+                desk_upgrade_button.text = ("CONFIRM $%d" if not desk_backroom_confirm_quote.is_empty() else "TEST BUY $%d") % int(quote["fee"])
+                desk_upgrade_button.tooltip_text = "Internal QA only. Confirm the quoted expansion, or choose CAPACITY to cancel."
+            else:
+                desk_upgrade_button.text = "PREVIEW ONLY" if not (qa_mode and qa_enable_backroom_upgrades) else "NOT READY"
+                desk_upgrade_button.tooltip_text = "Provisional warehouse fees. Player purchases remain locked. "+str(quote.get("reason",""))
+        elif display_level < DISPLAY_LEVEL_PRICES.size():
             var cost: int = DISPLAY_LEVEL_PRICES[display_level]
             desk_upgrade_button.text = "LV%d  $%d" % [display_level + 1, cost]
             var art_name: String = ["Book collection", "Neighbourhood homes", "Growing plant"][display_level]
@@ -13352,6 +13407,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     backroom_stock.clear()
     desk_backroom_mode = false
     desk_backroom_preview = false
+    desk_backroom_confirm_quote.clear()
     prices.clear()
     var saved_backroom: Array = decoded_reserve["stock"]
     for i in range(PRODUCTS.size()):

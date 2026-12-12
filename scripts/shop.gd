@@ -722,6 +722,7 @@ var desk_rows: Array[Dictionary] = []
 var desk_page: int = 0
 var desk_advanced: bool = false
 var desk_backroom_mode: bool = false
+var desk_backroom_preview: bool = false # UI-only, never saved or purchased.
 var desk_backroom_button: Button
 var desk_advanced_button: Button
 var desk_page_label: Label
@@ -929,6 +930,7 @@ func _reset_model() -> void:
     stock.clear()
     backroom_stock.clear()
     desk_backroom_mode = false
+    desk_backroom_preview = false
     prices.clear()
     supplier_remaining.clear()
     for i in range(PRODUCTS.size()):
@@ -2427,6 +2429,7 @@ func _open_world_backroom() -> void:
     _toggle_desk()
     if desk_ui.visible:
         desk_backroom_mode = true
+        desk_backroom_preview = false
         _refresh_ui()
         _focus_menu_controls(desk_ui,"",true)
         desk_backroom_button.grab_focus()
@@ -7198,6 +7201,7 @@ func _jump_to_customer_request() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or customer_phase != "needs_help" or customer_target < 0 or customer_target >= PRODUCTS.size():
         return
     desk_backroom_mode = false
+    desk_backroom_preview = false
     var target_page: int = floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
     if desk_show_all and desk_page == target_page:
         # A reversible shortcut back to the illustrated service choices.
@@ -7221,6 +7225,13 @@ func _jump_to_customer_request() -> void:
 
 func _toggle_desk_advanced() -> void:
     if desk_backroom_mode:
+        if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0:
+            return
+        desk_backroom_preview = not desk_backroom_preview
+        _refresh_ui()
+        _focus_menu_controls(desk_ui, "", true)
+        if spoken_ui:
+            _speak_short(desk_price_legend.text, false)
         return
     desk_advanced = not desk_advanced
     _refresh_ui()
@@ -10404,6 +10415,7 @@ func _toggle_desk() -> void:
         return
     desk_ui.visible = not desk_ui.visible
     desk_backroom_mode = false
+    desk_backroom_preview = false
     _request_ui_cue("panel_open" if desk_ui.visible else "panel_close")
     if desk_ui.visible:
         if customer_phase == "needs_help":
@@ -10774,6 +10786,7 @@ func _toggle_backroom_desk() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0:
         return
     desk_backroom_mode = not desk_backroom_mode
+    desk_backroom_preview = false
     _request_ui_cue("panel_open" if desk_backroom_mode else "panel_close")
     _refresh_ui()
     _focus_menu_controls(desk_ui,"",true)
@@ -11009,6 +11022,16 @@ func _recreate_shelf_views() -> void:
 # The shop simulation already pauses while the desk is open.
 # Label minimum sizes are affected by the current font and may retain a
 # previous larger rect. Explicitly reset them after content/theme changes.
+func _backroom_header_text() -> String:
+    if desk_backroom_preview:
+        var capacities: Array[String] = []
+        for level in range(BackroomCapacity.MAX_LEVEL+1):
+            capacities.append(str(BackroomCapacity.capacity_for_level(level)))
+        return "TIERS: %s\nUPGRADES NOT YET AVAILABLE" % " / ".join(capacities)
+    var capacity: int = _active_backroom_capacity()
+    var used: int = _backroom_total()
+    return "LV%d | RESERVE %d/%d | %d FREE" % [backroom_layout_level+1,used,capacity,capacity-used]
+
 func _layout_desk_header() -> void:
     if desk_stats == null or desk_price_legend == null:
         return
@@ -11157,10 +11180,12 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         desk_backroom_button.text = "SALES" if desk_backroom_mode else "BACKROOM"
         desk_backroom_button.disabled = tutorial_active or control_practice_stage > 0
         desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Backroom %d/%d. Manage paid reserve stock. Customers only purchase items on sales displays." % [_backroom_total(),_active_backroom_capacity()]
-        desk_price_legend.text = "RESERVE %d/%d" % [_backroom_total(),_active_backroom_capacity()] if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
+        desk_price_legend.text = _backroom_header_text() if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
+        desk_price_legend.tooltip_text = "Warehouse tiers are a preview only. Reserve stock remains separate from sales displays." if desk_backroom_mode else "Card prices: supplier cost > asking price."
     if desk_advanced_button != null:
-        desk_advanced_button.text = "LESS" if desk_advanced else "MORE"
-        desk_advanced_button.disabled = desk_backroom_mode
+        desk_advanced_button.text = ("CAPACITY" if desk_backroom_preview else "TIERS") if desk_backroom_mode else ("LESS" if desk_advanced else "MORE")
+        desk_advanced_button.tooltip_text = "Switch between current reserve capacity and planned warehouse tiers. No purchase is made." if desk_backroom_mode else "Show selling-price controls and 3-item supplier bundles only when needed."
+        desk_advanced_button.disabled = desk_backroom_mode and (tutorial_active or control_practice_stage > 0)
     if desk_page_label != null:
         var page_count: int = ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))
         desk_page_label.text = "PAGE %d / %d" % [desk_page + 1, page_count]
@@ -13326,6 +13351,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
     consignment_stock.clear()
     backroom_stock.clear()
     desk_backroom_mode = false
+    desk_backroom_preview = false
     prices.clear()
     var saved_backroom: Array = decoded_reserve["stock"]
     for i in range(PRODUCTS.size()):

@@ -2637,7 +2637,22 @@ func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     toggle.pressed.emit()
     if not bool(shop.get("desk_backroom_mode")) or (rows[0]["buy"] as Button).text!="BUY IN":
         problems.append("Explicit backroom mode did not activate")
+    var tiers_button: Button = shop.get("desk_advanced_button")
+    var capacity_label: Label = shop.get("desk_price_legend")
+    var preview_before: Dictionary = shop.call("_build_save_payload")
+    if tiers_button.disabled or tiers_button.text!="TIERS" or capacity_label.text!="LV1 | RESERVE 0/24 | 24 FREE":
+        problems.append("Warehouse capacity summary or tier preview unavailable")
+    tiers_button.pressed.emit()
+    if tiers_button.text!="CAPACITY" or capacity_label.text!="TIERS: 24 / 36 / 48\nUPGRADES NOT YET AVAILABLE":
+        problems.append("Warehouse tier preview did not show planned capacities and locked purchase")
+    if preview_before!=shop.call("_build_save_payload"):
+        problems.append("Warehouse preview changed persistent gameplay data")
+    tiers_button.pressed.emit()
+    if tiers_button.text!="TIERS" or capacity_label.text!="LV1 | RESERVE 0/24 | 24 FREE":
+        problems.append("Warehouse preview did not return to current capacity")
     (rows[0]["buy"] as Button).pressed.emit()
+    if capacity_label.text!="LV1 | RESERVE 1/24 | 23 FREE":
+        problems.append("Warehouse capacity summary did not reflect reserve purchase")
     if int(shop.get("cash"))!=cash_before-cost or int(shop.get("day_cost"))!=expenses+cost or int(shop.get("total_wholesale"))!=wholesale+cost or int(quotas[0])!=quota-1 or reserve[0]!=1 or stock[0]!=0 or int(shop.get("carrying"))!=-1:
         problems.append("Reserve purchase did not charge once without creating saleable stock")
     if int(shop.call("_shelf_inventory_count",0))!=0:
@@ -2670,7 +2685,10 @@ func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     (rows[0]["stock"] as Button).pressed.emit()
     if reserve[0]!=0 or stock[0]!=1 or int(shop.get("cash"))!=paid_cash or int(shop.get("day_cost"))!=paid_cost or int(quotas[0])!=paid_quota:
         problems.append("Refill duplicated a charge or lost a unit")
+    tiers_button.pressed.emit()
     toggle.pressed.emit()
+    if bool(shop.get("desk_backroom_preview")) or capacity_label.text!="CARD PRICES: COST > ASKING PRICE":
+        problems.append("Warehouse preview leaked into sales catalogue")
     if bool(shop.get("desk_backroom_mode")) or (rows[0]["buy"] as Button).text!="BUY":
         problems.append("Return to sales floor failed")
     shop.call("_buy_product",0)

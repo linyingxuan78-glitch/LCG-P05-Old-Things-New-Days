@@ -12371,8 +12371,11 @@ func _route_customer_to_checkout() -> void:
     _compact_customer_route()
     customer_phase = "checkout"
     _show_checkout_basket()
+    # Lock the selection once the real checkout journey begins, including
+    # an empty selection if the product disappeared during pickup.
+    customer.set_meta("checkout_selection_started",true)
     if shopper_speech != null:
-        shopper_speech.text = "Found it! Thank you."
+        shopper_speech.text = "Found it! Thank you." if customer.has_node("CheckoutBasket") else "Let me check at the counter."
     _play_customer_animation("walk")
     _message("Shopper is heading to the checkout counter.")
 
@@ -12604,8 +12607,15 @@ func _customer_request_summary() -> String:
 func _basket_sale_ordinal(sku: int, basket: Node3D) -> int:
     if sku<0 or sku>=stock.size() or stock[sku]<=0:
         return -1
-    if basket==null or int(basket.get_meta("preview_product",-1))!=sku:
+    if basket==null:
+        # A real checkout without a selected unit cannot acquire a newly
+        # stocked item by accident. Direct accounting fixtures still use
+        # the legacy last-unit convention when no journey was started.
+        if is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false)):
+            return -1
         return stock[sku]-1
+    if int(basket.get_meta("preview_product",-1))!=sku:
+        return -1
     var selected: int=int(basket.get_meta("preview_ordinal",-1))
     var appearance: int=int(basket.get_meta("preview_appearance",-1))
     var record: int=int(basket.get_meta("preview_condition",-1))
@@ -12784,6 +12794,10 @@ func _update_customer(delta: float) -> void:
 # transfer. Only actual payment may deduct stock and create a paid parcel.
 func _show_checkout_basket() -> void:
     if customer == null or not is_instance_valid(customer) or customer_target < 0 or customer_target >= PRODUCTS.size():
+        return
+    # Do not rebuild a real unpaid selection from the latest shelf stock.
+    # Keeping the original preview also preserves its appearance/condition.
+    if bool(customer.get_meta("checkout_selection_started",false)):
         return
     _clear_checkout_basket()
     if stock[customer_target] <= 0:

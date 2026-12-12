@@ -24,6 +24,8 @@ const BackroomAnnex = preload("res://scripts/backroom_annex.gd")
 # A new game always starts at the base tier. Save loading is separate
 # from the still-gated warehouse purchase permission.
 const BACKROOM_ACTIVE_LEVEL: int = 0
+# Production entry is implemented, but activation waits for dual-platform QA.
+const BACKROOM_PLAYER_PURCHASES_ENABLED: bool = false
 const BACKROOM_CAPACITY: int = BackroomCapacity.BASE_CAPACITY
 const CONSIGNMENT_PRODUCT_INDEX: int = 1 # Old Book Set: supplier-funded recovery stock.
 const LEDGER_MAX_DAYS: int = 14
@@ -2302,12 +2304,24 @@ func _set_backroom_layout_level(level: int, replacing_save: bool = false) -> boo
     _apply_day_atmosphere()
     return true
 
-# The transaction is callable only by the isolated QA harness. Test fees
-# are injected by QA; they are not player-facing prices or balance decisions.
+# Keep injected QA fees separate from the confirmed player quote.
 func _qa_purchase_backroom_upgrade(target: int, fee: int) -> bool:
-    if not qa_mode or not qa_enable_backroom_upgrades or backroom_layout_level!=backroom_persisted_level:
+    if not qa_mode or not qa_enable_backroom_upgrades:
         return false
-    if tutorial_active or control_practice_stage>0 or carrying>=0:
+    return _commit_backroom_upgrade(target,fee)
+
+func _backroom_upgrade_permission() -> bool:
+    return qa_enable_backroom_upgrades if qa_mode else BACKROOM_PLAYER_PURCHASES_ENABLED
+
+func _backroom_expansion_space_clear() -> bool:
+    # Rebuilds replace the annex rack nodes. Keep the player and their
+    # capsule clear of the annex and join during purchase and rollback.
+    return is_instance_valid(player) and not (player.position.x>BackroomAnnex.JOIN_X-BackroomAnnex.PLAYER_RADIUS and player.position.z<-8.55+BackroomAnnex.PLAYER_RADIUS)
+
+func _commit_backroom_upgrade(target: int, fee: int) -> bool:
+    if not _backroom_upgrade_permission() or backroom_layout_level!=backroom_persisted_level:
+        return false
+    if tutorial_active or control_practice_stage>0 or carrying>=0 or not _backroom_expansion_space_clear():
         return false
     var before: Dictionary = _build_save_payload()
     var expected: int = BackroomCapacity.capacity_for_level(target)
@@ -2315,11 +2329,11 @@ func _qa_purchase_backroom_upgrade(target: int, fee: int) -> bool:
     if not bool(preliminary.get("ok",false)):
         return false
     var old_level: int = backroom_persisted_level
-    if not _qa_set_backroom_layout_level(target):
+    if not _set_backroom_layout_level(target):
         return false
     var staged: Dictionary = BackroomCapacity.prepare_upgrade(before,PRODUCTS.size(),target,fee,backroom_slots.size())
     if not bool(staged.get("ok",false)):
-        if not _qa_set_backroom_layout_level(old_level):
+        if not _set_backroom_layout_level(old_level):
             push_error("Expansion staging rollback failed")
         return false
     var payload: Dictionary = staged["payload"]
@@ -2330,7 +2344,7 @@ func _qa_purchase_backroom_upgrade(target: int, fee: int) -> bool:
         cash=int(before["cash"])
         day_cost=int(before["day_cost"])
         backroom_persisted_level=old_level
-        if not _qa_set_backroom_layout_level(old_level):
+        if not _set_backroom_layout_level(old_level):
             push_error("Expansion save rollback failed")
         _refresh_ui()
         return false
@@ -11014,7 +11028,7 @@ func _backroom_upgrade_quote() -> Dictionary:
     return BackroomCapacity.quote_next_upgrade(_build_save_payload(),PRODUCTS.size())
 
 func _can_confirm_backroom_quote(quote: Dictionary) -> bool:
-    return qa_mode and qa_enable_backroom_upgrades and playing and desk_ui.visible and desk_backroom_mode and desk_backroom_preview and not _world_ui_blocks_gameplay() and not tutorial_active and control_practice_stage==0 and carrying<0 and backroom_layout_level==backroom_persisted_level and bool(quote.get("available",false))
+    return _backroom_upgrade_permission() and playing and desk_ui.visible and desk_backroom_mode and desk_backroom_preview and not _world_ui_blocks_gameplay() and not tutorial_active and control_practice_stage==0 and carrying<0 and _backroom_expansion_space_clear() and backroom_layout_level==backroom_persisted_level and bool(quote.get("available",false))
 
 func _desk_upgrade_action() -> void:
     if not desk_backroom_mode or not desk_backroom_preview:
@@ -11031,12 +11045,20 @@ func _desk_upgrade_action() -> void:
         if spoken_ui:
             _speak_short(desk_price_legend.text,false)
         return
-    # Recheck the live quote rather than trusting a stale UI fee or target.
-    desk_backroom_confirm_quote.clear()
-    var success: bool = _qa_purchase_backroom_upgrade(int(quote["target"]),int(quote["fee"]))
-    _message("Warehouse expanded (internal test)." if success else "Warehouse expansion failed. Check funds and storage.")
+    var success: bool = _commit_confirmed_backroom_upgrade()
+    _message(("Warehouse expanded (internal test)." if qa_mode else "Warehouse expanded. New reserve slots are ready.") if success else "Warehouse expansion failed. Check funds and storage.")
     _refresh_ui()
     _focus_menu_controls(desk_ui,"",true)
+
+func _commit_confirmed_backroom_upgrade() -> bool:
+    # Never accept a target or fee from the UI. Recompute the quote and
+    # consume the confirmation once, before entering the shared transaction.
+    var quote: Dictionary = _backroom_upgrade_quote()
+    var confirmed: bool = not desk_backroom_confirm_quote.is_empty() and desk_backroom_confirm_quote==quote
+    desk_backroom_confirm_quote.clear()
+    if not confirmed or not _can_confirm_backroom_quote(quote):
+        return false
+    return _commit_backroom_upgrade(int(quote["target"]),int(quote["fee"]))
 
 func _buy_display_upgrade() -> void:
     if display_level >= DISPLAY_LEVEL_PRICES.size():
@@ -11089,7 +11111,8 @@ func _backroom_header_text() -> String:
             return "CONFIRM %d SLOTS | $%d\nCASH AFTER $%d" % [int(quote["capacity"]),int(quote["fee"]),int(quote["cash_after"])]
         var summary: String = "TIERS: %s" % " / ".join(capacities)
         if quote.has("target"):
-            return summary+"\nNEXT $%d | %d SALES (TEST)" % [int(quote["fee"]),int(quote["required_sales"])]
+            var suffix: String = " (TEST)" if qa_mode or not BACKROOM_PLAYER_PURCHASES_ENABLED else ""
+            return summary+"\nNEXT $%d | %d SALES%s" % [int(quote["fee"]),int(quote["required_sales"]),suffix]
         return summary+"\n"+("MAXIMUM TIER" if quote.get("reason")=="maximum_level" else "QUOTE UNAVAILABLE")
     var capacity: int = _active_backroom_capacity()
     var used: int = _backroom_total()
@@ -11398,11 +11421,19 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             var ready: bool = _can_confirm_backroom_quote(quote)
             desk_upgrade_button.disabled = not ready
             if ready:
-                desk_upgrade_button.text = ("CONFIRM $%d" if not desk_backroom_confirm_quote.is_empty() else "TEST BUY $%d") % int(quote["fee"])
-                desk_upgrade_button.tooltip_text = "Internal QA only. Confirm the quoted expansion, or choose CAPACITY to cancel."
+                var buy_label: String = "TEST BUY $%d" if qa_mode else "UPGRADE $%d"
+                desk_upgrade_button.text = ("CONFIRM $%d" if not desk_backroom_confirm_quote.is_empty() else buy_label) % int(quote["fee"])
+                desk_upgrade_button.tooltip_text = "Confirm the quoted expansion, or choose CAPACITY to cancel."
             else:
-                desk_upgrade_button.text = "PREVIEW ONLY" if not (qa_mode and qa_enable_backroom_upgrades) else "NOT READY"
-                desk_upgrade_button.tooltip_text = "Provisional warehouse fees. Player purchases remain locked. "+str(quote.get("reason",""))
+                desk_upgrade_button.text = "PREVIEW ONLY" if not _backroom_upgrade_permission() else "NOT READY"
+                if not _backroom_upgrade_permission():
+                    desk_upgrade_button.tooltip_text = "Provisional warehouse fees. Player purchases remain locked."
+                elif not _backroom_expansion_space_clear():
+                    desk_upgrade_button.tooltip_text = "Return to the main shop before changing the warehouse layout."
+                elif carrying>=0:
+                    desk_upgrade_button.tooltip_text = "Put down the item before expanding the warehouse."
+                else:
+                    desk_upgrade_button.tooltip_text = "Warehouse upgrade unavailable: "+str(quote.get("reason",""))
         elif display_level < DISPLAY_LEVEL_PRICES.size():
             var cost: int = DISPLAY_LEVEL_PRICES[display_level]
             desk_upgrade_button.text = "LV%d  $%d" % [display_level + 1, cost]

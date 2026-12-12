@@ -2385,6 +2385,10 @@ func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
         reserve[sku]=2
     reserve[16]=6
     reserve[25]=6
+    # Physics frames settle collision changes, but the trading clock must
+    # not advance during this read-only visual refresh assertion.
+    var was_processing: bool = shop.is_processing()
+    shop.set_process(false)
     var saved: Dictionary = shop.call("_build_save_payload")
     shop.call("_refresh_backroom_room")
     await physics_frame
@@ -2425,8 +2429,17 @@ func _check_backroom_storage_types(shop: Node, problems: Array[String]) -> void:
             var textile: Node3D = cell.get_node_or_null("ReserveTextile_%d" % sku) as Node3D
             if textile==null or textile.get_instance_id()!=int(textile_ids.get(cell.get_instance_id(),-1)):
                 problems.append("Textile refresh replaced cached mesh node")
-    if saved!=shop.call("_build_save_payload"):
-        problems.append("Typed storage mutated inventory, finances or saved progress")
+    var refreshed: Dictionary = shop.call("_build_save_payload")
+    shop.set_process(was_processing)
+    if saved!=refreshed:
+        var changed: Array[String] = []
+        for key in saved:
+            if not refreshed.has(key) or saved[key]!=refreshed[key]:
+                changed.append(str(key))
+        for key in refreshed:
+            if not saved.has(key):
+                changed.append(str(key))
+        problems.append("Typed storage mutated inventory, finances or saved progress: "+", ".join(changed))
     var player: CharacterBody3D = shop.get("player")
     var entry: Transform3D = Transform3D(Basis.IDENTITY,Vector3(2.25,0.12,-11.55))
     var exit: Transform3D = Transform3D(Basis.IDENTITY,Vector3(-3.75,0.12,-11.55))

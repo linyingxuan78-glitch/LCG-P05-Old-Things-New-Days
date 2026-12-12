@@ -5122,16 +5122,24 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         label.visible = true
 
 # Visual-only platforms live outside StockVisuals and are reused by cell.
+# Match the existing fixture's material family. Tech benches use their
+# painted finish; all other platforms follow the shelf's wood selection.
+func _merchandising_riser_finish(slot: int) -> Material:
+    if slot>=0 and slot<SHELF_FIXTURE_PROFILES.size() and str(SHELF_FIXTURE_PROFILES[slot])=="tech_bench":
+        return retail_tech_plain if high_contrast else retail_tech_painted
+    return _shelf_wood_finish_for_slot(slot)
+
 func _create_merchandising_risers(body: Node3D) -> void:
     if merchandising_riser_mesh==null:
         merchandising_riser_mesh=BoxMesh.new()
         merchandising_riser_mesh.size=Vector3.ONE
+    var slot: int=merchandising_risers.size()
     var risers: Array[MeshInstance3D]=[]
     for cell in range(SHELF_CAPACITY):
         var platform:=MeshInstance3D.new()
         platform.name="MerchandisingRiser%d" % cell
         platform.mesh=merchandising_riser_mesh
-        platform.material_override=retail_support_plain if high_contrast else retail_support_material
+        platform.material_override=_merchandising_riser_finish(slot)
         platform.visible=false
         body.add_child(platform)
         risers.append(platform)
@@ -5155,11 +5163,15 @@ func _refresh_merchandising_risers(slot: int) -> void:
         platform.scale=Vector3(clampf(fitted.size.x+0.02,0.10,0.55),rise,clampf(fitted.size.z+0.02,0.10,0.86))
         platform.visible=true
 
+func _sync_merchandising_riser_finishes() -> void:
+    for slot in range(merchandising_risers.size()):
+        var desired: Material=_merchandising_riser_finish(slot)
+        for platform in merchandising_risers[slot]:
+            if is_instance_valid(platform) and platform.material_override!=desired:
+                platform.material_override=desired
+
 func _sync_retail_slot_finish() -> void:
-    for risers in merchandising_risers:
-        for platform in risers:
-            if is_instance_valid(platform):
-                platform.material_override=retail_support_plain if high_contrast else retail_support_material
+    _sync_merchandising_riser_finishes()
     for cradle in rug_display_supports:
         if is_instance_valid(cradle):
             for rail in cradle.get_children():
@@ -9356,6 +9368,13 @@ func _cycle_retail_finish() -> bool:
     _refresh_ui()
     return true
 
+func _shelf_wood_finish_for_slot(slot: int) -> Material:
+    if slot>=0 and slot<retail_local_finishes.size():
+        var preset: int = retail_local_finishes[slot]
+        if preset>=0 and preset<retail_local_materials.size():
+            return retail_local_plain[preset] if high_contrast else retail_local_materials[preset]
+    return shelf_wood_plain if high_contrast else shelf_wood_material
+
 func _sync_shelf_wood_material() -> void:
     if shelf_wood_material == null or shelf_wood_plain == null:
         return
@@ -9363,14 +9382,10 @@ func _sync_shelf_wood_material() -> void:
     for board in shelf_wood_meshes:
         if not is_instance_valid(board):
             continue
-        var desired: Material = shelf_wood_plain if high_contrast else shelf_wood_material
-        var slot: int = int(board.get_meta("retail_finish_slot",-1))
-        if slot>=0 and slot<retail_local_finishes.size():
-            var preset: int = retail_local_finishes[slot]
-            if preset>=0 and preset<retail_local_materials.size():
-                desired=retail_local_plain[preset] if high_contrast else retail_local_materials[preset]
+        var desired: Material = _shelf_wood_finish_for_slot(int(board.get_meta("retail_finish_slot",-1)))
         if board.material_override!=desired:
             board.material_override=desired
+    _sync_merchandising_riser_finishes()
 
 func _sync_storefront_glass_material() -> void:
     if storefront_glass_material == null:

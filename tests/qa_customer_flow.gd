@@ -27,6 +27,63 @@ func _set_up_visitor(shop: Node, index: int, budget: int) -> void:
     shop.set("customer_budget", budget)
     shop.call("_route_customer_to_shelf")
 
+# The display plan is live, but browsing never modifies it. Focus the
+# same last unit convention as checkout, even if a restock rearranges cells.
+func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var stock: Array=shop.get("stock")
+    stock[0]=1
+    stock[9]=2
+    stock[18]=3
+    shop.call("_refresh_shelf",0)
+    var holder: Node3D=(shop.get("product_visuals") as Array)[0]
+    var shelf: Node3D=(shop.get("shelves") as Array)[0]
+    var before: Dictionary=shop.call("_build_save_payload")
+    var rng: RandomNumberGenerator=shop.get("rng")
+    var random_state: int=rng.state
+    for sku in [0,9,18]:
+        var selected: Node3D=null
+        for visual in holder.get_children():
+            if int(visual.get_meta("stock_sku",-1))==sku:
+                selected=visual
+        if selected==null:
+            failures.append("Merchandise focus fixture missing SKU %d" % sku)
+            continue
+        var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",int(selected.get_meta("fixture_slot")),false)
+        var expected: Vector3=holder.to_global(Vector3(cell.x,cell.y+0.15,0.48))
+        var actual: Vector3=shop.call("_customer_merchandise_focus",sku)
+        _assert_true(actual.is_equal_approx(expected),"Focus did not select final displayed unit: SKU %d" % sku,failures)
+    _assert_true(before==shop.call("_build_save_payload") and rng.state==random_state,"Merchandise focus modified commerce or RNG",failures)
+    _set_up_visitor(shop,18,100)
+    var actor: Node3D=shop.get("customer")
+    var route: Array=shop.get("customer_route")
+    var arrival: Vector3=shop.call("_customer_shelf_arrival",0)
+    _assert_true(not route.is_empty() and (route.back() as Vector3).is_equal_approx(arrival),"Merchandise focus changed safe arrival route",failures)
+    actor.position=arrival
+    shop.set("customer_phase","face_shelf")
+    # Restock/rearrange during the facing phase; no stale Node reference.
+    stock[0]=0
+    shop.call("_refresh_shelf",0)
+    var focus: Vector3=shop.call("_customer_merchandise_focus",18)
+    var balance: int=int(shop.get("cash"))
+    for step in range(100):
+        if shop.get("customer_phase")=="browse":
+            break
+        shop.call("_update_customer",0.016)
+    var direction: Vector3=focus-actor.position
+    direction.y=0.0
+    _assert_true(shop.get("customer_phase")=="browse" and (-actor.global_transform.basis.z).dot(direction.normalized())>0.99,"Shopper did not face current merchandise cell",failures)
+    _assert_true(actor.position.is_equal_approx(arrival) and int(shop.get("cash"))==balance and int(shop.get("total_sales"))==0,"Facing merchandise moved shopper or settled sale",failures)
+    stock[18]=0
+    shop.call("_refresh_shelf",18)
+    var unavailable: Vector3=shop.call("_customer_merchandise_focus",18)
+    _assert_true(unavailable.is_equal_approx(shelf.global_position),"Unavailable SKU did not fall back to shelf center",failures)
+    var invalid: Vector3=shop.call("_customer_merchandise_focus",-1)
+    _assert_true(invalid.is_equal_approx(actor.position),"Invalid focus target did not safely fall back",failures)
+    shop.call("_new_game")
+    print("MERCHANDISE FOCUS QA: live cells, last unit, safe route, read-only facing and unavailable fallback")
+
 func _run() -> void:
     var packed: PackedScene = load("res://main.tscn") as PackedScene
     if packed == null:
@@ -39,6 +96,7 @@ func _run() -> void:
     await process_frame
     shop.set("qa_mode", true)
     var failures: Array[String] = []
+    _check_merchandise_focus(shop,failures)
 
     # Route motion uses actual elapsed time, including the last few centimetres.
     shop.call("_new_game")
@@ -161,8 +219,8 @@ func _run() -> void:
     for _step in range(900):
         var phase: String = str(shop.get("customer_phase"))
         if phase == "browse" and not shelf_faced:
-            var shelf: Node3D = (shop.get("shelves") as Array)[int(shop.call("_product_shelf", 0))]
-            var direction: Vector3 = shelf.global_position - actor.global_position
+            var target: Vector3 = shop.call("_customer_merchandise_focus",0)
+            var direction: Vector3 = target - actor.global_position
             direction.y = 0.0
             shelf_faced = (-actor.global_transform.basis.z).dot(direction.normalized()) > 0.99
         if phase == "checkout" and not saw_checkout_basket:

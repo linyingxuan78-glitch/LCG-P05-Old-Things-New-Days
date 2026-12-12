@@ -12272,6 +12272,37 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
     _message("You suggested %s. The visitor will look before deciding." % str(PRODUCTS[alternative]["name"]))
     _save_game()
 
+# Face the actual sale candidate rather than the middle of its fixture.
+# The checkout convention selects the last displayed unit of a SKU. Keep
+# routes and purchasing decisions independent of this cosmetic look target.
+func _customer_merchandise_focus(sku: int) -> Vector3:
+    if sku<0 or sku>=PRODUCTS.size():
+        return customer.position if is_instance_valid(customer) else Vector3.ZERO
+    var slot: int=_product_shelf(sku)
+    if slot>=shelves.size() or not is_instance_valid(shelves[slot]):
+        return customer.position if is_instance_valid(customer) else Vector3.ZERO
+    var fallback: Vector3=shelves[slot].global_position
+    if stock[sku]<=0 or slot>=product_visuals.size():
+        return fallback
+    var holder: Node3D=product_visuals[slot]
+    if not is_instance_valid(holder):
+        return fallback
+    # Read the latest layout each time, never retain a model across a sale
+    # or restock. Use the stable cell position rather than a moving mesh.
+    var selected: Node3D=null
+    var count: int=0
+    for visual in holder.get_children():
+        if visual is Node3D and not visual.is_queued_for_deletion() and int(visual.get_meta("stock_sku",-1))==sku:
+            selected=visual
+            count+=1
+    if selected==null or count!=stock[sku]:
+        return fallback
+    var offset: int=int(selected.get_meta("fixture_slot",-1))
+    if offset<0 or offset>=SHELF_CAPACITY:
+        return fallback
+    var cell: Vector3=_fixture_cell_layout(str(SHELF_FIXTURE_PROFILES[slot]),offset,slot in retail_raised_slots)
+    return holder.to_global(Vector3(cell.x,cell.y+0.15,0.48))
+
 func _customer_shelf_arrival(slot: int) -> Vector3:
     var arrival: Vector3 = shelves[slot].to_global(Vector3(0.0, -0.95, 1.68))
     arrival.y = 0.0
@@ -12653,7 +12684,7 @@ func _update_customer(delta: float) -> void:
                 customer_phase = "face_shelf"
                 _play_customer_animation("idle")
         "face_shelf":
-            var shelf_target: Vector3 = shelves[_product_shelf(customer_target)].global_position
+            var shelf_target: Vector3 = _customer_merchandise_focus(customer_target)
             if _face_customer_toward(shelf_target, delta):
                 customer_phase = "browse"
                 customer_wait = 1.15

@@ -74,6 +74,13 @@ static func build(parent: Node3D, level: Variant, shell_box: Callable, surface_b
         label.outline_size = 3
         annex.add_child(label)
     surface_box.call(annex,Vector3(JOIN_X,2.48,DOOR_Z),Vector3(0.26,0.16,1.66),steel,"AnnexDoorHeader","paint")
+    # Reuse the shop's cached wood/paint surface materials. These upper
+    # trim strips remain inside the room shell and above the player.
+    var trim := Color("ad9778")
+    surface_box.call(annex,Vector3(11.11,2.70,-11.55),Vector3(0.08,0.12,5.72),trim,"AnnexEastWoodTrim","wood")
+    surface_box.call(annex,Vector3(8.25,2.70,-8.69),Vector3(5.72,0.12,0.08),trim,"AnnexSouthWoodTrim","wood")
+    surface_box.call(annex,Vector3(11.11,3.10,-11.55),Vector3(0.08,0.10,5.72),steel,"AnnexEastCrownTrim","paint")
+    surface_box.call(annex,Vector3(8.25,3.10,-8.69),Vector3(5.72,0.10,0.08),steel,"AnnexSouthCrownTrim","paint")
     # Wall-mounted visual details only: no extra collision bodies, timers,
     # animated lights or changes to the 12-cell-per-rack capacity contract.
     # The plate faces into the room (+Z), safely above the north rack tops.

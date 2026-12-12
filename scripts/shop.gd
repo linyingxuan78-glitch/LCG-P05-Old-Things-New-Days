@@ -489,6 +489,8 @@ var retail_support_meshes: Array[MeshInstance3D] = []
 var merchandising_risers: Array[Array] = []
 var merchandising_riser_mesh: BoxMesh
 const MERCHANDISING_RISER_HEIGHT: float=0.045
+const MERCHANDISING_MIN_RISER_HEIGHT: float=0.025
+const MERCHANDISING_MAX_FORWARD: float=0.055
 const MERCHANDISING_RISER_SKUS = [7,9,18,19]
 var product_finish_cache: Dictionary = {}
 var kitchen_finish_cache: Dictionary = {}
@@ -5483,6 +5485,22 @@ func _mixed_fixture_plan(slot: int, ordered_skus: Array[int]) -> Dictionary:
         plan[sku]=cells
     return plan
 
+# Use only spare space after normal fitting. Never rescale a model to
+# manufacture room for a presentation platform or a forward offset.
+func _merchandising_rise(fitted_height: float, cell_height: float) -> float:
+    var spare: float=cell_height-fitted_height-0.01
+    if spare<MERCHANDISING_MIN_RISER_HEIGHT:
+        return 0.0
+    return minf(MERCHANDISING_RISER_HEIGHT,spare)
+
+func _merchandising_forward_offset(fitted_depth: float, rise: float) -> float:
+    if rise<=0.0:
+        return 0.0
+    # The platform includes a 20 mm border; keep the entire platform
+    # inside the original shelf envelope (center .48, half depth .43).
+    var platform_depth: float=clampf(fitted_depth+0.02,0.10,0.86)
+    return clampf(0.428-platform_depth*0.5,0.0,MERCHANDISING_MAX_FORWARD)
+
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: bool = false) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
@@ -5491,15 +5509,23 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
     var height: float = cell.z
     var center_z: float = 0.48
     var bounds: AABB = _fixture_stock_bounds(visual)
+    visual.set_meta("fixture_riser_height",0.0)
+    visual.set_meta("fixture_forward_offset",0.0)
     if bounds.size.length_squared() <= 0.000001:
         visual.position = Vector3(center_x,surface_y,center_z)
+        visual.set_meta("fixture_slot",offset)
+        visual.set_meta("fixture_support_y",surface_y)
         return
     var factor: float = _fixture_fit_scale(bounds,height)
     var rise: float=0.0
-    # Only use spare vertical space; never shrink an item to fit a riser.
-    if allow_riser and int(visual.get_meta("stock_sku",-1)) in MERCHANDISING_RISER_SKUS and bounds.size.y*factor+MERCHANDISING_RISER_HEIGHT+0.01<=height:
-        rise=MERCHANDISING_RISER_HEIGHT
+    # Compact groups receive a subtle platform and forward emphasis only
+    # when the already-fitted model and platform fit the original cell.
+    if allow_riser and int(visual.get_meta("stock_sku",-1)) in MERCHANDISING_RISER_SKUS:
+        rise=_merchandising_rise(bounds.size.y*factor,height)
         surface_y+=rise
+        var forward: float=_merchandising_forward_offset(bounds.size.z*factor,rise)
+        center_z+=forward
+        visual.set_meta("fixture_forward_offset",forward)
     visual.set_meta("fixture_riser_height",rise)
     # Two depth layers within each original cell. A narrowed depth envelope
     # leaves room for the offset, without crossing into another cell.

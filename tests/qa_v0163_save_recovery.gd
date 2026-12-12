@@ -164,8 +164,8 @@ func _continuous_campaign(shop: Node, problems: Array[String]) -> void:
     _clean()
     print("CONTINUOUS CAMPAIGN: 21 days, 25 transactions, 7 incidents, 3 checkpoints, 1 restore, 2 save retry paths exercised")
 
-# QA-only persistent expansion contract. Real isolated disk round-trips
-# are separate from injected _save_game failure; the real player file is never used.
+# Purchase remains QA-only. Valid expanded saves can be read independently
+# of purchase permission. Real disk round-trips use only isolated QA paths.
 func _expanded_reserve_roundtrip(shop: Node, problems: Array[String]) -> void:
     _clean()
     shop.call("_new_game")
@@ -202,8 +202,9 @@ func _expanded_reserve_roundtrip(shop: Node, problems: Array[String]) -> void:
     var expanded: Dictionary = shop.call("_build_save_payload")
     _expect(bool(shop.call("_write_save_safely",TEMP_PATH,expanded)),"expanded isolated disk write failed",problems)
     shop.call("_new_game")
+    shop.set("qa_enable_backroom_upgrades",false)
     var loaded: Dictionary = shop.call("_read_save_data",TEMP_PATH)
-    _expect(bool(shop.call("_apply_save_payload",loaded)),"expanded isolated disk restore failed",problems)
+    _expect(bool(shop.call("_apply_save_payload",loaded)),"expanded isolated disk restore failed with purchase gate closed",problems)
     _expect(int(shop.call("_backroom_total"))==48 and (shop.get("backroom_slots") as Array).size()==48 and int(shop.get("backroom_persisted_level"))==2,"expanded disk restore capacity mismatch",problems)
     for key in ["cash","day_cost","total_wholesale","backroom_stock","condition_reserve","textile_reserve_variants"]:
         _expect(shop.call("_build_save_payload").get(key)==expanded.get(key),"expanded disk restore lost "+key,problems)
@@ -211,9 +212,16 @@ func _expanded_reserve_roundtrip(shop: Node, problems: Array[String]) -> void:
     invalid["backroom_stock"][0]=47
     var restored: Dictionary = shop.call("_build_save_payload")
     _expect(not bool(shop.call("_apply_save_payload",invalid)) and restored==shop.call("_build_save_payload"),"overflow save mutated expanded shop",problems)
+    var player: CharacterBody3D = shop.get("player")
+    player.position=Vector3(8.0,0.12,-11.95)
+    player.velocity=Vector3(1,0,1)
     _expect(bool(shop.call("_apply_save_payload",before)),"legacy tier replacement failed",problems)
     _expect(int(shop.call("_backroom_total"))==24 and (shop.get("backroom_slots") as Array).size()==24,"base reload lost capacity",problems)
+    _expect(player.position.is_equal_approx(Vector3(0,0.12,5.2)) and player.velocity==Vector3.ZERO,"base reload stranded player in removed annex",problems)
+    _expect(bool(shop.call("_apply_save_payload",expanded)),"second expanded restore failed",problems)
+    player.position=Vector3(8.0,0.12,-11.95)
     shop.call("_new_game")
+    _expect(int(shop.call("_backroom_total"))==0 and (shop.get("backroom_slots") as Array).size()==24 and int(shop.get("backroom_persisted_level"))==0,"new game from expanded save did not reset base tier",problems)
     shop.set("qa_enable_backroom_upgrades",false)
     _clean()
 
@@ -257,8 +265,8 @@ func _run() -> void:
         staged.store_string(JSON.stringify(newest))
         staged.close()
     _expect(int((shop.call("_select_valid_save_data", TEMP_PATH) as Dictionary).get("cash", -1)) == 210, "validated pending state not recovered", problems)
-    # Live shop must preserve the original 24-cell contract until scene expansion
-    # and upgrade purchases are integrated. Unknown future saves are not loaded.
+    # Legacy saves retain the 24-cell contract; valid current expanded saves
+    # can load independently of the still-closed purchase gate.
     shop.call("_new_game")
     var reserve_before: Dictionary = shop.call("_build_save_payload")
     _expect(int(reserve_before.get("backroom_upgrade_level",-1)) == 0,"base tier missing in save",problems)
@@ -270,11 +278,17 @@ func _run() -> void:
     reserve_case["backroom_stock"][0] = 25
     _expect(not bool(shop.call("_valid_save_core",reserve_case)),"legacy overflow accepted",problems)
     reserve_case["backroom_upgrade_level"] = 1
-    _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"unsupported expansion applied",problems)
+    _expect(bool(shop.call("_valid_save_core",reserve_case)),"valid expanded save rejected",problems)
+    var incompatible: Dictionary = reserve_case.duplicate(true)
+    incompatible["stock"].resize(9)
+    incompatible["prices"].resize(9)
+    _expect(not bool(shop.call("_apply_save_payload",incompatible)),"expanded save with obsolete SKU schema applied",problems)
+    reserve_case["backroom_stock"][0] = 37
+    _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"expanded overflow applied",problems)
     reserve_case["backroom_stock"][0] = 0
-    for invalid_tier in [-1,1,2,3,0.5,"0",null,true]:
+    for invalid_tier in [-1,3,0.5,"0",null,true]:
         reserve_case["backroom_upgrade_level"] = invalid_tier
-        _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"invalid or unavailable live tier accepted",problems)
+        _expect(not bool(shop.call("_apply_save_payload",reserve_case)),"invalid tier accepted",problems)
     _expect(reserve_before == shop.call("_build_save_payload"),"rejected reserve changed live data",problems)
     reserve_case["backroom_upgrade_level"] = 0
     reserve_case["backroom_stock"][0] = 12

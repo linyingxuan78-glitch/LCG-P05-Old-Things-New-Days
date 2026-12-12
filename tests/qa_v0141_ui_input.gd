@@ -4462,8 +4462,12 @@ func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
     var stock: Array=shop.get("stock")
     var holders: Array=shop.get("product_visuals")
     var mesh: Mesh=shop.get("merchandising_riser_mesh")
-    var plain: Material=shop.get("retail_support_plain")
-    var finish: Material=shop.get("retail_support_material")
+    var wood: ShaderMaterial=shop.get("shelf_wood_material")
+    var wood_plain: StandardMaterial3D=shop.get("shelf_wood_plain")
+    var tech: Material=shop.get("retail_tech_painted")
+    var tech_plain: Material=shop.get("retail_tech_plain")
+    var local_wood: Array=shop.get("retail_local_materials")
+    var local_plain: Array=shop.get("retail_local_plain")
     var ids: Array[int]=[]
     for row in risers:
         for platform in row:
@@ -4510,10 +4514,52 @@ func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
     for contrast in [true,false]:
         shop.set("high_contrast",contrast)
         shop.call("_sync_retail_slot_finish")
-        for row in risers:
-            for platform in row:
-                if platform.material_override!=(plain if contrast else finish):
-                    problems.append("Riser accessibility material mismatch")
+        for shelf_slot in range(risers.size()):
+            var expected_material: Material=(tech_plain if contrast else tech) if shelf_slot in [0,3] else (wood_plain if contrast else wood)
+            for platform in risers[shelf_slot]:
+                if platform.material_override!=expected_material:
+                    problems.append("Riser fixture/accessibility material mismatch")
+    # Local wood overrides affect only the matching wooden fixture. Painted
+    # technology platforms remain independent of the wood theme.
+    var presets: Array=shop.get("retail_local_finishes")
+    presets[1]=2
+    presets[0]=1
+    shop.set("retail_finish_index",1)
+    shop.call("_sync_retail_finish")
+    if not (wood.get_shader_parameter("wood_color") as Color).is_equal_approx(Color("927052")):
+        problems.append("Global riser wood did not follow committed finish")
+    for shelf_slot in range(risers.size()):
+        var expected_material: Material=tech if shelf_slot in [0,3] else (local_wood[2] if shelf_slot==1 else wood)
+        for platform in risers[shelf_slot]:
+            if platform.material_override!=expected_material:
+                problems.append("Riser local finish leaked across fixtures")
+    var saved_finish: Dictionary=shop.call("_build_save_payload")
+    shop.call("_start_decoration_preview")
+    shop.set("decoration_draft_wood",2)
+    shop.call("_sync_retail_finish")
+    if not (wood.get_shader_parameter("wood_color") as Color).is_equal_approx(Color("d5bc90")) or saved_finish!=shop.call("_build_save_payload"):
+        problems.append("Riser draft finish not previewed or changed persistent state")
+    shop.set("high_contrast",true)
+    shop.call("_sync_retail_slot_finish")
+    for shelf_slot in range(risers.size()):
+        var expected_material: Material=tech_plain if shelf_slot in [0,3] else (local_plain[2] if shelf_slot==1 else wood_plain)
+        for platform in risers[shelf_slot]:
+            if platform.material_override!=expected_material:
+                problems.append("Riser local finish fallback mismatch")
+    shop.set("high_contrast",false)
+    shop.set("decoration_preview_active",false)
+    shop.call("_sync_retail_finish")
+    if not (wood.get_shader_parameter("wood_color") as Color).is_equal_approx(Color("927052")):
+        problems.append("Riser draft cancellation did not restore committed finish")
+    var after_ids: Array[int]=[]
+    for row in risers:
+        for platform in row:
+            after_ids.append(platform.get_instance_id())
+    if after_ids!=ids or saved_finish!=shop.call("_build_save_payload"):
+        problems.append("Material updates rebuilt platform pool or changed business state")
+    presets.fill(-1)
+    shop.set("retail_finish_index",0)
+    shop.call("_sync_retail_finish")
     shop.call("_refresh_shelf",0)
     var repeated: Array[int]=[]
     var ordinal: int=0

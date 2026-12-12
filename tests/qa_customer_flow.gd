@@ -110,7 +110,20 @@ func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
         shop.call("_update_customer",0.016)
     var basket: Node3D=actor.get_node_or_null("CheckoutBasket") as Node3D
     _assert_true(shop.get("customer_phase")=="checkout" and basket!=null and int(basket.get_meta("preview_product",-1))==18 and int(basket.get_meta("preview_ordinal",-1))==0,"Aligned pickup did not hand off correct unpaid preview",failures)
-    _assert_true(actor.position.is_equal_approx(arrival) and pickup_state==shop.call("_build_save_payload") and rng.state==browse_rng,"Pickup alignment or basket handoff mutated economy or RNG",failures)
+    # Checkout intentionally records one readable notice in the save.
+    # Compare the entire expected payload, including that exact append.
+    var expected_notices: Array=pickup_state["notice_history"]
+    var checkout_notice: String="Shopper is heading to the checkout counter."
+    if expected_notices.is_empty() or expected_notices.back()!=checkout_notice:
+        expected_notices.append(checkout_notice)
+        if expected_notices.size()>50:
+            expected_notices.pop_front()
+    var actual_pickup_state: Dictionary=shop.call("_build_save_payload")
+    var changed_fields: Array[String]=[]
+    for key in pickup_state:
+        if pickup_state[key]!=actual_pickup_state.get(key):
+            changed_fields.append(str(key))
+    _assert_true(actor.position.is_equal_approx(arrival) and pickup_state==actual_pickup_state and rng.state==browse_rng,"Pickup handoff changed unexpected fields: "+str(changed_fields),failures)
     stock[18]=0
     shop.call("_refresh_shelf",18)
     var unavailable: Vector3=shop.call("_customer_merchandise_focus",18)
@@ -679,6 +692,53 @@ func _run() -> void:
     shop.call("_complete_sale")
     var changed_actor: Node3D=shop.get("customer")
     _assert_true(changed_stock[19]==1 and changed_ledger.get("19",[])==[2] and int(shop.get("cash"))==changed_cash and int(shop.get("total_sales"))==0 and not changed_actor.has_node("PurchasedParcel"),"Missing appearance caused a silent substitution or charge",failures)
+    shop.call("_dismiss_customer")
+
+    # Real checkout selection must survive repeated presentation refreshes.
+    shop.call("_new_game")
+    _set_up_visitor(shop,16,1000)
+    var locked_actor: Node3D=shop.get("customer")
+    var locked_stock: Array=shop.get("stock")
+    var locked_variants: Dictionary=shop.get("textile_stock_variants")
+    var locked_conditions: Dictionary=shop.get("condition_shelf")
+    locked_stock[16]=2
+    locked_variants["16"]=[1,9]
+    locked_conditions["16"]=[7,11]
+    shop.call("_refresh_shelf",16)
+    locked_actor.position=shop.call("_customer_shelf_arrival",7)
+    shop.call("_route_customer_to_checkout")
+    var locked_basket: Node3D=locked_actor.get_node_or_null("CheckoutBasket") as Node3D
+    _assert_true(locked_basket!=null and int(locked_basket.get_meta("preview_appearance",-1))==9 and int(locked_basket.get_meta("preview_condition",-1))==11,"Real checkout did not capture original appearance and condition",failures)
+    locked_stock[16]=3
+    locked_variants["16"]=[1,9,5]
+    locked_conditions["16"]=[7,11,8]
+    shop.call("_refresh_shelf",16)
+    var locked_before: Dictionary=shop.call("_build_save_payload")
+    shop.call("_show_checkout_basket")
+    _assert_true(locked_actor.get_node_or_null("CheckoutBasket")==locked_basket and locked_before==shop.call("_build_save_payload"),"Repeated checkout preview replaced locked selection or modified state",failures)
+    var locked_price: int=int(shop.call("_customer_checkout_price"))
+    var locked_cash: int=int(shop.get("cash"))
+    shop.call("_complete_sale")
+    _assert_true(locked_stock[16]==2 and locked_variants.get("16",[])==[1,5] and locked_conditions.get("16",[])==[7,8] and int(shop.get("cash"))==locked_cash+locked_price and int(shop.get("total_sales"))==1,"Real checkout removed wrong appearance or condition",failures)
+    shop.call("_dismiss_customer")
+
+    # If the item vanished before the checkout handoff, later restocking
+    # must not create an unseen purchase or charge an empty basket.
+    shop.call("_new_game")
+    _set_up_visitor(shop,16,1000)
+    var empty_actor: Node3D=shop.get("customer")
+    var empty_stock: Array=shop.get("stock")
+    empty_stock[16]=0
+    empty_actor.position=shop.call("_customer_shelf_arrival",7)
+    shop.call("_route_customer_to_checkout")
+    _assert_true(not empty_actor.has_node("CheckoutBasket"),"Empty checkout unexpectedly created a basket",failures)
+    empty_stock[16]=1
+    shop.call("_refresh_shelf",16)
+    var empty_cash: int=int(shop.get("cash"))
+    shop.call("_show_checkout_basket")
+    _assert_true(not empty_actor.has_node("CheckoutBasket"),"Late restock silently selected an item",failures)
+    shop.call("_complete_sale")
+    _assert_true(empty_stock[16]==1 and int(shop.get("cash"))==empty_cash and int(shop.get("total_sales"))==0 and not empty_actor.has_node("PurchasedParcel"),"Empty checkout silently purchased later restock",failures)
     shop.call("_dismiss_customer")
 
     # Closing with a basket already on the counter must remove the visual

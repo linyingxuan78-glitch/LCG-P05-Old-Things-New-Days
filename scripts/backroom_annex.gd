@@ -74,6 +74,23 @@ static func build(parent: Node3D, level: Variant, shell_box: Callable, surface_b
         label.outline_size = 3
         annex.add_child(label)
     surface_box.call(annex,Vector3(JOIN_X,2.48,DOOR_Z),Vector3(0.26,0.16,1.66),steel,"AnnexDoorHeader","paint")
+    # Wall-mounted visual details only: no extra collision bodies, timers,
+    # animated lights or changes to the 12-cell-per-rack capacity contract.
+    # The plate faces into the room (+Z), safely above the north rack tops.
+    surface_box.call(annex,Vector3(8.25,2.83,-14.41),Vector3(3.20,0.54,0.08),steel,"AnnexCapacityPlate","paint")
+    var capacity_plate := Label3D.new()
+    capacity_plate.name = "AnnexCapacityText"
+    capacity_plate.text = "STOCKROOM %02d  |  %d SLOTS" % [int(level)+1,Capacity.capacity_for_level(level)]
+    capacity_plate.position = Vector3(8.25,2.83,-14.35)
+    capacity_plate.font_size = 42
+    capacity_plate.pixel_size = 0.0024
+    capacity_plate.modulate = Color("fff1d7")
+    capacity_plate.outline_size = 4
+    annex.add_child(capacity_plate)
+    # A visible fitting gives the existing warm light a believable source.
+    # It stays at ceiling height, outside the standing player envelope.
+    surface_box.call(annex,Vector3(8.25,3.22,-11.55),Vector3(1.38,0.10,0.40),steel,"AnnexCeilingFixture","paint")
+    shell_box.call(annex,Vector3(8.25,3.15,-11.55),Vector3(1.20,0.06,0.30),Color("fff1dc"),"AnnexCeilingDiffuser",false)
     var light := OmniLight3D.new()
     light.name = "AnnexWarmLight"
     light.position = Vector3(8.25,2.85,-11.55)
@@ -86,10 +103,20 @@ static func build(parent: Node3D, level: Variant, shell_box: Callable, surface_b
     var cells: Array[Node3D] = []
     var labels: Array[Label3D] = []
     for index in range(2,count):
-        var result: Dictionary = Rack.build(annex,index,rack_position(index),steel,board,surface_box,stock_box,tape)
+        var at: Vector3 = rack_position(index)
+        var result: Dictionary = Rack.build(annex,index,at,steel,board,surface_box,stock_box,tape)
         if result.is_empty():
             annex.free()
             return {}
         cells.append_array(result["cells"])
         labels.append_array(result["labels"])
+        var marker := Label3D.new()
+        marker.name = "AnnexRackMarker%d" % (index+1)
+        marker.text = "RACK %02d  |  12 SLOTS" % (index+1)
+        marker.position = at + Vector3(0,2.48,0.46)
+        marker.font_size = 30
+        marker.pixel_size = 0.0024
+        marker.modulate = Color("fff1d7")
+        marker.outline_size = 4
+        annex.add_child(marker)
     return {"annex":annex,"cells":cells,"labels":labels,"light":light,"cabinet_position":CABINET_RELOCATION,"cabinet_rotation_y":CABINET_ROTATION_Y}

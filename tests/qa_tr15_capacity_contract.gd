@@ -181,6 +181,18 @@ func _check_annex_layout() -> void:
         _expect(is_equal_approx(floor_node.position.y+floor_size.y*0.5,0.0),"annex floor flush with base")
         var light: OmniLight3D = result["light"]
         _expect(light.get_parent() == annex and not light.shadow_enabled and is_equal_approx(light.light_energy,0.85),"steady annex lighting")
+        var plaque: Label3D = annex.get_node_or_null("AnnexCapacityText") as Label3D
+        _expect(plaque!=null and plaque.text=="STOCKROOM %02d  |  %d SLOTS" % [level+1,24+level*12],"annex capacity sign matches physical tier")
+        for index in range(2,level+2):
+            var marker: Label3D = annex.get_node_or_null("AnnexRackMarker%d" % (index+1)) as Label3D
+            _expect(marker!=null and marker.text=="RACK %02d  |  12 SLOTS" % (index+1),"annex rack marker")
+        _expect(not annex.has_node("AnnexRackMarker%d" % (level+3)),"no phantom rack marker")
+        for fixture_name in ["AnnexCapacityPlate","AnnexCeilingFixture","AnnexCeilingDiffuser"]:
+            var fixture: Node3D = annex.get_node_or_null(fixture_name) as Node3D
+            _expect(fixture!=null and not fixture.get_meta("solid",false),"decorative fixture is non-solid: "+fixture_name)
+            if fixture!=null:
+                var dimensions: Vector3 = fixture.get_meta("fixture_size")
+                _expect(fixture.position.y-dimensions.y*0.5>Annex.PLAYER_HEIGHT,"decorative fixture above player: "+fixture_name)
         var doorway: AABB = Annex.passage_bounds()
         _expect(doorway.size.z > 2.0*Annex.PLAYER_RADIUS and doorway.size.y > Annex.PLAYER_HEIGHT,"doorway capsule clearance")
         var obstacles: Array[AABB] = []

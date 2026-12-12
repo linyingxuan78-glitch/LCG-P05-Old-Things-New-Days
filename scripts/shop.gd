@@ -10,7 +10,8 @@ const BRAND_SPLASH_SECONDS: float = 1.8
 const BRAND_FADE_IN_SECONDS: float = 0.50
 const BRAND_FADE_OUT_SECONDS: float = 0.32
 const SAVE_PATH: String = "user://lcg_p05_shop_v09.json" # Retain v0.9 saves.
-const SAVE_PENDING_SUFFIX: String = ".pending" # Crash-safe staged write; not an extra player save slot.
+const SAVE_PENDING_SUFFIX: String = ".pending" # Published, recoverable save; not an extra player slot.
+const SAVE_DRAFT_SUFFIX: String = ".draft" # Unpublished bytes, never selected for recovery.
 const SETTINGS_PATH: String = "user://lcg_p05_audio_settings.json"
 const HEALTHY_PLAY_SCRIPT: Script = preload("res://scripts/healthy_play.gd")
 const PRIVACY_SAFETY_SCRIPT: Script = preload("res://scripts/privacy_safety.gd")
@@ -210,6 +211,8 @@ var consignment_stock: Array[int] = []
 var paused: bool = false
 var qa_mode: bool = false # QA scripts must never overwrite a real player save.
 var qa_force_save_failure: bool = false # Fault injection for Godot QA only.
+var qa_save_fault_stage: String = "" # before_publish or promote; isolated QA only.
+var qa_isolated_save_path: String = "" # Exercise real save code without a player file.
 var exit_committed: bool = false # Avoid repeat close notifications after a successful quit.
 var display_level: int = 0
 var carrying: int = -1
@@ -13078,7 +13081,15 @@ func _play_shop_opening_transition() -> void:
 
 func _save_game() -> bool:
     if qa_mode:
-        return not qa_force_save_failure
+        if qa_force_save_failure:
+            return false
+        if qa_isolated_save_path.is_empty():
+            return true
+        # Only permit a dedicated QA filename, never a player path or traversal.
+        var qa_name: String = qa_isolated_save_path.trim_prefix("user://")
+        if not qa_isolated_save_path.begins_with("user://lcg_p05_qa_") or qa_name.contains("/") or qa_name.contains("\\") or qa_name.contains(".."):
+            return false
+        return _write_save_safely(qa_isolated_save_path,_build_save_payload())
     return _write_save_safely(SAVE_PATH, _build_save_payload())
 
 func _build_save_payload() -> Dictionary:
@@ -13129,25 +13140,51 @@ func _build_save_payload() -> Dictionary:
     }
 
 func _write_save_safely(path: String, data: Dictionary) -> bool:
-    # Write a complete, parseable .pending first. Never truncate the last
-    # committed file until the staged file has been validated.
-    # Unit tests use a separate user://QA path; no test may touch real saves.
+    # A draft is not a recovery candidate. Only publishing the verified draft
+    # into .pending commits a save. A false result must never publish new data.
     if qa_mode and path == SAVE_PATH:
         return false
+    var draft_path: String = path + SAVE_DRAFT_SUFFIX
     var pending_path: String = path + SAVE_PENDING_SUFFIX
-    var pending: FileAccess = FileAccess.open(pending_path, FileAccess.WRITE)
-    if pending == null:
-        push_warning("Shop save: could not open temporary file")
+    var draft: FileAccess = FileAccess.open(draft_path,FileAccess.WRITE)
+    if draft == null:
+        push_warning("Shop save: could not open unpublished draft")
         return false
-    pending.store_string(JSON.stringify(data))
-    pending.flush()
-    var pending_error: Error = pending.get_error()
-    pending.close()
-    if pending_error != OK or _read_save_data(pending_path).is_empty():
-        push_warning("Shop save: temporary data is incomplete or invalid")
+    draft.store_string(JSON.stringify(data))
+    draft.flush()
+    var draft_error: Error = draft.get_error()
+    draft.close()
+    if draft_error != OK or _read_save_data(draft_path).is_empty():
+        push_warning("Shop save: draft is incomplete or invalid")
         return false
-    # Keep a complete older version available across interrupted writes.
-    # Never replace a good backup with an already-corrupt primary save.
+    if qa_mode and qa_save_fault_stage=="before_publish":
+        return false
+    # Never truncate a previous committed pending save to prepare a newer
+    # one. It must first be promoted, or the new transaction is refused.
+    if FileAccess.file_exists(pending_path):
+        if not _read_save_data(pending_path).is_empty():
+            if not _promote_pending_save(path):
+                return false
+        elif DirAccess.remove_absolute(ProjectSettings.globalize_path(pending_path))!=OK:
+            return false
+    if FileAccess.file_exists(pending_path):
+        return false
+    if DirAccess.rename_absolute(ProjectSettings.globalize_path(draft_path),ProjectSettings.globalize_path(pending_path))!=OK:
+        push_warning("Shop save: draft was not published")
+        return false
+    # COMMIT POINT: recovery already prefers this verified pending file.
+    # A failed housekeeping rename must not trigger a live cash rollback.
+    if not _promote_pending_save(path):
+        push_warning("Shop save: committed pending state retained for recovery")
+    return true
+
+func _promote_pending_save(path: String) -> bool:
+    if qa_mode and qa_save_fault_stage=="promote":
+        return false
+    var pending_path: String = path + SAVE_PENDING_SUFFIX
+    if _read_save_data(pending_path).is_empty():
+        return false
+    # Preserve a complete older primary before replacing it.
     if not _read_save_data(path).is_empty():
         var previous: String = FileAccess.get_file_as_string(path)
         var backup: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
@@ -13163,21 +13200,17 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
             return false
     var source_abs: String = ProjectSettings.globalize_path(pending_path)
     var target_abs: String = ProjectSettings.globalize_path(path)
-    if DirAccess.rename_absolute(source_abs, target_abs) == OK:
+    if DirAccess.rename_absolute(source_abs,target_abs)==OK:
         return true
-    # Some Windows filesystems cannot rename over an existing destination.
-    # The verified .bak must exist before removing the original file.
+    # Windows may require removing the destination before rename. Keep the
+    # verified backup and the published pending data throughout this step.
     if FileAccess.file_exists(path):
         if _read_save_data(path + ".bak").is_empty():
             push_warning("Shop save: refusing unsafe replace without backup")
             return false
-        if DirAccess.remove_absolute(target_abs) != OK:
-            push_warning("Shop save: cannot replace existing file")
+        if DirAccess.remove_absolute(target_abs)!=OK:
             return false
-    if DirAccess.rename_absolute(source_abs, target_abs) != OK:
-        push_warning("Shop save: staged data remains available for recovery")
-        return false
-    return not _read_save_data(path).is_empty()
+    return DirAccess.rename_absolute(source_abs,target_abs)==OK
 
 func _read_save_data(path: String) -> Dictionary:
     if not FileAccess.file_exists(path):

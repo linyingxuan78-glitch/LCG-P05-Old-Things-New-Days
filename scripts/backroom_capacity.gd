@@ -8,6 +8,10 @@ const CELLS_PER_RACK: int = 12
 const MAX_LEVEL: int = 2
 const MAX_CAPACITY: int = BASE_CAPACITY + CELLS_PER_RACK * MAX_LEVEL
 const LEVEL_KEY: String = "backroom_upgrade_level"
+# Provisional tuning only. Do not enable player purchases until full QA and
+# playtesting validate this policy against the existing shop economy.
+const PROPOSED_UPGRADE_FEES = [45, 85]
+const PROPOSED_UPGRADE_SALES = [8, 20]
 
 static func _bounded_integer(value: Variant, low: int, high: int) -> bool:
     if not (value is int or value is float):
@@ -105,3 +109,37 @@ static func prepare_upgrade(snapshot: Dictionary, sku_count: int, target: Varian
     if not bool(checked.get("ok",false)):
         return {"ok":false,"error":"invalid_candidate"}
     return {"ok":true,"payload":candidate,"capacity":int(checked["capacity"]),"fee":int(fee)}
+
+
+# Read-only quote for the next sequential expansion. The quoted capacity is
+# a design target, not proof that the real scene has been constructed.
+# No purchase, save write or live inventory mutation occurs here.
+static func quote_next_upgrade(snapshot: Dictionary, sku_count: int) -> Dictionary:
+    var current: Dictionary = decode_reserve(snapshot,sku_count)
+    if not bool(current.get("ok",false)):
+        return {"available":false,"reason":"invalid_current_reserve"}
+    var level: int = int(current["level"])
+    if level >= MAX_LEVEL:
+        return {"available":false,"reason":"maximum_level"}
+    var target: int = level+1
+    var fee: int = PROPOSED_UPGRADE_FEES[level]
+    var required_sales: int = PROPOSED_UPGRADE_SALES[level]
+    var target_capacity: int = capacity_for_level(target)
+    var quote: Dictionary = {"available":false,"reason":"","target":target,"capacity":target_capacity,"fee":fee,"required_sales":required_sales}
+    var sales: Variant = snapshot.get("total_sales")
+    if not _bounded_integer(sales,0,2147483647):
+        quote["reason"]="invalid_sales"
+        return quote
+    quote["sales_remaining"]=maxi(0,required_sales-int(sales))
+    if int(sales)<required_sales:
+        quote["reason"]="sales_locked"
+        return quote
+    # Validate affordability/accounting without granting any physical space.
+    # The actual purchase must still verify constructed scene cells.
+    var candidate: Dictionary = prepare_upgrade(snapshot,sku_count,target,fee,target_capacity)
+    if not bool(candidate.get("ok",false)):
+        quote["reason"]=str(candidate.get("error","invalid_candidate"))
+        return quote
+    quote["available"]=true
+    quote["cash_after"]=int(candidate["payload"]["cash"])
+    return quote

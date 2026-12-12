@@ -7416,9 +7416,7 @@ func _accept_customer_bargain() -> void:
     customer_agreed_price = mini(_next_unit_price(customer_target), customer_bargain_offer)
     day_bargain_accepted += 1
     customer_bargain_ui.visible = false
-    customer_phase = "pickup"
-    customer_wait = 0.60
-    _play_customer_animation("pick-up")
+    _begin_customer_pickup()
     Input.mouse_mode = Input.MOUSE_MODE_CAPTURED
     _message("Offer accepted. Visitor will pay $%d at the checkout." % customer_agreed_price)
     _save_game()
@@ -12665,14 +12663,34 @@ func _start_customer_help() -> void:
 
 func _resolve_customer_help_with_original() -> void:
     customer_helped_this_visit = true
-    customer_phase = "pickup"
-    customer_wait = 0.60
+    _begin_customer_pickup()
     if shopper_reaction != null:
         shopper_reaction.text = "+"
         shopper_reaction.modulate = Color("c2ebc5")
     if shopper_speech != null:
         shopper_speech.text = "Found it! Thank you."
-    _play_customer_animation("pick-up")
+
+# All purchase entry paths (ordinary browse, help and bargaining) share
+# the same stationary gesture gate. No stock transfer happens here.
+func _begin_customer_pickup() -> void:
+    customer_phase = "pickup"
+    customer_wait = 0.60
+    var aligned: bool = _face_customer_toward(_customer_merchandise_focus(customer_target),0.0)
+    _play_customer_animation("pick-up" if aligned and stock[customer_target]>0 else "idle")
+
+func _advance_customer_shelf_gesture(delta: float, gesture: String, idle_tail: float = 0.0) -> bool:
+    # Follow the current shelf plan without moving the visitor. Do not
+    # consume the gesture budget while turning toward a rearranged cell.
+    # Missing items still use the existing refusal/payment decision paths.
+    if not _face_customer_toward(_customer_merchandise_focus(customer_target),delta):
+        _play_customer_animation("idle")
+        return false
+    customer_wait -= maxf(0.0,delta)
+    if stock[customer_target]>0 and customer_wait>idle_tail:
+        _play_customer_animation(gesture)
+    else:
+        _play_customer_animation("idle")
+    return customer_wait<=0.0
 
 func _update_customer(delta: float) -> void:
     if customer == null or not is_instance_valid(customer):
@@ -12688,12 +12706,9 @@ func _update_customer(delta: float) -> void:
             if _face_customer_toward(shelf_target, delta):
                 customer_phase = "browse"
                 customer_wait = 1.15
-                _play_customer_animation("interact-right")
+                _play_customer_animation("interact-right" if stock[customer_target]>0 else "idle")
         "browse":
-            customer_wait -= delta
-            if customer_wait <= 0.20 and customer_wait > 0.0:
-                _play_customer_animation("idle")
-            if customer_wait <= 0.0:
+            if _advance_customer_shelf_gesture(delta,"interact-right",0.20):
                 # Unavailable or overpriced products are rejected at the shelf.
                 if stock[customer_target] <= 0 or _next_unit_price(customer_target) > customer_budget:
                     if _find_customer_alternative() >= 0 and rng.randf() < 0.28:
@@ -12709,9 +12724,7 @@ func _update_customer(delta: float) -> void:
                         customer_wait = 0.50
                         _play_customer_animation("emote-no")
                 else:
-                    customer_phase = "pickup"
-                    customer_wait = 0.6
-                    _play_customer_animation("pick-up")
+                    _begin_customer_pickup()
         "negotiating":
             pass # The world stops until the player accepts or declines the offer.
         "needs_help":
@@ -12725,8 +12738,7 @@ func _update_customer(delta: float) -> void:
                     customer_wait = 0.50
                     _play_customer_animation("emote-no")
         "pickup":
-            customer_wait -= delta
-            if customer_wait <= 0.0:
+            if _advance_customer_shelf_gesture(delta,"pick-up"):
                 _route_customer_to_checkout()
         "decline":
             customer_wait -= delta

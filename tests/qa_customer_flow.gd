@@ -75,6 +75,42 @@ func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
     direction.y=0.0
     _assert_true(shop.get("customer_phase")=="browse" and (-actor.global_transform.basis.z).dot(direction.normalized())>0.99,"Shopper did not face current merchandise cell",failures)
     _assert_true(actor.position.is_equal_approx(arrival) and int(shop.get("cash"))==balance and int(shop.get("total_sales"))==0,"Facing merchandise moved shopper or settled sale",failures)
+    # During browse, the last keyboard moves from column 2 to column 1.
+    stock[18]=2
+    shop.call("_refresh_shelf",18)
+    var moved_focus: Vector3=shop.call("_customer_merchandise_focus",18)
+    var browse_wait: float=float(shop.get("customer_wait"))
+    var browse_state: Dictionary=shop.call("_build_save_payload")
+    var browse_rng: int=rng.state
+    _assert_true(absf(moved_focus.x-focus.x)>0.1,"Browse fixture did not move target column",failures)
+    shop.call("_update_customer",0.001)
+    _assert_true(shop.get("customer_phase")=="browse" and is_equal_approx(float(shop.get("customer_wait")),browse_wait),"Browse timer consumed during turn",failures)
+    for step in range(100):
+        if float(shop.get("customer_wait"))<browse_wait:
+            break
+        shop.call("_update_customer",0.016)
+    var browse_direction: Vector3=moved_focus-actor.position
+    browse_direction.y=0.0
+    _assert_true((-actor.global_transform.basis.z).dot(browse_direction.normalized())>0.99 and float(shop.get("customer_wait"))<browse_wait,"Browse did not resume aligned gesture",failures)
+    _assert_true(actor.position.is_equal_approx(arrival) and browse_state==shop.call("_build_save_payload") and rng.state==browse_rng,"Browse reorientation mutated economy or RNG",failures)
+    # During pickup, remove a group and leave one keyboard in column 0.
+    shop.call("_begin_customer_pickup")
+    stock[9]=0
+    stock[18]=1
+    shop.call("_refresh_shelf",18)
+    var pickup_focus: Vector3=shop.call("_customer_merchandise_focus",18)
+    var pickup_wait: float=float(shop.get("customer_wait"))
+    var pickup_state: Dictionary=shop.call("_build_save_payload")
+    _assert_true(absf(pickup_focus.x-moved_focus.x)>0.1,"Pickup fixture did not move target column",failures)
+    shop.call("_update_customer",0.001)
+    _assert_true(shop.get("customer_phase")=="pickup" and is_equal_approx(float(shop.get("customer_wait")),pickup_wait) and not actor.has_node("CheckoutBasket"),"Pickup proceeded before alignment",failures)
+    for step in range(100):
+        if shop.get("customer_phase")=="checkout":
+            break
+        shop.call("_update_customer",0.016)
+    var basket: Node3D=actor.get_node_or_null("CheckoutBasket") as Node3D
+    _assert_true(shop.get("customer_phase")=="checkout" and basket!=null and int(basket.get_meta("preview_product",-1))==18 and int(basket.get_meta("preview_ordinal",-1))==0,"Aligned pickup did not hand off correct unpaid preview",failures)
+    _assert_true(actor.position.is_equal_approx(arrival) and pickup_state==shop.call("_build_save_payload") and rng.state==browse_rng,"Pickup alignment or basket handoff mutated economy or RNG",failures)
     stock[18]=0
     shop.call("_refresh_shelf",18)
     var unavailable: Vector3=shop.call("_customer_merchandise_focus",18)

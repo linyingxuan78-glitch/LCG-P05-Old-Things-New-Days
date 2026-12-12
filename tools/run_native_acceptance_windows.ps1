@@ -30,21 +30,32 @@ function Find-Editor {
 function Run-Stage([string]$Name, [string[]]$GodotArgs, [string]$ExpectedMarker = "") {
     $log = Join-Path $logdir ($Name + '.log')
     $all = @()
+    # Windows PowerShell 5.1 can convert native stderr to a terminating
+    # NativeCommandError under Stop, even if Godot only emits a warning.
+    # Capture BOTH streams to completion; the real process exit status,
+    # fatal log markers and required suite PASS marker remain mandatory.
+    $previousErrorPreference = $ErrorActionPreference
     try {
+        $ErrorActionPreference = 'Continue'
+        $LASTEXITCODE = 1
         & $script:engine @GodotArgs 2>&1 | ForEach-Object {$all += [string]$_}
         $exitCode = $LASTEXITCODE
     } catch {
         $all += [string]$_
         $exitCode = 1
+    } finally {
+        $ErrorActionPreference = $previousErrorPreference
     }
     $all | Set-Content -LiteralPath $log -Encoding UTF8
     $body = ($all -join "`n")
     if ($exitCode -ne 0 -or $body -match '(?im)(^|\s)(SCRIPT ERROR:|Parse Error:|Parser Error:|ERROR:|FAILED:)') {
         Add-Status "FAIL: $Name, exit=$exitCode (details: $log)"
+        $all | Select-Object -Last 25 | ForEach-Object { Write-Host ("  " + $_) }
         return $false
     }
     if ($ExpectedMarker -and $body -notmatch $ExpectedMarker) {
         Add-Status "FAIL: $Name lacks its own expected PASS marker (details: $log)"
+        $all | Select-Object -Last 25 | ForEach-Object { Write-Host ("  " + $_) }
         return $false
     }
     Add-Status "PASS: $Name"

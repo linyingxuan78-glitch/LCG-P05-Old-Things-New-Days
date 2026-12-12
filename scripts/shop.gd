@@ -5450,6 +5450,39 @@ func _mixed_fixture_group_cells(slot: int, sku: int, quantity: int, occupied: Ar
                 return run
     return result
 
+# Allocate the complete six-cell visual plan before fitting individual models.
+# Prioritize whole three- and two-unit groups, then single units. Preserve
+# original order for equal-sized groups and keep large-item tier preferences.
+# Inventory, model order, unit ordinals and the saved state are untouched.
+func _mixed_fixture_plan(slot: int, ordered_skus: Array[int]) -> Dictionary:
+    var plan: Dictionary={}
+    var occupied: Array[int]=[]
+    for size in [3,2,1]:
+        for sku in ordered_skus:
+            if stock[sku]!=size:
+                continue
+            var run: Array[int]=_mixed_fixture_group_cells(slot,sku,size,occupied)
+            if run.size()==size:
+                plan[sku]=run
+                occupied.append_array(run)
+    # Oversize groups and unavoidable split groups consume the remaining
+    # cells, using the same deterministic preference as the original layout.
+    for sku in ordered_skus:
+        if stock[sku]<=0 or plan.has(sku):
+            continue
+        var cells: Array[int]=[]
+        var preference: Array[int]=[0,1,2,3,4,5]
+        if str(SHELF_FIXTURE_PROFILES[slot])=="open_display" and sku in [15,17,20,23,24,26]:
+            preference.assign([3,4,5,0,1,2])
+        for cell in preference:
+            if cells.size()>=stock[sku]:
+                break
+            if not cell in occupied:
+                cells.append(cell)
+                occupied.append(cell)
+        plan[sku]=cells
+    return plan
+
 func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: bool = false) -> void:
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
@@ -5508,11 +5541,14 @@ func _refresh_shelf(index: int) -> Node3D:
     for sku in ordered_skus:
         if stock[sku]>0:
             active_groups+=1
+    # Raised fixtures retain their geometry-first placement logic.
+    var mixed_plan: Dictionary={}
+    if active_groups>1 and not slot in retail_raised_slots:
+        mixed_plan=_mixed_fixture_plan(slot,ordered_skus)
     for sku in ordered_skus:
         var group_cells: Array[int]=[]
-        # Raised fixtures retain their geometry-first placement logic.
-        if active_groups>1 and not slot in retail_raised_slots:
-            group_cells=_mixed_fixture_group_cells(slot,sku,stock[sku],occupied)
+        if mixed_plan.has(sku):
+            group_cells.assign(mixed_plan[sku])
         for unit in range(stock[sku]):
             if offset >= SHELF_CAPACITY:
                 break

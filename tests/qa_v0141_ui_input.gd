@@ -2656,8 +2656,12 @@ func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     if tiers_button.disabled or tiers_button.text!="TIERS" or capacity_label.text!="LV1 | RESERVE 0/24 | 24 FREE":
         problems.append("Warehouse capacity summary or tier preview unavailable")
     tiers_button.pressed.emit()
-    if tiers_button.text!="CAPACITY" or capacity_label.text!="TIERS: 24 / 36 / 48\nUPGRADES NOT YET AVAILABLE":
-        problems.append("Warehouse tier preview did not show planned capacities and locked purchase")
+    if tiers_button.text!="CAPACITY" or capacity_label.text!="TIERS: 24 / 36 / 48\nNEXT $45 | 8 SALES (TEST)":
+        problems.append("Warehouse tier preview did not show planned capacities and quote")
+    var expansion_button: Button = shop.get("desk_upgrade_button")
+    if not expansion_button.disabled or expansion_button.text!="PREVIEW ONLY":
+        problems.append("Normal warehouse purchase gate must remain closed")
+    expansion_button.pressed.emit()
     if preview_before!=shop.call("_build_save_payload"):
         problems.append("Warehouse preview changed persistent gameplay data")
     tiers_button.pressed.emit()
@@ -2742,7 +2746,57 @@ func _check_backroom_stock(shop: Node, problems: Array[String]) -> void:
     if bool(shop.call("_is_stranded")):
         problems.append("Consignment recovery ignored already-paid reserve stock")
     shop.call("_new_game")
+    _check_backroom_confirmation(shop,problems)
     print("BACKROOM QA: paid orders, held transfer, free refill, full shelf/warehouse rejection, UI modes, JSON and legacy saves")
+
+func _check_backroom_confirmation(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",200)
+    shop.set("total_sales",20)
+    shop.set("qa_enable_backroom_upgrades",true)
+    shop.call("_toggle_desk")
+    var backroom: Button = shop.get("desk_backroom_button")
+    var tiers: Button = shop.get("desk_advanced_button")
+    var purchase: Button = shop.get("desk_upgrade_button")
+    var legend: Label = shop.get("desk_price_legend")
+    backroom.pressed.emit()
+    tiers.pressed.emit()
+    var original: Dictionary = shop.call("_build_save_payload")
+    if purchase.disabled or purchase.text!="TEST BUY $45":
+        problems.append("Eligible internal expansion quote not exposed")
+    purchase.pressed.emit()
+    if purchase.text!="CONFIRM $45" or legend.text!="CONFIRM 36 SLOTS | $45\nCASH AFTER $155" or original!=shop.call("_build_save_payload"):
+        problems.append("First confirmation must display quote without charge")
+    tiers.pressed.emit()
+    tiers.pressed.emit()
+    if not (shop.get("desk_backroom_confirm_quote") as Dictionary).is_empty() or purchase.text!="TEST BUY $45":
+        problems.append("Leaving preview did not cancel confirmation")
+    purchase.pressed.emit()
+    shop.set("cash",190)
+    purchase.pressed.emit()
+    if int(shop.get("cash"))!=190 or int(shop.get("backroom_persisted_level"))!=0 or legend.text!="CONFIRM 36 SLOTS | $45\nCASH AFTER $145":
+        problems.append("Changed wallet did not require fresh confirmation")
+    shop.set("qa_force_save_failure",true)
+    purchase.pressed.emit()
+    shop.set("qa_force_save_failure",false)
+    if int(shop.get("cash"))!=190 or int(shop.get("day_cost"))!=int(original["day_cost"]) or int(shop.get("backroom_persisted_level"))!=0 or (shop.get("backroom_slots") as Array).size()!=24:
+        problems.append("Failed confirmed expansion did not roll back")
+    purchase.pressed.emit()
+    purchase.pressed.emit()
+    if int(shop.get("cash"))!=145 or int(shop.get("day_cost"))!=int(original["day_cost"])+45 or int(shop.get("backroom_persisted_level"))!=1 or (shop.get("backroom_slots") as Array).size()!=36 or purchase.text!="TEST BUY $85":
+        problems.append("Confirmed first expansion did not charge once and build 36 slots")
+    purchase.pressed.emit()
+    purchase.pressed.emit()
+    if int(shop.get("cash"))!=60 or int(shop.get("day_cost"))!=int(original["day_cost"])+130 or int(shop.get("total_wholesale"))!=int(original["total_wholesale"]) or int(shop.get("backroom_persisted_level"))!=2 or (shop.get("backroom_slots") as Array).size()!=48 or not purchase.disabled:
+        problems.append("Confirmed second expansion did not reach 48 slots or preserve wholesale")
+    var expanded: Dictionary = shop.call("_build_save_payload")
+    purchase.pressed.emit()
+    if expanded!=shop.call("_build_save_payload"):
+        problems.append("Maximum tier allowed another charge")
+    shop.call("_new_game")
+    shop.set("qa_enable_backroom_upgrades",false)
+    print("WAREHOUSE CONFIRMATION QA: gated quote, cancellation, stale quote, rollback and sequential purchase")
 
 func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

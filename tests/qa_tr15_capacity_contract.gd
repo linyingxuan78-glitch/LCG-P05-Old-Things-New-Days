@@ -187,7 +187,7 @@ func _check_annex_layout() -> void:
             var marker: Label3D = annex.get_node_or_null("AnnexRackMarker%d" % (index+1)) as Label3D
             _expect(marker!=null and marker.text=="RACK %02d  |  12 SLOTS" % (index+1),"annex rack marker")
         _expect(not annex.has_node("AnnexRackMarker%d" % (level+3)),"no phantom rack marker")
-        for fixture_name in ["AnnexCapacityPlate","AnnexCeilingFixture","AnnexCeilingDiffuser"]:
+        for fixture_name in ["AnnexCapacityPlate","AnnexCeilingFixture","AnnexCeilingDiffuser","AnnexEastWoodTrim","AnnexSouthWoodTrim","AnnexEastCrownTrim","AnnexSouthCrownTrim"]:
             var fixture: Node3D = annex.get_node_or_null(fixture_name) as Node3D
             _expect(fixture!=null and not fixture.get_meta("solid",false),"decorative fixture is non-solid: "+fixture_name)
             if fixture!=null:

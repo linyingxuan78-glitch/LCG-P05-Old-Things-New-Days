@@ -534,6 +534,106 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     print("TR-18 VISUAL CAPTURE: ten fixed-camera theme/comfort/cancel frames; human visual review still required; pass=",ok)
     return ok
 
+# Actual workbench transactions, seeded purchases and a QA-only fixed camera.
+# Captures are evidence for manual visual review, not a human playtest.
+func _prepare_restoration_capture(shop: Node3D, sku: int) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.set("total_sales",1000)
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.call("_apply_accessibility")
+    shop.call("_dismiss_customer")
+    var remaining: Array=shop.get("supplier_remaining")
+    remaining[sku]=maxi(1,int(remaining[sku]))
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku:
+        return false
+    # Pick a known authored appearance and condition; the care steps below
+    # use the real transaction methods and their existing QA save isolation.
+    shop.set("held_textile_variant",1)
+    shop.set("held_condition",0)
+    shop.call("_set_carried_model",sku)
+    shop.call("_hide_world_guides")
+    var bench: Node3D=shop.get("backroom_receiving")
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    player.global_position=bench.global_position+Vector3(0,0.12,-2.35)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3.ZERO
+    camera.look_at(bench.global_position+Vector3(0,1.32,-0.20),Vector3.UP)
+    return true
+
+func _capture_restoration_evidence(shop: Node3D) -> bool:
+    root.size=Vector2i(1280,720)
+    if not _prepare_restoration_capture(shop,16):
+        return false
+    var camera: Camera3D=shop.get("camera")
+    var held: Node3D=shop.get("held_item")
+    var model: Node3D=held.get_child(0)
+    var model_id: int=model.get_instance_id()
+    var cash_before: int=int(shop.get("cash"))
+    var actions: Array[String]=["_inspect_held_condition","_clean_held_condition","_repair_held_condition"]
+    var names: Array[String]=["unchecked","inspected","cleaned","restored"]
+    var records: Array[int]=[0,3,7,11]
+    var states: Array=[["NEXT","WAIT","WAIT"],["DONE","NEXT","WAIT"],["DONE","DONE","OPTIONAL"],["DONE","DONE","DONE"]]
+    var ok: bool=true
+    var view: Transform3D=camera.global_transform
+    for i in range(4):
+        if i>0:
+            ok=bool(shop.call(actions[i-1])) and ok
+        shop.call("_hide_world_guides")
+        var saved: Dictionary=shop.call("_build_save_payload")
+        await create_timer(0.40).timeout
+        ok=(await _capture("care_workbench_%s_1280x720" % names[i],Vector2i(1280,720))) and ok
+        ok=ok and int(shop.get("held_condition"))==records[i] and shop.call("_restoration_progress_states")==states[i] and model.get_instance_id()==model_id and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(view)
+        for label in shop.get("restoration_progress_signs"):
+            var point: Vector2=camera.unproject_position(label.global_position)
+            ok=ok and not camera.is_position_behind(label.global_position) and Rect2(Vector2.ZERO,Vector2(1280,720)).has_point(point)
+    ok=ok and int(shop.get("cash"))==cash_before-3
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.set("soft_lighting",true)
+    shop.call("_apply_accessibility")
+    shop.call("_hide_world_guides")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.75).timeout
+    ok=(await _capture("care_workbench_restored_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    ok=ok and shop.call("_restoration_progress_states")==states[3]
+    # Matched close views use the real held model, only repositioned for
+    # evidence in this developer-only harness. No extra inventory unit.
+    root.size=Vector2i(1280,720)
+    for sku in [16,0,3,5]:
+        camera.rotation=Vector3.ZERO
+        if not _prepare_restoration_capture(shop,sku):
+            return false
+        held=shop.get("held_item")
+        model=held.get_child(0)
+        var original_held_position: Vector3=held.position
+        var original_id: int=model.get_instance_id()
+        held.position=Vector3(0,-0.05,-1.20)
+        shop.call("_fit_reserve_model",model,Vector3(0.78,0.48,0.40),Vector3(0,-0.24,0))
+        ok=bool(shop.call("_inspect_held_condition")) and ok
+        ok=bool(shop.call("_clean_held_condition")) and ok
+        shop.call("_hide_world_guides")
+        await create_timer(0.40).timeout
+        ok=(await _capture("care_sku_%02d_cleaned_1280x720" % (sku+1),Vector2i(1280,720))) and ok
+        var item_transform: Transform3D=model.global_transform
+        ok=bool(shop.call("_repair_held_condition")) and ok
+        shop.call("_hide_world_guides")
+        await create_timer(0.40).timeout
+        ok=(await _capture("care_sku_%02d_restored_1280x720" % (sku+1),Vector2i(1280,720))) and ok
+        ok=ok and int(shop.get("held_condition"))==11 and model.get_instance_id()==original_id and model.global_transform.is_equal_approx(item_transform)
+        held.position=original_held_position
+    camera.rotation=Vector3.ZERO
+    print("RESTORATION VISUAL CAPTURE: 13 workbench/comfort/paired merchandise frames; human visual review still required; pass=",ok)
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1298,6 +1398,9 @@ func _run_capture() -> void:
     var interior_styles_ok: bool=await _capture_interior_styles(shop)
     if not interior_styles_ok:
         push_error("VISUAL QA FAILED: TR-18 theme/comfort/cancel evidence")
+    var restoration_visual_ok: bool=await _capture_restoration_evidence(shop)
+    if not restoration_visual_ok:
+        push_error("VISUAL QA FAILED: restoration workbench or paired material evidence")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1308,8 +1411,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok:
-        print("VISUAL QA CAPTURE PASSED: ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok:
+        print("VISUAL QA CAPTURE PASSED: 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

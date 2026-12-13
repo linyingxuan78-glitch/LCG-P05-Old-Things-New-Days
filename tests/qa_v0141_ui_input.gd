@@ -3954,8 +3954,18 @@ func _check_condition_visual_grades(shop: Node, problems: Array[String]) -> void
     for style in range(10):
         var luggage: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style)
         var marks: Array=luggage.find_children("WearMark*","Node3D",true,false)
+        # Style zero is the unchanged imported source asset, not a procedural case.
+        # Verify its lack of authored wear geometry and its condition metadata.
+        if style==0:
+            if not marks.is_empty():
+                problems.append("Original imported luggage unexpectedly gained procedural wear")
+            for record in records:
+                shop.call("_apply_item_condition_visual",luggage,record)
+                if int(luggage.get_meta("condition_record",-1))!=record or int(luggage.get_meta("luggage_style",-1))!=0:
+                    problems.append("Imported luggage condition metadata or identity mismatch")
+            continue
         if marks.size()!=3:
-            problems.append("Luggage grade accents missing")
+            problems.append("Procedural luggage grade accents missing: %d" % style)
             continue
         var ids: Array[int]=[]
         var poses: Array[Transform3D]=[]

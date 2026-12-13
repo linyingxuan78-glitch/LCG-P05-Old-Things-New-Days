@@ -6803,17 +6803,7 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
     if at_finish:
         icon_number=1
         key_line=use_key+"   "+finish_action
-        detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
-        if finish_action in ["NEXT SHELF","SHELF FINISH"]:
-            detail=_selected_fixture_finish_hint()
-        elif finish_action=="STYLE SET":
-            detail="Preview a coordinated style; apply or cancel"
-        elif finish_action in ["WALL FINISH","FLOOR FINISH","ACCESSORIES"]:
-            detail="Preview colours; apply or cancel above"
-        elif finish_action=="APPLY DECOR":
-            detail="Save the current decoration draft"
-        elif finish_action=="CANCEL DECOR":
-            detail="Restore the last saved decoration"
+        detail=_decoration_control_hint(finish_action)
     elif at_reserve:
         icon_number = 0
         key_line = use_key + "   " + reserve_action
@@ -9471,6 +9461,21 @@ func _local_finish_name() -> String:
         return "FOLLOW SHOP"
     var preset: int = retail_local_finishes[retail_finish_target]
     return "FOLLOW SHOP" if preset<0 else RETAIL_FINISH_NAMES[preset]
+
+# The theme draft is reversible; fixture transactions are saved independently.
+func _decoration_control_hint(action: String) -> String:
+    match action:
+        "NEXT SHELF": return _selected_fixture_finish_hint()
+        "SHELF FINISH": return "Shelf %02d: %s\nSaves now; separate from theme" % [retail_finish_target+1,_local_finish_name()]
+        "DIVIDERS": return "Toggle dividers; saves now"
+        "LAYOUT": return "Clear display area; saves now"
+        "STYLE SET": return "Preview a coordinated theme"
+        "WALL FINISH","FLOOR FINISH","ACCESSORIES": return "Preview colours; apply or cancel"
+        "SHOP FINISH":
+            return "Preview wood; apply or cancel" if decoration_preview_active else "Change shop wood; saves now"
+        "APPLY DECOR": return "Save theme (%d / 4 changed)" % _decoration_change_count()
+        "CANCEL DECOR": return "Revert theme only; keep fixtures"
+    return "Change decoration for free"
 
 func _selected_fixture_finish_hint() -> String:
     if retail_finish_target<0 or retail_finish_target>=SHELF_LABELS.size():

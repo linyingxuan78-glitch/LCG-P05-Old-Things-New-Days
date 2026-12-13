@@ -4737,6 +4737,74 @@ func _check_decoration_immediate_rollback(shop: Node, problems: Array[String]) -
     shop.call("_new_game")
     print("DECORATION IMMEDIATE QA: global/local finishes, divider install/removal, failure retry, draft isolation and model reuse")
 
+# Interleave independently saved fixture actions with an uncommitted theme.
+func _check_decoration_integration(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var player: CharacterBody3D=shop.get("player")
+    var original_position: Vector3=player.position
+    player.position=Vector3(0,0,5.2)
+    shop.set("retail_finish_target",2)
+    shop.call("_sync_local_finish_signs")
+    var stock: Array=shop.get("stock")
+    stock[20]=2
+    shop.call("_refresh_shelf",20)
+    var initial: Dictionary=shop.call("_build_save_payload")
+    var bays: Dictionary=shop.get("furniture_showroom")
+    var chair: StaticBody3D=bays[24]["body"]
+    var table: StaticBody3D=bays[15]["body"]
+    var table_home: Vector3=table.position
+    var group: Node3D=(shop.get("shelves") as Array)[2].get_node("RetailDividers")
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_style")
+    if int(shop.call("_decoration_style_index"))!=2:
+        problems.append("Integrated theme setup failed")
+    for action in ["SHELF FINISH","DIVIDERS","LAYOUT"]:
+        if not str(shop.call("_decoration_control_hint",action)).to_lower().contains("saves now"):
+            problems.append("Independent decoration transaction hint missing")
+    if not str(shop.call("_decoration_control_hint","CANCEL DECOR")).contains("theme only"):
+        problems.append("Cancellation scope hint missing")
+    if not bool(shop.call("_cycle_local_retail_finish")) or not bool(shop.call("_toggle_retail_dividers")) or not bool(shop.call("_cycle_showroom_layout")):
+        problems.append("Independent fixture transaction rejected during theme draft")
+    var independently_saved: Dictionary=shop.call("_build_save_payload")
+    if [independently_saved.get("interior_wall_index"),independently_saved.get("interior_floor_index"),independently_saved.get("retail_finish_index"),independently_saved.get("interior_accessory_index")]!=[0,0,0,0] or not bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2:
+        problems.append("Fixture save leaked or discarded unconfirmed theme")
+    if int(independently_saved.get("showroom_layout_index",-1))!=1 or (independently_saved.get("retail_local_finishes",[]) as Array)[2]!=0 or 2 not in independently_saved.get("retail_divided_slots",[]):
+        problems.append("Independent fixture changes were not committed")
+    if not bool(shop.call("_cancel_decoration_preview")) or bool(shop.get("decoration_preview_active")) or not group.visible or chair.position!=table_home or independently_saved!=shop.call("_build_save_payload"):
+        problems.append("Theme cancel reverted independent fixture changes")
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_style")
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    var after_failure: Dictionary=shop.call("_build_save_payload")
+    var expected_failure: Dictionary=independently_saved.duplicate(true)
+    for payload in [after_failure,expected_failure]:
+        payload.erase("notice_history")
+    if accepted or after_failure!=expected_failure or not bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2:
+        problems.append("Theme failure disturbed saved fixture state")
+    if not bool(shop.call("_apply_decoration_preview")):
+        problems.append("Integrated theme retry failed")
+    var combined: Dictionary=shop.call("_build_save_payload")
+    var normalized: Dictionary=combined.duplicate(true)
+    for key in ["interior_wall_index","interior_floor_index","retail_finish_index","interior_accessory_index","retail_local_finishes","retail_divided_slots","showroom_layout_index","notice_history"]:
+        normalized.erase(key)
+        initial.erase(key)
+    if normalized!=initial:
+        problems.append("Integrated decoration changed unrelated business data")
+    shop.call("_preview_decoration_style")
+    if not bool(shop.call("_apply_save_payload",combined)):
+        problems.append("Combined decoration save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2 or chair.position!=table_home or not group.visible or (shop.get("retail_local_finishes") as Array)[2]!=0 or (shop.get("stock") as Array)[20]!=2:
+            problems.append("Combined decoration reload lost committed state")
+    player.position=original_position
+    shop.call("_new_game")
+    print("TR-18 INTEGRATION QA: interleaved theme/fixture saves, cancel scope, rollback, retry and combined reload")
+
 func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9142,6 +9210,7 @@ func _run() -> void:
     _check_advanced_restoration_materials(shop, problems)
     _check_restoration_workbench(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
+    _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_coordinated_divider_finishes(shop, problems)
     _check_collectibles_case(shop, problems)

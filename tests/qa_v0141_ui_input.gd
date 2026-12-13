@@ -2997,10 +2997,54 @@ func _check_furniture_showroom(shop: Node, problems: Array[String]) -> void:
     shop.call("_recreate_shelf_views")
     if int(shop.get("showroom_layout_index"))!=0 or chair_body.position!=chair_home:
         problems.append("Invalid furniture layout was not rejected")
+    # The third layout must reuse the same five footprints and retain SKU identity.
+    actor.position=Vector3(0,0,5.2)
+    var lamp_body: StaticBody3D=bays[20]["body"]
+    var lamp_home: Vector3=lamp_body.position
+    var homes: Array=[]
+    var model_ids: Dictionary={}
+    for sku in bays:
+        homes.append(bays[sku]["home_position"])
+        model_ids[sku]=(bays[sku]["visual"] as Node3D).get_instance_id()
+    if not bool(shop.call("_cycle_showroom_layout")):
+        problems.append("Chair layout could not be selected before lamp layout")
+    actor.position=lamp_home
+    if bool(shop.call("_cycle_showroom_layout")) or int(shop.get("showroom_layout_index"))!=1:
+        problems.append("Lamp layout changed while player occupied lamp bay")
+    actor.position=Vector3(0,0,5.2)
+    var before_lamp: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    var lamp_failed: bool=shop.call("_cycle_showroom_layout")
+    shop.set("qa_force_save_failure",false)
+    if lamp_failed or int(shop.get("showroom_layout_index"))!=1 or lamp_body.position!=lamp_home or chair_body.position!=table_home:
+        problems.append("Lamp layout failed save rollback")
+    if not bool(shop.call("_cycle_showroom_layout")) or int(shop.get("showroom_layout_index"))!=2 or lamp_body.position!=chair_home or chair_body.position!=lamp_home or table_body.position!=table_home:
+        problems.append("Lamp focus layout did not move the intended bays")
+    var occupied: Array=[]
+    for sku in bays:
+        var body: StaticBody3D=bays[sku]["body"]
+        if body.position in occupied or body.position not in homes or int(shop.call("_shelf_from_view_collider",body))!=int(sku) or (bays[sku]["visual"] as Node3D).get_instance_id()!=model_ids[sku]:
+            problems.append("Lamp focus layout altered footprint or SKU identity")
+        occupied.append(body.position)
+    var lamp_save: Dictionary=shop.call("_build_save_payload")
+    var comparable: Dictionary=lamp_save.duplicate(true)
+    for key in ["showroom_layout_index","notice_history"]:
+        before_lamp.erase(key)
+        comparable.erase(key)
+    if comparable!=before_lamp:
+        problems.append("Lamp focus layout altered unrelated save fields")
+    if not bool(shop.call("_cycle_showroom_layout")) or int(shop.get("showroom_layout_index"))!=0 or lamp_body.position!=lamp_home or chair_body.position!=chair_home:
+        problems.append("Third layout did not cycle back to classic")
+    if not bool(shop.call("_apply_save_payload",lamp_save)):
+        problems.append("Lamp focus save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if int(shop.get("showroom_layout_index"))!=2 or lamp_body.position!=chair_home or chair_body.position!=lamp_home:
+            problems.append("Lamp focus layout not restored from save")
     actor.position=original_position
     shop.call("_new_game")
     await process_frame
-    print("FURNITURE SHOWROOM QA: five SKU bays, stock, exact interaction, footprint, price, collision, reuse, material combinations, layout swap, save rollback and legacy restore")
+    print("FURNITURE SHOWROOM QA: five SKU bays, stock, exact interaction, footprint, price, collision, reuse, material combinations, three layouts, save rollback and legacy restore")
 
 func _check_retail_slot_prices(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

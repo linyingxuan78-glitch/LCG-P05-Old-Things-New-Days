@@ -3488,6 +3488,91 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
+# Coordinated styles use the same draft and transaction as independent controls.
+func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var board: StaticBody3D=shop.get("interior_style_board")
+    var sign: Label3D=shop.get("interior_style_sign")
+    var apply_sign: Label3D=shop.get("interior_apply_sign")
+    var materials: Dictionary=shop.get("interior_finish_materials")
+    var wood: StandardMaterial3D=shop.get("shelf_wood_plain")
+    var mat: StandardMaterial3D=shop.get("accessory_mat_material")
+    if board==null or sign==null or apply_sign==null or wood==null or mat==null:
+        problems.append("Coordinated style fixtures missing")
+        return
+    var original_mat: Color=mat.albedo_color
+    var names: Array[String]=["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
+    var palettes: Array=[[0,0,0,0],[1,1,0,1],[2,3,1,2],[3,2,2,3]]
+    var walls: Array[Color]=[Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
+    var floors: Array[Color]=[Color("ad805e"),Color("bca078"),Color("d0bda1"),Color("805e4b")]
+    var woods: Array[Color]=[Color("bea16e"),Color("927052"),Color("d5bc90")]
+    var mats: Array[Color]=[original_mat,Color("788f79"),Color("a77c65"),Color("718b99")]
+    var saved: Dictionary=shop.call("_build_save_payload")
+    if str(shop.call("_finish_control_action",board))!="STYLE SET" or not sign.text.contains("ORIGINAL"):
+        problems.append("Coordinated style interaction not registered")
+    for preset in [1,2,3,0]:
+        if not bool(shop.call("_preview_decoration_style")):
+            problems.append("Style preview rejected")
+        var p: Array=palettes[preset]
+        var actual: Array=[shop.get("decoration_draft_wall"),shop.get("decoration_draft_floor"),shop.get("decoration_draft_wood"),shop.get("decoration_draft_accessory")]
+        var count: int=0
+        for index in p:
+            if index!=0:
+                count+=1
+        if actual!=p or int(shop.call("_decoration_style_index"))!=preset or not sign.text.contains(names[preset]):
+            problems.append("Style palette or label mismatch: "+names[preset])
+        if int(shop.call("_decoration_change_count"))!=count or not apply_sign.text.contains("%d / 4 CHANGED" % count):
+            problems.append("Style draft change count mismatch")
+        if (materials["wall"] as StandardMaterial3D).albedo_color!=walls[p[0]] or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=floors[p[1]] or wood.albedo_color!=woods[p[2]] or mat.albedo_color!=mats[p[3]]:
+            problems.append("Style preview did not synchronize four materials")
+        if saved!=shop.call("_build_save_payload"):
+            problems.append("Style preview leaked into committed save")
+    # Returning to the saved palette must not write even if the writer is unavailable.
+    shop.set("qa_force_save_failure",true)
+    var no_op: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    if not no_op or bool(shop.get("decoration_preview_active")) or saved!=shop.call("_build_save_payload"):
+        problems.append("Unchanged style did not close without a save")
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_finish","wood")
+    if int(shop.call("_decoration_style_index"))!=-1 or not sign.text.contains("CUSTOM") or int(shop.call("_decoration_change_count"))!=4:
+        problems.append("Individual override did not produce custom style")
+    if not bool(shop.call("_cancel_decoration_preview")) or saved!=shop.call("_build_save_payload") or not sign.text.contains("ORIGINAL") or mat.albedo_color!=original_mat:
+        problems.append("Custom style cancellation failed")
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_style")
+    shop.set("qa_force_save_failure",true)
+    var failed_apply: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    var after_failure: Dictionary=shop.call("_build_save_payload")
+    var before_failure: Dictionary=saved.duplicate(true)
+    after_failure.erase("notice_history")
+    before_failure.erase("notice_history")
+    if failed_apply or after_failure!=before_failure or not bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2:
+        problems.append("Failed coordinated style save lost draft or altered committed data")
+    if not bool(shop.call("_apply_decoration_preview")):
+        problems.append("Coordinated style retry failed")
+    var committed: Dictionary=shop.call("_build_save_payload")
+    if bool(shop.get("decoration_preview_active")) or [committed.get("interior_wall_index"),committed.get("interior_floor_index"),committed.get("retail_finish_index"),committed.get("interior_accessory_index")]!=palettes[2]:
+        problems.append("Coordinated style not committed atomically")
+    var normalized: Dictionary=committed.duplicate(true)
+    for key in ["interior_wall_index","interior_floor_index","retail_finish_index","interior_accessory_index","notice_history"]:
+        normalized.erase(key)
+        saved.erase(key)
+    if normalized!=saved:
+        problems.append("Style transaction changed other saved data")
+    shop.call("_preview_decoration_style")
+    if not bool(shop.call("_apply_save_payload",committed)):
+        problems.append("Coordinated style save rejected on reload")
+    else:
+        shop.call("_recreate_shelf_views")
+        if bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2 or not sign.text.contains("HERITAGE"):
+            problems.append("Reload did not restore committed coordinated style")
+    shop.call("_new_game")
+    print("TR-18 STYLE SET QA: four palettes, custom edits, live materials, no-op, cancel, failure retry and reload")
+
 func _check_item_cleaning(shop: Node, problems: Array[String]) -> void:
     for grade in range(3):
         shop.call("_new_game")
@@ -8766,6 +8851,7 @@ func _run() -> void:
     await _check_retail_finish_presets(shop, problems)
     await _check_interior_finishes(shop, problems)
     _check_decoration_preview(shop, problems)
+    _check_decoration_style_sets(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)

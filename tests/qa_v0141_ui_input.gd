@@ -3934,6 +3934,55 @@ func _check_restoration_valuation_and_materials(shop: Node, problems: Array[Stri
     shop.call("_new_game")
     print("RESTORATION QA: advisory valuation, actual price isolation, reversible wear, cached wood finish and contrast")
 
+# Restoration quotes are marginal, not total profit or a promised sale.
+func _check_restoration_quotes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var prices: Array=shop.get("prices")
+    var consignment: Array=shop.get("consignment_stock")
+    var cases: int=0
+    for sku in range(prices.size()):
+        for record in [0,1,2,3,4,5,6,8,9,10,11,12]:
+            if not (shop.call("_restoration_quote",sku,record) as Dictionary).is_empty():
+                problems.append("Restoration quote offered ineligible condition")
+        var original_price: int=int(prices[sku])
+        var original_consignment: int=int(consignment[sku])
+        for price in [1,18,994,995,996,997,998,999]:
+            prices[sku]=price
+            for reserved in [0,1]:
+                consignment[sku]=reserved
+                var snapshot: Dictionary=shop.call("_build_save_payload")
+                var quote: Dictionary=shop.call("_restoration_quote",sku,7)
+                var expected_after: int=price if reserved>0 else mini(999,price+5)
+                if quote!={"before":price,"after":expected_after,"cost":3,"net":expected_after-price-3}:
+                    problems.append("Restoration quote ignored price cap or consignment")
+                if snapshot!=shop.call("_build_save_payload"):
+                    problems.append("Restoration quote mutated save data")
+                cases+=1
+        prices[sku]=original_price
+        consignment[sku]=original_consignment
+    if cases!=432 or not (shop.call("_restoration_quote",-1,7) as Dictionary).is_empty() or not (shop.call("_restoration_quote",prices.size(),7) as Dictionary).is_empty():
+        problems.append("Restoration quote catalogue or invalid SKU coverage")
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Restoration quote held item unavailable")
+        return
+    shop.set("held_condition",7)
+    prices[0]=18
+    var hint: String=str(shop.call("_restoration_quote_hint"))
+    if not hint.contains("$18") or not hint.contains("$23") or not hint.contains("+$2 if sold"):
+        problems.append("Restoration quote omitted conditional gain")
+    shop.call("_refresh_context_action_hint",-1,false,true,"E / A · REPAIR $3",false,"")
+    if (shop.get("context_action_text") as Label).text!=hint or not (shop.get("context_action_key") as Label).text.contains("REPAIR $3"):
+        problems.append("Restoration quote not connected to contextual HUD")
+    prices[0]=999
+    if not str(shop.call("_restoration_quote_hint")).contains("-$3 if sold"):
+        problems.append("Restoration quote hid negative marginal return")
+    shop.call("_new_game")
+    print("RESTORATION QUOTE QA: 432 catalogue/price/consignment cases, invalid records, conditional gain/loss and HUD")
+
 func _check_condition_pricing(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9205,6 +9254,7 @@ func _run() -> void:
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)
+    _check_restoration_quotes(shop, problems)
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)

@@ -4152,6 +4152,88 @@ func _check_condition_pricing(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("CONDITION PRICING QA: bounds, consignment, two unit labels, shopper budget, basket matching and settlement")
 
+# Replacement shells only: original imported style, screens, keys and glass stay intact.
+func _check_shell_restoration_profiles(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    var cases: int=0
+    for sku in [3,7,9,12,18,21,5,6,8,14,17]:
+        var tech: bool=sku in [3,7,9,12,18,21]
+        var key: String="tech_variant_finishes" if tech else "kitchen_variant_finishes"
+        var sync: String="_sync_tech_variant_finishes" if tech else "_sync_kitchen_variant_finishes"
+        var profile: String=("tech_wood" if sku in [3,7] else "tech_chassis") if tech else "kitchen_enamel"
+        var amount: float=0.08 if profile=="tech_wood" else (0.06 if profile=="tech_chassis" else 0.045)
+        var model: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,0)
+        var bounds: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        var model_id: int=model.get_instance_id()
+        for style in range(1,6):
+            shop.call("_apply_tech_variant" if tech else "_apply_kitchen_variant",model,sku,style)
+            var entries: Array=[]
+            var untouched: Array=[]
+            for node in model.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                if mesh.mesh==null:
+                    continue
+                var finishes: Dictionary=mesh.get_meta(key,{})
+                for surface in range(mesh.mesh.get_surface_count()):
+                    if finishes.has(surface):
+                        var base: StandardMaterial3D=(finishes[surface] if tech else finishes[surface][0]) as StandardMaterial3D
+                        entries.append([mesh,surface,base,base.roughness,base.albedo_color,base.metallic])
+                    else:
+                        untouched.append([mesh,surface,mesh.get_surface_override_material(surface)])
+            if entries.is_empty():
+                problems.append("Shell restoration variant has no authored surfaces")
+            shop.call("_apply_item_condition_visual",model,11)
+            for entry in entries:
+                var mesh: MeshInstance3D=entry[0]
+                var surface: int=int(entry[1])
+                var base: StandardMaterial3D=entry[2]
+                var restored: StandardMaterial3D=mesh.get_surface_override_material(surface) as StandardMaterial3D
+                var expected: float=minf(float(entry[3]),maxf(0.24,float(entry[3])-amount))
+                if restored==null or restored==base or not is_equal_approx(restored.roughness,expected) or restored.albedo_color!=entry[4] or not is_equal_approx(restored.metallic,float(entry[5])) or not is_equal_approx(base.roughness,float(entry[3])):
+                    problems.append("Shell restoration profile or original material changed")
+                elif restored!=shop.call("_restored_surface",base,profile,true):
+                    problems.append("Restored shell cache not reused")
+            for entry in untouched:
+                if entry[0].get_surface_override_material(int(entry[1]))!=entry[2]:
+                    problems.append("Restoration changed non-shell surface")
+            shop.set("high_contrast",true)
+            shop.call(sync)
+            for entry in entries:
+                if entry[0].get_surface_override_material(int(entry[1]))!=null:
+                    problems.append("Restored shell contrast fallback missing")
+            shop.set("high_contrast",false)
+            shop.call(sync)
+            for entry in entries:
+                if entry[0].get_surface_override_material(int(entry[1]))!=shop.call("_restored_surface",entry[2],profile,true):
+                    problems.append("Restored shell not recovered after contrast")
+            shop.call("_apply_item_condition_visual",model,7)
+            for entry in entries:
+                if entry[0].get_surface_override_material(int(entry[1]))!=entry[2]:
+                    problems.append("Shell restoration did not reverse")
+            if model.get_instance_id()!=model_id or bounds!=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY) or int(model.get_meta("textile_display_variant",-1))!=style:
+                problems.append("Shell restoration changed model identity or geometry")
+            cases+=1
+        shop.call("_apply_tech_variant" if tech else "_apply_kitchen_variant",model,sku,0)
+        shop.call("_apply_item_condition_visual",model,11)
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            if node.has_meta(key):
+                problems.append("Original imported style retained shell replacement")
+        model.free()
+    if cases!=55 or snapshot!=shop.call("_build_save_payload"):
+        problems.append("Shell restoration coverage or saved data mismatch")
+    holder.free()
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("SHELL RESTORATION QA: 55 variants, three profiles, untouched surfaces, cache, comfort and reversal")
+
 func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -9345,6 +9427,7 @@ func _run() -> void:
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)
+    _check_shell_restoration_profiles(shop, problems)
     _check_restoration_workbench(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)

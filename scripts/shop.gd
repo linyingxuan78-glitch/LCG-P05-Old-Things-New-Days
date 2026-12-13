@@ -556,6 +556,10 @@ var accessory_stripes: Array[Node3D]=[]
 var accessory_poster_frames: Array[StandardMaterial3D]=[]
 var accessory_poster_papers: Array[StandardMaterial3D]=[]
 var accessory_poster_labels: Array[Label3D]=[]
+var accessory_motif_groups: Array[Node3D]=[]
+var accessory_motif_material: StandardMaterial3D
+var accessory_accent_materials: Array[StandardMaterial3D]=[]
+var accessory_accent_originals: Array[Color]=[]
 var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
 var retail_finish_target: int = 0
 var retail_local_materials: Array[ShaderMaterial] = []
@@ -2592,7 +2596,10 @@ func _create_world() -> void:
         {"p":Vector3(8.41, 2.86, 0.0), "s":Vector3(0.08, 0.20, 3.0), "c":12},
         {"p":Vector3(8.41, 2.86, 5.0), "s":Vector3(0.08, 0.20, 3.0), "c":6}
     ]:
-        _box(world, accent["p"], accent["s"], COZY_PALETTE[accent["c"]], "ColourAccent")
+        var accent_node: Node3D=_box(world, accent["p"], accent["s"], COZY_PALETTE[accent["c"]], "ColourAccent")
+        var accent_mat: StandardMaterial3D=(accent_node.get_child(0) as MeshInstance3D).material_override as StandardMaterial3D
+        accessory_accent_materials.append(accent_mat)
+        accessory_accent_originals.append(accent_mat.albedo_color)
     # A static wayfinding arrow: appears only during the first lesson.
     tutorial_world_arrow = Label3D.new()
     tutorial_world_arrow.name = "TutorialCounterArrow"
@@ -2727,7 +2734,43 @@ func _create_shop_personality() -> void:
         line.outline_size = 0
         poster.add_child(line)
         accessory_poster_labels.append(line)
+        _create_accessory_poster_motifs(poster)
     _sync_accessory_finish()
+
+# Original procedural ornament geometry on the poster frame corners.
+# All three designs are allocated once; switching style changes visibility only.
+func _create_accessory_poster_motifs(poster: Node3D) -> void:
+    if accessory_motif_material==null:
+        accessory_motif_material=StandardMaterial3D.new()
+        accessory_motif_material.roughness=0.84
+    for style in [1,2,3]:
+        var group:=Node3D.new()
+        group.name="PosterOrnament%d" % style
+        group.set_meta("accessory_style",style)
+        poster.add_child(group)
+        group.visible=false
+        accessory_motif_groups.append(group)
+        for corner in [-1,1]:
+            var centre:=Vector3(float(corner)*0.56,float(corner)*0.365,0.046)
+            for part in range(3):
+                var offset: float=float(part-1)
+                var size:=Vector3(0.026,0.063,0.012)
+                var pos:=centre+Vector3(offset*0.043,0,0)
+                var angle: float=0.0
+                match style:
+                    1:
+                        # Three leaf-like strokes.
+                        angle=offset*0.58
+                    2:
+                        # Stepped Art Deco fan.
+                        size=Vector3(0.023,0.035 if part!=1 else 0.073,0.012)
+                    3:
+                        # Three small diagonal wave strokes.
+                        size=Vector3(0.049,0.018,0.012)
+                        angle=0.35 if part!=1 else -0.35
+                var detail: Node3D=_box(group,pos,size,Color.WHITE,"Ornament")
+                detail.rotation.z=angle
+                (detail.get_child(0) as MeshInstance3D).material_override=accessory_motif_material
 
 # A small visual index of the existing backroom inventory, not extra sellable stock.
 # Mount against the interior front wall, outside the customer routes.
@@ -9226,6 +9269,14 @@ func _sync_accessory_finish() -> void:
         accessory_poster_papers[i].albedo_color=papers[style]
         accessory_poster_labels[i].modulate=inks[style]
         accessory_poster_labels[i].text=messages[style][i]
+    # Existing wall accents retain their original colours in the original style.
+    for i in range(accessory_accent_materials.size()):
+        accessory_accent_materials[i].albedo_color=accessory_accent_originals[i] if style==0 else (mats[style] if i%2==0 else frames[style])
+    if accessory_motif_material!=null:
+        accessory_motif_material.albedo_color=trim[style]
+    for group in accessory_motif_groups:
+        if is_instance_valid(group):
+            group.visible=int(group.get_meta("accessory_style",0))==style
     if interior_accessory_sign!=null:
         interior_accessory_sign.text="ACCESSORIES\n%s\nE / A · PREVIEW" % ACCESSORY_NAMES[style]
 

@@ -458,6 +458,7 @@ var backroom_cleaning_sign: Label3D
 var backroom_repair: StaticBody3D
 var backroom_repair_sign: Label3D
 var restoration_feedback_sign: Label3D
+var restoration_progress_signs: Array[Label3D]=[]
 var restoration_feedback_remaining: float=0.0
 const RESTORATION_FEEDBACK_HOME: Vector3=Vector3(0,0.565,0.468)
 const RESTORATION_FEEDBACK_SECONDS: float=0.35
@@ -1848,7 +1849,33 @@ func _create_restoration_details(bench: Node3D) -> void:
     restoration_feedback_sign.outline_size=2
     restoration_feedback_sign.modulate=Color("fff1ce")
     details.add_child(restoration_feedback_sign)
+    # A fixed, text-first progress row inside the existing backing.
+    # No extra world collision, animation, or persistent state.
+    for i in range(3):
+        var stage:=Label3D.new()
+        stage.name="CareStage%d" % (i+1)
+        stage.position=Vector3(float(i-1)*0.34,0.507,RESTORATION_FEEDBACK_HOME.z)
+        stage.font_size=16
+        stage.pixel_size=0.0016
+        stage.outline_size=2
+        stage.modulate=Color("fff1ce")
+        details.add_child(stage)
+        restoration_progress_signs.append(stage)
     _refresh_restoration_feedback()
+
+func _restoration_progress_states() -> Array[String]:
+    if carrying<0:
+        return ["WAIT","WAIT","WAIT"]
+    var record: int=_held_condition_record()
+    if record<3:
+        return ["NEXT","WAIT","WAIT"]
+    if record<6:
+        return ["DONE","NEXT","WAIT"]
+    if record==ITEM_REPAIRED_RECORD:
+        return ["DONE","DONE","DONE"]
+    if record==8:
+        return ["DONE","DONE","SKIP"]
+    return ["DONE","DONE","OPTIONAL"]
 
 func _refresh_restoration_feedback() -> void:
     if restoration_feedback_sign==null:
@@ -1867,6 +1894,14 @@ func _refresh_restoration_feedback() -> void:
         else:
             status="CLEANED · REPAIR OPTIONAL"
     restoration_feedback_sign.text=status
+    var states: Array[String]=_restoration_progress_states()
+    var names: Array[String]=["CHECK","CLEAN","REPAIR"]
+    for i in range(restoration_progress_signs.size()):
+        var stage: Label3D=restoration_progress_signs[i]
+        if is_instance_valid(stage):
+            var line: String="%d %s: %s" % [i+1,names[i],states[i]]
+            if stage.text!=line:
+                stage.text=line
 
 func _stop_restoration_feedback() -> void:
     restoration_feedback_remaining=0.0

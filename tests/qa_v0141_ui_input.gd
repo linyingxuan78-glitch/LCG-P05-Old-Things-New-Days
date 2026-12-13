@@ -3885,9 +3885,13 @@ func _check_restoration_valuation_and_materials(shop: Node, problems: Array[Stri
     if suitcase.get_instance_id()!=luggage_id or int(suitcase.get_meta("luggage_style",-1))!=1:
         problems.append("Restoration changed luggage model or appearance")
     shop.call("_apply_item_condition_visual",suitcase,7)
+    for i in range(marks.size()):
+        if marks[i].visible!=(i==0):
+            problems.append("Reused cleaned luggage failed to restore remaining wear")
+    shop.call("_apply_item_condition_visual",suitcase,3)
     for mark in marks:
         if not mark.visible:
-            problems.append("Reused luggage failed to restore original accents")
+            problems.append("Reused well-loved luggage failed to restore original accents")
     var model: Node3D=shop.call("_model",holder,"expanded/sideTable",Vector3.ZERO,1.0) as Node3D
     shop.call("_apply_furniture_variant",model,4)
     var bounds_before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
@@ -3935,6 +3939,78 @@ func _check_restoration_valuation_and_materials(shop: Node, problems: Array[Stri
     print("RESTORATION QA: advisory valuation, actual price isolation, reversible wear, cached wood finish and contrast")
 
 # Restoration quotes are marginal, not total profit or a promised sale.
+# Condition visuals change neither SKU identity nor stored economic values.
+func _check_condition_visual_grades(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    var records: Array[int]=[0,1,2,3,4,5,6,7,8,11]
+    var counts: Array[int]=[3,2,0,3,2,0,1,1,0,0]
+    for style in range(10):
+        var luggage: Node3D=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style)
+        var marks: Array=luggage.find_children("WearMark*","Node3D",true,false)
+        if marks.size()!=3:
+            problems.append("Luggage grade accents missing")
+            continue
+        var ids: Array[int]=[]
+        var poses: Array[Transform3D]=[]
+        for mark in marks:
+            ids.append(mark.get_instance_id())
+            poses.append(mark.transform)
+        for i in range(records.size()):
+            shop.call("_apply_item_condition_visual",luggage,records[i])
+            var count: int=0
+            for j in range(marks.size()):
+                count+=int(marks[j].visible)
+                if marks[j].get_instance_id()!=ids[j] or marks[j].transform!=poses[j]:
+                    problems.append("Condition change rebuilt or moved wear geometry")
+            if count!=counts[i] or int(luggage.get_meta("luggage_style",-1))!=style:
+                problems.append("Luggage wear grade mismatch")
+        shop.call("_apply_item_condition_visual",luggage,3)
+        for mark in marks:
+            if not mark.visible:
+                problems.append("Luggage grade did not reverse")
+    for style in range(1,6):
+        var radio: Node3D=shop.call("_make_radio_variant",holder,Vector3.ZERO,1.0,style)
+        var meshes: Array=radio.find_children("*","MeshInstance3D",true,false)
+        var checked: int=0
+        for mesh in meshes:
+            if not mesh.has_meta("radio_finish_key"):
+                continue
+            var pair: Array=(shop.get("radio_finish_cache") as Dictionary)[mesh.get_meta("radio_finish_key")]
+            var normal: ShaderMaterial=pair[0]
+            shop.call("_apply_item_condition_visual",radio,11)
+            if int(mesh.get_meta("radio_finish_kind",-1)) in [0,1,2]:
+                checked+=1
+                var restored: ShaderMaterial=mesh.material_override as ShaderMaterial
+                if restored==null or restored==normal or float(restored.get_shader_parameter("finish_roughness"))>=float(normal.get_shader_parameter("finish_roughness")):
+                    problems.append("Restored radio housing did not use distinct finish")
+            elif mesh.material_override!=normal:
+                problems.append("Restoration altered speaker grille finish")
+            shop.set("high_contrast",true)
+            shop.call("_sync_radio_finishes")
+            if mesh.material_override!=pair[1]:
+                problems.append("Radio comfort fallback lost")
+            shop.set("high_contrast",false)
+            shop.call("_sync_radio_finishes")
+            shop.call("_apply_item_condition_visual",radio,7)
+            if mesh.material_override!=normal:
+                problems.append("Radio finish did not reverse")
+        if checked==0 or int(radio.get_meta("radio_style",-1))!=style:
+            problems.append("Radio condition coverage or style missing")
+    if snapshot!=shop.call("_build_save_payload"):
+        problems.append("Condition presentation altered saved data")
+    holder.free()
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_radio_finishes")
+    shop.call("_new_game")
+    print("CONDITION VISUAL QA: ten luggage styles, ten records, five procedural radios, comfort and reversal")
+
 func _check_restoration_quotes(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9255,6 +9331,7 @@ func _run() -> void:
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)
     _check_restoration_quotes(shop, problems)
+    _check_condition_visual_grades(shop, problems)
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)

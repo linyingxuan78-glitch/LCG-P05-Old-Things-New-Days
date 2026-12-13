@@ -133,6 +133,66 @@ func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
     shop.call("_new_game")
     print("MERCHANDISE FOCUS QA: live cells, last unit, safe route, read-only facing and unavailable fallback")
 
+func _check_visit_outcomes(shop: Node, failures: Array[String]) -> void:
+    var scenarios: Array[String]=["out_of_stock","selection_missing","supplier_minimum","over_budget","declined","sold"]
+    var captions: Array[String]=[]
+    for scenario in scenarios:
+        shop.call("_new_game")
+        shop.set("tutorial_active",false)
+        _set_up_visitor(shop,0,1000)
+        var actor: Node3D=shop.get("customer")
+        _assert_true(not actor.has_meta("visit_outcome"),"New visitor inherited previous outcome",failures)
+        var stock: Array=shop.get("stock")
+        stock[0]=1
+        shop.call("_refresh_shelf",0)
+        actor.position=shop.call("_customer_shelf_arrival",0)
+        shop.call("_route_customer_to_checkout")
+        match scenario:
+            "out_of_stock":
+                stock[0]=0
+            "selection_missing":
+                var basket: Node3D=actor.get_node_or_null("CheckoutBasket") as Node3D
+                if basket!=null:
+                    basket.remove_meta("preview_condition")
+            "supplier_minimum":
+                var consignment: Array=shop.get("consignment_stock")
+                consignment[0]=1
+                shop.set("customer_agreed_price",1)
+            "over_budget":
+                shop.set("customer_budget",0)
+        var before: Dictionary=shop.call("_build_save_payload")
+        var active_insight: Dictionary=shop.call("_customer_insight_snapshot")
+        if scenario=="selection_missing":
+            _assert_true(active_insight.get("condition")=="Selected item is no longer available." and not active_insight.has("price"),"Active insight advertised unavailable selection",failures)
+        elif scenario=="supplier_minimum":
+            _assert_true(active_insight.get("condition")=="Price is below supplier settlement minimum.","Active insight hid supplier settlement failure",failures)
+        shop.set("customer_phase","pay")
+        shop.call("_complete_sale",scenario!="declined")
+        shop.set("customer_phase","paid_reaction")
+        var caption: Label3D=shop.get("shopper_speech")
+        var reaction: String=caption.text
+        var after: Dictionary=shop.call("_build_save_payload")
+        var outcome: Dictionary=shop.call("_customer_insight_snapshot")
+        _assert_true(str(actor.get_meta("visit_outcome",""))==scenario and outcome.get("condition")==actor.get_meta("visit_outcome_text",""),"Visit outcome mismatch: "+scenario,failures)
+        _assert_true(not reaction in captions,"Distinct outcome reused caption: "+scenario,failures)
+        captions.append(reaction)
+        if scenario=="sold":
+            _assert_true(actor.has_node("PurchasedParcel") and int(after["total_sales"])==int(before["total_sales"])+1,"Successful outcome did not settle sale",failures)
+        else:
+            for key in ["cash","stock","total_sales","total_revenue","day_revenue","day_cost","condition_shelf","textile_stock_variants","consignment_stock"]:
+                _assert_true(after[key]==before[key],"Refusal modified "+key+": "+scenario,failures)
+            _assert_true(not actor.has_node("PurchasedParcel"),"Refusal created paid parcel",failures)
+            _assert_true(int(after["day_no_stock"])==int(before["day_no_stock"])+(1 if scenario=="out_of_stock" else 0),"Refusal changed shortage classification",failures)
+            _assert_true(int(after["day_over_budget"])==int(before["day_over_budget"])+(1 if scenario=="over_budget" else 0),"Refusal changed budget classification",failures)
+        _assert_true(not after.has("visit_outcome") and not after.has("visit_outcome_text"),"Transient visit outcome leaked into save schema",failures)
+        actor.position=shop.get("customer_checkout")
+        shop.call("_route_customer_to_exit")
+        var exit_insight: Dictionary=shop.call("_customer_insight_snapshot")
+        _assert_true(caption.text==reaction and exit_insight.get("condition")==outcome.get("condition"),"Exit replaced actual reaction: "+scenario,failures)
+        shop.call("_dismiss_customer")
+    shop.call("_new_game")
+    print("VISIT OUTCOME QA: distinct reactions, actual insight, refusal ledger protection and exit continuity")
+
 func _run() -> void:
     var packed: PackedScene = load("res://main.tscn") as PackedScene
     if packed == null:
@@ -146,6 +206,7 @@ func _run() -> void:
     shop.set("qa_mode", true)
     var failures: Array[String] = []
     _check_merchandise_focus(shop,failures)
+    _check_visit_outcomes(shop,failures)
 
     # Route motion uses actual elapsed time, including the last few centimetres.
     shop.call("_new_game")

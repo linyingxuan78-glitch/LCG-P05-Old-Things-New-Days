@@ -4617,6 +4617,23 @@ func _clean_held_condition() -> bool:
     _refresh_ui()
     return true
 
+# Advisory marginal return, using the same actual asking-price rule as checkout.
+# Not a sale forecast: the customer may negotiate or decline the item.
+func _restoration_quote(sku: int, record: int) -> Dictionary:
+    if sku<0 or sku>=prices.size() or record!=7:
+        return {}
+    var before: int=_condition_asking_price(sku,record)
+    var after: int=_condition_asking_price(sku,ITEM_REPAIRED_RECORD)
+    return {"before":before,"after":after,"cost":ITEM_REPAIR_COST,"net":after-before-ITEM_REPAIR_COST}
+
+func _restoration_quote_hint() -> String:
+    var quote: Dictionary=_restoration_quote(carrying,_held_condition_record())
+    if quote.is_empty():
+        return "Inspect and clean first"
+    var net: int=int(quote["net"])
+    var change: String=("+$%d" % net) if net>=0 else ("-$%d" % absi(net))
+    return "$%d → $%d; net %s if sold" % [quote["before"],quote["after"],change]
+
 func _repair_action_label() -> String:
     if carrying<0:
         return "BRING AN ITEM"
@@ -6818,6 +6835,17 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
             detail = "This item has already been cleaned"
         elif reserve_action=="HANDS FULL":
             detail = "Place or store the item in hand first"
+        elif reserve_action.begins_with("E / A · REPAIR"):
+            key_line=use_key+"   REPAIR $%d" % ITEM_REPAIR_COST
+            detail=_restoration_quote_hint()
+        elif reserve_action.begins_with("NEED $"):
+            detail="Need funds; "+_restoration_quote_hint()
+        elif reserve_action=="CLEAN FIRST":
+            detail="Clean the inspected item before repair"
+        elif reserve_action=="NO REPAIR NEEDED":
+            detail="Already excellent; no repair charge"
+        elif reserve_action=="ALREADY RESTORED":
+            detail="Restored once; ready for display"
     elif _near_matching_shelf() and not at_counter:
         icon_number = 1
         key_line = use_key + "   PLACE HERE"

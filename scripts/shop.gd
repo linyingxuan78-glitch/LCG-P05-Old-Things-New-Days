@@ -539,6 +539,12 @@ const ACCESSORY_NAMES = ["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
 var interior_accessory_index: int=0
 var decoration_draft_accessory: int=0
 var interior_accessory_board: StaticBody3D
+# Coordinated palettes reuse existing materials; no new save fields.
+const DECORATION_STYLE_NAMES = ["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
+# Each entry: wall, floor, shop wood, accessories.
+const DECORATION_STYLES = [[0,0,0,0],[1,1,0,1],[2,3,1,2],[3,2,2,3]]
+var interior_style_board: StaticBody3D
+var interior_style_sign: Label3D
 var interior_accessory_sign: Label3D
 var accessory_mat_material: StandardMaterial3D
 var accessory_mat_original: Color
@@ -6709,7 +6715,9 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         icon_number=1
         key_line=use_key+"   "+finish_action
         detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
-        if finish_action in ["WALL FINISH","FLOOR FINISH","ACCESSORIES"]:
+        if finish_action=="STYLE SET":
+            detail="Preview a coordinated style; apply or cancel"
+        elif finish_action in ["WALL FINISH","FLOOR FINISH","ACCESSORIES"]:
             detail="Preview colours; apply or cancel above"
         elif finish_action=="APPLY DECOR":
             detail="Save the current decoration draft"
@@ -9141,6 +9149,9 @@ func _create_interior_finish_controls() -> void:
     interior_accessory_board=_box(world,Vector3(8.46,1.65,5.45),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorAccessoryBoard",true) as StaticBody3D
     interior_accessory_board.rotation.y=-PI/2.0
     interior_accessory_sign=_make_finish_control_label(interior_accessory_board)
+    interior_style_board=_box(world,Vector3(8.46,2.40,5.45),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorStyleBoard",true) as StaticBody3D
+    interior_style_board.rotation.y=-PI/2.0
+    interior_style_sign=_make_finish_control_label(interior_style_board)
     _sync_interior_finish()
 
 func _sync_accessory_finish() -> void:
@@ -9183,8 +9194,12 @@ func _sync_interior_finish() -> void:
         interior_wall_sign.text="WALL %s\n%s\nE / A · PREVIEW" % ["DRAFT" if decoration_preview_active else "FINISH",INTERIOR_WALL_NAMES[wall]]
     if interior_floor_sign!=null:
         interior_floor_sign.text="FLOOR %s\n%s\nE / A · PREVIEW" % ["DRAFT" if decoration_preview_active else "FINISH",INTERIOR_FLOOR_NAMES[floor_style]]
+    if interior_style_sign!=null:
+        var style: int=_decoration_style_index()
+        var style_name: String=DECORATION_STYLE_NAMES[style] if style>=0 else "CUSTOM"
+        interior_style_sign.text="STYLE SET\n%s\nE / A · PREVIEW" % style_name
     if interior_apply_sign!=null:
-        interior_apply_sign.text="APPLY DECOR\nE / A · SAVE" if decoration_preview_active else "APPLY DECOR\nNO DRAFT"
+        interior_apply_sign.text="APPLY DECOR\n%d / 4 CHANGED\nE / A · SAVE" % _decoration_change_count() if decoration_preview_active else "APPLY DECOR\nNO DRAFT"
     if interior_cancel_sign!=null:
         interior_cancel_sign.text="CANCEL DECOR\nE / A · REVERT" if decoration_preview_active else "CANCEL DECOR\nNO DRAFT"
     _sync_accessory_finish()
@@ -9197,6 +9212,41 @@ func _start_decoration_preview() -> void:
     decoration_draft_wood=retail_finish_index
     decoration_draft_accessory=interior_accessory_index
     decoration_preview_active=true
+
+# Match the active palette by its four values, rather than storing a
+# preset identity that could become stale after individual edits.
+func _decoration_style_index() -> int:
+    var current: Array=[interior_wall_index,interior_floor_index,retail_finish_index,interior_accessory_index]
+    if decoration_preview_active:
+        current=[decoration_draft_wall,decoration_draft_floor,decoration_draft_wood,decoration_draft_accessory]
+    for i in range(DECORATION_STYLES.size()):
+        if current==DECORATION_STYLES[i]:
+            return i
+    return -1
+
+func _decoration_change_count() -> int:
+    if not decoration_preview_active:
+        return 0
+    var count: int=0
+    for changed in [decoration_draft_wall!=interior_wall_index,decoration_draft_floor!=interior_floor_index,decoration_draft_wood!=retail_finish_index,decoration_draft_accessory!=interior_accessory_index]:
+        if changed:
+            count+=1
+    return count
+
+func _preview_decoration_style() -> bool:
+    if not _can_change_retail_finish():
+        return false
+    _start_decoration_preview()
+    var current: int=_decoration_style_index()
+    var next: int=1 if current<0 else (current+1)%DECORATION_STYLES.size()
+    var palette: Array=DECORATION_STYLES[next]
+    decoration_draft_wall=palette[0]
+    decoration_draft_floor=palette[1]
+    decoration_draft_wood=palette[2]
+    decoration_draft_accessory=palette[3]
+    _sync_retail_finish()
+    _refresh_ui()
+    return true
 
 func _preview_decoration_finish(target: String) -> bool:
     if not _can_change_retail_finish() or target not in ["wall","floor","wood","accessory"]:
@@ -9215,6 +9265,12 @@ func _preview_decoration_finish(target: String) -> bool:
 func _apply_decoration_preview() -> bool:
     if not decoration_preview_active or not _can_change_retail_finish():
         return false
+    # Cycling back to the saved palette needs no disk write.
+    if _decoration_change_count()==0:
+        _discard_decoration_preview()
+        _request_ui_cue("confirm")
+        _refresh_ui()
+        return true
     var old_wall: int=interior_wall_index
     var old_floor: int=interior_floor_index
     var old_wood: int=retail_finish_index
@@ -9331,6 +9387,8 @@ func _finish_control_action(collider: Object) -> String:
         return "APPLY DECOR" if decoration_preview_active else ""
     if collider==interior_cancel_board:
         return "CANCEL DECOR" if decoration_preview_active else ""
+    if collider==interior_style_board:
+        return "STYLE SET"
     if collider==interior_accessory_board:
         return "ACCESSORIES"
     if collider==interior_wall_board:
@@ -11608,6 +11666,7 @@ func _interact_shelf() -> void:
     var finish_action: String = _finish_control_action(reserve_hit)
     if not finish_action.is_empty():
         match finish_action:
+            "STYLE SET": _preview_decoration_style()
             "ACCESSORIES": _preview_decoration_finish("accessory")
             "WALL FINISH": _preview_decoration_finish("wall")
             "FLOOR FINISH": _preview_decoration_finish("floor")

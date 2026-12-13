@@ -4352,6 +4352,86 @@ func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("RETAIL FINISH QA: world ray, three finishes, shared material, unchanged stock and geometry, contrast and legacy saves")
 
+# Immediate decoration controls must have the same rollback guarantees
+# as the multi-part preview transaction, including materials and signs.
+func _check_decoration_immediate_rollback(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("retail_finish_target",2)
+    shop.call("_sync_local_finish_signs")
+    var previous_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    shop.call("_sync_shelf_wood_material")
+    var stock: Array=shop.get("stock")
+    stock[20]=2
+    stock[2]=1
+    shop.call("_refresh_shelf",20)
+    var holder: Node3D=(shop.get("product_visuals") as Array)[2]
+    var ids: Array[int]=[]
+    for visual in holder.get_children():
+        ids.append(visual.get_instance_id())
+    var risers: Array=shop.get("merchandising_risers")
+    var platform: MeshInstance3D=risers[2][0]
+    var group: Node3D=(shop.get("shelves") as Array)[2].get_node("RetailDividers")
+    var signs: Array=[shop.get("retail_finish_sign"),shop.get("retail_local_sign"),shop.get("retail_divider_sign")]
+    for contrast in [false,true]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_shelf_wood_material")
+        var before_material: Material=platform.material_override
+        var before_signs: Array[String]=[]
+        for sign in signs:
+            before_signs.append(sign.text)
+        for action in ["_cycle_retail_finish","_cycle_local_retail_finish","_toggle_retail_dividers"]:
+            var before: Dictionary=shop.call("_build_save_payload")
+            var expected_visible: bool=group.visible
+            shop.set("qa_force_save_failure",true)
+            var accepted: bool=shop.call(action)
+            shop.set("qa_force_save_failure",false)
+            var after: Dictionary=shop.call("_build_save_payload")
+            before.erase("notice_history")
+            after.erase("notice_history")
+            if accepted or before!=after or group.visible!=expected_visible or platform.material_override!=before_material:
+                problems.append("Immediate decor failed rollback: "+action)
+            for i in range(signs.size()):
+                if signs[i].text!=before_signs[i]:
+                    problems.append("Decoration rollback left stale sign: "+action)
+            if str(shop.get("last_status_message"))!="Decoration not saved. Previous appearance restored.":
+                problems.append("Decoration rollback missing error notice")
+    # A subsequent successful retry changes only its intended field.
+    if not bool(shop.call("_cycle_retail_finish")) or int(shop.get("retail_finish_index"))!=1:
+        problems.append("Global finish could not retry")
+    if not bool(shop.call("_cycle_local_retail_finish")) or (shop.get("retail_local_finishes") as Array)[2]!=0:
+        problems.append("Local finish could not retry")
+    if not bool(shop.call("_toggle_retail_dividers")) or not group.visible:
+        problems.append("Divider install could not retry")
+    var installed: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_toggle_retail_dividers")) or not group.visible:
+        problems.append("Failed divider removal was not restored")
+    shop.set("qa_force_save_failure",false)
+    # Rollback while a global draft is open must not commit or discard it.
+    shop.call("_start_decoration_preview")
+    shop.set("decoration_draft_wood",2)
+    shop.call("_sync_retail_finish")
+    shop.set("qa_force_save_failure",true)
+    if bool(shop.call("_cycle_local_retail_finish")) or not bool(shop.get("decoration_preview_active")) or int(shop.get("decoration_draft_wood"))!=2 or (shop.get("retail_local_finishes") as Array)[2]!=0:
+        problems.append("Local rollback disturbed global decoration draft")
+    shop.set("qa_force_save_failure",false)
+    shop.call("_cancel_decoration_preview")
+    var final_state: Dictionary=shop.call("_build_save_payload")
+    installed.erase("notice_history")
+    final_state.erase("notice_history")
+    var after_ids: Array[int]=[]
+    for visual in holder.get_children():
+        after_ids.append(visual.get_instance_id())
+    if installed!=final_state or ids!=after_ids:
+        problems.append("Immediate decoration rollback or retry altered business state or model identity")
+    shop.set("high_contrast",previous_contrast)
+    shop.call("_sync_shelf_wood_material")
+    shop.call("_new_game")
+    print("DECORATION IMMEDIATE QA: global/local finishes, divider install/removal, failure retry, draft isolation and model reuse")
+
 func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8694,6 +8774,7 @@ func _run() -> void:
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)
     _check_restoration_workbench(shop, problems)
+    _check_decoration_immediate_rollback(shop, problems)
     _check_modular_dividers(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)

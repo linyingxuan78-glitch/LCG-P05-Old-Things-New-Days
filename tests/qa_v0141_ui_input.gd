@@ -4673,7 +4673,10 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
         shop.set("high_contrast",contrast)
         shop.call("_sync_retail_slot_finish")
         for mesh in meshes:
-            if mesh.material_override!=(plain if contrast else finish):
+            var slot: int=int(mesh.get_meta("divider_finish_slot",-1))
+            var family: int=3 if slot in [0,3] else 0
+            var materials: Array=shop.get("retail_divider_comfort_finishes") if contrast else shop.get("retail_divider_finishes")
+            if slot<0 or slot>=shelves.size() or materials.size()!=4 or mesh.material_override!=materials[family]:
                 problems.append("Divider comfort finish failed")
     if not is_equal_approx(finish.metallic,0.35) or not is_equal_approx(finish.roughness,0.62):
         problems.append("Divider aged metal material mismatch")
@@ -4706,6 +4709,61 @@ func _check_modular_dividers(shop: Node, problems: Array[String]) -> void:
 
 # TR-16: all recorded appearances, not merely the first six ordinal samples.
 # Test both shelf configurations without changing stock, prices, cash or saves.
+func _check_coordinated_divider_finishes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var meshes: Array=shop.get("retail_divider_meshes")
+    var regular: Array=shop.get("retail_divider_finishes")
+    var comfort: Array=shop.get("retail_divider_comfort_finishes")
+    var colors: Array[Color]=[Color("89765d"),Color("705344"),Color("a5a39a"),Color("647572")]
+    if regular.size()!=4 or comfort.size()!=4 or meshes.size()!=36:
+        problems.append("Coordinated divider material cache incomplete")
+        return
+    for i in range(4):
+        if regular[i].albedo_color!=colors[i] or comfort[i].albedo_color!=colors[i] or not is_equal_approx(regular[i].metallic,0.35) or not is_equal_approx(comfort[i].metallic,0.0):
+            problems.append("Coordinated divider hardware palette mismatch")
+    var ids: Array[int]=[]
+    var poses: Array[Transform3D]=[]
+    for mesh in meshes:
+        ids.append(mesh.get_instance_id())
+        poses.append(mesh.global_transform)
+    shop.set("retail_finish_target",2)
+    if not bool(shop.call("_toggle_retail_dividers")):
+        problems.append("Coordinated divider setup failed")
+    if not bool(shop.call("_cycle_local_retail_finish")):
+        problems.append("Local oak override setup failed")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_style")
+    for contrast in [false,true]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_retail_slot_finish")
+        var cache: Array=comfort if contrast else regular
+        for i in range(meshes.size()):
+            var mesh: MeshInstance3D=meshes[i]
+            var slot: int=int(mesh.get_meta("divider_finish_slot",-1))
+            var family: int=3 if slot in [0,3] else (0 if slot==2 else 1)
+            if mesh.material_override!=cache[family] or mesh.get_instance_id()!=ids[i] or mesh.global_transform!=poses[i]:
+                problems.append("Divider draft/local/tech finish or geometry mismatch")
+        if saved!=shop.call("_build_save_payload"):
+            problems.append("Divider finish preview mutated saved data")
+    shop.set("qa_force_save_failure",true)
+    var failed: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    if failed or not bool(shop.get("decoration_preview_active")):
+        problems.append("Divider finish draft lost after save failure")
+    shop.call("_cancel_decoration_preview")
+    for mesh in meshes:
+        var slot: int=int(mesh.get_meta("divider_finish_slot",-1))
+        if mesh.material_override!=comfort[3 if slot in [0,3] else 0]:
+            problems.append("Cancel did not restore divider hardware")
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_retail_slot_finish")
+    shop.call("_new_game")
+    print("DIVIDER FINISH QA: shared palettes, local overrides, tech separation, accessibility, failed apply and cancel")
+
 func _check_merchandising_risers(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8958,6 +9016,7 @@ func _run() -> void:
     _check_restoration_workbench(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_modular_dividers(shop, problems)
+    _check_coordinated_divider_finishes(shop, problems)
     _check_collectibles_case(shop, problems)
     await _check_furniture_showroom(shop, problems)
     _check_backroom_stock(shop, problems)

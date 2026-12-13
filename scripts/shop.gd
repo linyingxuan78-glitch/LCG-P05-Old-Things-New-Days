@@ -9063,8 +9063,9 @@ func _sync_retail_dividers(slot: int) -> void:
     group.visible=slot in retail_divided_slots
 
 func _toggle_retail_dividers() -> bool:
-    if not _can_change_retail_finish():
+    if not _can_change_retail_finish() or retail_finish_target<0 or retail_finish_target>=shelves.size():
         return false
+    var previous: Array[int]=retail_divided_slots.duplicate()
     if retail_finish_target in retail_divided_slots:
         retail_divided_slots.erase(retail_finish_target)
     else:
@@ -9072,8 +9073,12 @@ func _toggle_retail_dividers() -> bool:
         retail_divided_slots.sort()
     _sync_retail_dividers(retail_finish_target)
     _sync_local_finish_signs()
+    if not _save_game():
+        retail_divided_slots.assign(previous)
+        _sync_retail_dividers(retail_finish_target)
+        _sync_local_finish_signs()
+        return _decoration_save_failed()
     _message("Shelf %02d: dividers %s. No charge." % [retail_finish_target+1,"installed" if retail_finish_target in retail_divided_slots else "removed"])
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
@@ -9305,13 +9310,16 @@ func _next_retail_finish_target() -> bool:
     return true
 
 func _cycle_local_retail_finish() -> bool:
-    if not _can_change_retail_finish():
+    if not _can_change_retail_finish() or retail_finish_target<0 or retail_finish_target>=retail_local_finishes.size():
         return false
     var current: int = retail_local_finishes[retail_finish_target]
     retail_local_finishes[retail_finish_target]=-1 if current>=2 else current+1
     _sync_retail_finish()
+    if not _save_game():
+        retail_local_finishes[retail_finish_target]=current
+        _sync_retail_finish()
+        return _decoration_save_failed()
     _message("Shelf %02d: %s. No charge." % [retail_finish_target+1,_local_finish_name()])
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
@@ -9356,6 +9364,14 @@ func _sync_retail_finish() -> void:
     for slot in range(shelves.size()):
         _sync_retail_dividers(slot)
 
+# Immediate cosmetic changes commit only after the save writer accepts
+# the new state. Callers restore their previous visuals before reporting.
+func _decoration_save_failed() -> bool:
+    _message("Decoration not saved. Previous appearance restored.")
+    _request_ui_cue("error")
+    _refresh_ui()
+    return false
+
 func _can_change_retail_finish() -> bool:
     return carrying<0 and not tutorial_active and control_practice_stage==0 and _world_guides_available()
 
@@ -9364,10 +9380,14 @@ func _cycle_retail_finish() -> bool:
         return false
     if decoration_preview_active:
         return _preview_decoration_finish("wood")
+    var previous: int=retail_finish_index
     retail_finish_index=(retail_finish_index+1)%RETAIL_FINISH_NAMES.size()
     _sync_retail_finish()
+    if not _save_game():
+        retail_finish_index=previous
+        _sync_retail_finish()
+        return _decoration_save_failed()
     _message("Shelf finish: %s. No charge." % RETAIL_FINISH_NAMES[retail_finish_index])
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true

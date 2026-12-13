@@ -359,6 +359,9 @@ var mouse_speed_mode: int = 1  # 0 slow, 1 standard (old saved-game default), 2 
 var sunlight_light: DirectionalLight3D
 var shop_lamps: Array[OmniLight3D] = []
 var shop_lamp_shades: Array[MeshInstance3D] = []
+# Restrained static interior tints; no new lights, shadows or exposure changes.
+const INTERIOR_LAMP_TINTS = [Color("fff0d8"),Color("fff4e5"),Color("ffe8cb"),Color("f5f4ed")]
+const INTERIOR_SHADE_TINTS = [Color("f1dfba"),Color("e5e5cd"),Color("e8cba3"),Color("dce5e3")]
 var shop_lamp_shade_finish: StandardMaterial3D
 var shop_lamp_shade_plain: StandardMaterial3D
 var shop_environment: Environment
@@ -1286,6 +1289,7 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     light.shadow_enabled = false
     light.name = "WarmShopLamp"
     light.set_meta("normal_energy", energy_value)
+    light.set_meta("interior_style_lamp",true)
     world.add_child(light)
     shop_lamps.append(light)
     # A small visible ceiling fitting explains the existing light source.
@@ -1304,7 +1308,25 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
     shop_lamp_shades.append(visual)
 
+func _sync_interior_lamp_palette() -> void:
+    var style: int=decoration_draft_accessory if decoration_preview_active else interior_accessory_index
+    var original: Color=INTERIOR_LAMP_TINTS[0]
+    var tint: Color=INTERIOR_LAMP_TINTS[style]
+    # Comfort takes precedence over decorative colour shifts.
+    if high_contrast:
+        tint=original
+    elif soft_lighting:
+        tint=original.lerp(tint,0.5)
+    for lamp in shop_lamps:
+        if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
+            lamp.light_color=tint
+    if shop_lamp_shade_finish!=null:
+        shop_lamp_shade_finish.albedo_color=INTERIOR_SHADE_TINTS[style]
+    if shop_lamp_shade_plain!=null:
+        shop_lamp_shade_plain.albedo_color=INTERIOR_SHADE_TINTS[0]
+
 func _sync_shop_lamp_shades() -> void:
+    _sync_interior_lamp_palette()
     for visual in shop_lamp_shades:
         if is_instance_valid(visual):
             visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
@@ -9277,6 +9299,7 @@ func _sync_accessory_finish() -> void:
     for group in accessory_motif_groups:
         if is_instance_valid(group):
             group.visible=int(group.get_meta("accessory_style",0))==style
+    _sync_interior_lamp_palette()
     if interior_accessory_sign!=null:
         interior_accessory_sign.text="ACCESSORIES\n%s\nE / A · PREVIEW" % ACCESSORY_NAMES[style]
 
@@ -9643,6 +9666,7 @@ func _apply_day_atmosphere() -> void:
     for lamp in shop_lamps:
         if is_instance_valid(lamp):
             lamp.light_energy = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
+    _sync_interior_lamp_palette()
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82
         shop_environment.background_color = Color("a3b5bb") if rainy else COZY_PALETTE[7]

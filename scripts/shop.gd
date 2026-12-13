@@ -902,6 +902,7 @@ func _reset_model() -> bool:
     interior_floor_index=0
     decoration_preview_active=false
     interior_accessory_index=0
+    retail_local_finishes.resize(SHELF_POINTS.size())
     retail_local_finishes.fill(-1)
     retail_divided_slots.clear()
     showroom_layout_index=0
@@ -6728,7 +6729,9 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         icon_number=1
         key_line=use_key+"   "+finish_action
         detail="Choose a shelf" if finish_action=="NEXT SHELF" else ("Add or remove shelf dividers" if finish_action=="DIVIDERS" else ("Rearrange furniture displays" if finish_action=="LAYOUT" else "Cycle wood finishes for free"))
-        if finish_action=="STYLE SET":
+        if finish_action in ["NEXT SHELF","SHELF FINISH"]:
+            detail=_selected_fixture_finish_hint()
+        elif finish_action=="STYLE SET":
             detail="Preview a coordinated style; apply or cancel"
         elif finish_action in ["WALL FINISH","FLOOR FINISH","ACCESSORIES"]:
             detail="Preview colours; apply or cancel above"
@@ -9358,8 +9361,20 @@ func _make_finish_control_label(body: Node3D) -> Label3D:
     return label
 
 func _local_finish_name() -> String:
+    if retail_finish_target<0 or retail_finish_target>=retail_local_finishes.size():
+        return "FOLLOW SHOP"
     var preset: int = retail_local_finishes[retail_finish_target]
     return "FOLLOW SHOP" if preset<0 else RETAIL_FINISH_NAMES[preset]
+
+func _selected_fixture_finish_hint() -> String:
+    if retail_finish_target<0 or retail_finish_target>=SHELF_LABELS.size():
+        return "Choose a shelf"
+    var label: String=SHELF_LABELS[retail_finish_target]
+    var finish: String=_local_finish_name()
+    if finish=="FOLLOW SHOP":
+        var effective: int=decoration_draft_wood if decoration_preview_active else retail_finish_index
+        finish=RETAIL_FINISH_NAMES[effective]+" (shop)"
+    return "%02d %s: %s" % [retail_finish_target+1,label,finish]
 
 func _sync_local_finish_signs() -> void:
     if retail_target_sign!=null:
@@ -13689,10 +13704,13 @@ func _apply_save_payload(data: Dictionary) -> bool:
     retail_finish_index=0
     if _valid_save_number(saved_finish) and float(saved_finish)==floorf(float(saved_finish)) and float(saved_finish)>=0.0 and float(saved_finish)<float(RETAIL_FINISH_NAMES.size()):
         retail_finish_index=int(saved_finish)
+    retail_local_finishes.resize(SHELF_POINTS.size())
     retail_local_finishes.fill(-1)
     retail_finish_target=0
     var saved_local: Variant = data.get("retail_local_finishes",[])
-    if saved_local is Array and saved_local.size()==SHELF_POINTS.size():
+    # Accept the nine-fixture schema and an eight-entry legacy payload.
+    # Missing final entries follow the shop finish rather than losing all overrides.
+    if saved_local is Array and saved_local.size() in [8,SHELF_POINTS.size()]:
         for i in range(saved_local.size()):
             var entry: Variant = saved_local[i]
             if _valid_save_number(entry) and float(entry)==floorf(float(entry)) and float(entry)>=-1.0 and float(entry)<=2.0:

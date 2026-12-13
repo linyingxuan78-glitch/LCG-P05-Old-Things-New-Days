@@ -8237,7 +8237,7 @@ func _customer_insight_snapshot() -> Dictionary:
     # The reaction state can follow a failed checkout; exit can follow either outcome.
     # Do not infer a sale from these states, or treat post-checkout stock as a refusal.
     if customer_phase in ["paid_reaction","decline","exit"]:
-        result["condition"] = "Visit ending. Check the shop ledger for completed sales."
+        result["condition"] = str(customer.get_meta("visit_outcome_text","Visit ending. Check the shop ledger for completed sales."))
         return result
     result["budget"] = customer_budget
     result["price"] = _customer_asking_price()
@@ -8247,6 +8247,12 @@ func _customer_insight_snapshot() -> Dictionary:
     var effective_price: int = _customer_checkout_price()
     if stock[customer_target] <= 0:
         result["condition"] = "Requested item is out of stock."
+    elif bool(customer.get_meta("checkout_selection_started",false)) and _checkout_assessment().get("status")=="selection_missing":
+        result.erase("price")
+        result.erase("quote")
+        result["condition"] = "Selected item is no longer available."
+    elif bool(customer.get_meta("checkout_selection_started",false)) and _checkout_assessment().get("status")=="supplier_minimum":
+        result["condition"] = "Price is below supplier settlement minimum."
     elif effective_price > customer_budget:
         result["condition"] = "Current checkout price exceeds budget."
     else:
@@ -13019,6 +13025,52 @@ func _advance_paid_parcel(delta: float) -> void:
         pose.origin = raised_end.lerp(destination.origin, smoothstep(0.72, 1.0, progress))
     parcel.global_transform = pose
 
+# Outcome is attached to the visitor, not a new persistent business ledger.
+# Retain the familiar recorded "Maybe later." prefix while adding the
+# actual reason as text (or the full sentence with opt-in read-aloud).
+func _customer_refusal_feedback(status: String, product_name: String, actual_price: int) -> void:
+    var reason: String
+    var notice: String
+    var outcome: String
+    match status:
+        "out_of_stock":
+            reason="It's out of stock."
+            notice="No sale: %s is out of stock." % product_name
+            outcome="No sale: requested item out of stock."
+            day_feedback["missing"]=int(day_feedback.get("missing",0))+1
+            day_no_stock+=1
+        "selection_missing":
+            reason="That item is no longer available."
+            notice="No sale: selected item appearance or condition is no longer available."
+            outcome="No sale: selected item changed or unavailable."
+        "supplier_minimum":
+            reason="The price cannot be settled."
+            notice="No sale: checkout price is below supplier settlement minimum."
+            outcome="No sale: below supplier settlement minimum."
+        "over_budget":
+            reason="It's over my budget."
+            notice="No sale: %s priced at $%d, shopper budget $%d." % [product_name,actual_price,customer_budget]
+            outcome="No sale: price exceeded shopper budget."
+            day_feedback["expensive"]=int(day_feedback.get("expensive",0))+1
+            day_over_budget+=1
+        "declined":
+            reason="I'll leave it for now."
+            notice="No sale: the offer for %s was declined." % product_name
+            outcome="No sale: offer declined."
+        _:
+            return
+    if is_instance_valid(customer):
+        customer.set_meta("visit_outcome",status)
+        customer.set_meta("visit_outcome_text",outcome)
+    var caption: String="Maybe later. "+reason
+    if shopper_reaction!=null:
+        shopper_reaction.text="!"
+        shopper_reaction.modulate=Color("f6d3a6")
+    if shopper_speech!=null:
+        shopper_speech.text=caption
+    _recorded_shopper_line("later",caption)
+    _message(notice)
+
 func _complete_sale(allow_purchase: bool = true) -> void:
     var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
@@ -13036,53 +13088,12 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if status=="invalid":
         return
     var product_name: String = str(PRODUCTS[customer_target]["name"])
-    if status=="out_of_stock":
-        if shopper_reaction != null:
-            shopper_reaction.text = "!"
-            shopper_reaction.modulate = Color("f6d3a6")
-        day_feedback["missing"] = int(day_feedback.get("missing", 0)) + 1
-        day_no_stock += 1
-        if shopper_speech != null:
-            shopper_speech.text = "Maybe later."
-        _recorded_shopper_line("later", "Maybe later.")
-        _message("No sale: %s is out of stock." % product_name)
-        return
-    if status=="selection_missing":
-        if shopper_reaction!=null:
-            shopper_reaction.text="!"
-        if shopper_speech!=null:
-            shopper_speech.text="Maybe later."
-        _message("No sale: selected item appearance or condition is no longer available.")
-        return
-    if status=="supplier_minimum":
-        if shopper_reaction!=null:
-            shopper_reaction.text="!"
-        if shopper_speech!=null:
-            shopper_speech.text="Maybe later."
-        _message("No sale: checkout price is below supplier settlement minimum.")
-        return
-    if status=="over_budget":
-        if shopper_reaction != null:
-            shopper_reaction.text = "!"
-            shopper_reaction.modulate = Color("f6d3a6")
-        day_feedback["expensive"] = int(day_feedback.get("expensive", 0)) + 1
-        day_over_budget += 1
-        if shopper_speech != null:
-            shopper_speech.text = "Maybe later."
-        _recorded_shopper_line("later", "Maybe later.")
-        _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,actual_price,customer_budget])
-        return
     if status!="ready":
+        _customer_refusal_feedback(status,product_name,actual_price)
         return
     if not allow_purchase:
-        # An explicit rejection is not a stock shortage or an over-budget sale.
-        if shopper_reaction != null:
-            shopper_reaction.text = "!"
-            shopper_reaction.modulate = Color("f6d3a6")
-        if shopper_speech != null:
-            shopper_speech.text = "Maybe later."
-        _recorded_shopper_line("later", "Maybe later.")
-        _message("No sale: the offer for %s was declined." % product_name)
+        # An explicit rejection is not a shortage or an over-budget sale.
+        _customer_refusal_feedback("declined",product_name,actual_price)
         return
     if shopper_reaction != null:
         shopper_reaction.text = "+"
@@ -13102,6 +13113,9 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         day_consignment_paid += supplier_settlement
         total_consignment_paid += supplier_settlement
     cash += actual_price - supplier_settlement
+    if is_instance_valid(customer):
+        customer.set_meta("visit_outcome","sold")
+        customer.set_meta("visit_outcome_text","Purchased %s for $%d." % [product_name,actual_price])
     # Reuse the existing world-space reaction instead of adding another HUD
     # panel. Show the real cash credit (net of any consignment settlement).
     # No flashing, movement or extra visual effects are required.

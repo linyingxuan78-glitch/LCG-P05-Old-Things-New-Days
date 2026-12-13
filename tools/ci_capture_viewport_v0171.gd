@@ -483,6 +483,57 @@ func _capture_backroom_room(shop: Node3D) -> bool:
     ok = (await _capture("backroom_catalogue_comfort_1920x1080",Vector2i(1920,1080))) and ok
     return ok
 
+# TR-18: comparable actual game frames, with a fixed camera and stocked fixtures.
+# QA-only seeded stock and preferences; not a human playtest or a retail save.
+func _capture_interior_styles(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.call("_apply_accessibility")
+    shop.call("_dismiss_customer")
+    shop.call("_hide_world_guides")
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    player.position=Vector3(0,0.12,6.8)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3(0.07,0,0)
+    var stock: Array=shop.get("stock")
+    for sku in [0,2,15,17,20,23,24,26]:
+        stock[sku]=2
+        shop.call("_refresh_shelf",sku)
+    shop.set("retail_finish_target",2)
+    var ok: bool=bool(shop.call("_toggle_retail_dividers"))
+    ok=bool(shop.call("_cycle_local_retail_finish")) and ok
+    ok=bool(shop.call("_cycle_showroom_layout")) and ok
+    var committed: Dictionary=shop.call("_build_save_payload")
+    var names: Array[String]=["original","botanical","heritage","coastal"]
+    for style in range(4):
+        if style>0:
+            ok=bool(shop.call("_preview_decoration_style")) and ok
+        ok=ok and int(shop.call("_decoration_style_index"))==style
+        for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
+            root.size=dims
+            await create_timer(0.75).timeout
+            ok=(await _capture("tr18_%s_%dx%d" % [names[style],dims.x,dims.y],dims)) and ok
+        ok=ok and committed==shop.call("_build_save_payload")
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.set("soft_lighting",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
+    await create_timer(0.75).timeout
+    ok=(await _capture("tr18_coastal_comfort_1280x720",Vector2i(1280,720))) and ok
+    ok=bool(shop.call("_cancel_decoration_preview")) and ok
+    ok=ok and committed==shop.call("_build_save_payload")
+    await create_timer(0.40).timeout
+    ok=(await _capture("tr18_cancel_restored_1280x720",Vector2i(1280,720))) and ok
+    print("TR-18 VISUAL CAPTURE: ten fixed-camera theme/comfort/cancel frames; human visual review still required; pass=",ok)
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1244,6 +1295,9 @@ func _run_capture() -> void:
     var backroom_ok: bool = await _capture_backroom_room(shop)
     if not backroom_ok:
         push_error("VISUAL QA FAILED: stockroom occupancy or reserve catalogue")
+    var interior_styles_ok: bool=await _capture_interior_styles(shop)
+    if not interior_styles_ok:
+        push_error("VISUAL QA FAILED: TR-18 theme/comfort/cancel evidence")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1254,8 +1308,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok:
-        print("VISUAL QA CAPTURE PASSED: 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok:
+        print("VISUAL QA CAPTURE PASSED: ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

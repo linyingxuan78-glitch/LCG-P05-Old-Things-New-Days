@@ -12619,6 +12619,16 @@ func _basket_sale_ordinal(sku: int, basket: Node3D) -> int:
     var selected: int=int(basket.get_meta("preview_ordinal",-1))
     var appearance: int=int(basket.get_meta("preview_appearance",-1))
     var record: int=int(basket.get_meta("preview_condition",-1))
+    # Real selections require valid appearance and condition metadata.
+    # Never interpret missing metadata as a wildcard in a locked checkout.
+    if is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false)):
+        if selected<0 or not _valid_condition_record(record):
+            return -1
+        if sku in APPEARANCE_VARIANT_SKUS:
+            if appearance<0 or appearance>=_appearance_variant_count(sku):
+                return -1
+        elif appearance!=-1:
+            return -1
     var records: Array=_condition_sequence(condition_shelf,sku,stock[sku])
     # A shifted ordinal may be recovered only if both appearance and condition match.
     var candidates: Array[int]=[]
@@ -12912,17 +12922,45 @@ func _place_checkout_basket_on_counter() -> void:
         basket.remove_meta("placement_start")
     basket.set_meta("on_counter", true)
 
+# Read-only checkout assessment shared by the caption and settlement.
+# A price displayed at the counter is never a promise of a completed sale.
+func _checkout_assessment() -> Dictionary:
+    var result: Dictionary={"status":"invalid","ordinal":-1,"price":0,"condition":-1}
+    var sku: int=customer_target
+    if sku<0 or sku>=PRODUCTS.size():
+        return result
+    if stock[sku]<=0:
+        result["status"]="out_of_stock"
+        return result
+    var basket: Node3D=customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
+    var ordinal: int=_basket_sale_ordinal(sku,basket)
+    if ordinal<0:
+        result["status"]="selection_missing"
+        return result
+    var asking: int=_unit_asking_price(sku,ordinal)
+    var price: int=asking if customer_agreed_price<0 else mini(asking,customer_agreed_price)
+    result["ordinal"]=ordinal
+    result["price"]=price
+    result["condition"]=int(_condition_sequence(condition_shelf,sku,stock[sku])[ordinal])
+    if consignment_stock[sku]>0 and price<=int(PRODUCTS[sku]["cost"]):
+        result["status"]="supplier_minimum"
+    elif price>customer_budget:
+        result["status"]="over_budget"
+    else:
+        result["status"]="ready"
+    return result
+
 func _refresh_checkout_caption() -> void:
     if shopper_speech == null or customer_target < 0 or customer_target >= PRODUCTS.size():
         return
-    if stock[customer_target] <= 0:
-        shopper_speech.text = "Checking item."
-    elif _basket_sale_ordinal(customer_target,customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null)<0:
-        shopper_speech.text = "Checking item."
-    elif _customer_checkout_price() > customer_budget:
-        shopper_speech.text = "Checking price."
-    else:
-        shopper_speech.text = "Ready to pay: $%d." % _customer_checkout_price()
+    var assessment: Dictionary=_checkout_assessment()
+    match str(assessment["status"]):
+        "ready":
+            shopper_speech.text = "Ready to pay: $%d." % int(assessment["price"])
+        "over_budget","supplier_minimum":
+            shopper_speech.text = "Checking price."
+        _:
+            shopper_speech.text = "Checking item."
 
 func _clear_checkout_basket() -> void:
     if customer == null or not is_instance_valid(customer):
@@ -12932,7 +12970,7 @@ func _clear_checkout_basket() -> void:
         customer.remove_child(basket)
         basket.queue_free()
 
-func _show_purchased_parcel(from_counter: bool = false, sold_appearance: int = -1) -> void:
+func _show_purchased_parcel(from_counter: bool = false, sold_appearance: int = -1, sold_condition: int = -1, sold_price: int = 0) -> void:
     if customer == null or not is_instance_valid(customer) or customer.has_node("PurchasedParcel"):
         return
     # A symbolic paper-wrapped purchase, not a replacement for the actual stock model.
@@ -12940,6 +12978,8 @@ func _show_purchased_parcel(from_counter: bool = false, sold_appearance: int = -
     var parcel: Node3D = _box(customer, PARCEL_CARRY_POSITION, Vector3(0.34, 0.29, 0.25), Color("c6a47c"), "PurchasedParcel")
     parcel.set_meta("sold_product",customer_target)
     parcel.set_meta("sold_appearance",sold_appearance)
+    parcel.set_meta("sold_condition",sold_condition)
+    parcel.set_meta("sold_price",sold_price)
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.055, 0.008, 0.25), Color("698571"), "PaperRibbonTop")
     _box(parcel, Vector3(0, 0, -0.128), Vector3(0.055, 0.29, 0.008), Color("698571"), "PaperRibbonFront")
     _box(parcel, Vector3(0, 0.148, 0), Vector3(0.34, 0.009, 0.045), Color("698571"), "PaperRibbonCross")
@@ -12982,13 +13022,21 @@ func _advance_paid_parcel(delta: float) -> void:
 func _complete_sale(allow_purchase: bool = true) -> void:
     var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
-    var sold_ordinal: int=_basket_sale_ordinal(customer_target,checkout_basket)
-    var actual_price: int=_customer_checkout_price()
+    # A real checkout is resolved once, even if payment is invoked again.
+    if is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false)):
+        if bool(customer.get_meta("checkout_resolved",false)):
+            return
+        customer.set_meta("checkout_resolved",true)
+    var assessment: Dictionary=_checkout_assessment()
+    var status: String=str(assessment["status"])
+    var sold_ordinal: int=int(assessment["ordinal"])
+    var actual_price: int=int(assessment["price"])
+    var sold_condition: int=int(assessment["condition"])
     _clear_checkout_basket()
-    if customer_target < 0 or customer_target >= PRODUCTS.size():
+    if status=="invalid":
         return
     var product_name: String = str(PRODUCTS[customer_target]["name"])
-    if stock[customer_target] <= 0:
+    if status=="out_of_stock":
         if shopper_reaction != null:
             shopper_reaction.text = "!"
             shopper_reaction.modulate = Color("f6d3a6")
@@ -12999,17 +13047,21 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s is out of stock." % product_name)
         return
-    if sold_ordinal<0:
+    if status=="selection_missing":
         if shopper_reaction!=null:
             shopper_reaction.text="!"
         if shopper_speech!=null:
             shopper_speech.text="Maybe later."
         _message("No sale: selected item appearance or condition is no longer available.")
         return
-    if consignment_stock[customer_target]>0 and actual_price<=int(PRODUCTS[customer_target]["cost"]):
+    if status=="supplier_minimum":
+        if shopper_reaction!=null:
+            shopper_reaction.text="!"
+        if shopper_speech!=null:
+            shopper_speech.text="Maybe later."
         _message("No sale: checkout price is below supplier settlement minimum.")
         return
-    if actual_price > customer_budget:
+    if status=="over_budget":
         if shopper_reaction != null:
             shopper_reaction.text = "!"
             shopper_reaction.modulate = Color("f6d3a6")
@@ -13019,6 +13071,8 @@ func _complete_sale(allow_purchase: bool = true) -> void:
             shopper_speech.text = "Maybe later."
         _recorded_shopper_line("later", "Maybe later.")
         _message("No sale: %s priced at $%d, shopper budget $%d." % [product_name,actual_price,customer_budget])
+        return
+    if status!="ready":
         return
     if not allow_purchase:
         # An explicit rejection is not a stock shortage or an over-budget sale.
@@ -13095,7 +13149,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     day_revenue += actual_price
     total_revenue += actual_price
     _refresh_shelf(customer_target)
-    _show_purchased_parcel(handoff_from_counter,sold_appearance)
+    _show_purchased_parcel(handoff_from_counter,sold_appearance,sold_condition,actual_price)
     # Counts above have been committed by the successful checkout; never
     # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS

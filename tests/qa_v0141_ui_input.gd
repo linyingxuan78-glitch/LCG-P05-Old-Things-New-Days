@@ -4350,6 +4350,83 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
     shop.call("_sync_display_textiles")
     print("ADVANCED RESTORATION QA: leather, brass, glaze, fabric, metal, cache and reversible comfort modes")
 
+func _assert_care_progress(shop: Node, expected: Array, problems: Array[String]) -> void:
+    var labels: Array=shop.get("restoration_progress_signs")
+    if labels.size()!=3 or shop.call("_restoration_progress_states")!=expected:
+        problems.append("Restoration progress stage state mismatch")
+        return
+    var names: Array[String]=["CHECK","CLEAN","REPAIR"]
+    for i in range(3):
+        var label: Label3D=labels[i]
+        if not is_instance_valid(label) or label.text!="%d %s: %s" % [i+1,names[i],expected[i]]:
+            problems.append("Restoration progress label not synchronized")
+
+# A read-only progress row must follow each real transaction, including rollback.
+func _check_restoration_progress_row(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var old_motion: bool=bool(shop.get("reduced_motion"))
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("reduced_motion",true)
+    shop.set("high_contrast",false)
+    var labels: Array=shop.get("restoration_progress_signs")
+    if labels.size()!=3:
+        problems.append("Restoration progress row missing")
+        shop.set("reduced_motion",old_motion)
+        shop.set("high_contrast",old_contrast)
+        return
+    var ids: Array[int]=[]
+    var poses: Array[Vector3]=[]
+    for label in labels:
+        ids.append(label.get_instance_id())
+        poses.append(label.position)
+    _assert_care_progress(shop,["WAIT","WAIT","WAIT"],problems)
+    shop.call("_buy_product",0)
+    if int(shop.get("carrying"))!=0:
+        problems.append("Restoration progress fixture unavailable")
+        shop.set("reduced_motion",old_motion)
+        shop.set("high_contrast",old_contrast)
+        shop.call("_new_game")
+        return
+    var records: Array[int]=[0,1,2,3,4,5,7,8,11]
+    var states: Array=[["NEXT","WAIT","WAIT"],["NEXT","WAIT","WAIT"],["NEXT","WAIT","WAIT"],["DONE","NEXT","WAIT"],["DONE","NEXT","WAIT"],["DONE","NEXT","WAIT"],["DONE","DONE","OPTIONAL"],["DONE","DONE","SKIP"],["DONE","DONE","DONE"]]
+    for i in range(records.size()):
+        shop.set("held_condition",records[i])
+        var before: Dictionary=shop.call("_build_save_payload")
+        shop.call("_refresh_receiving_status")
+        _assert_care_progress(shop,states[i],problems)
+        if before!=shop.call("_build_save_payload"):
+            problems.append("Restoration progress refresh changed saved state")
+    shop.set("held_condition",0)
+    shop.call("_refresh_receiving_status")
+    var actions: Array[String]=["_inspect_held_condition","_clean_held_condition","_repair_held_condition"]
+    var transitions: Array=[["NEXT","WAIT","WAIT"],["DONE","NEXT","WAIT"],["DONE","DONE","OPTIONAL"],["DONE","DONE","DONE"]]
+    for i in range(3):
+        shop.set("qa_force_save_failure",true)
+        if bool(shop.call(actions[i])):
+            problems.append("Failed care save advanced progress")
+        shop.set("qa_force_save_failure",false)
+        _assert_care_progress(shop,transitions[i],problems)
+        if not bool(shop.call(actions[i])):
+            problems.append("Care progress retry failed")
+        _assert_care_progress(shop,transitions[i+1],problems)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    _assert_care_progress(shop,["DONE","DONE","DONE"],problems)
+    for i in range(3):
+        if labels[i].get_instance_id()!=ids[i] or labels[i].position!=poses[i]:
+            problems.append("Care progress labels moved or were rebuilt")
+    if not bool(shop.call("_store_carried_backroom",0)):
+        problems.append("Care progress storage failed")
+    _assert_care_progress(shop,["WAIT","WAIT","WAIT"],problems)
+    shop.set("reduced_motion",old_motion)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("CARE PROGRESS QA: all valid grades, three save rollbacks and retries, static labels, contrast and storage reset")
+
 func _check_restoration_workbench(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9429,6 +9506,7 @@ func _run() -> void:
     _check_advanced_restoration_materials(shop, problems)
     _check_shell_restoration_profiles(shop, problems)
     _check_restoration_workbench(shop, problems)
+    _check_restoration_progress_row(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

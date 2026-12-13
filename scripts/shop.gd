@@ -2127,6 +2127,9 @@ func _refresh_backroom_workstations() -> void:
         if sku in TECH_APPEARANCE_SKUS and quantity>0:
             var sequence: Array=_current_textile_reserve(sku,quantity)
             _apply_tech_variant(lot["model"] as Node3D,sku,maxi(0,int(sequence[0])))
+        if quantity>0:
+            var records: Array=_condition_sequence(condition_reserve,sku,quantity)
+            _apply_item_condition_visual(lot["model"] as Node3D,int(records[0]))
         (lot["model"] as Node3D).visible = quantity>0
         (lot["label"] as Label3D).text = "%s · %d" % [names[i],quantity]
         count+=quantity
@@ -3318,10 +3321,17 @@ func _sync_radio_finishes() -> void:
         if not is_ancestor_of(node) or node.is_queued_for_deletion() or not node is MeshInstance3D:
             continue
         var mesh: MeshInstance3D=node as MeshInstance3D
-        var key: String=str(mesh.get_meta("radio_finish_key",""))
-        if radio_finish_cache.has(key):
-            var pair: Array=radio_finish_cache[key]
-            mesh.material_override=pair[1] if high_contrast else pair[0]
+        _sync_one_radio_finish(mesh)
+
+func _sync_one_radio_finish(mesh: MeshInstance3D) -> void:
+    var key: String=str(mesh.get_meta("radio_finish_key",""))
+    if not radio_finish_cache.has(key):
+        return
+    var pair: Array=radio_finish_cache[key]
+    var restored: bool=bool(mesh.get_meta("condition_restored_finish",false))
+    var kind: int=int(mesh.get_meta("radio_finish_kind",-1))
+    # Preserve the authored fabric grille and original palette.
+    mesh.material_override=_restored_surface(pair[1] if high_contrast else pair[0],"radio_housing",restored and kind in [0,1,2])
 
 func _make_radio_variant(parent: Node3D, location: Vector3, size_factor: float, variant: int) -> Node3D:
     var style: int=clampi(variant,0,5)
@@ -3494,6 +3504,9 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
                 var rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 var amount: float=0.10 if profile in ["leather","metal_luggage"] else 0.035
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.16,rough-amount))
+            "radio_housing":
+                var radio_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
+                shader_finish.set_shader_parameter("finish_roughness",maxf(0.20,radio_rough-0.07))
             "book_cover":
                 var book_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.50,book_rough-0.08))
@@ -4684,13 +4697,26 @@ func _repair_held_condition() -> bool:
     return true
 
 # Apply restoration without changing appearance IDs, model dimensions or shared source assets.
+func _condition_wear_count(record: int) -> int:
+    if not _valid_condition_record(record):
+        return 0
+    if record==ITEM_REPAIRED_RECORD or posmod(record,3)==2:
+        return 0
+    if record>=6:
+        return 1
+    return 3 if posmod(record,3)==0 else 2
+
 func _apply_item_condition_visual(root: Node3D, record: int) -> void:
     var restored: bool=record==ITEM_REPAIRED_RECORD
     root.set_meta("condition_record",record)
     root.set_meta("condition_cleaned",record>=6)
     root.set_meta("condition_repaired",restored)
+    # Original wear accents remain part of the same model. Cleaning removes
+    # minor scuffs, while excellent/restored units have no raised scuffs.
+    var wear_count: int=_condition_wear_count(record)
     for mark in root.find_children("WearMark*","Node3D",true,false):
-        (mark as Node3D).visible=not restored
+        var ordinal: int=int(str(mark.name).get_slice("_",1))
+        (mark as Node3D).visible=ordinal<wear_count
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
         if bool(mesh.get_meta("condition_restored_finish",false))==restored:
@@ -4702,6 +4728,8 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
             for surface in mesh.get_meta("furniture_wood_surfaces",[]):
                 var bounds: AABB=wood_bounds.get(surface,AABB())
                 mesh.set_surface_override_material(int(surface),_furniture_finish(style,bounds,restored))
+        if mesh.has_meta("radio_finish_key"):
+            _sync_one_radio_finish(mesh)
         if mesh.has_meta("luggage_finish_key"):
             _sync_one_luggage_finish(mesh)
         if mesh.has_meta("ceramic_surfaces"):

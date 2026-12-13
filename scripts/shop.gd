@@ -3525,6 +3525,12 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
     elif finish is StandardMaterial3D and profile=="metal":
         var metal: StandardMaterial3D=finish as StandardMaterial3D
         metal.roughness=maxf(0.20,metal.roughness-0.10)
+    elif finish is StandardMaterial3D and profile in ["tech_wood","tech_chassis","kitchen_enamel"]:
+        # Restore only the authored replacement shell, never screens, keys or glass.
+        # Do not change the tint, metallic value or source asset.
+        var surface: StandardMaterial3D=finish as StandardMaterial3D
+        var amount: float=0.08 if profile=="tech_wood" else (0.06 if profile=="tech_chassis" else 0.045)
+        surface.roughness=minf(surface.roughness,maxf(0.24,surface.roughness-amount))
     else:
         return base
     restored_surface_cache[key]=finish
@@ -4343,7 +4349,7 @@ func _sync_one_kitchen_mesh(mesh: MeshInstance3D) -> void:
     var finishes: Dictionary=mesh.get_meta("kitchen_variant_finishes",{})
     for surface in finishes:
         var pair: Array=finishes[surface]
-        var desired: Material=null if high_contrast else pair[0]
+        var desired: Material=null if high_contrast else _restored_surface(pair[0],"kitchen_enamel",bool(mesh.get_meta("condition_restored_finish",false)))
         if mesh.get_surface_override_material(int(surface))!=desired:
             mesh.set_surface_override_material(int(surface),desired)
 
@@ -4397,18 +4403,21 @@ func _apply_tech_variant(root: Node3D, sku: int, variant: int) -> void:
             finishes[surface]=tech_finish_cache[key]
         if not finishes.is_empty():
             mesh.set_meta("tech_variant_finishes",finishes)
+            mesh.set_meta("tech_restoration_profile","tech_wood" if wood else "tech_chassis")
             if not mesh.is_in_group("tech_variant_surface"):
                 mesh.add_to_group("tech_variant_surface")
             _sync_one_tech_mesh(mesh)
         elif mesh.has_meta("tech_variant_finishes"):
             mesh.remove_meta("tech_variant_finishes")
+            mesh.remove_meta("tech_restoration_profile")
             if mesh.is_in_group("tech_variant_surface"):
                 mesh.remove_from_group("tech_variant_surface")
 
 func _sync_one_tech_mesh(mesh: MeshInstance3D) -> void:
     var finishes: Dictionary=mesh.get_meta("tech_variant_finishes",{})
+    var profile: String=str(mesh.get_meta("tech_restoration_profile","tech_chassis"))
     for surface in finishes:
-        var desired: Material=null if high_contrast else finishes[surface]
+        var desired: Material=null if high_contrast else _restored_surface(finishes[surface],profile,bool(mesh.get_meta("condition_restored_finish",false)))
         if mesh.get_surface_override_material(int(surface))!=desired:
             mesh.set_surface_override_material(int(surface),desired)
 
@@ -4730,6 +4739,10 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
                 mesh.set_surface_override_material(int(surface),_furniture_finish(style,bounds,restored))
         if mesh.has_meta("radio_finish_key"):
             _sync_one_radio_finish(mesh)
+        if mesh.has_meta("tech_variant_finishes"):
+            _sync_one_tech_mesh(mesh)
+        if mesh.has_meta("kitchen_variant_finishes"):
+            _sync_one_kitchen_mesh(mesh)
         if mesh.has_meta("luggage_finish_key"):
             _sync_one_luggage_finish(mesh)
         if mesh.has_meta("ceramic_surfaces"):

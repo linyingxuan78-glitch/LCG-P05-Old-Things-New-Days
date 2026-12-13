@@ -4322,6 +4322,64 @@ func _check_accessory_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("TR-18 ACCESSORY QA: four presets, ray interaction, preview, cancel, retry, migration and visual-only geometry")
 
+# Decorative geometry is style-driven, reusable and never a stock fixture.
+func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var groups: Array=shop.get("accessory_motif_groups")
+    var material: StandardMaterial3D=shop.get("accessory_motif_material")
+    var accents: Array=shop.get("accessory_accent_materials")
+    var originals: Array=shop.get("accessory_accent_originals")
+    if groups.size()!=6 or material==null or accents.size()!=6 or originals.size()!=6:
+        problems.append("Environmental detail resources incomplete")
+        return
+    var ids: Array[int]=[]
+    for group in groups:
+        ids.append(group.get_instance_id())
+        if group.get_child_count()!=6 or bool(shop.call("_stock_visual_has_collision",group)):
+            problems.append("Poster ornament geometry or collision mismatch")
+        for detail in group.get_children():
+            var mesh: MeshInstance3D=detail.get_child(0) as MeshInstance3D
+            if mesh==null or mesh.material_override!=material:
+                problems.append("Poster ornament did not share material")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var accent_colors: Array[Color]=[Color("788f79"),Color("a77c65"),Color("718b99")]
+    var frame_colors: Array[Color]=[Color("87694c"),Color("654b3d"),Color("a58e70")]
+    for style in [1,2,3,0]:
+        if not bool(shop.call("_preview_decoration_finish","accessory")):
+            problems.append("Environmental accessory preview rejected")
+        var visible_count: int=0
+        for i in range(groups.size()):
+            var group: Node3D=groups[i]
+            if group.visible:
+                visible_count+=1
+            if group.visible!=(int(group.get_meta("accessory_style"))==style) or group.get_instance_id()!=ids[i]:
+                problems.append("Poster ornament selection or reuse failed")
+        if visible_count!=(0 if style==0 else 2):
+            problems.append("Incorrect number of active ornament groups")
+        for i in range(accents.size()):
+            var expected: Color=originals[i] if style==0 else (accent_colors[style-1] if i%2==0 else frame_colors[style-1])
+            if accents[i].albedo_color!=expected:
+                problems.append("Architectural accent palette did not synchronize")
+        if saved!=shop.call("_build_save_payload"):
+            problems.append("Environmental detail preview changed saved data")
+    shop.call("_preview_decoration_finish","accessory")
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    if accepted or not bool(shop.get("decoration_preview_active")):
+        problems.append("Environmental draft lost on save failure")
+    shop.call("_cancel_decoration_preview")
+    for group in groups:
+        if group.visible:
+            problems.append("Cancelled environmental preview retained ornament")
+    for i in range(accents.size()):
+        if accents[i].albedo_color!=originals[i]:
+            problems.append("Cancelled environmental preview retained accent")
+    shop.call("_new_game")
+    print("ENVIRONMENT DETAIL QA: procedural ornaments, shared material, accent synchronization, preview isolation and cancel")
+
 func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9007,6 +9065,7 @@ func _run() -> void:
     _check_decoration_preview(shop, problems)
     _check_decoration_style_sets(shop, problems)
     await _check_accessory_presets(shop, problems)
+    _check_environmental_details(shop, problems)
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)

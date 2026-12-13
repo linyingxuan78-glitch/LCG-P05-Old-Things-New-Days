@@ -3389,6 +3389,73 @@ func _check_route_and_lamp_finish(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("ROUTE AND LAMP QA: 81 display paths, preserved corners, lengths, destination, static shared shade finish and soft lighting")
 
+# Theme lighting must preserve the fixed light budget and comfort preferences.
+func _check_interior_lamp_palettes(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    var lamps: Array=shop.get("shop_lamps")
+    var shades: Array=shop.get("shop_lamp_shades")
+    var finish: StandardMaterial3D=shop.get("shop_lamp_shade_finish")
+    var plain: StandardMaterial3D=shop.get("shop_lamp_shade_plain")
+    if lamps.size()!=3 or shades.size()!=3 or finish==null or plain==null:
+        problems.append("Interior lamp palette resources incomplete")
+        return
+    var tints: Array[Color]=[Color("fff0d8"),Color("fff4e5"),Color("ffe8cb"),Color("f5f4ed")]
+    var shade_tints: Array[Color]=[Color("f1dfba"),Color("e5e5cd"),Color("e8cba3"),Color("dce5e3")]
+    var ids: Array[int]=[]
+    var poses: Array[Transform3D]=[]
+    for lamp in lamps:
+        ids.append(lamp.get_instance_id())
+        poses.append(lamp.global_transform)
+    var saved: Dictionary=shop.call("_build_save_payload")
+    for style in [1,2,3,0]:
+        if not bool(shop.call("_preview_decoration_finish","accessory")):
+            problems.append("Interior lamp theme preview rejected")
+        for contrast in [false,true]:
+            shop.set("high_contrast",contrast)
+            for soft in [false,true]:
+                shop.set("soft_lighting",soft)
+                shop.call("_sync_shop_lamp_shades")
+                shop.call("_apply_day_atmosphere")
+                var expected: Color=tints[0] if contrast else (tints[0].lerp(tints[style],0.5) if soft else tints[style])
+                for i in range(lamps.size()):
+                    var lamp: OmniLight3D=lamps[i]
+                    if not lamp.light_color.is_equal_approx(expected) or lamp.get_instance_id()!=ids[i] or lamp.global_transform!=poses[i]:
+                        problems.append("Interior lamp tint or reuse mismatch")
+                    if lamp.shadow_enabled or not is_equal_approx(lamp.omni_range,10.4) or not is_equal_approx(lamp.omni_attenuation,1.10) or not is_equal_approx(lamp.light_energy,float(lamp.get_meta("normal_energy"))*(0.78 if soft else 1.0)):
+                        problems.append("Interior lamp theme changed light budget")
+                for shade in shades:
+                    if shade.material_override!=(plain if contrast else finish):
+                        problems.append("Interior lamp comfort shade mismatch")
+                if finish.albedo_color!=shade_tints[style] or plain.albedo_color!=shade_tints[0]:
+                    problems.append("Interior lamp shade tint mismatch")
+        if saved!=shop.call("_build_save_payload"):
+            problems.append("Interior lamp preview changed saved data")
+    shop.set("high_contrast",false)
+    shop.set("soft_lighting",false)
+    shop.call("_preview_decoration_finish","accessory")
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=shop.call("_apply_decoration_preview")
+    shop.set("qa_force_save_failure",false)
+    if accepted or not bool(shop.get("decoration_preview_active")):
+        problems.append("Interior lamp draft lost after failed save")
+    for lamp in lamps:
+        if not lamp.light_color.is_equal_approx(tints[1]):
+            problems.append("Failed save did not preserve lamp draft")
+    shop.call("_cancel_decoration_preview")
+    for lamp in lamps:
+        if not lamp.light_color.is_equal_approx(tints[0]):
+            problems.append("Cancelled lamp preview did not restore tint")
+    shop.set("high_contrast",old_contrast)
+    shop.set("soft_lighting",old_soft)
+    shop.call("_sync_shop_lamp_shades")
+    shop.call("_apply_day_atmosphere")
+    shop.call("_new_game")
+    print("INTERIOR LAMP QA: four themes, comfort priority, static budget, shade reuse, failed save and cancellation")
+
 func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9066,6 +9133,7 @@ func _run() -> void:
     _check_decoration_style_sets(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
+    _check_interior_lamp_palettes(shop, problems)
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)

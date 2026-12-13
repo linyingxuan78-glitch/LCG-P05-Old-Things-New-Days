@@ -422,7 +422,10 @@ const TOY_APPEARANCE_COUNT: int=10
 const CERAMIC_APPEARANCE_COUNT: int=10
 var showroom_shadow_mesh: PlaneMesh
 var showroom_shadow_material: ShaderMaterial
-const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS"]
+const SHOWROOM_LAYOUT_NAMES = ["CLASSIC","CHAIR FOCUS","LAMP FOCUS"]
+# Every layout is a permutation of the existing bays; old indices stay valid.
+const SHOWROOM_BAY_SKUS = [15,17,20,23,24]
+const SHOWROOM_LAYOUT_SOURCES = [[15,17,20,23,24],[24,17,20,23,15],[15,17,24,23,20]]
 var showroom_layout_index: int = 0
 var showroom_layout_board: StaticBody3D
 var showroom_layout_sign: Label3D
@@ -1390,26 +1393,36 @@ func _sync_showroom_contact_shadows() -> void:
             contact.visible=sample.visible and not high_contrast
 
 # Reversible placement uses precisely the original five occupied footprints.
-# Only the chair and side table exchange bays; their model, collision and
-# SKU sign travel together. No moving platform or new inventory is created.
+# Each whole bay travels with its model, collision, sign and SKU identity.
+func _showroom_layout_ready() -> bool:
+    for sku in SHOWROOM_BAY_SKUS:
+        if not furniture_showroom.has(sku):
+            return false
+        var bay: Dictionary=furniture_showroom[sku]
+        if not is_instance_valid(bay.get("body")) or not bay.has("home_position"):
+            return false
+    return true
+
 func _sync_showroom_layout() -> void:
-    if furniture_showroom.has(15) and furniture_showroom.has(24):
-        for sku in [15,24]:
-            var other: int = 24 if sku==15 else 15
-            var source: int = other if showroom_layout_index==1 else sku
-            var body: StaticBody3D = furniture_showroom[sku]["body"]
-            var target: Vector3 = furniture_showroom[source]["home_position"]
+    if _showroom_layout_ready():
+        var sources: Array=SHOWROOM_LAYOUT_SOURCES[showroom_layout_index]
+        for i in range(SHOWROOM_BAY_SKUS.size()):
+            var sku: int=SHOWROOM_BAY_SKUS[i]
+            var source: int=sources[i]
+            var body: StaticBody3D=furniture_showroom[sku]["body"]
+            var target: Vector3=furniture_showroom[source]["home_position"]
             if body.position!=target:
                 body.position=target
     if showroom_layout_sign!=null:
         showroom_layout_sign.text="FURNITURE\n%s\nE / A · LAYOUT" % SHOWROOM_LAYOUT_NAMES[showroom_layout_index]
 
 func _inside_showroom_rearrangement_zone(point: Vector3) -> bool:
-    # Conservative margin around both swapped bays, including their signs.
-    return point.x>=-3.30 and point.x<=-0.45 and point.z>=2.15 and point.z<=5.10
+    # Protect the entire display footprint, including the lamp's original bay,
+    # signs and the existing player/customer capsule clearance.
+    return point.x>=-4.45 and point.x<=-0.45 and point.z>=2.15 and point.z<=5.10
 
 func _cycle_showroom_layout() -> bool:
-    if not _can_change_retail_finish() or not furniture_showroom.has(15) or not furniture_showroom.has(24):
+    if not _can_change_retail_finish() or not _showroom_layout_ready():
         return false
     if (is_instance_valid(player) and _inside_showroom_rearrangement_zone(player.position)) or (is_instance_valid(customer) and _inside_showroom_rearrangement_zone(customer.position)):
         _message("Clear the furniture display area before rearranging.")

@@ -4483,6 +4483,57 @@ func _check_retail_finish_presets(shop: Node, problems: Array[String]) -> void:
 
 # Immediate decoration controls must have the same rollback guarantees
 # as the multi-part preview transaction, including materials and signs.
+# Verify every selectable fixture, including the final home/kitchen bay.
+func _check_fixture_finish_migration(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var shelves: Array=shop.get("shelves")
+    if shelves.size()!=9 or (shop.get("retail_local_finishes") as Array).size()!=9:
+        problems.append("Fixture finish count must match nine physical shelves")
+        return
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var legacy: Dictionary=saved.duplicate(true)
+    legacy["retail_local_finishes"]=[0,1,2,-1,0,-1,2,1]
+    if not bool(shop.call("_apply_save_payload",legacy)):
+        problems.append("Eight-entry finish migration rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if (shop.get("retail_local_finishes") as Array)!=[0,1,2,-1,0,-1,2,1,-1]:
+            problems.append("Finish migration lost overrides or failed final default")
+    shop.set("retail_finish_target",8)
+    shop.call("_sync_local_finish_signs")
+    if not str(shop.call("_selected_fixture_finish_hint")).contains("09 HOME / KITCHEN"):
+        problems.append("Final fixture category hint missing")
+    var before: Dictionary=shop.call("_build_save_payload")
+    if not bool(shop.call("_cycle_local_retail_finish")) or (shop.get("retail_local_finishes") as Array)[8]!=0:
+        problems.append("Ninth fixture finish could not be selected")
+    var final_save: Dictionary=shop.call("_build_save_payload")
+    var normalized: Dictionary=final_save.duplicate(true)
+    for key in ["retail_local_finishes","notice_history"]:
+        before.erase(key)
+        normalized.erase(key)
+    if before!=normalized:
+        problems.append("Ninth fixture finish changed unrelated save fields")
+    if not bool(shop.call("_apply_save_payload",final_save)):
+        problems.append("Nine-entry fixture save rejected")
+    else:
+        shop.call("_recreate_shelf_views")
+        if (shop.get("retail_local_finishes") as Array)[8]!=0:
+            problems.append("Ninth fixture override not restored")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("retail_finish_target",8)
+    shop.call("_preview_decoration_style")
+    shop.call("_preview_decoration_style")
+    if not str(shop.call("_selected_fixture_finish_hint")).contains("WARM WALNUT (shop)"):
+        problems.append("Following fixture hint did not reflect global draft")
+    shop.call("_cancel_decoration_preview")
+    if not str(shop.call("_selected_fixture_finish_hint")).contains("HONEY OAK (shop)"):
+        problems.append("Fixture hint did not restore committed finish")
+    shop.call("_new_game")
+    print("FIXTURE FINISH QA: nine shelves, legacy migration, final shelf override, draft-aware hint and save isolation")
+
 func _check_decoration_immediate_rollback(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -8893,6 +8944,7 @@ func _run() -> void:
     _check_size_aware_and_product_finish(shop, problems)
     _check_route_and_lamp_finish(shop, problems)
     await _check_retail_finish_presets(shop, problems)
+    _check_fixture_finish_migration(shop, problems)
     await _check_interior_finishes(shop, problems)
     _check_decoration_preview(shop, problems)
     _check_decoration_style_sets(shop, problems)

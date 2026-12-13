@@ -570,6 +570,9 @@ var retail_divider_sign: Label3D
 var retail_divider_material: StandardMaterial3D
 var retail_divider_plain: StandardMaterial3D
 var retail_divider_meshes: Array[MeshInstance3D] = []
+# Shared hardware palettes: oak/brass, walnut/bronze, birch/pewter, tech/steel.
+var retail_divider_finishes: Array[StandardMaterial3D] = []
+var retail_divider_comfort_finishes: Array[StandardMaterial3D] = []
 var retail_finish_board: StaticBody3D
 var retail_finish_sign: Label3D
 var shelf_wood_material: ShaderMaterial
@@ -5196,9 +5199,7 @@ func _sync_retail_slot_finish() -> void:
         if is_instance_valid(cradle):
             for rail in cradle.get_children():
                 rail.material_override=retail_support_plain if high_contrast else retail_support_material
-    for mesh in retail_divider_meshes:
-        if is_instance_valid(mesh):
-            mesh.material_override=retail_divider_plain if high_contrast else retail_divider_material
+    _sync_retail_divider_finishes()
     for mesh in retail_support_meshes:
         if is_instance_valid(mesh):
             mesh.material_override = retail_support_plain if high_contrast else retail_support_material
@@ -5315,6 +5316,15 @@ func _create_shelves() -> void:
     retail_divider_plain=StandardMaterial3D.new()
     retail_divider_plain.albedo_color=Color("89765d")
     retail_divider_plain.roughness=0.78
+    retail_divider_finishes.assign([retail_divider_material])
+    retail_divider_comfort_finishes.assign([retail_divider_plain])
+    for tint in [Color("705344"),Color("a5a39a"),Color("647572")]:
+        var metal_finish: StandardMaterial3D=retail_divider_material.duplicate() as StandardMaterial3D
+        metal_finish.albedo_color=tint
+        retail_divider_finishes.append(metal_finish)
+        var comfort_finish: StandardMaterial3D=retail_divider_plain.duplicate() as StandardMaterial3D
+        comfort_finish.albedo_color=tint
+        retail_divider_comfort_finishes.append(comfort_finish)
     for i in range(SHELF_POINTS.size()):
         var body := StaticBody3D.new()
         body.name = "ProductShelf_%02d" % (i+1)
@@ -9069,9 +9079,31 @@ func _create_retail_dividers(body: Node3D) -> void:
         for x in [-0.285,0.285]:
             var divider: Node3D = _box(rail,Vector3(x,0.08,0.48),Vector3(0.024,0.16,0.70),Color("89765d"),"CellDivider")
             var mesh: MeshInstance3D = divider.get_child(0) as MeshInstance3D
-            mesh.material_override=retail_divider_plain if high_contrast else retail_divider_material
+            var slot: int=int(body.get_meta("item_index",-1))
+            mesh.set_meta("divider_finish_slot",slot)
+            mesh.material_override=_divider_finish_for_slot(slot)
             retail_divider_meshes.append(mesh)
     group.visible=false
+
+# Hardware follows the effective wood finish except on painted tech fixtures.
+func _divider_finish_for_slot(slot: int) -> Material:
+    var preset: int=decoration_draft_wood if decoration_preview_active else retail_finish_index
+    if slot>=0 and slot<retail_local_finishes.size():
+        if retail_local_finishes[slot]>=0:
+            preset=retail_local_finishes[slot]
+    if slot>=0 and slot<SHELF_FIXTURE_PROFILES.size() and str(SHELF_FIXTURE_PROFILES[slot])=="tech_bench":
+        preset=3
+    var finishes: Array[StandardMaterial3D]=retail_divider_comfort_finishes if high_contrast else retail_divider_finishes
+    if preset>=0 and preset<finishes.size():
+        return finishes[preset]
+    return retail_divider_plain if high_contrast else retail_divider_material
+
+func _sync_retail_divider_finishes() -> void:
+    for mesh in retail_divider_meshes:
+        if is_instance_valid(mesh):
+            var desired: Material=_divider_finish_for_slot(int(mesh.get_meta("divider_finish_slot",-1)))
+            if mesh.material_override!=desired:
+                mesh.material_override=desired
 
 func _sync_retail_dividers(slot: int) -> void:
     if slot<0 or slot>=shelves.size():
@@ -9496,6 +9528,7 @@ func _sync_shelf_wood_material() -> void:
         if board.material_override!=desired:
             board.material_override=desired
     _sync_merchandising_riser_finishes()
+    _sync_retail_divider_finishes()
 
 func _sync_storefront_glass_material() -> void:
     if storefront_glass_material == null:

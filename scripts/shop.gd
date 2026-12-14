@@ -748,6 +748,7 @@ var hud_credit: Label
 var ui_vfx: Node
 var hud_help_panel: Panel
 var hud_bottom_panel: Panel
+var hud_crosshair: Label
 var pictogram_panel: Panel
 var pictogram_icons: Array[TextureRect] = []
 var pictogram_labels: Array[Label] = []
@@ -7081,8 +7082,8 @@ func _create_ui() -> void:
     ui_vfx.call("configure_accent", bottom, "notice_slide", Vector2(649, 9), Vector2(10, 32))
     _create_first_sale_feedback(hud_ui)
     _create_memory_card(hud_ui)
-    var cross := _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
-    cross.text = "+"
+    hud_crosshair = _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
+    hud_crosshair.text = "+"
     _create_context_action_hint(hud_ui)
     _create_picture_guides(hud_ui)
     _create_title_ui(ui_root)
@@ -8807,11 +8808,38 @@ func _refresh_ledger_products(no_priority: bool=false) -> void:
     ledger_text.text=". ".join(spoken)
     _layout_ledger_products()
 
+# Avoid a per-label clip region when the full single-line text safely fits.
+# Overflow retains the previous clipping behaviour. Re-evaluate with the
+# actual active font and size, including large text and alternate fonts.
+# The enclosing panel and every label's existing text remain intact.
+func _layout_ledger_single_line(lab: Label, at: Vector2, extent: Vector2) -> void:
+    var font: Font=lab.get_theme_font("font")
+    var font_size: int=lab.get_theme_font_size("font_size")
+    var needs_clip: bool=true
+    if font!=null and lab.autowrap_mode==TextServer.AUTOWRAP_OFF and not lab.text.contains("\n"):
+        var measured: float=font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,font_size).x
+        # Leave a small margin for font shaping and theme outlines.
+        needs_clip=measured+4.0>extent.x
+    if lab.clip_text!=needs_clip:
+        lab.clip_text=needs_clip
+    if lab.position!=at:
+        lab.position=at
+    if lab.size!=extent:
+        lab.set_size(extent)
+
 func _layout_ledger_events() -> void:
     for i in range(ledger_events_labels.size()):
         var lab: Label = ledger_events_labels[i]
-        lab.position = Vector2(0,352.0 if i == 7 else float(i)*40.0)
-        lab.set_size(Vector2(706,104 if i == 6 else 40))
+        var at:=Vector2(0,352.0 if i == 7 else float(i)*40.0)
+        var extent:=Vector2(706,104 if i == 6 else 40)
+        if i==6:
+            # The existing wrapped outcome text is deliberately unchanged.
+            if lab.position!=at:
+                lab.position=at
+            if lab.size!=extent:
+                lab.set_size(extent)
+        else:
+            _layout_ledger_single_line(lab,at,extent)
 
 func _refresh_ledger_events() -> void:
     if secondhand_events == null:
@@ -8970,14 +8998,10 @@ func _layout_ledger_memory() -> void:
     for i in range(SHOPPER_NAMES.size()):
         var y: float = float(i) * 66.0
         var base: int = i * 4
-        ledger_memory_labels[base].position = Vector2(0,y)
-        ledger_memory_labels[base].set_size(Vector2(405,31))
-        ledger_memory_labels[base+1].position = Vector2(410,y)
-        ledger_memory_labels[base+1].set_size(Vector2(296,31))
-        ledger_memory_labels[base+2].position = Vector2(0,y+32)
-        ledger_memory_labels[base+2].set_size(Vector2(317,31))
-        ledger_memory_labels[base+3].position = Vector2(322,y+32)
-        ledger_memory_labels[base+3].set_size(Vector2(384,31))
+        _layout_ledger_single_line(ledger_memory_labels[base],Vector2(0,y),Vector2(405,31))
+        _layout_ledger_single_line(ledger_memory_labels[base+1],Vector2(410,y),Vector2(296,31))
+        _layout_ledger_single_line(ledger_memory_labels[base+2],Vector2(0,y+32),Vector2(317,31))
+        _layout_ledger_single_line(ledger_memory_labels[base+3],Vector2(322,y+32),Vector2(384,31))
 
 func _refresh_ledger_memory() -> void:
     var rows: Array[Dictionary] = _customer_memory_snapshot()
@@ -11194,6 +11218,12 @@ func _sync_desk_hud() -> void:
     # trading dialogs keep their existing error/notice route.
     var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or (report_ui != null and report_ui.visible)
     var world_visible: bool = playing and not desk_open and not reading_modal
+    # The ledger obscures the centre of the world; its status and notices
+    # remain available, but there is no aiming interaction while it is open.
+    if hud_crosshair != null:
+        var aim_visible: bool=ledger_ui==null or not ledger_ui.visible
+        if hud_crosshair.visible!=aim_visible:
+            hud_crosshair.visible=aim_visible
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
     if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or world_blocked):

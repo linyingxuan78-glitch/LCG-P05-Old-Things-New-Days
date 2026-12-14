@@ -3843,6 +3843,55 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 
 # Exercise one paid unit through real care, reserve, reload, display and
 # customer checkout, then verify that a later same-SKU arrival stays unsold.
+# Verify that failed storage, collection and refill never publish a new
+# inventory state, destroy an existing model or advance appearance RNG.
+func _check_inventory_transfer_rollback(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var sku: int=0
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku:
+        problems.append("Inventory transfer QA: purchase unavailable")
+        shop.call("_new_game")
+        return
+    shop.set("held_condition",0)
+    shop.call("_refresh_held_condition_metadata")
+    if not bool(shop.call("_inspect_held_condition")) or not bool(shop.call("_clean_held_condition")) or not bool(shop.call("_repair_held_condition")):
+        problems.append("Inventory transfer QA: restoration unavailable")
+        shop.call("_new_game")
+        return
+    var held: Node3D=shop.get("held_item") as Node3D
+    var model_id: int=held.get_child(0).get_instance_id() if held.get_child_count()>0 else -1
+    var actions: Array[String]=["_store_carried_backroom","_take_reserve_item","_store_carried_backroom","_refill_from_backroom"]
+    for action in actions:
+        var before: Dictionary=shop.call("_inventory_transfer_snapshot",sku)
+        var old_cash: int=int(shop.get("cash"))
+        var old_cost: int=int(shop.get("day_cost"))
+        var old_model_id: int=held.get_child(0).get_instance_id() if held.get_child_count()>0 else -1
+        var saved: Dictionary=shop.call("_build_save_payload")
+        shop.set("qa_force_save_failure",true)
+        var accepted: bool=bool(shop.call(action,sku))
+        shop.set("qa_force_save_failure",false)
+        var after: Dictionary=shop.call("_build_save_payload")
+        saved.erase("notice_history")
+        after.erase("notice_history")
+        var current_model_id: int=held.get_child(0).get_instance_id() if held.get_child_count()>0 else -1
+        if accepted or before!=shop.call("_inventory_transfer_snapshot",sku) or saved!=after or current_model_id!=old_model_id:
+            problems.append("Inventory transfer QA: failed save mutated state or held model: " + action)
+        if not bool(shop.call(action,sku)):
+            problems.append("Inventory transfer QA: retry failed: " + action)
+            shop.call("_new_game")
+            return
+        if int(shop.get("cash"))!=old_cash or int(shop.get("day_cost"))!=old_cost:
+            problems.append("Inventory transfer QA: free transfer modified economy: " + action)
+    var final_state: Dictionary=shop.call("_build_save_payload")
+    if model_id<0 or int(final_state["carrying"])!=-1 or int(final_state["backroom_stock"][sku])!=0 or int(final_state["stock"][sku])!=1 or (final_state["condition_shelf"] as Dictionary).get(str(sku),[])!=[11]:
+        problems.append("Inventory transfer QA: restored item not retained after retries")
+    shop.call("_new_game")
+    print("INVENTORY TRANSFER QA: four forced failures and retries, exact ledgers, appearance RNG, held model, economy and restored condition checked")
+
 func _check_restoration_lifecycle(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9612,6 +9661,7 @@ func _run() -> void:
     _check_restoration_workbench(shop, problems)
     _check_restoration_progress_row(shop, problems)
     _check_restoration_lifecycle(shop, problems)
+    _check_inventory_transfer_rollback(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

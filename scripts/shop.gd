@@ -1339,12 +1339,16 @@ func _create_retail_inset_frames(finish: Material) -> void:
             rail.mesh=rail_mesh
             rail.material_override=finish
             rail.position=Vector3(-7.542,1.75+side*1.3375,center_z)
+            rail.set_meta("inset_kind","InsetRail")
+            rail.set_meta("inset_panel",n)
             group.add_child(rail)
             var stile:=MeshInstance3D.new()
             stile.name="InsetStile"
             stile.mesh=stile_mesh
             stile.material_override=finish
             stile.position=Vector3(-7.542,1.75,center_z+side*1.7625)
+            stile.set_meta("inset_kind","InsetStile")
+            stile.set_meta("inset_panel",n)
             group.add_child(stile)
     _create_retail_inset_batches(group)
 
@@ -1361,10 +1365,9 @@ func _create_retail_inset_batches(group: Node3D) -> void:
             var members: Array[MeshInstance3D]=[]
             for node in group.get_children():
                 var piece: MeshInstance3D=node as MeshInstance3D
-                if piece==null or not str(piece.name).begins_with(kind):
+                if piece==null:
                     continue
-                var center_z: float=-5.8+float(panel)*5.3
-                if absf(piece.position.z-center_z)<2.0:
+                if str(piece.get_meta("inset_kind",""))==kind and int(piece.get_meta("inset_panel",-1))==panel:
                     members.append(piece)
             if members.size()!=2:
                 continue

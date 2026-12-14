@@ -962,6 +962,81 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
 
 # DEV 135: compare fixed board batches against their original meshes
 # with identical camera, stock, local finishes and saved business state.
+func _capture_environment_inset_audit(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("reduced_motion",true)
+    shop.call("_hide_world_guides")
+    root.size=Vector2i(1280,720)
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var batches: Array=shop.get("retail_inset_batches")
+    var verified: int=0
+    var ok: bool=batches.size()==6
+    for node in batches:
+        var batch: MultiMeshInstance3D=node
+        var sources: Array=batch.get_meta("inset_sources",[])
+        var submitted: Array=batch.get_meta("inset_transforms",[])
+        if batch.multimesh==null or submitted.size()!=2 or sources.size()!=2 or batch.multimesh.instance_count!=2:
+            ok=false
+            continue
+        for i in range(2):
+            var expected: Transform3D=submitted[i]
+            var source: MeshInstance3D=sources[i]
+            if expected.is_equal_approx(batch.multimesh.get_instance_transform(i)) and source.global_transform.is_equal_approx(batch.global_transform*expected):
+                verified+=1
+            else:
+                ok=false
+    ok=ok and verified==12
+    print("DEV 136 INSET RENDER READBACK: verified=",verified,"/12 batches=",batches.size())
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    for scenario in range(2):
+        shop.set("high_contrast",scenario==1)
+        shop.set("soft_lighting",scenario==1)
+        shop.call("_apply_accessibility")
+        shop.call("_hide_world_guides")
+        player.position=Vector3(-3.8,0.12,1.0) if scenario==0 else Vector3(-2.0,0.12,-3.3)
+        player.rotation=Vector3.ZERO
+        head.rotation=Vector3.ZERO
+        camera.rotation=Vector3.ZERO
+        camera.look_at(Vector3(-7.54,2.65,-0.5) if scenario==0 else Vector3(-7.54,1.8,-5.8),Vector3.UP)
+        var pose: Transform3D=camera.global_transform
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var images: Array[Image]=[]
+        for enabled in [false,true]:
+            shop.call("_set_retail_inset_batching",enabled)
+            await create_timer(0.5).timeout
+            var counters: Array[int]=[]
+            for i in range(9):
+                await RenderingServer.frame_post_draw
+                counters.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+            counters.sort()
+            var label: String="inset136_%s_%s" % ["normal" if scenario==0 else "comfort","batched" if enabled else "reference"]
+            ok=(await _capture(label+"_1280x720",Vector2i(1280,720))) and ok
+            var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+"_1280x720.png")))
+            if frame==null or frame.is_empty():
+                ok=false
+            else:
+                images.append(frame)
+            ok=ok and counters[4]>0 and camera.global_transform.is_equal_approx(pose) and saved==shop.call("_build_save_payload")
+            print("INSET BATCH RENDER AUDIT: ",label," median_draw_calls=",counters[4]," samples=",counters.size()," sorted_draw_calls=",counters)
+        if images.size()==2 and images[0].get_size()==images[1].get_size():
+            var identical: bool=images[0].get_data()==images[1].get_data()
+            print("INSET BATCH PIXEL AUDIT: scenario=",scenario," identical=",identical)
+            ok=ok and identical
+        else:
+            ok=false
+    shop.set("high_contrast",old_contrast)
+    shop.set("soft_lighting",old_soft)
+    shop.call("_apply_accessibility")
+    shop.call("_set_retail_inset_batching",true)
+    camera.rotation=Vector3.ZERO
+    return ok
+
 func _capture_retail_fixed_board_audit(shop: Node3D) -> bool:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -1832,6 +1907,9 @@ func _run_capture() -> void:
         push_error("VISUAL QA FAILED: ceramic geometry evidence")
     var floor_batch_ok: bool=await _capture_floor_batch_audit(shop)
     var retail_batch_ok: bool = await _capture_retail_fixed_board_audit(shop)
+    var inset_batch_ok: bool = await _capture_environment_inset_audit(shop)
+    if not inset_batch_ok:
+        push_error("VISUAL QA FAILED: environment inset batching evidence")
     if not floor_batch_ok:
         push_error("VISUAL QA FAILED: floor batching matched render evidence")
     shop.set_process(true)
@@ -1844,8 +1922,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok:
-        print("VISUAL QA CAPTURE PASSED: six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok:
+        print("VISUAL QA CAPTURE PASSED: four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

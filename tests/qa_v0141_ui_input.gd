@@ -192,6 +192,61 @@ func _check_visual_feedback(shop: Node, problems: Array[String]) -> void:
 
 # Exercise the real frame refresh entry point without introducing a delay
 # or depending on runner speed. Keep game state and direct refresh behavior.
+# Exercise unchanged refreshes on real cards, with the existing focus,
+# advanced and reserve modes. Never skip transaction eligibility checks.
+func _check_catalogue_resource_reuse(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("control_practice_stage",0)
+    var old_large: bool=bool(shop.get("large_text"))
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.call("_toggle_desk")
+    if not (shop.get("desk_ui") as Control).visible:
+        problems.append("Catalogue reuse fixture could not open desk")
+        return
+    var rows: Array=shop.get("desk_rows")
+    for enlarged in [false,true]:
+        shop.set("large_text",enlarged)
+        shop.set("high_contrast",enlarged)
+        shop.call("_apply_accessibility")
+        for mode in ["focus","advanced","all","reserve"]:
+            shop.set("desk_show_all",mode in ["all","reserve"])
+            shop.set("desk_advanced",mode=="advanced")
+            shop.set("desk_backroom_mode",mode=="reserve")
+            shop.call("_refresh_ui")
+            var layouts: int=int(shop.get("qa_catalogue_layout_calls"))
+            var styles: int=int(shop.get("qa_catalogue_style_changes"))
+            var cache: Dictionary=shop.get("catalogue_category_texture_cache")
+            var warm_count: int=cache.size()
+            var old_styles: Array[StyleBox]=[]
+            var old_icons: Array[Texture2D]=[]
+            for row in rows:
+                old_styles.append((row["card"] as Panel).get_theme_stylebox("panel"))
+                old_icons.append((row["icon"] as TextureRect).texture)
+            var saved: Dictionary=shop.call("_build_save_payload")
+            for repeat in range(4):
+                shop.call("_refresh_ui")
+            if int(shop.get("qa_catalogue_layout_calls"))-layouts!=rows.size()*4:
+                problems.append("Catalogue repeated refresh did not use one final layout per row")
+            if int(shop.get("qa_catalogue_style_changes"))!=styles or cache.size()!=warm_count:
+                problems.append("Unchanged catalogue refresh recreated style or category resource")
+            for i in range(rows.size()):
+                if (rows[i]["card"] as Panel).get_theme_stylebox("panel")!=old_styles[i] or (rows[i]["icon"] as TextureRect).texture!=old_icons[i] or old_icons[i]==null:
+                    problems.append("Catalogue card resource identity changed during unchanged refresh")
+            _check_catalogue_targets(rows,"catalogue reuse "+mode,problems)
+            if shop.call("_build_save_payload")!=saved:
+                problems.append("Catalogue resource refresh changed business state")
+    shop.set("desk_backroom_mode",false)
+    shop.set("desk_show_all",true)
+    shop.set("desk_advanced",false)
+    shop.call("_change_catalog_page",1)
+    shop.call("_change_catalog_page",-1)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("CATALOGUE REUSE QA: eight configurations, four repeated refreshes each, resource identity and final card layout checked")
+
 func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active", false)
@@ -10937,6 +10992,7 @@ func _run() -> void:
         if not (price_tags[0] as Label3D).visible or (price_tags[0] as Label3D).text.is_empty():
             problems.append("Stocked shelf must visibly show its price")
     _check_idle_desk_work(shop, problems)
+    _check_catalogue_resource_reuse(shop, problems)
     _check_shared_hud_ray_query(shop, problems)
     _check_reading_modal_isolation(shop, problems)
     _check_ledger_render_budget(shop, problems)

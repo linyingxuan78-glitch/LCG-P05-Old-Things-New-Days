@@ -775,6 +775,9 @@ var desk_stats: Label
 var desk_notice_label: Label
 var desk_price_legend: Label
 var desk_rows: Array[Dictionary] = []
+var catalogue_category_texture_cache: Dictionary = {}
+var qa_catalogue_layout_calls: int = 0
+var qa_catalogue_style_changes: int = 0
 var desk_page: int = 0
 var desk_advanced: bool = false
 var desk_backroom_mode: bool = false
@@ -12363,7 +12366,30 @@ func _layout_desk_header() -> void:
         desk_backroom_button.position = Vector2(112,17)
         desk_backroom_button.size = Vector2(100,39)
 
+func _catalogue_category_texture(category: int) -> Texture2D:
+    if not catalogue_category_texture_cache.has(category):
+        catalogue_category_texture_cache[category]=load("res://assets/comfort_icons/category_%d.png" % category) as Texture2D
+    return catalogue_category_texture_cache[category] as Texture2D
+
+# Preserve each card's own style (including accessibility restoration).
+# Do not duplicate or reattach an identical StyleBox on every transaction.
+func _sync_catalogue_card_style(card: Panel, tint: Color, border_width: int, border: Color) -> void:
+    var background: Color=Color(0.014,0.018,0.020,0.99) if high_contrast else tint
+    var style: StyleBoxFlat=card.get_theme_stylebox("panel") as StyleBoxFlat
+    card.set_meta("ui_original_background",tint)
+    if style.bg_color==background and style.border_color==border and style.border_width_left==border_width and style.border_width_top==border_width and style.border_width_right==border_width and style.border_width_bottom==border_width:
+        return
+    var next: StyleBoxFlat=style.duplicate() as StyleBoxFlat
+    next.bg_color=background
+    next.set_border_width_all(border_width)
+    next.border_color=border
+    card.add_theme_stylebox_override("panel",next)
+    if qa_mode:
+        qa_catalogue_style_changes+=1
+
 func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
+    if qa_mode:
+        qa_catalogue_layout_calls+=1
     var origin: Vector2 = (row["card"] as Panel).position
     var heading: Label = row["name"]
     var price_line: Label = row["price"]
@@ -12547,22 +12573,27 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         # Soft category tint, contrast-preserving ink and highlighted finds.
         var tint: Color = COZY_PALETTE[CARD_COLORS[int(PRODUCT_CATEGORIES[i])]]
         var card_panel: Panel = row["card"] as Panel
-        var card_style := (card_panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
-        card_style.bg_color = Color(0.014,0.018,0.020,0.99) if high_contrast else tint
         var guided_item: bool = i == tutorial_target and tutorial_target >= 0
         var requested_item: bool = customer_phase == "needs_help" and i == customer_target
-        card_style.set_border_width_all(4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1))
-        card_style.border_color = Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
+        var border_width: int=4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1)
+        var border: Color=Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
+        _sync_catalogue_card_style(card_panel,tint,border_width,border)
         if requested_item or guided_item:
             (row["name"] as Label).text = "* " + product_title
-        card_panel.add_theme_stylebox_override("panel", card_style)
-        card_panel.set_meta("ui_original_background", tint)
+        var label_color: Color=Color.WHITE if high_contrast else COZY_PALETTE[8]
         for field in ["name", "price", "label", "supplier"]:
-            (row[field] as Label).add_theme_color_override("font_color", Color.WHITE if high_contrast else COZY_PALETTE[8])
+            var card_label: Label=row[field] as Label
+            if card_label.get_theme_color("font_color")!=label_color:
+                card_label.add_theme_color_override("font_color",label_color)
         var show_advanced: bool = not desk_backroom_mode and (desk_advanced or (tutorial_active and tutorial_step == 3))
-        _layout_catalogue_card(row, show_advanced)
-        (row["picture"] as TextureRect).texture = PRODUCT_PICTURE_TEXTURES[i]
-        (row["icon"] as TextureRect).texture = load("res://assets/comfort_icons/category_%d.png" % int(PRODUCT_CATEGORIES[i]))
+        # Layout only after final sales/reserve texts and action states below.
+        var picture: TextureRect=row["picture"] as TextureRect
+        var icon: TextureRect=row["icon"] as TextureRect
+        if picture.texture!=PRODUCT_PICTURE_TEXTURES[i]:
+            picture.texture=PRODUCT_PICTURE_TEXTURES[i]
+        var category_texture: Texture2D=_catalogue_category_texture(int(PRODUCT_CATEGORIES[i]))
+        if icon.texture!=category_texture:
+            icon.texture=category_texture
         (row["buy"] as Button).disabled = not buy_block.is_empty()
         (row["stock"] as Button).disabled = carrying != i or shared_count >= SHELF_CAPACITY
         (row["stock"] as Button).visible = carrying == i

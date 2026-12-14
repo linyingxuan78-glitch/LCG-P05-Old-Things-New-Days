@@ -3856,6 +3856,78 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # Sample actual generated requests and budgets, without setting the shopper's
 # target or wallet. Controlled arrivals and direct checkout isolate demand
 # economics from navigation timing; this is not a natural-time playtest.
+# Reserve advice and ledger snapshots are observations, not transactions.
+func _check_retail_demand_advice(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var sku: int=0
+    if not bool(shop.call("_buy_to_backroom",sku)):
+        problems.append("Retail demand advice QA: reserve purchase unavailable")
+        shop.call("_new_game")
+        return
+    shop.call("_spawn_customer")
+    var shopper: Node3D=shop.get("customer") as Node3D
+    if not is_instance_valid(shopper):
+        problems.append("Retail demand advice QA: no shopper")
+        shop.call("_new_game")
+        return
+    shop.set("customer_target",sku)
+    shop.set("customer_phase","needs_help")
+    shop.set("customer_budget",999)
+    shop.set("customer_agreed_price",-1)
+    var supplier: Array=shop.get("supplier_remaining")
+    supplier[sku]=0
+    var old_cash: int=int(shop.get("cash"))
+    shop.set("cash",0)
+    var before: Dictionary=shop.call("_build_save_payload")
+    var rng_before: int=(shop.get("rng") as RandomNumberGenerator).state
+    var snap: Dictionary=shop.call("_customer_insight_snapshot")
+    if int(snap.get("reserve",-1))!=1 or int(snap.get("stock",-1))!=0 or not str(snap.get("assistance","")).contains("Refill from backroom"):
+        problems.append("Retail demand advice QA: paid reserve ignored when supplier and cash unavailable")
+    if before!=shop.call("_build_save_payload") or rng_before!=(shop.get("rng") as RandomNumberGenerator).state:
+        problems.append("Retail demand advice QA: reading advice changed economy or RNG")
+    shop.set("customer_budget",1)
+    snap=shop.call("_customer_insight_snapshot")
+    if not str(snap.get("assistance","")).contains("review price"):
+        problems.append("Retail demand advice QA: reserve advice ignored customer budget")
+    shop.set("customer_budget",999)
+    shop.set("cash",old_cash)
+    if not bool(shop.call("_refill_from_backroom",sku)):
+        problems.append("Retail demand advice QA: refill unavailable")
+        shop.call("_new_game")
+        return
+    snap=shop.call("_customer_insight_snapshot")
+    if int(snap.get("reserve",-1))!=0 or int(snap.get("stock",-1))!=1 or not str(snap.get("condition","")).contains("within budget"):
+        problems.append("Retail demand advice QA: refill not reflected in snapshot")
+    shop.set("customer_budget",1)
+    snap=shop.call("_customer_insight_snapshot")
+    if not str(snap.get("assistance","")).contains("Review price"):
+        problems.append("Retail demand advice QA: over-budget advice missing")
+    shop.set("customer_budget",999)
+    shop.set("customer_phase","pay")
+    shopper.set_meta("checkout_selection_started",true)
+    # No basket exists, so a locked selection cannot silently use another unit.
+    snap=shop.call("_customer_insight_snapshot")
+    var chart: Control=shop.get("ledger_customer_chart") as Control
+    chart.call("set_snapshot",snap,false)
+    if snap.has("price") or snap.has("quote") or not str(snap.get("condition","")).contains("no longer available") or not str(chart.call("readable_summary")).contains("Shelf price —"):
+        problems.append("Retail demand advice QA: missing checkout selection shown as valid price")
+    shop.set("day_visitors",5)
+    shop.set("day_no_stock",2)
+    shop.set("day_over_budget",1)
+    before=shop.call("_build_save_payload")
+    var day_snapshot: Dictionary=shop.call("_day_overview_snapshot")
+    shop.call("_refresh_ledger_day")
+    var day_labels: Array=shop.get("ledger_day_labels")
+    if int(day_snapshot.get("missing",-1))!=2 or int(day_snapshot.get("over_budget",-1))!=1 or not (day_labels[5] as Label).text.contains("Missing: 2") or not (day_labels[5] as Label).text.contains("Over budget: 1"):
+        problems.append("Retail demand advice QA: day counters not reflected")
+    if before!=shop.call("_build_save_payload"):
+        problems.append("Retail demand advice QA: viewing day counters changed save")
+    shop.call("_new_game")
+    print("RETAIL DEMAND ADVICE QA: reserve-first, budget, refill, missing selection and live day counters")
+
 func _check_customer_demand_economy(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10206,6 +10278,7 @@ func _run() -> void:
     _check_advanced_business_durability(shop, problems)
     _check_multiday_business(shop, problems)
     _check_customer_demand_economy(shop, problems)
+    _check_retail_demand_advice(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

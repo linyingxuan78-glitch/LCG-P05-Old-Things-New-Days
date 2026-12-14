@@ -256,6 +256,8 @@ var packing_tape_plain: StandardMaterial3D
 var packing_tape_meshes: Array[MeshInstance3D] = []
 var reserve_packaging_mesh_cache: Dictionary = {}
 var reserve_label_material_cache: Dictionary = {}
+# DEV 139 remains opt-in until real render parity has been reviewed.
+var reserve_inventory_batching: bool = false
 var backroom_dispatch: StaticBody3D
 var backroom_dispatch_sign: Label3D
 var backroom_dispatch_card: MeshInstance3D
@@ -2630,6 +2632,104 @@ func _commit_backroom_upgrade(target: int, fee: int) -> bool:
 func _reserve_paper_finish(category: int) -> Material:
     return backroom_slot_materials[category] if high_contrast else backroom_slot_paper_materials[category]
 
+# DEV 139: only occupied, actually visible packaging is eligible. Rack
+# ownership bounds culling and automatically releases annex batches.
+func _set_reserve_inventory_batching(enabled: bool) -> void:
+    reserve_inventory_batching=enabled
+    _sync_reserve_inventory_batches()
+
+func _reserve_inventory_batches() -> Array[MultiMeshInstance3D]:
+    var result: Array[MultiMeshInstance3D]=[]
+    if not is_instance_valid(world):
+        return result
+    var room: Node3D=world.get_node_or_null("BackroomRoom") as Node3D
+    if room==null:
+        return result
+    for node in room.find_children("*","MultiMeshInstance3D",true,false):
+        if node.has_meta("reserve_inventory_group"):
+            result.append(node as MultiMeshInstance3D)
+    return result
+
+func _sync_reserve_inventory_batches() -> void:
+    var existing: Array[MultiMeshInstance3D]=_reserve_inventory_batches()
+    if not reserve_inventory_batching and existing.is_empty():
+        return
+    var paths: Array[String]=["ReservePackage","ReservePackage/Tape","ReservePackage/TapeTop","StockLabelBacking","StockLabelFoot"]
+    var groups: Dictionary={}
+    for cell in backroom_slots:
+        if not is_instance_valid(cell) or not cell.is_inside_tree():
+            continue
+        var rack: Node3D=cell.get_parent()
+        var parcel: Node3D=cell.get_node("ReservePackage")
+        for i in range(paths.size()):
+            var visual: MeshInstance3D=cell.get_node(paths[i]).get_child(0) as MeshInstance3D
+            visual.visible=true
+            if not reserve_inventory_batching or not cell.visible or (i<3 and not parcel.visible):
+                continue
+            var sku: int=int(cell.get_meta("reserve_sku",-1))
+            if sku<0 or sku>=PRODUCT_CATEGORIES.size() or visual.mesh==null or visual.material_override==null:
+                continue
+            var category: int=int(PRODUCT_CATEGORIES[sku]) if i==0 else -1
+            var key: String="%s:%d:%d" % [rack.get_instance_id(),i,category]
+            if not groups.has(key):
+                groups[key]={"rack":rack,"members":[]}
+            (groups[key]["members"] as Array).append(visual)
+    var by_key: Dictionary={}
+    for batch in existing:
+        var key: String=str(batch.get_meta("reserve_inventory_group",""))
+        by_key[key]=batch
+    var active_keys: Dictionary={}
+    for key in groups:
+        var group: Dictionary=groups[key]
+        var members: Array=group["members"]
+        if members.size()<2 or members.size()>12:
+            continue
+        var rack: Node3D=group["rack"]
+        var first: MeshInstance3D=members[0]
+        var compatible: bool=true
+        var poses: Array[Transform3D]=[]
+        for node in members:
+            var source: MeshInstance3D=node
+            if source.mesh!=first.mesh or source.material_override!=first.material_override or source.cast_shadow!=first.cast_shadow:
+                compatible=false
+            poses.append(rack.global_transform.affine_inverse()*source.global_transform)
+        if not compatible:
+            continue
+        var batch: MultiMeshInstance3D=by_key.get(key) as MultiMeshInstance3D
+        if batch==null:
+            batch=MultiMeshInstance3D.new()
+            batch.name="ReserveInventoryBatch"
+            var instances:=MultiMesh.new()
+            instances.transform_format=MultiMesh.TRANSFORM_3D
+            instances.mesh=first.mesh
+            instances.instance_count=12
+            instances.visible_instance_count=0
+            batch.multimesh=instances
+            batch.cast_shadow=first.cast_shadow
+            batch.set_meta("reserve_inventory_group",key)
+            rack.add_child(batch)
+        if batch.multimesh.mesh!=first.mesh:
+            batch.multimesh.mesh=first.mesh
+        if batch.material_override!=first.material_override:
+            batch.material_override=first.material_override
+        if batch.get_meta("reserve_inventory_transforms",[])!=poses:
+            for i in range(poses.size()):
+                batch.multimesh.set_instance_transform(i,poses[i])
+            batch.set_meta("reserve_inventory_transforms",poses)
+        batch.set_meta("reserve_inventory_sources",members)
+        batch.multimesh.visible_instance_count=members.size()
+        batch.visible=true
+        active_keys[key]=true
+        for source in members:
+            (source as MeshInstance3D).visible=false
+    for key in by_key:
+        if not active_keys.has(key):
+            var batch: MultiMeshInstance3D=by_key[key]
+            batch.visible=false
+            batch.multimesh.visible_instance_count=0
+            batch.set_meta("reserve_inventory_sources",[])
+            batch.set_meta("reserve_inventory_transforms",[])
+
 func _sync_reserve_paper_materials() -> void:
     if is_instance_valid(packing_supply_carton):
         packing_supply_carton.material_override=packing_paper_plain if high_contrast else packing_paper
@@ -2641,6 +2741,7 @@ func _sync_reserve_paper_materials() -> void:
         if sku>=0 and sku<PRODUCT_CATEGORIES.size():
             var mesh: MeshInstance3D = cell.get_node("ReservePackage").get_child(0) as MeshInstance3D
             mesh.material_override = _reserve_paper_finish(int(PRODUCT_CATEGORIES[sku]))
+    _sync_reserve_inventory_batches()
 
 func _refresh_backroom_room() -> void:
     if backroom_slots.size()!=_active_backroom_capacity():
@@ -2719,6 +2820,7 @@ func _refresh_backroom_room() -> void:
         backroom_slot_labels[i].text = ""
     _refresh_bulk_lots()
     _refresh_backroom_workstations()
+    _sync_reserve_inventory_batches()
     if backroom_count_sign!=null:
         backroom_count_sign.text = "RESERVE %d/%d\nE / A · MANAGE" % [_backroom_total(),_active_backroom_capacity()]
 

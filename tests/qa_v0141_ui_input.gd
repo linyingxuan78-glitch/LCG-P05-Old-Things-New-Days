@@ -3853,6 +3853,126 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # Four controlled business days using real transaction methods and an
 # isolated on-disk save. This is an accounting regression, not a forecast
 # of natural shopper demand or a claim about final game balance.
+# Sample actual generated requests and budgets, without setting the shopper's
+# target or wallet. Controlled arrivals and direct checkout isolate demand
+# economics from navigation timing; this is not a natural-time playtest.
+func _check_customer_demand_economy(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var demand_rng: RandomNumberGenerator=shop.get("rng") as RandomNumberGenerator
+    var previous_rng: int=demand_rng.state
+    demand_rng.seed=113
+    var products: Array=shop.get_script().get_script_constant_map()["PRODUCTS"]
+    var categories: Array=shop.get_script().get_script_constant_map()["PRODUCT_CATEGORIES"]
+    var assortment: Array[int]=[0,1,2]
+    var policies: Array[String]=["base","ceiling","cost_plus_one","base","base"]
+    var opening_cash: int=int(shop.get("cash"))
+    var cumulative_revenue: int=0
+    var cumulative_outlays: int=0
+    var cumulative_bonus: int=0
+    var cumulative_sales: int=0
+    var visits: int=0
+    var previous_appearance: int=-1
+    var requested: Dictionary={}
+    var budgets: Dictionary={}
+    for day_index in range(policies.size()):
+        var day_number: int=day_index+1
+        var policy: String=policies[day_index]
+        if int(shop.get("day"))!=day_number:
+            problems.append("Demand economy QA: wrong business day")
+            break
+        var day_open_cash: int=int(shop.get("cash"))
+        for sku in assortment:
+            var desired: int=int(products[sku]["base"])
+            if policy=="ceiling":
+                desired=999
+            elif policy=="cost_plus_one":
+                desired=int(shop.call("_supplier_cost",sku))+1
+            var current: int=int((shop.get("prices") as Array)[sku])
+            if current!=desired:
+                shop.call("_change_price",sku,desired-current)
+        var counts: Dictionary={"ready":0,"out_of_stock":0,"over_budget":0}
+        for visit in range(4):
+            # Deliberately leave the first shop empty; later arrivals see the
+            # paid assortment plus any stock carried over from prior days.
+            if day_index!=0 or visit!=0:
+                for sku in assortment:
+                    if int((shop.get("stock") as Array)[sku])==0 and str(shop.call("_catalogue_buy_block",sku)).is_empty():
+                        shop.call("_buy_product",sku)
+                        if int(shop.get("carrying"))==sku:
+                            shop.call("_stock_from_desk",sku)
+                        else:
+                            problems.append("Demand economy QA: permitted procurement failed")
+            shop.call("_spawn_customer")
+            var shopper: Node3D=shop.get("customer") as Node3D
+            if not is_instance_valid(shopper):
+                problems.append("Demand economy QA: visitor not generated")
+                break
+            visits+=1
+            var target: int=int(shop.get("customer_target"))
+            var budget: int=int(shop.get("customer_budget"))
+            var avatar: int=int(shop.get("last_customer_appearance"))
+            if target<0 or target>=products.size() or budget<1 or avatar<0 or avatar>=6:
+                problems.append("Demand economy QA: invalid generated request")
+                shop.call("_dismiss_customer")
+                break
+            if avatar==previous_appearance or int(shop.get("total_sales"))<int(products[target]["unlock"]):
+                problems.append("Demand economy QA: repeated appearance or locked product request")
+            previous_appearance=avatar
+            requested[str(target)]=int(requested.get(str(target),0))+1
+            budgets[str(budget)]=true
+            var available: int=int((shop.get("stock") as Array)[target])
+            var asking: int=int(shop.call("_next_unit_price",target))
+            var expected: String="out_of_stock" if available==0 else ("over_budget" if asking>budget else "ready")
+            var alternatives: Array=shop.call("_customer_alternatives")
+            for alternative in alternatives:
+                if int(alternative)==target or int(categories[int(alternative)])!=int(categories[target]) or int((shop.get("stock") as Array)[int(alternative)])<=0 or int(shop.call("_next_unit_price",int(alternative)))>budget:
+                    problems.append("Demand economy QA: unaffordable or unrelated substitute")
+            shop.call("_route_customer_to_checkout")
+            var assessment: Dictionary=shop.call("_checkout_assessment")
+            if str(assessment.get("status",""))!=expected or (available>0 and int(assessment.get("price",0))!=asking):
+                problems.append("Demand economy QA: generated demand and checkout disagree")
+            if day_index==0 and visit==0 and expected!="out_of_stock":
+                problems.append("Demand economy QA: empty shop accepted demand")
+            if policy=="ceiling" and expected=="ready":
+                problems.append("Demand economy QA: ceiling price accepted unexpectedly")
+            if policy=="cost_plus_one" and target in assortment and available>0 and expected!="ready":
+                problems.append("Demand economy QA: affordable stocked item rejected")
+            counts[expected]=int(counts[expected])+1
+            var wallet: int=int(shop.get("cash"))
+            var sales_before: int=int(shop.get("total_sales"))
+            var revenue_before: int=int(shop.get("total_revenue"))
+            if not bool(shop.call("_complete_sale")):
+                problems.append("Demand economy QA: checkout unexpectedly failed to save")
+            var sold: int=1 if expected=="ready" else 0
+            if int(shop.get("cash"))!=wallet+asking*sold or int(shop.get("total_sales"))!=sales_before+sold or int(shop.get("total_revenue"))!=revenue_before+asking*sold or int((shop.get("stock") as Array)[target])!=available-sold:
+                problems.append("Demand economy QA: refusal or sale accounting mismatch")
+            shop.call("_dismiss_customer")
+        var revenue: int=int(shop.get("day_revenue"))
+        var outlays: int=int(shop.get("day_cost"))
+        var sales: int=int(shop.get("day_sales"))
+        var bonus: int=8+mini(day_number,10)*2 if sales>=int(shop.call("_daily_sales_target")) else 0
+        if sales!=int(counts["ready"]) or int(shop.get("day_no_stock"))!=int(counts["out_of_stock"]) or int(shop.get("day_over_budget"))!=int(counts["over_budget"]) or int(shop.get("cash"))!=day_open_cash+revenue-outlays:
+            problems.append("Demand economy QA: daily outcome counters or cash mismatch")
+        shop.call("_finish_day")
+        var history: Array=shop.get("daily_history")
+        var record: Dictionary=history.back() if not history.is_empty() else {}
+        if history.size()!=day_number or int(record.get("bonus",-1))!=bonus or int(record.get("sales",-1))!=sales or int(record.get("cash_change",0))!=revenue-outlays+bonus:
+            problems.append("Demand economy QA: daily ledger mismatch")
+        cumulative_revenue+=revenue
+        cumulative_outlays+=outlays
+        cumulative_bonus+=bonus
+        cumulative_sales+=sales
+        print("DEMAND ECONOMY DAY %d: %s visits=%d sold=%d missing=%d expensive=%d revenue=%d outlays=%d bonus=%d cash=%d" % [day_number,policy,int(shop.get("day_visitors")),sales,int(counts["out_of_stock"]),int(counts["over_budget"]),revenue,outlays,bonus,int(shop.get("cash"))])
+        shop.call("_close_report")
+        if int(shop.get("cash"))!=opening_cash+cumulative_revenue-cumulative_outlays+cumulative_bonus or int(shop.get("total_sales"))!=cumulative_sales or int(shop.get("total_revenue"))!=cumulative_revenue or int(shop.get("total_goal_rewards"))!=cumulative_bonus:
+            problems.append("Demand economy QA: cumulative reconciliation failed")
+    if visits!=20 or int(shop.get("total_visitors"))!=visits or int(shop.get("day"))!=6 or requested.is_empty() or budgets.size()<2:
+        problems.append("Demand economy QA: sample incomplete or budget variation absent")
+    print("DEMAND ECONOMY QA: visits=%d distinct_requests=%d distinct_budgets=%d sales=%d revenue=%d outlays=%d rewards=%d final_cash=%d" % [visits,requested.size(),budgets.size(),cumulative_sales,cumulative_revenue,cumulative_outlays,cumulative_bonus,int(shop.get("cash"))])
+    demand_rng.state=previous_rng
+    shop.call("_new_game")
+
 func _check_multiday_business(shop: Node, problems: Array[String]) -> void:
     var previous_path: String=str(shop.get("qa_isolated_save_path"))
     var previous_fault: String=str(shop.get("qa_save_fault_stage"))
@@ -10085,6 +10205,7 @@ func _run() -> void:
     _check_checkout_durability(shop, problems)
     _check_advanced_business_durability(shop, problems)
     _check_multiday_business(shop, problems)
+    _check_customer_demand_economy(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

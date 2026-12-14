@@ -3859,6 +3859,90 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # Reserve advice and ledger snapshots are observations, not transactions.
 # Product outcomes must match settled transactions, survive a day boundary
 # and round trip, and never invent item-level history for old saves.
+# Acquisition age follows the actual unit across reserve, hand and display.
+# Unknown legacy dates must remain unknown, not appear newly acquired.
+func _check_inventory_age_history(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var sku: int=0
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku or int(shop.get("held_acquired_day"))!=1:
+        problems.append("Inventory age QA: initial purchase date absent")
+        shop.call("_new_game")
+        return
+    if not bool(shop.call("_store_carried_backroom",sku)):
+        problems.append("Inventory age QA: reserve storage failed")
+        shop.call("_new_game")
+        return
+    for day_index in range(1,4):
+        shop.call("_finish_day")
+        shop.call("_close_report")
+        if int(shop.get("day"))!=day_index+1:
+            problems.append("Inventory age QA: day advance failed")
+    var oldest: Dictionary=shop.call("_oldest_stock_snapshot")
+    if int(oldest["sku"])!=sku or int(oldest["days"])!=3 or str(oldest["location"])!="reserve" or not str(shop.call("_stock_age_tip")).contains("3 days"):
+        problems.append("Inventory age QA: overnight holding age incorrect")
+    var before: Dictionary=shop.call("_inventory_transfer_snapshot",sku)
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=bool(shop.call("_take_reserve_item",sku))
+    shop.set("qa_force_save_failure",false)
+    if accepted or before!=shop.call("_inventory_transfer_snapshot",sku):
+        problems.append("Inventory age QA: failed collection changed acquisition data")
+    if not bool(shop.call("_take_reserve_item",sku)) or int(shop.get("held_acquired_day"))!=1:
+        problems.append("Inventory age QA: collection lost original acquisition day")
+        shop.call("_new_game")
+        return
+    shop.call("_stock_from_desk",sku)
+    shop.call("_buy_product",sku)
+    shop.call("_stock_from_desk",sku)
+    var dates: Dictionary=shop.get("acquired_shelf")
+    if dates.get(str(sku),[])!=[1,4]:
+        problems.append("Inventory age QA: distinct arrival days not aligned")
+    shop.set("customer_target",sku)
+    shop.set("customer_budget",999)
+    shop.set("customer_agreed_price",-1)
+    before=shop.call("_inventory_transfer_snapshot",sku)
+    shop.set("qa_force_save_failure",true)
+    accepted=bool(shop.call("_complete_sale"))
+    shop.set("qa_force_save_failure",false)
+    if accepted or before!=shop.call("_inventory_transfer_snapshot",sku):
+        problems.append("Inventory age QA: failed sale removed acquisition day")
+    if not bool(shop.call("_complete_sale")) or (shop.get("acquired_shelf") as Dictionary).get(str(sku),[])!=[1]:
+        problems.append("Inventory age QA: sale removed incorrect unit date")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var decoded: Variant=JSON.parse_string(JSON.stringify(saved))
+    if not decoded is Dictionary or not bool(shop.call("_apply_save_payload",decoded)) or (shop.get("acquired_shelf") as Dictionary).get(str(sku),[])!=[1]:
+        problems.append("Inventory age QA: JSON round trip lost date")
+    var legacy: Dictionary=saved.duplicate(true)
+    legacy.erase("acquired_shelf")
+    legacy.erase("acquired_reserve")
+    legacy.erase("held_acquired_day")
+    if not bool(shop.call("_apply_save_payload",legacy)):
+        problems.append("Inventory age QA: legacy load failed")
+    oldest=shop.call("_oldest_stock_snapshot")
+    if int(oldest["known"])!=0 or int(oldest["unknown"])!=1 or not str(shop.call("_stock_age_tip")).is_empty():
+        problems.append("Inventory age QA: legacy inventory invented holding date")
+    var malformed: Dictionary={str(sku):[5],"99":[1]}
+    if not (shop.call("_restore_acquired_ledger",malformed,shop.get("stock")) as Dictionary).is_empty():
+        problems.append("Inventory age QA: future or invalid SKU date accepted")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",0)
+    var consigned: int=int(shop.get_script().get_script_constant_map()["CONSIGNMENT_PRODUCT_INDEX"])
+    var original: Dictionary=shop.call("_inventory_transfer_snapshot",consigned)
+    shop.set("qa_force_save_failure",true)
+    shop.call("_request_consignment")
+    shop.set("qa_force_save_failure",false)
+    if original!=shop.call("_inventory_transfer_snapshot",consigned) or int((shop.get("consignment_stock") as Array)[consigned])!=0:
+        problems.append("Inventory age QA: failed consignment published stock or date")
+    shop.call("_request_consignment")
+    if (shop.get("acquired_shelf") as Dictionary).get(str(consigned),[])!=[1] or int((shop.get("consignment_stock") as Array)[consigned])!=1:
+        problems.append("Inventory age QA: consignment retry missing date")
+    shop.call("_new_game")
+    print("INVENTORY AGE QA: overnight ownership, unit ordering, rollback, sale, JSON, unknown legacy, consignment")
+
 func _check_product_demand_history(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10360,6 +10444,7 @@ func _run() -> void:
     _check_customer_demand_economy(shop, problems)
     _check_retail_demand_advice(shop, problems)
     _check_product_demand_history(shop, problems)
+    _check_inventory_age_history(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

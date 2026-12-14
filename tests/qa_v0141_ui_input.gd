@@ -2774,7 +2774,94 @@ func _check_reserve_packaging_resources(shop: Node, problems: Array[String], cap
         problems.append("DEV 138 packaging resource or save contract mismatch")
     print("DEV 138 PACKAGING QA: capacity=",capacity," nodes=",node_ids.size()," meshes=",mesh_ids.size()," label_materials=",label_ids.size())
 
+# DEV 139: every eligible mesh is either an independent fallback or one
+# active rack-local instance, never both. Empty cells and hidden cartons
+# must not appear in any batch.
+func _check_inventory_instance_coverage(shop: Node, problems: Array[String]) -> Dictionary:
+    var slots: Array=shop.get("backroom_slots")
+    var batches: Array=shop.call("_reserve_inventory_batches")
+    var paths: Array[String]=["ReservePackage","ReservePackage/Tape","ReservePackage/TapeTop","StockLabelBacking","StockLabelFoot"]
+    var eligible: Dictionary={}
+    var grouped: Dictionary={}
+    var active: Dictionary={}
+    for cell in slots:
+        var parcel: Node3D=cell.get_node("ReservePackage")
+        for i in range(paths.size()):
+            var source: MeshInstance3D=cell.get_node(paths[i]).get_child(0) as MeshInstance3D
+            if cell.visible and (i>=3 or parcel.visible):
+                eligible[source.get_instance_id()]=source
+    for node in batches:
+        var batch: MultiMeshInstance3D=node
+        var sources: Array=batch.get_meta("reserve_inventory_sources",[])
+        var poses: Array=batch.get_meta("reserve_inventory_transforms",[])
+        if not batch.visible:
+            if batch.multimesh.visible_instance_count!=0 or not sources.is_empty():
+                problems.append("DEV 139 inactive group retained visible inventory")
+            continue
+        active[str(batch.get_meta("reserve_inventory_group",""))]=batch.get_instance_id()
+        if sources.size()<2 or sources.size()>12 or sources.size()!=poses.size() or batch.multimesh.visible_instance_count!=sources.size() or batch.multimesh.instance_count!=12:
+            problems.append("DEV 139 invalid active group capacity")
+            continue
+        for i in range(sources.size()):
+            var source: MeshInstance3D=sources[i]
+            var id: int=source.get_instance_id()
+            var pose: Transform3D=poses[i]
+            if not eligible.has(id) or grouped.has(id) or source.visible or source.mesh!=batch.multimesh.mesh or source.material_override!=batch.material_override:
+                problems.append("DEV 139 duplicate, hidden or incompatible source")
+            if not batch.get_parent().is_ancestor_of(source) or not source.global_transform.is_equal_approx(batch.global_transform*pose):
+                problems.append("DEV 139 rack-local transform mismatch")
+            if DisplayServer.get_name()!="headless" and not pose.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                problems.append("DEV 139 renderer transform mismatch")
+            grouped[id]=true
+    for id in eligible:
+        var source: MeshInstance3D=eligible[id]
+        if source.visible==grouped.has(id):
+            problems.append("DEV 139 independent versus batched visibility mismatch")
+    return {"active":active,"eligible":eligible.size(),"grouped":grouped.size()}
+
+func _check_dynamic_inventory_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    var reserve: Array=shop.get("backroom_stock")
+    var original: Array=reserve.duplicate()
+    var before: Dictionary=shop.call("_build_save_payload")
+    var contrast: bool=bool(shop.get("high_contrast"))
+    shop.call("_set_reserve_inventory_batching",true)
+    for amount in [0,1,int(capacity/2),capacity,0]:
+        reserve.fill(0)
+        # SKU 3 and 4 use cartons of different categories, SKU 0 uses a cabinet.
+        if amount>0:
+            reserve[3]=int(amount/2)
+            reserve[4]=amount-int(amount/2)-int(amount/3)
+            reserve[0]=int(amount/3)
+        shop.call("_refresh_backroom_room")
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var first: Dictionary=_check_inventory_instance_coverage(shop,problems)
+        if amount==0 and (first["eligible"]!=0 or not first["active"].is_empty()):
+            problems.append("DEV 139 empty rack rendered stock")
+        if amount==1 and not first["active"].is_empty():
+            problems.append("DEV 139 singleton should use independent rendering")
+        if amount==capacity and first["grouped"]<=0:
+            problems.append("DEV 139 full inventory failed to batch")
+        shop.call("_refresh_backroom_room")
+        var repeated: Dictionary=_check_inventory_instance_coverage(shop,problems)
+        if first!=repeated:
+            problems.append("DEV 139 unchanged inventory rebuilt batches")
+        shop.set("high_contrast",not contrast)
+        shop.call("_sync_reserve_paper_materials")
+        _check_inventory_instance_coverage(shop,problems)
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_reserve_paper_materials")
+        if saved!=shop.call("_build_save_payload"):
+            problems.append("DEV 139 render update changed saved inventory")
+        print("DEV 139 INVENTORY QA: capacity=",capacity," occupied=",amount," eligible=",first["eligible"]," grouped=",first["grouped"]," active_groups=",first["active"].size())
+    reserve.assign(original)
+    shop.call("_refresh_backroom_room")
+    shop.call("_set_reserve_inventory_batching",false)
+    _check_inventory_instance_coverage(shop,problems)
+    if before!=shop.call("_build_save_payload"):
+        problems.append("DEV 139 test restoration changed saved data")
+
 func _check_reserve_structure_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    _check_dynamic_inventory_batches(shop,problems,capacity)
     _check_reserve_packaging_resources(shop,problems,capacity)
     var batches: Array=shop.call("_reserve_structure_batches")
     var expected: int=int(capacity/12)*2

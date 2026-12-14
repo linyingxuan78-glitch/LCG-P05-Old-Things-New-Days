@@ -2722,6 +2722,60 @@ func _check_backroom_room(shop: Node, problems: Array[String]) -> void:
 
 # This exercise uses the actual shop world, not stand-alone fixture factories.
 # The expanded tier is intentionally QA-only and cannot be purchased or saved.
+func _check_reserve_structure_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    var batches: Array=shop.call("_reserve_structure_batches")
+    var expected: int=int(capacity/12)*2
+    var seen: Dictionary={}
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    if batches.size()!=expected:
+        problems.append("DEV 137 reserve batch count mismatch")
+    for node in batches:
+        var batch: MultiMeshInstance3D=node
+        var sources: Array=batch.get_meta("reserve_structure_sources",[])
+        var submitted: Array=batch.get_meta("reserve_structure_transforms",[])
+        var rack: Node3D=batch.get_parent()
+        if rack.get_meta("kind","")!="reserve_rack" or batch.multimesh==null or batch.multimesh.instance_count!=4 or sources.size()!=4 or submitted.size()!=4:
+            problems.append("DEV 137 invalid rack batch contract")
+            continue
+        for i in range(4):
+            var source: MeshInstance3D=sources[i]
+            var expected_pose: Transform3D=submitted[i]
+            if source.get_parent().get_parent()!=rack or seen.has(source.get_instance_id()) or source.material_override!=batch.material_override or not source.global_transform.is_equal_approx(batch.global_transform*expected_pose):
+                problems.append("DEV 137 source identity, material or transform mismatch")
+            seen[source.get_instance_id()]=true
+            if DisplayServer.get_name()!="headless" and not expected_pose.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                problems.append("DEV 137 real renderer transform mismatch")
+    if seen.size()!=expected*4:
+        problems.append("DEV 137 source count mismatch")
+    var slots: Array=shop.get("backroom_slots")
+    var visible_before: Array[bool]=[]
+    for cell in slots:
+        visible_before.append(cell.visible)
+    for enabled in [false,true]:
+        shop.call("_set_reserve_structure_batching",enabled)
+        for node in batches:
+            var batch: MultiMeshInstance3D=node
+            if batch.visible!=enabled:
+                problems.append("DEV 137 batch visibility mismatch")
+            for source in batch.get_meta("reserve_structure_sources",[]):
+                if (source as MeshInstance3D).visible==enabled:
+                    problems.append("DEV 137 source visibility mismatch")
+        for i in range(slots.size()):
+            if slots[i].visible!=visible_before[i]:
+                problems.append("DEV 137 structural toggle altered stock visibility")
+    var contrast: bool=bool(shop.get("high_contrast"))
+    for value in [not contrast,contrast]:
+        shop.set("high_contrast",value)
+        shop.call("_sync_backroom_surface_materials")
+        for node in batches:
+            var batch: MultiMeshInstance3D=node
+            for source in batch.get_meta("reserve_structure_sources",[]):
+                if (source as MeshInstance3D).material_override!=batch.material_override:
+                    problems.append("DEV 137 contrast batch material mismatch")
+    if snapshot!=shop.call("_build_save_payload"):
+        problems.append("DEV 137 cosmetic changes altered save")
+    print("DEV 137 RESERVE QA: capacity=",capacity," batches=",batches.size()," sources=",seen.size())
+
 func _check_live_backroom_expansion(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -2739,6 +2793,7 @@ func _check_live_backroom_expansion(shop: Node, problems: Array[String]) -> void
         base_ids.append(cell.get_instance_id())
     reserve[0]=24
     shop.call("_refresh_backroom_room")
+    _check_reserve_structure_batches(shop,problems,24)
     var before: Dictionary = shop.call("_build_save_payload")
     for level in [1,2]:
         var capacity: int = 24+level*12
@@ -2772,6 +2827,7 @@ func _check_live_backroom_expansion(shop: Node, problems: Array[String]) -> void
                     problems.append("Annex displayed wrong reserve SKU")
         if occupied!=capacity or not (shop.get("backroom_count_sign") as Label3D).text.contains("%d/%d" % [capacity,capacity]):
             problems.append("Live annex full-stock display mismatch")
+        _check_reserve_structure_batches(shop,problems,capacity)
         if bool(shop.call("_qa_set_backroom_layout_level",0)):
             problems.append("Expansion downgrade discarded stock")
         if int(shop.call("_backroom_total"))!=capacity:
@@ -2804,6 +2860,7 @@ func _check_live_backroom_expansion(shop: Node, problems: Array[String]) -> void
         problems.append("Base room architecture not restored")
     if (shop.get("backroom_slots") as Array).size()!=24 or (shop.get("shop_lamps") as Array).size()!=original_lamps:
         problems.append("Base rack or lamp count not restored")
+    _check_reserve_structure_batches(shop,problems,24)
     shop.call("_new_game")
     print("LIVE ANNEX QA: real scene 36/48 slots, SKU counts, unchanged save, capsule access, ray and base restoration")
 

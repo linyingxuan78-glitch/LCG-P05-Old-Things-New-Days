@@ -256,8 +256,9 @@ var packing_tape_plain: StandardMaterial3D
 var packing_tape_meshes: Array[MeshInstance3D] = []
 var reserve_packaging_mesh_cache: Dictionary = {}
 var reserve_label_material_cache: Dictionary = {}
-# DEV 139 remains opt-in until real render parity has been reviewed.
-var reserve_inventory_batching: bool = false
+# DEV 140: enabled after DEV 139 real render parity and dual-platform stress QA.
+# The reference renderer remains available to internal regression tests.
+var reserve_inventory_batching: bool = true
 var backroom_dispatch: StaticBody3D
 var backroom_dispatch_sign: Label3D
 var backroom_dispatch_card: MeshInstance3D

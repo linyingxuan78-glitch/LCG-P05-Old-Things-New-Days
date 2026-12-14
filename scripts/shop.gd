@@ -416,6 +416,7 @@ var luggage_finish_cache: Dictionary = {}
 # A separate cached finish per original resource and restoration profile.
 var restored_surface_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
+var radio_disc_mesh_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26]
@@ -1302,6 +1303,32 @@ func _third_party_decoration(parent: Node3D, scene_path: String, location: Vecto
     parent.add_child(instance)
     (instance as Node3D).position = location
     (instance as Node3D).scale = Vector3.ONE * size_factor
+
+func _create_retail_inset_frames(finish: Material) -> void:
+    # Repeated shallow timber profiles sit on existing decorative panels.
+    # Two shared meshes, one existing material, no physics or light nodes.
+    var group:=Node3D.new()
+    group.name="RetailInsetFrames"
+    world.add_child(group)
+    var rail_mesh:=BoxMesh.new()
+    rail_mesh.size=Vector3(0.035,0.075,3.60)
+    var stile_mesh:=BoxMesh.new()
+    stile_mesh.size=Vector3(0.035,2.60,0.075)
+    for n in range(3):
+        var center_z: float=-5.8+float(n)*5.3
+        for side in [-1.0,1.0]:
+            var rail:=MeshInstance3D.new()
+            rail.name="InsetRail"
+            rail.mesh=rail_mesh
+            rail.material_override=finish
+            rail.position=Vector3(-7.542,1.75+side*1.3375,center_z)
+            group.add_child(rail)
+            var stile:=MeshInstance3D.new()
+            stile.name="InsetStile"
+            stile.mesh=stile_mesh
+            stile.material_override=finish
+            stile.position=Vector3(-7.542,1.75,center_z+side*1.7625)
+            group.add_child(stile)
 
 func _make_light(position_3d: Vector3, energy_value: float, range_value: float) -> void:
     var light := OmniLight3D.new()
@@ -2649,6 +2676,7 @@ func _create_world() -> void:
     (back_trim.get_child(0) as MeshInstance3D).material_override=trim_finish
     for n in range(3):
         _register_interior_surface(_box(world, Vector3(-7.6, 1.75, -5.8 + float(n) * 5.3), Vector3(0.08, 2.75, 3.6), Color("82917b"), "GreenInset"), "inset")
+    _create_retail_inset_frames(trim_finish)
     _box(world, Vector3(0, 2.65, -8.45), Vector3(6.5, 0.65, 0.05), Color("25302c"), "BackFeature")
     _register_interior_surface(_box(world, Vector3(-6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallLeft", true), "wall")
     _register_interior_surface(_box(world, Vector3(6.7, 1.65, 8.64), Vector3(3.9, 3.3, 0.16), Color("efe8dc"), "FrontWallRight", true), "wall")
@@ -3469,12 +3497,18 @@ func _make_radio_variant(parent: Node3D, location: Vector3, size_factor: float, 
 func _radio_disc(parent: Node3D, location: Vector3, radius: float, color: Color, label: String) -> void:
     var part:=MeshInstance3D.new()
     part.name=label
-    var mesh:=CylinderMesh.new()
-    mesh.top_radius=radius
-    mesh.bottom_radius=radius
-    mesh.height=0.012
-    mesh.radial_segments=16
-    part.mesh=mesh
+    # Taper only radio knobs, preserving the original outer dimensions and
+    # other callers (e.g. toy eyes). Repeated profiles share geometry.
+    var tapered: bool=label in ["TuningKnob","VolumeKnob"]
+    var key: String="%.9f:%s" % [radius,str(tapered)]
+    if not radio_disc_mesh_cache.has(key):
+        var mesh:=CylinderMesh.new()
+        mesh.top_radius=radius*0.84 if tapered else radius
+        mesh.bottom_radius=radius
+        mesh.height=0.012
+        mesh.radial_segments=16
+        radio_disc_mesh_cache[key]=mesh
+    part.mesh=radio_disc_mesh_cache[key]
     part.rotation.x=PI*0.5
     part.position=location
     parent.add_child(part)

@@ -8322,6 +8322,7 @@ func _day_overview_snapshot() -> Dictionary:
         "remaining":ceili(duration-elapsed), "clock_fraction":elapsed/duration,
         "sales":day_sales, "target":target, "goal_fraction":clampf(float(day_sales)/float(target),0.0,1.0),
         "goal_awarded":day_goal_awarded, "visitors":day_visitors,
+        "missing":day_no_stock, "over_budget":day_over_budget,
         "featured":str(CATEGORY_NAMES[_featured_category()])}
 
 func _style_ledger_day_bars() -> void:
@@ -8354,7 +8355,7 @@ func _refresh_ledger_day() -> void:
     ledger_day_labels[3].text = "Daily goal: %d / %d sales" % [snap["sales"],snap["target"]]
     ledger_day_bars[1].set_value_no_signal(float(snap["goal_fraction"]))
     ledger_day_labels[4].text = "Goal reward recorded" if snap["goal_awarded"] else ("Goal reached; reward at close" if snap["sales"] >= snap["target"] else "Goal in progress")
-    ledger_day_labels[5].text = "Visitors today: %d" % snap["visitors"]
+    ledger_day_labels[5].text = "Visits: %d | Missing: %d | Over budget: %d" % [snap["visitors"],snap["missing"],snap["over_budget"]]
     ledger_day_labels[6].text = "Today's feature: " + str(snap["featured"])
     var spoken: PackedStringArray = []
     for lab in ledger_day_labels:
@@ -8437,6 +8438,35 @@ func _layout_ledger_analytics_buttons() -> void:
         ledger_trend_button.set_size(Vector2(208,42))
         ledger_trend_button.pivot_offset = ledger_trend_button.size * 0.5
 
+# Read-only advice based on existing stock and transaction guards. Never
+# procure, reprice, change a shopper's budget or advance their visit here.
+func _retail_request_advice(sku: int, status: String) -> String:
+    if status=="selection_missing":
+        return "Selected unit lost. Await checkout result."
+    if status=="supplier_minimum":
+        return "Review price above supplier cost."
+    if stock[sku]>0:
+        if status=="over_budget":
+            if consignment_stock[sku]>0 and customer_budget<=int(PRODUCTS[sku]["cost"]):
+                return "Budget below consignment minimum."
+            return "Review price or offer a suitable alternative."
+        return ""
+    if _shelf_inventory_count(_product_shelf(sku))>=SHELF_CAPACITY:
+        return "Display full. Make room before restocking."
+    if carrying==sku:
+        return "Requested item in hand. Place on display."
+    if carrying>=0:
+        return "Place or store held item first."
+    if backroom_stock[sku]>0 and not tutorial_active and control_practice_stage==0:
+        var record: int=int(_condition_sequence(condition_reserve,sku,backroom_stock[sku])[0])
+        var price: int=_condition_asking_price(sku,record)
+        return "Reserve: %d. Refill; review price." % backroom_stock[sku] if price>customer_budget else "Reserve: %d. Refill from backroom." % backroom_stock[sku]
+    if str(_catalogue_buy_block(sku)).is_empty():
+        return "Supplier available. Buy and stock if desired."
+    if _find_customer_alternative()>=0:
+        return "Affordable alternative available."
+    return "No immediate restock. Review supplier."
+
 func _customer_insight_snapshot() -> Dictionary:
     if not is_instance_valid(customer) or customer_phase == "idle":
         return {"active":false}
@@ -8456,22 +8486,28 @@ func _customer_insight_snapshot() -> Dictionary:
     if customer_agreed_price >= 0:
         result["quote"] = _customer_checkout_price()
     var effective_price: int = _customer_checkout_price()
-    if stock[customer_target] <= 0:
+    var status: String = str(_checkout_assessment().get("status","invalid")) if bool(customer.get_meta("checkout_selection_started",false)) else ("out_of_stock" if stock[customer_target]<=0 else ("over_budget" if effective_price>customer_budget else "ready"))
+    if status=="out_of_stock":
         result["condition"] = "Requested item is out of stock."
-    elif bool(customer.get_meta("checkout_selection_started",false)) and _checkout_assessment().get("status")=="selection_missing":
+    elif status=="selection_missing":
         result.erase("price")
         result.erase("quote")
         result["condition"] = "Selected item is no longer available."
-    elif bool(customer.get_meta("checkout_selection_started",false)) and _checkout_assessment().get("status")=="supplier_minimum":
+    elif status=="supplier_minimum":
         result["condition"] = "Price is below supplier settlement minimum."
-    elif effective_price > customer_budget:
+    elif status=="over_budget":
         result["condition"] = "Current checkout price exceeds budget."
     else:
         result["condition"] = "In stock and within budget; purchase not guaranteed."
-    if customer_phase == "needs_help":
-        result["assistance"] = "Help: " + _customer_help_recovery_hint()
-    elif customer_phase == "negotiating" and customer_bargain_offer >= 0:
+    result["reserve"] = backroom_stock[customer_target]
+    if customer_phase == "negotiating" and customer_bargain_offer >= 0:
         result["assistance"] = "Current offer: $%d" % customer_bargain_offer
+    else:
+        var advice: String = _retail_request_advice(customer_target,status)
+        if not advice.is_empty():
+            result["assistance"] = advice
+        elif customer_phase=="needs_help":
+            result["assistance"] = "Help: " + _customer_help_recovery_hint()
     return result
 
 func _toggle_keepsake_album() -> void:

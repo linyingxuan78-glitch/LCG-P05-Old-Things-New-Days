@@ -536,8 +536,10 @@ func _capture_interior_styles(shop: Node3D) -> bool:
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.
 # Captures are evidence for manual visual review, not a human playtest.
-func _prepare_restoration_capture(shop: Node3D, sku: int) -> bool:
+func _prepare_restoration_capture(shop: Node3D, sku: int, capture_day: int=1) -> bool:
     shop.call("_new_game")
+    # Set the deterministic QA day before testing normal supplier availability.
+    shop.set("day",capture_day)
     shop.set("tutorial_active",false)
     shop.set("customer_timer",1000000.0)
     shop.set("cash",1000)
@@ -550,8 +552,13 @@ func _prepare_restoration_capture(shop: Node3D, sku: int) -> bool:
     shop.call("_dismiss_customer")
     var remaining: Array=shop.get("supplier_remaining")
     remaining[sku]=maxi(1,int(remaining[sku]))
+    var buy_block: String=shop.call("_catalogue_buy_block",sku)
+    if not buy_block.is_empty():
+        push_error("VISUAL QA FAILED: capture procurement blocked sku=%d day=%d reason=%s" % [sku,capture_day,buy_block])
+        return false
     shop.call("_buy_product",sku)
     if int(shop.get("carrying"))!=sku:
+        push_error("VISUAL QA FAILED: capture procurement did not produce held SKU %d" % sku)
         return false
     # Pick a known authored appearance and condition; the care steps below
     # use the real transaction methods and their existing QA save isolation.
@@ -653,7 +660,8 @@ func _sample_visual_frame_intervals(label: String, samples: int, output: Array[S
         previous=now
     durations.sort()
     var p95: float=durations[clampi(ceili(float(samples)*0.95)-1,0,samples-1)]
-    print("MATERIAL FRAME INTERVAL: %s samples=%d median_ms=%.3f p95_ms=%.3f" % [label,samples,durations[samples/2],p95])
+    var median: float=(durations[floori(float(samples-1)*0.5)]+durations[floori(float(samples)*0.5)])*0.5
+    print("MATERIAL FRAME INTERVAL: %s samples=%d median_ms=%.3f p95_ms=%.3f" % [label,samples,median,p95])
     return true
 
 func _capture_material_lighting_audit(shop: Node3D) -> bool:
@@ -662,7 +670,8 @@ func _capture_material_lighting_audit(shop: Node3D) -> bool:
     root.size=Vector2i(1280,720)
     # Actual catalogue SKUs: side table, radio, ceramic plant, old books.
     for sku in [15,0,4,1]:
-        if not _prepare_restoration_capture(shop,sku):
+        # Day 2 makes SKU 15 available under the unchanged 4-day supplier rotation.
+        if not _prepare_restoration_capture(shop,sku,2):
             return false
         var camera: Camera3D=shop.get("camera")
         var held: Node3D=shop.get("held_item")
@@ -693,8 +702,20 @@ func _capture_material_lighting_audit(shop: Node3D) -> bool:
         ok=(await _capture("mat122_sku_%02d_rain_comfort_1280x720" % (sku+1),Vector2i(1280,720))) and ok
         ok=ok and model.get_instance_id()==model_id and rain_save==shop.call("_build_save_payload")
         held.position=original_position
-    # Use the existing full shop scene, with no extra models or light nodes.
+    # Measure a fixed sales-floor view, not the last close-up in the backroom.
     # The capture harness has gameplay processing paused for determinism.
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    var perf_player: Node3D=shop.get("player")
+    var perf_head: Node3D=shop.get("head")
+    var perf_camera: Camera3D=shop.get("camera")
+    perf_player.position=Vector3(0,0.12,6.8)
+    perf_player.rotation=Vector3.ZERO
+    perf_head.rotation=Vector3(0.07,0,0)
+    perf_camera.rotation=Vector3.ZERO
+    shop.call("_hide_world_guides")
     for resolution in [Vector2i(1280,720),Vector2i(1920,1080)]:
         root.size=resolution
         for comfort in [false,true]:

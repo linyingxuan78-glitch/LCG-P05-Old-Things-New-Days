@@ -12883,12 +12883,13 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
         var shared_count: int = _shelf_inventory_count(_product_shelf(i))
         var product_title: String = str(PRODUCTS[i]["name"])
-        (row["name"] as Label).text = product_title + hot_tag
         (row["price"] as Label).text = "$%d > $%d" % [_supplier_cost(i), prices[i]]
-        (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
+        if not desk_backroom_mode:
+            (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
         var buy_block: String = _catalogue_buy_block(i)
         var buy_explanation: String = _catalogue_buy_explanation(i, buy_block)
-        (row["supplier"] as Label).text = _catalogue_card_status(i, buy_block)
+        if not desk_backroom_mode:
+            (row["supplier"] as Label).text = _catalogue_card_status(i, buy_block)
         var spoken_item: String = "%s. Supplier price %d dollars. Next unit selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), _next_unit_price(i), stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
         (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " " + buy_explanation
@@ -12906,8 +12907,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var border_width: int=4 if guided_item or requested_item else (2 if _is_featured_product(i) else 1)
         var border: Color=Color.WHITE if high_contrast else (COZY_PALETTE[13] if guided_item or requested_item else (COZY_PALETTE[3] if _is_featured_product(i) else COZY_PALETTE[5]))
         _sync_catalogue_card_style(card_panel,tint,border_width,border)
-        if requested_item or guided_item:
-            (row["name"] as Label).text = "* " + product_title
+        (row["name"] as Label).text = "* " + product_title if requested_item or guided_item else product_title + hot_tag
         var label_color: Color=Color.WHITE if high_contrast else COZY_PALETTE[8]
         for field in ["name", "price", "label", "supplier"]:
             var card_label: Label=row[field] as Label
@@ -12924,10 +12924,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             icon.texture=category_texture
         (row["buy"] as Button).disabled = not buy_block.is_empty()
         (row["stock"] as Button).disabled = carrying != i or shared_count >= SHELF_CAPACITY
-        (row["stock"] as Button).visible = carrying == i
-        (row["minus"] as Button).visible = show_advanced
-        (row["plus"] as Button).visible = show_advanced
-        (row["bulk"] as Button).visible = show_advanced
+        # DEV 141: resolve final visibility once, after page/mode eligibility.
+        # Hidden focus-mode cards must not briefly become visible on refresh.
         (row["minus"] as Button).disabled = not available
         (row["plus"] as Button).disabled = not available
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _delivery_space(i) >= 3 and cash >= _bulk_price(i)
@@ -12938,15 +12936,17 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var show_this_card: bool = desk_show_all or row_index < 3
         for field in ["card", "name", "price", "label", "supplier", "picture", "icon", "buy"]:
             (row[field] as Control).visible = show_this_card
-        (row["stock"] as Button).visible = show_this_card and carrying == i
+        if not desk_backroom_mode:
+            (row["stock"] as Button).visible = show_this_card and carrying == i
         for field in ["minus", "plus", "bulk"]:
             (row[field] as Button).visible = show_this_card and show_advanced
         # Explicit mode switch only: repeated BUY on the sales floor
         # never turns into a different action when a parcel is held.
         var buy_button: Button = row["buy"]
         var move_button: Button = row["stock"]
-        buy_button.text = "BUY"
-        move_button.text = "STOCK"
+        if not desk_backroom_mode:
+            buy_button.text = "BUY"
+            move_button.text = "STOCK"
         if desk_backroom_mode:
             var reserve_block: String = _backroom_buy_block(i)
             buy_button.text = "BUY IN"

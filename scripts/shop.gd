@@ -689,6 +689,7 @@ var ledger_product_index: int=0
 var ledger_product_button: Button
 var ledger_product_prev: Button
 var ledger_product_next: Button
+var ledger_product_priority: Button
 var ledger_product_panel: Control
 var ledger_product_labels: Array[Label]=[]
 var ledger_events_button: Button
@@ -8228,6 +8229,9 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_product_panel.hide()
     ledger_product_prev=_button(ledger_ui,"PREVIOUS ITEM",Vector2(32,449),Vector2(250,40),_turn_ledger_product.bind(-1),"navigation")
     ledger_product_next=_button(ledger_ui,"NEXT ITEM",Vector2(488,449),Vector2(250,40),_turn_ledger_product.bind(1),"navigation")
+    ledger_product_priority=_button(ledger_ui,"PRIORITY",Vector2(294,449),Vector2(182,40),_jump_ledger_priority,"navigation")
+    ledger_product_priority.tooltip_text="Review actionable empty displays with recorded missing requests. Owned stock first; not a demand forecast."
+    ledger_product_priority.hide()
     ledger_product_prev.hide()
     ledger_product_next.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
@@ -8409,12 +8413,99 @@ func _product_analytics_snapshot(sku: int) -> Dictionary:
         "held":1 if carrying==sku else 0,"today":today,"history":totals,"coverage":coverage,"window":window,
         "oldest":oldest,"unknown":unknown,"total_units":dates.size()}
 
+# Eligibility mirrors the actual inventory actions. An already owned unit
+# takes precedence over a new purchase; never suggest buying duplicate reserve.
+func _product_restock_action(sku: int) -> String:
+    if sku<0 or sku>=PRODUCTS.size() or stock[sku]>0:
+        return "none"
+    if _shelf_inventory_count(_product_shelf(sku))>=SHELF_CAPACITY:
+        return "full"
+    if carrying==sku:
+        return "place"
+    if carrying>=0:
+        return "carrying"
+    if backroom_stock[sku]>0:
+        if tutorial_active or control_practice_stage>0:
+            return "guide"
+        return "refill" if _delivery_space(sku)>0 else "full"
+    var block: String=_catalogue_buy_block(sku)
+    return "buy" if block.is_empty() else block
+
+func _product_recommendation(snap: Dictionary) -> String:
+    if snap.is_empty():
+        return "No product record."
+    var today: Dictionary=snap["today"]
+    var past: Dictionary=snap["history"]
+    var missing: int=int(today.get("missing",0))+int(past.get("missing",0))
+    var expensive: int=int(today.get("expensive",0))+int(past.get("expensive",0))
+    if int(snap["display"])==0 and missing>0:
+        match _product_restock_action(int(snap["sku"])):
+            "place": return "Review: place the item in hand."
+            "refill": return "Review: refill from paid reserve."
+            "buy": return "Review: supplier purchase available."
+            "full": return "Review: display full; make room first."
+            "carrying": return "Review: place or store held goods first."
+            "guide": return "Review: finish the opening guide first."
+            "locked": return "Review: product tier still locked."
+            "cash": return "Review: funds insufficient for purchase."
+            "supply": return "Review: supplier unavailable today."
+            _: return "Review: missing demand; no restock now."
+    if int(snap["display"])>0 and expensive>0:
+        if consignment_stock[int(snap["sku"])]>0:
+            return "Review price; keep supplier minimum."
+        return "Review price; shoppers exceeded budget."
+    if int(snap["oldest"])>=3:
+        return "Review stock age; demand is not guaranteed."
+    return "Recorded outcomes only; not a demand forecast."
+
+# Scan once on request, not per rendered frame. Only actual missing
+# outcomes count; historical sales or old stock alone do not imply demand.
+func _restock_priority_sku() -> int:
+    var missing: Dictionary={}
+    var sources: Array=[day_product_demand]
+    var window: int=mini(7,daily_history.size())
+    for i in range(daily_history.size()-window,daily_history.size()):
+        var record: Dictionary=daily_history[i]
+        if record.has("product_demand"):
+            sources.append(record["product_demand"])
+    for raw in sources:
+        var observed: Dictionary=_decode_product_demand(raw)
+        for key in observed.keys():
+            var entry: Dictionary=observed[key]
+            missing[key]=int(missing.get(key,0))+int(entry.get("missing",0))
+    var selected: int=-1
+    var best_group: int=-1
+    var best_count: int=0
+    for sku in range(PRODUCTS.size()):
+        var count: int=int(missing.get(str(sku),0))
+        if count<=0:
+            continue
+        var action: String=_product_restock_action(sku)
+        var group: int=1 if action in ["place","refill"] else (0 if action=="buy" else -1)
+        if group<0:
+            continue
+        if group>best_group or (group==best_group and count>best_count):
+            selected=sku
+            best_group=group
+            best_count=count
+    return selected
+
+func _jump_ledger_priority() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_stock_mode or not ledger_product_mode:
+        return
+    var selected: int=_restock_priority_sku()
+    if selected>=0:
+        ledger_product_index=selected
+    _refresh_ledger_products(selected<0)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
 func _layout_ledger_products() -> void:
     for i in range(ledger_product_labels.size()):
         ledger_product_labels[i].position=Vector2(0,i*42)
         ledger_product_labels[i].set_size(Vector2(706,40))
 
-func _refresh_ledger_products() -> void:
+func _refresh_ledger_products(no_priority: bool=false) -> void:
     var snap: Dictionary=_product_analytics_snapshot(ledger_product_index)
     if snap.is_empty() or ledger_product_labels.size()!=8:
         return
@@ -8427,7 +8518,7 @@ func _refresh_ledger_products() -> void:
     ledger_product_labels[4].text="Recorded: sold %d | missing %d | over budget %d" % [past["sold"],past["missing"],past["expensive"]] if int(snap["coverage"])>0 else "No item-level closed-day records."
     ledger_product_labels[5].text="Oldest known holding: %d days" % snap["oldest"] if int(snap["oldest"])>=0 else "No known acquisition date."
     ledger_product_labels[6].text="Unknown dates: %d of %d units" % [snap["unknown"],snap["total_units"]]
-    ledger_product_labels[7].text="Review stock age; demand is not guaranteed." if int(snap["oldest"])>=3 else "Recorded outcomes only; not a demand forecast."
+    ledger_product_labels[7].text="No actionable restock priority." if no_priority else _product_recommendation(snap)
     var spoken: PackedStringArray=[]
     for lab in ledger_product_labels:
         spoken.append(lab.text)
@@ -8835,6 +8926,7 @@ func _refresh_keepsake_album() -> void:
         ledger_product_panel.visible=events_navigation and ledger_product_mode
         ledger_product_prev.visible=ledger_product_panel.visible
         ledger_product_next.visible=ledger_product_panel.visible
+        ledger_product_priority.visible=ledger_product_panel.visible
     if ledger_events_button != null:
         ledger_events_button.visible = events_navigation
         ledger_events_button.text = "STOCK" if ledger_events_mode else "EVENTS"

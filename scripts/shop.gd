@@ -272,6 +272,8 @@ var last_day_event_id: String = "none"
 var last_day_event_day: int = -100
 var event_days_total: int = 0
 var day_feedback: Dictionary = {"pleased":0, "missing":0, "expensive":0}
+# Sparse, optional per-SKU outcomes. Legacy saves contain no such evidence.
+var day_product_demand: Dictionary = {}
 var last_customer_appearance: int = -1
 var customer_agreed_price: int = -1
 var customer_bargain_offer: int = -1
@@ -940,6 +942,7 @@ func _reset_model() -> bool:
     last_day_event_day = -100
     event_days_total = 0
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
+    day_product_demand.clear()
     last_customer_appearance = -1
     customer_last_purchase = [-1, -1, -1, -1, -1, -1]
     customer_purchase_counts = [0, 0, 0, 0, 0, 0]
@@ -8756,8 +8759,13 @@ func _refresh_ledger() -> void:
         var feedback: Variant = latest.get("feedback", {})
         if feedback is Dictionary:
             var tip: String = _day_coaching_tip(int(feedback.get("missing", 0)), int(feedback.get("expensive", 0)), int(latest.get("unserved_at_close", 0)))
+            var specific: String=""
+            if tip=="Tip: restock requested goods.":
+                specific=_product_issue_tip(latest.get("product_demand",{}),"missing")
+            elif tip=="Tip: review shelf prices.":
+                specific=_product_issue_tip(latest.get("product_demand",{}),"expensive")
             if not tip.is_empty():
-                summary += tip + "\n"
+                summary += (specific if not specific.is_empty() else tip) + "\n"
     summary += "RECENT CLOSED DAYS   (cash movement, not accounting profit)\n"
     if daily_history.is_empty():
         summary += "No completed days yet. Close a business day to add a report."
@@ -13524,6 +13532,55 @@ func _advance_paid_parcel(delta: float) -> void:
 # Outcome is attached to the visitor, not a new persistent business ledger.
 # Retain the familiar recorded "Maybe later." prefix while adding the
 # actual reason as text (or the full sentence with opt-in read-aloud).
+# Only settled sales and recorded refusals count; browsing and alternate
+# suggestions do not represent lost sales. Bound each optional save entry.
+func _record_product_demand(sku: int, outcome: String) -> void:
+    if sku<0 or sku>=PRODUCTS.size() or outcome not in ["sold","missing","expensive"]:
+        return
+    var key: String=str(sku)
+    var counts: Dictionary=day_product_demand.get(key,{})
+    counts[outcome]=mini(999999,int(counts.get(outcome,0))+1)
+    day_product_demand[key]=counts
+
+func _decode_product_demand(raw: Variant) -> Dictionary:
+    var clean: Dictionary={}
+    if not raw is Dictionary:
+        return clean
+    for sku in range(PRODUCTS.size()):
+        var key: String=str(sku)
+        var entry: Variant=raw.get(key,{})
+        if not entry is Dictionary:
+            continue
+        var counts: Dictionary={}
+        for outcome in ["sold","missing","expensive"]:
+            var value: Variant=entry.get(outcome,0)
+            if _valid_save_number(value) and float(value)==floorf(float(value)) and float(value)>0.0 and float(value)<=999999.0:
+                counts[outcome]=int(value)
+        if not counts.is_empty():
+            clean[key]=counts
+    return clean
+
+# Deterministic top observed issue, with catalogue order as tie-breaker.
+# No prediction, inventory age, or unmet demand is invented from old saves.
+func _product_issue_tip(raw: Variant, outcome: String) -> String:
+    if outcome not in ["missing","expensive"]:
+        return ""
+    var observed: Dictionary=_decode_product_demand(raw)
+    var top_sku: int=-1
+    var count: int=0
+    for sku in range(PRODUCTS.size()):
+        var entry: Dictionary=observed.get(str(sku),{})
+        var n: int=int(entry.get(outcome,0))
+        if n>count:
+            count=n
+            top_sku=sku
+    if top_sku<0:
+        return ""
+    var name_text: String=str(PRODUCTS[top_sku]["name"])
+    if outcome=="expensive":
+        return "Tip: review %s price (%d over budget)." % [name_text,count]
+    return "Tip: check %s stock (%d missing)." % [name_text,count]
+
 func _customer_refusal_feedback(status: String, product_name: String, actual_price: int) -> void:
     var reason: String
     var notice: String
@@ -13535,6 +13592,7 @@ func _customer_refusal_feedback(status: String, product_name: String, actual_pri
             outcome="No sale: requested item out of stock."
             day_feedback["missing"]=int(day_feedback.get("missing",0))+1
             day_no_stock+=1
+            _record_product_demand(customer_target,"missing")
         "selection_missing":
             reason="That item is no longer available."
             notice="No sale: selected item appearance or condition is no longer available."
@@ -13549,6 +13607,7 @@ func _customer_refusal_feedback(status: String, product_name: String, actual_pri
             outcome="No sale: price exceeded shopper budget."
             day_feedback["expensive"]=int(day_feedback.get("expensive",0))+1
             day_over_budget+=1
+            _record_product_demand(customer_target,"expensive")
         "declined":
             reason="I'll leave it for now."
             notice="No sale: the offer for %s was declined." % product_name
@@ -13593,6 +13652,7 @@ func _checkout_transaction_snapshot(sku: int) -> Dictionary:
     before["customer_purchase_counts"]=customer_purchase_counts.duplicate()
     before["discovered_keepsakes"]=discovered_keepsakes.duplicate()
     before["day_feedback"]=day_feedback.duplicate(true)
+    before["day_product_demand"]=day_product_demand.duplicate(true)
     return before
 
 func _rollback_checkout_transaction(sku: int, before: Dictionary) -> void:
@@ -13618,6 +13678,7 @@ func _rollback_checkout_transaction(sku: int, before: Dictionary) -> void:
     customer_purchase_counts.assign(before["customer_purchase_counts"])
     discovered_keepsakes.assign(before["discovered_keepsakes"])
     day_feedback=before["day_feedback"]
+    day_product_demand=before["day_product_demand"]
     _rollback_inventory_transfer(sku,before,"Checkout not saved. No payment taken.")
     if shopper_speech!=null:
         shopper_speech.text="Payment not saved. Please wait."
@@ -13679,6 +13740,7 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
         last_keepsake_index=customer_target
         last_keepsake_featured=first_featured_sale
     day_sales += 1
+    _record_product_demand(customer_target,"sold")
     day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
     var tutorial_notice: String = _stage_tutorial_event("sale")
     if _is_featured_product(customer_target):
@@ -13770,6 +13832,7 @@ func _finish_day() -> void:
         day_goal_awarded = true
     var day_cash_change: int = day_revenue - day_cost + goal_bonus
     var record: Dictionary = {"day":day,"visitors":day_visitors,"sales":day_sales,"revenue":day_revenue,"outlays":day_cost,"bonus":goal_bonus,"cash_change":day_cash_change,"consignment_paid":day_consignment_paid,"trend":str(CATEGORY_NAMES[_featured_category()]),"hot_sales":day_hot_sales,"shop_event":day_event_id,"feedback":day_feedback.duplicate(true),"bargains":day_bargain_offers,"bargains_accepted":day_bargain_accepted,"bargains_rejected":day_bargain_rejected,"unserved_at_close":day_unserved_at_close,"assisted":day_assisted_shoppers,"helped_sales":day_helped_sales}
+    record["product_demand"]=day_product_demand.duplicate(true)
     daily_history.append(record)
     if daily_history.size() > LEDGER_MAX_DAYS:
         daily_history.pop_front()
@@ -13831,6 +13894,7 @@ func _advance_day() -> void:
     day_consignment_paid = 0
     day_hot_sales = 0
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
+    day_product_demand.clear()
     day_bargain_offers = 0
     day_bargain_accepted = 0
     day_bargain_rejected = 0
@@ -13921,6 +13985,7 @@ func _build_save_payload() -> Dictionary:
         "resident_purchases_total":resident_purchases_total,"resident_purchase_spending":resident_purchase_spending,
         "day_event_id":day_event_id,"last_day_event_id":last_day_event_id,"last_day_event_day":last_day_event_day,
         "event_days_total":event_days_total,"day_feedback":day_feedback.duplicate(true),"last_customer_appearance":last_customer_appearance,
+        "day_product_demand":day_product_demand.duplicate(true),
         "customer_last_purchase":customer_last_purchase.duplicate(),
         "customer_purchase_counts":customer_purchase_counts.duplicate(),
         "customer_last_purchase_helped":customer_last_purchase_helped.duplicate(),
@@ -14246,6 +14311,8 @@ func _apply_save_payload(data: Dictionary) -> bool:
     community_note_cursor = 0
     _refresh_community_notes()
     day_feedback = {"pleased":0,"missing":0,"expensive":0}
+    day_product_demand.clear()
+    day_product_demand=_decode_product_demand(data.get("day_product_demand",{}))
     var saved_feedback: Variant = data.get("day_feedback", {})
     if saved_feedback is Dictionary:
         for label in day_feedback.keys():
@@ -14256,7 +14323,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
     if history_value is Array:
         for entry in history_value:
             if entry is Dictionary and daily_history.size() < LEDGER_MAX_DAYS:
-                daily_history.append(entry)
+                var restored_record: Dictionary=entry.duplicate(true)
+                if restored_record.has("product_demand"):
+                    restored_record["product_demand"]=_decode_product_demand(restored_record["product_demand"])
+                daily_history.append(restored_record)
     stock.clear()
     consignment_stock.clear()
     backroom_stock.clear()

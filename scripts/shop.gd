@@ -10454,17 +10454,24 @@ func _skip_tutorial_from_help() -> void:
     _skip_tutorial()
     _close_help()
 
-func _tutorial_event(action: String) -> void:
+# Advance data separately from feedback so paid actions can include the
+# tutorial step in their single durable save without a nested write.
+func _stage_tutorial_event(action: String) -> String:
     if not tutorial_active or tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
-        return
+        return ""
     if action != TUTORIAL_ACTIONS[tutorial_step]:
-        return
+        return ""
     tutorial_step += 1
     if tutorial_step >= TUTORIAL_ACTIONS.size():
         tutorial_active = false
-        _message("Nice! Your shop is open.")
-    else:
-        _message("Great! " + str(TUTORIAL_TITLES[tutorial_step]))
+        return "Nice! Your shop is open."
+    return "Great! " + str(TUTORIAL_TITLES[tutorial_step])
+
+func _tutorial_event(action: String) -> void:
+    var notice: String = _stage_tutorial_event(action)
+    if notice.is_empty():
+        return
+    _message(notice)
     _save_game()
     _refresh_tutorial_ui()
 
@@ -11172,6 +11179,7 @@ func _buy_to_backroom(index: int) -> bool:
     if not block.is_empty():
         _message(_backroom_explanation(index,block))
         return false
+    var before: Dictionary = _procurement_snapshot(index)
     var cost: int = _supplier_cost(index)
     cash -= cost
     day_cost += cost
@@ -11180,9 +11188,11 @@ func _buy_to_backroom(index: int) -> bool:
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index)
     _condition_arrival(condition_reserve,index,backroom_stock[index],1)
+    if not _save_game():
+        _rollback_procurement(index,before)
+        return false
     _refresh_backroom_room()
     _message("Received: %s. Backroom %d/%d." % [str(PRODUCTS[index]["name"]),_backroom_total(),_active_backroom_capacity()])
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
@@ -11199,7 +11209,8 @@ func _inventory_transfer_snapshot(sku: int) -> Dictionary:
         "condition_reserve":condition_reserve.duplicate(true),
         "textile_shelf":textile_stock_variants.duplicate(true),
         "textile_reserve":textile_reserve_variants.duplicate(true),
-        "variant_rng":textile_variant_rng.state
+        "variant_rng":textile_variant_rng.state,
+        "tutorial_active":tutorial_active, "tutorial_step":tutorial_step
     }
 
 func _rollback_inventory_transfer(sku: int, before: Dictionary, reason: String) -> void:
@@ -11213,6 +11224,8 @@ func _rollback_inventory_transfer(sku: int, before: Dictionary, reason: String) 
     textile_stock_variants=before["textile_shelf"]
     textile_reserve_variants=before["textile_reserve"]
     textile_variant_rng.state=int(before["variant_rng"])
+    tutorial_active=bool(before["tutorial_active"])
+    tutorial_step=int(before["tutorial_step"])
     # Models have not been touched, so the held and displayed instances
     # remain intact. Only refresh the existing status and control text.
     _message(reason)
@@ -11299,6 +11312,21 @@ func _desk_stock_action(index: int) -> void:
     else:
         _refill_from_backroom(index)
 
+func _procurement_snapshot(index: int) -> Dictionary:
+    var before: Dictionary = _inventory_transfer_snapshot(index)
+    before["cash"]=cash
+    before["day_cost"]=day_cost
+    before["total_wholesale"]=total_wholesale
+    before["supplier_remaining"]=supplier_remaining[index]
+    return before
+
+func _rollback_procurement(index: int, before: Dictionary) -> void:
+    cash=int(before["cash"])
+    day_cost=int(before["day_cost"])
+    total_wholesale=int(before["total_wholesale"])
+    supplier_remaining[index]=int(before["supplier_remaining"])
+    _rollback_inventory_transfer(index,before,"Purchase not saved. Please retry.")
+
 func _buy_product(index: int) -> void:
     var block: String = _catalogue_buy_block(index)
     if block == "invalid":
@@ -11307,6 +11335,7 @@ func _buy_product(index: int) -> void:
         _request_ui_cue("error" if block == "cash" else "notification")
         _message(_catalogue_buy_explanation(index, block))
         return
+    var before: Dictionary = _procurement_snapshot(index)
     var cost: int = _supplier_cost(index)
     cash -= cost
     day_cost += cost
@@ -11315,10 +11344,15 @@ func _buy_product(index: int) -> void:
     carrying = index
     held_textile_variant=_new_textile_purchase(index)
     held_condition=_new_condition(index)
-    _tutorial_event("buy")
+    var tutorial_notice: String = _stage_tutorial_event("buy")
+    if not _save_game():
+        _rollback_procurement(index,before)
+        return
+    if not tutorial_notice.is_empty():
+        _message(tutorial_notice)
+        _refresh_tutorial_ui()
     _set_carried_model(index)
     _request_ui_cue("confirm")
-    _save_game()
     _message("✓ %s  ·  FOLLOW ▼  ·  E / STOCK" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
     if desk_ui.visible:
@@ -11425,16 +11459,22 @@ func _stock_from_desk(index: int) -> void:
         _request_ui_cue("notification")
         _message("The shared display is full. Sell stock before placing this item.")
         return
+    var before: Dictionary = _inventory_transfer_snapshot(index)
     stock[index] += 1
     _record_textile_arrival(index,1,held_textile_variant)
     _condition_arrival(condition_shelf,index,stock[index],1,_held_condition_record())
     held_condition=-1
     held_textile_variant=-1
     carrying = -1
-    _tutorial_event("stock")
+    var tutorial_notice: String = _stage_tutorial_event("stock")
+    if not _save_game():
+        _rollback_inventory_transfer(index,before,"Display placement not saved. Please retry.")
+        return
+    if not tutorial_notice.is_empty():
+        _message(tutorial_notice)
+        _refresh_tutorial_ui()
     _set_carried_model(-1)
     var newly_stocked: Node3D = _refresh_shelf(index)
-    _save_game()
     _message("✓ ON SHELF  ·  %s" % str(PRODUCTS[index]["name"]))
     _refresh_ui()
     # Dispatch the sound beside its visual response, after synchronous save

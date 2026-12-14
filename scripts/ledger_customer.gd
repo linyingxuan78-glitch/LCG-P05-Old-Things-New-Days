@@ -84,7 +84,8 @@ func set_snapshot(value: Dictionary, use_contrast: bool) -> void:
     if active:
         lines[2].text = "Item: " + str(snapshot.get("item", "Not available"))
         if snapshot.has("budget"):
-            lines[3].text = "Budget $%d   |   Shelf price $%d   |   Stock %d" % [snapshot["budget"],snapshot["price"],snapshot["stock"]]
+            var price_text: String = "$%d" % int(snapshot["price"]) if snapshot.has("price") else "—"
+            lines[3].text = "Budget $%d   |   Shelf price %s   |   Stock %d" % [snapshot["budget"],price_text,snapshot["stock"]]
         lines[4].text = str(snapshot.get("condition", ""))
         lines[5].text = str(snapshot.get("assistance", ""))
         if snapshot.has("quote"):

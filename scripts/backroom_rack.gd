@@ -34,12 +34,14 @@ static func build(parent: Node3D, rack_index: int, at: Vector3, steel: Color, bo
     rack.add_child(collision)
     var cells: Array[Node3D] = []
     var labels: Array[Label3D] = []
+    var uprights: Array[Node3D]=[]
+    var shelves: Array[Node3D]=[]
     for x in [-1.10,1.10]:
         for z in [-0.36,0.36]:
-            surface_box.call(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright","paint")
+            uprights.append(surface_box.call(rack,Vector3(x,1.175,z),Vector3(0.08,2.35,0.08),steel,"Upright","paint"))
     for row in range(ROWS):
         var support: float = cell_position(row*COLUMNS).y
-        surface_box.call(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface","wood")
+        shelves.append(surface_box.call(rack,Vector3(0,support-0.035,0),Vector3(2.28,0.07,0.82),board,"ShelfSurface","wood"))
         for column in range(COLUMNS):
             var index: int = row*COLUMNS+column
             var cell := Node3D.new()
@@ -62,4 +64,48 @@ static func build(parent: Node3D, rack_index: int, at: Vector3, steel: Color, bo
             cell.visible = false
             cells.append(cell)
             labels.append(label)
+    _batch_structure(rack,uprights,"ReserveUprightBatch")
+    _batch_structure(rack,shelves,"ReserveShelfBatch")
     return {"rack":rack,"cells":cells,"labels":labels}
+
+# DEV 137: use local transforms because expansion racks are staged off-tree.
+# Only original fixed structural meshes are eligible. Mock geometry factories
+# used by the isolated capacity contract may return no visual mesh.
+static func _batch_structure(rack: Node3D, holders: Array[Node3D], label: String) -> void:
+    if holders.size()!=4:
+        return
+    var sources: Array[MeshInstance3D]=[]
+    var submitted: Array[Transform3D]=[]
+    var shared: Mesh=null
+    var finish: Material=null
+    for holder in holders:
+        if holder==null or holder.get_child_count()!=1:
+            return
+        var visual: MeshInstance3D=holder.get_child(0) as MeshInstance3D
+        if visual==null or not visual.mesh is BoxMesh or visual.material_override==null:
+            return
+        if shared==null:
+            shared=visual.mesh
+            finish=visual.material_override
+        elif (visual.mesh as BoxMesh).size!=(shared as BoxMesh).size or visual.material_override!=finish or visual.cast_shadow!=sources[0].cast_shadow:
+            return
+        sources.append(visual)
+        submitted.append(holder.transform*visual.transform)
+    var instances:=MultiMesh.new()
+    instances.transform_format=MultiMesh.TRANSFORM_3D
+    instances.mesh=shared
+    instances.instance_count=sources.size()
+    for i in range(submitted.size()):
+        instances.set_instance_transform(i,submitted[i])
+    var batch:=MultiMeshInstance3D.new()
+    batch.name=label
+    batch.multimesh=instances
+    batch.material_override=finish
+    batch.cast_shadow=sources[0].cast_shadow
+    batch.set_meta("reserve_structure_sources",sources)
+    batch.set_meta("reserve_structure_transforms",submitted)
+    rack.add_child(batch)
+    for visual in sources:
+        visual.set_meta("reserve_structure_batch",batch)
+        visual.visible=false
+

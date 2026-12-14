@@ -3841,6 +3841,110 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("REPAIR QA: prerequisites, grade cap, funds, atomic rollback, repeat guard, appearance, transfer and save compatibility")
 
+# Exercise one paid unit through real care, reserve, reload, display and
+# customer checkout, then verify that a later same-SKU arrival stays unsold.
+func _check_restoration_lifecycle(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    var initial: Dictionary=shop.call("_build_save_payload")
+    var sku: int=0
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku:
+        problems.append("Restoration lifecycle: purchase unavailable")
+        shop.call("_new_game")
+        return
+    var paid: Dictionary=shop.call("_build_save_payload")
+    var cost: int=int(initial["cash"])-int(paid["cash"])
+    if cost<=0 or int(paid["day_cost"])-int(initial["day_cost"])!=cost or int(paid["total_wholesale"])-int(initial["total_wholesale"])!=cost:
+        problems.append("Restoration lifecycle: procurement accounting mismatch")
+    # Select a reproducible Well-Loved test grade; retain the actual purchased appearance.
+    shop.set("held_condition",0)
+    shop.call("_refresh_held_condition_metadata")
+    shop.call("_refresh_receiving_status")
+    var appearance: int=int(shop.get("held_textile_variant"))
+    if not bool(shop.call("_inspect_held_condition")) or not bool(shop.call("_clean_held_condition")):
+        problems.append("Restoration lifecycle: free care failed")
+        shop.call("_new_game")
+        return
+    var cleaned: Dictionary=shop.call("_build_save_payload")
+    var quote: Dictionary=shop.call("_restoration_quote",sku,7)
+    if int(cleaned["cash"])!=int(paid["cash"]) or int(cleaned["day_cost"])!=int(paid["day_cost"]) or int(cleaned["held_condition"])!=7 or quote.is_empty():
+        problems.append("Restoration lifecycle: free care or quote mismatch")
+        shop.call("_new_game")
+        return
+    shop.set("qa_force_save_failure",true)
+    var failed: bool=bool(shop.call("_repair_held_condition"))
+    shop.set("qa_force_save_failure",false)
+    if failed or int(shop.get("cash"))!=int(cleaned["cash"]) or int(shop.get("day_cost"))!=int(cleaned["day_cost"]) or int(shop.get("held_condition"))!=7:
+        problems.append("Restoration lifecycle: failed repair changed paid unit")
+    if not bool(shop.call("_repair_held_condition")):
+        problems.append("Restoration lifecycle: repair retry failed")
+        shop.call("_new_game")
+        return
+    var restored: Dictionary=shop.call("_build_save_payload")
+    var fee: int=int(quote["cost"])
+    if int(restored["held_condition"])!=11 or int(restored["cash"])!=int(paid["cash"])-fee or int(restored["day_cost"])!=int(paid["day_cost"])+fee or int(shop.get("held_textile_variant"))!=appearance:
+        problems.append("Restoration lifecycle: restored identity or fee mismatch")
+    if not bool(shop.call("_store_carried_backroom",sku)):
+        problems.append("Restoration lifecycle: reserve transfer failed")
+        shop.call("_new_game")
+        return
+    var reserve: Dictionary=shop.call("_build_save_payload")
+    if (reserve["condition_reserve"] as Dictionary).get(str(sku),[])!=[11] or not bool(shop.call("_apply_save_payload",reserve)):
+        problems.append("Restoration lifecycle: reserve reload failed")
+        shop.call("_new_game")
+        return
+    shop.call("_recreate_shelf_views")
+    if not bool(shop.call("_refill_from_backroom",sku)):
+        problems.append("Restoration lifecycle: display transfer failed")
+        shop.call("_new_game")
+        return
+    var displayed: Dictionary=shop.call("_build_save_payload")
+    if (displayed["condition_shelf"] as Dictionary).get(str(sku),[])!=[11] or int(displayed["backroom_stock"][sku])!=0 or int(displayed["cash"])!=int(restored["cash"]) or int(displayed["day_cost"])!=int(restored["day_cost"]) or int(shop.call("_textile_variant_for_unit",sku,0))!=appearance:
+        problems.append("Restoration lifecycle: stock, identity or free transfer mismatch")
+    shop.call("_spawn_customer")
+    var shopper: Node3D=shop.get("customer") as Node3D
+    if not is_instance_valid(shopper):
+        problems.append("Restoration lifecycle: customer unavailable")
+        shop.call("_new_game")
+        return
+    shop.set("customer_target",sku)
+    shop.set("customer_agreed_price",-1)
+    shop.set("customer_budget",999)
+    shop.call("_route_customer_to_checkout")
+    var basket: Node3D=shopper.get_node_or_null("CheckoutBasket") as Node3D
+    var expected_price: int=int(quote["after"])
+    if basket==null or int(basket.get_meta("preview_condition",-1))!=11 or int(basket.get_meta("preview_appearance",-1))!=appearance or int(basket.get_meta("preview_asking_price",-1))!=expected_price:
+        problems.append("Restoration lifecycle: basket lost restored identity or price")
+        shop.call("_new_game")
+        return
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku:
+        problems.append("Restoration lifecycle: second purchase unavailable")
+        shop.call("_new_game")
+        return
+    var second_condition: int=int(shop.get("held_condition"))
+    shop.call("_stock_from_desk",sku)
+    var before_sale: Dictionary=shop.call("_build_save_payload")
+    if int(before_sale["stock"][sku])!=2 or int(shop.call("_basket_sale_ordinal",sku,basket))!=0 or int(shop.call("_customer_checkout_price"))!=expected_price:
+        problems.append("Restoration lifecycle: restock changed locked choice")
+    shop.call("_complete_sale")
+    var settled: Dictionary=shop.call("_build_save_payload")
+    var parcel: Node3D=shopper.get_node_or_null("PurchasedParcel") as Node3D
+    if int(settled["cash"])!=int(before_sale["cash"])+expected_price or int(settled["day_revenue"])!=int(before_sale["day_revenue"])+expected_price or int(settled["total_revenue"])!=int(before_sale["total_revenue"])+expected_price or int(settled["total_sales"])!=int(before_sale["total_sales"])+1 or int(settled["day_cost"])!=int(before_sale["day_cost"]) or int(settled["stock"][sku])!=1 or (settled["condition_shelf"] as Dictionary).get(str(sku),[])!=[second_condition]:
+        problems.append("Restoration lifecycle: settlement or remaining unit mismatch")
+    if parcel==null or int(parcel.get_meta("sold_condition",-1))!=11 or int(parcel.get_meta("sold_appearance",-1))!=appearance or int(parcel.get_meta("sold_price",-1))!=expected_price:
+        problems.append("Restoration lifecycle: paid parcel identity mismatch")
+    shop.call("_complete_sale")
+    if settled!=shop.call("_build_save_payload"):
+        problems.append("Restoration lifecycle: duplicate checkout changed save")
+    if not bool(shop.call("_apply_save_payload",settled)) or int(shop.get("cash"))!=int(settled["cash"]) or (shop.get("condition_shelf") as Dictionary).get(str(sku),[])!=[second_condition]:
+        problems.append("Restoration lifecycle: settled save failed reload")
+    shop.call("_new_game")
+    print("RESTORATION LIFECYCLE QA: paid procurement, care rollback and retry, reserve reload, display, locked basket, same-SKU restock, settlement, duplicate guard and reload checked")
+
 func _check_restoration_valuation_and_materials(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9507,6 +9611,7 @@ func _run() -> void:
     _check_shell_restoration_profiles(shop, problems)
     _check_restoration_workbench(shop, problems)
     _check_restoration_progress_row(shop, problems)
+    _check_restoration_lifecycle(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

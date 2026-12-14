@@ -3862,6 +3862,70 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # Acquisition age follows the actual unit across reserve, hand and display.
 # Unknown legacy dates must remain unknown, not appear newly acquired.
 # Exercise real navigation, partial history coverage and unknown dates.
+# Controlled demand fixtures check action eligibility and priority without
+# spending money or silently interpreting historic requests as forecasts.
+func _check_merchandising_priority(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    if not bool(shop.call("_buy_to_backroom",0)):
+        problems.append("Merchandising priority QA: reserve fixture unavailable")
+        shop.call("_new_game")
+        return
+    shop.set("day_product_demand",{"0":{"missing":1},"1":{"missing":3}})
+    var history: Array=shop.get("daily_history")
+    history.append({"day":1,"product_demand":{"1":{"missing":4}}})
+    if str(shop.call("_product_restock_action",0))!="refill" or str(shop.call("_product_restock_action",1))!="buy" or int(shop.call("_restock_priority_sku"))!=0:
+        problems.append("Merchandising priority QA: paid reserve must outrank new purchase")
+    var snap: Dictionary=shop.call("_product_analytics_snapshot",0)
+    if not str(shop.call("_product_recommendation",snap)).contains("paid reserve"):
+        problems.append("Merchandising priority QA: reserve recommendation absent")
+    var cash_before: int=int(shop.get("cash"))
+    shop.set("cash",0)
+    if int(shop.call("_restock_priority_sku"))!=0 or str(shop.call("_product_restock_action",1))!="cash":
+        problems.append("Merchandising priority QA: unaffordable purchase recommended")
+    shop.set("cash",cash_before)
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("ledger_stock_button") as Button).pressed.emit()
+    (shop.get("ledger_product_button") as Button).pressed.emit()
+    var priority: Button=shop.get("ledger_product_priority") as Button
+    var panel: Control=shop.get("ledger_product_panel") as Control
+    var summary: Label=shop.get("ledger_text") as Label
+    shop.set("ledger_product_index",1)
+    shop.call("_refresh_ledger_products")
+    var before: Dictionary=shop.call("_build_save_payload")
+    var rng_before: int=(shop.get("rng") as RandomNumberGenerator).state
+    priority.pressed.emit()
+    if not priority.is_visible_in_tree() or int(shop.get("ledger_product_index"))!=0 or not summary.text.contains("paid reserve"):
+        problems.append("Merchandising priority QA: button did not select actionable product")
+    if before!=shop.call("_build_save_payload") or rng_before!=(shop.get("rng") as RandomNumberGenerator).state:
+        problems.append("Merchandising priority QA: viewing priority changed economy or RNG")
+    var bounds: Rect2=Rect2(Vector2.ZERO,(shop.get("ledger_ui") as Control).size)
+    if not bounds.encloses(priority.get_rect()) or panel.get_rect().intersects(priority.get_rect()) or (shop.get("ledger_product_prev") as Button).get_rect().intersects(priority.get_rect()) or (shop.get("ledger_product_next") as Button).get_rect().intersects(priority.get_rect()):
+        problems.append("Merchandising priority QA: button overlap")
+    shop.call("_close_ledger")
+    if not bool(shop.call("_refill_from_backroom",0)) or int(shop.call("_restock_priority_sku"))!=1:
+        problems.append("Merchandising priority QA: stocked item stayed priority")
+    shop.call("_record_product_demand",0,"expensive")
+    snap=shop.call("_product_analytics_snapshot",0)
+    if not str(shop.call("_product_recommendation",snap)).contains("Review price"):
+        problems.append("Merchandising priority QA: observed budget issue not reflected")
+    shop.set("cash",0)
+    if int(shop.call("_restock_priority_sku"))!=-1:
+        problems.append("Merchandising priority QA: no actionable priority expected")
+    shop.set("cash",cash_before)
+    shop.call("_buy_product",1)
+    if int(shop.get("carrying"))!=1 or str(shop.call("_product_restock_action",1))!="place" or int(shop.call("_restock_priority_sku"))!=1:
+        problems.append("Merchandising priority QA: held item must be placed before purchase")
+    shop.call("_stock_from_desk",1)
+    if int(shop.call("_restock_priority_sku"))!=-1:
+        problems.append("Merchandising priority QA: both displays filled")
+    shop.call("_new_game")
+    print("MERCHANDISING PRIORITY QA: owned reserve, affordability, navigation, immutable state, price review and held item")
+
 func _check_product_analytics_ui(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10522,6 +10586,7 @@ func _run() -> void:
     _check_product_demand_history(shop, problems)
     _check_inventory_age_history(shop, problems)
     _check_product_analytics_ui(shop, problems)
+    _check_merchandising_priority(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

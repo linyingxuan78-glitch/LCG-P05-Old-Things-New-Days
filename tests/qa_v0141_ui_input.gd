@@ -224,8 +224,24 @@ func _check_catalogue_resource_reuse(shop: Node, problems: Array[String]) -> voi
                 old_styles.append((row["card"] as Panel).get_theme_stylebox("panel"))
                 old_icons.append((row["icon"] as TextureRect).texture)
             var saved: Dictionary=shop.call("_build_save_payload")
+            var visibility_events: Dictionary={"count":0}
+            var on_visibility: Callable=func(): visibility_events["count"]=int(visibility_events["count"])+1
+            var watched: Array[Control]=[]
+            for row in rows:
+                for field in ["stock","minus","plus","bulk"]:
+                    var control: Control=row[field] as Control
+                    watched.append(control)
+                    control.visibility_changed.connect(on_visibility)
+            var refresh_times: Array[int]=[]
             for repeat in range(4):
+                var started: int=Time.get_ticks_usec()
                 shop.call("_refresh_ui")
+                refresh_times.append(Time.get_ticks_usec()-started)
+            for control in watched:
+                control.visibility_changed.disconnect(on_visibility)
+            if int(visibility_events["count"])!=0:
+                problems.append("DEV 141 unchanged catalogue refresh toggled action visibility")
+            print("DEV 141 DESK REFRESH: mode=",mode," enlarged=",enlarged," visibility_events=",visibility_events["count"]," refresh_us=",refresh_times)
             if int(shop.get("qa_catalogue_layout_calls"))-layouts!=rows.size()*4:
                 problems.append("Catalogue repeated refresh did not use one final layout per row")
             if int(shop.get("qa_catalogue_style_changes"))!=styles or cache.size()!=warm_count:

@@ -7748,6 +7748,64 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
     holder.queue_free()
     print("RADIO ASSORTMENT QA: six real silhouettes, metadata and visual-only geometry")
 
+# Verify shared static primitives on actual authored products, not a mock.
+func _check_shared_merchandise_frustums(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var tested: int=0
+    var unique_meshes: Dictionary={}
+    var unique_materials: Dictionary={}
+    for category in ["table","floor","luggage"]:
+        for style in ([1,2,3,4,5] if category=="table" else ([6,7,8,9] if category=="floor" else [2,9])):
+            var pair: Array[Node3D]=[]
+            for copy in range(2):
+                var model: Node3D
+                if category=="table":
+                    model=shop.call("_make_lamp_variant",holder,2,Vector3.ZERO,1.0,style) as Node3D
+                elif category=="floor":
+                    model=shop.call("_build_modular_floor_lamp",holder,style) as Node3D
+                else:
+                    model=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
+                pair.append(model)
+            var cylinders_a: Array[MeshInstance3D]=[]
+            var cylinders_b: Array[MeshInstance3D]=[]
+            for node in pair[0].find_children("*","MeshInstance3D",true,false):
+                if node.mesh is CylinderMesh:
+                    cylinders_a.append(node as MeshInstance3D)
+            for node in pair[1].find_children("*","MeshInstance3D",true,false):
+                if node.mesh is CylinderMesh:
+                    cylinders_b.append(node as MeshInstance3D)
+            if cylinders_a.is_empty() or cylinders_a.size()!=cylinders_b.size():
+                problems.append("Shared frustum audit found mismatched component count")
+            else:
+                for i in range(cylinders_a.size()):
+                    var a: MeshInstance3D=cylinders_a[i]
+                    var b: MeshInstance3D=cylinders_b[i]
+                    tested+=1
+                    if a==b or a.mesh!=b.mesh or a.material_override!=b.material_override:
+                        problems.append("Repeated merchandise frustum did not reuse resources")
+                    if a.material_override==null:
+                        problems.append("Shared merchandise frustum missing finish")
+                    else:
+                        unique_materials[a.material_override.get_instance_id()]=true
+                    unique_meshes[a.mesh.get_instance_id()]=true
+                    if not a.transform.is_equal_approx(b.transform):
+                        problems.append("Shared frustum changed instance transform")
+                var first: MeshInstance3D=cylinders_a[0]
+                var second: MeshInstance3D=cylinders_b[0]
+                var old: Transform3D=second.transform
+                first.position+=Vector3(0.001,0,0)
+                if second.transform!=old:
+                    problems.append("Shared frustum coupled instance transforms")
+            for model in pair:
+                holder.remove_child(model)
+                model.queue_free()
+    if tested==0:
+        problems.append("Shared frustum audit tested no components")
+    print("MERCHANDISE FRUSTUM QA: paired_components=",tested," unique_meshes=",unique_meshes.size()," unique_finishes=",unique_materials.size())
+    shop.remove_child(holder)
+    holder.queue_free()
+
 func _check_lamp_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -10845,6 +10903,7 @@ func _run() -> void:
     _check_tech_assortment(shop, problems)
     _check_radio_assortment(shop, problems)
     _check_lamp_assortment(shop, problems)
+    _check_shared_merchandise_frustums(shop, problems)
     _check_luggage_assortment(shop, problems)
     _check_extended_luggage_save(shop, problems)
     _check_furniture_assortment(shop, problems)

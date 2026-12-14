@@ -3456,6 +3456,54 @@ func _check_interior_lamp_palettes(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("INTERIOR LAMP QA: four themes, comfort priority, static budget, shade reuse, failed save and cancellation")
 
+# Exercise real light nodes, not just a duplicated profile calculation.
+func _check_material_highlight_profiles(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var old_event: String=str(shop.get("day_event_id"))
+    var sunlight: DirectionalLight3D=shop.get("sunlight_light")
+    var lamps: Array=shop.get("shop_lamps")
+    if sunlight==null or lamps.size()!=3:
+        problems.append("Material highlight light fixtures missing")
+        return
+    var ids: Array[int]=[]
+    for lamp in lamps:
+        ids.append(lamp.get_instance_id())
+    for rainy in [false,true]:
+        shop.set("day_event_id","rain" if rainy else old_event)
+        var before: Dictionary=shop.call("_build_save_payload")
+        var rng_before: int=(shop.get("rng") as RandomNumberGenerator).state
+        for soft in [false,true]:
+            shop.set("soft_lighting",soft)
+            for contrast in [false,true]:
+                shop.set("high_contrast",contrast)
+                shop.call("_apply_day_atmosphere")
+                var wet: bool=bool(shop.get("playing")) and str(shop.get("day_event_id"))=="rain"
+                var expected_sun: float=0.25 if contrast else ((0.38 if wet else 0.55) if soft else (0.55 if wet else 0.78))
+                var expected_lamp: float=0.20 if contrast else (0.35 if soft else 0.60)
+                if not is_equal_approx(sunlight.light_specular,expected_sun):
+                    problems.append("Material highlight sunlight profile mismatch")
+                if not is_equal_approx(sunlight.light_energy,(0.72 if soft else 0.95)*(0.88 if wet else 1.0)):
+                    problems.append("Material highlight changed sunlight energy")
+                for i in range(lamps.size()):
+                    var lamp: OmniLight3D=lamps[i]
+                    if lamp.get_instance_id()!=ids[i] or lamp.shadow_enabled:
+                        problems.append("Material highlight changed existing fixture")
+                    if not is_equal_approx(lamp.light_specular,expected_lamp):
+                        problems.append("Material highlight retail lamp profile mismatch")
+                    if not is_equal_approx(lamp.light_energy,float(lamp.get_meta("normal_energy"))*(0.78 if soft else 1.0)):
+                        problems.append("Material highlight changed retail lamp energy")
+        if before!=shop.call("_build_save_payload") or rng_before!=(shop.get("rng") as RandomNumberGenerator).state:
+            problems.append("Material highlight altered saved economy or RNG")
+    shop.set("day_event_id",old_event)
+    shop.set("soft_lighting",old_soft)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_day_atmosphere")
+    shop.call("_new_game")
+    print("MATERIAL HIGHLIGHT QA: weather and comfort profiles, unchanged light energy, fixture reuse and saved economy")
+
 func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10648,6 +10696,7 @@ func _run() -> void:
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
+    _check_material_highlight_profiles(shop, problems)
     _check_item_inspection(shop, problems)
     _check_item_cleaning(shop, problems)
     _check_item_repair(shop, problems)

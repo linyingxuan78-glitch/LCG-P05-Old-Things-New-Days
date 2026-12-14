@@ -547,6 +547,7 @@ var interior_wall_index: int=0
 var interior_floor_index: int=0
 var interior_surfaces: Dictionary={}
 var interior_floor_batches: Array[MultiMeshInstance3D] = []
+var retail_board_mesh_cache: Dictionary = {}
 var interior_finish_materials: Dictionary={}
 var interior_wall_board: StaticBody3D
 var interior_floor_board: StaticBody3D
@@ -3081,6 +3082,11 @@ func _create_weather_puddles() -> void:
 func _fixture_board(body: Node3D, at: Vector3, dimensions: Vector3, label: String) -> void:
     var board: Node3D = _box(body, at, dimensions, Color("bea16e"), label)
     var mesh: MeshInstance3D = board.get_child(0) as MeshInstance3D
+    # Immutable geometry sharing only: independent board nodes and per-slot
+    # material overrides remain intact for interaction and decoration previews.
+    if not retail_board_mesh_cache.has(dimensions):
+        retail_board_mesh_cache[dimensions]=mesh.mesh
+    mesh.mesh=retail_board_mesh_cache[dimensions] as Mesh
     shelf_wood_meshes.append(mesh)
     mesh.set_meta("retail_finish_slot",int(body.get_meta("item_index",-1)))
     mesh.material_override = shelf_wood_plain if high_contrast else shelf_wood_material
@@ -10033,14 +10039,20 @@ func _create_floor_plank_batches() -> void:
             instances.transform_format = MultiMesh.TRANSFORM_3D
             instances.mesh = members[0].mesh
             instances.instance_count = members.size()
+            # Keep the exact submitted CPU transforms for headless QA. The
+            # dummy rendering server does not reliably expose instance readback.
+            var submitted: Array[Transform3D] = []
             for i in range(members.size()):
-                instances.set_instance_transform(i,world.global_transform.affine_inverse()*members[i].global_transform)
+                var pose: Transform3D = world.global_transform.affine_inverse()*members[i].global_transform
+                submitted.append(pose)
+                instances.set_instance_transform(i,pose)
             var batch := MultiMeshInstance3D.new()
             batch.name = "FloorBatch_%s_%d" % [kind,zone]
             batch.multimesh = instances
             batch.material_override = interior_finish_materials[kind]
             batch.cast_shadow = members[0].cast_shadow
             batch.set_meta("floor_finish_kind",kind)
+            batch.set_meta("floor_submitted_transforms",submitted)
             world.add_child(batch)
             interior_floor_batches.append(batch)
     _set_floor_plank_batching(true)

@@ -7692,6 +7692,10 @@ func _accept_resident_offer() -> void:
         _message("Not enough cash for this neighbour's asking price.")
         _refresh_resident_offer_ui()
         return
+    var before: Dictionary = _procurement_snapshot(index)
+    var previous_decision: bool = resident_offer_decided
+    var previous_purchases: int = resident_purchases_total
+    var previous_spending: int = resident_purchase_spending
     var paid: int = resident_offer_cost
     cash -= paid
     day_cost += paid
@@ -7702,9 +7706,15 @@ func _accept_resident_offer() -> void:
     resident_offer_decided = true
     resident_purchases_total += 1
     resident_purchase_spending += paid
+    if not _save_game():
+        resident_offer_decided=previous_decision
+        resident_purchases_total=previous_purchases
+        resident_purchase_spending=previous_spending
+        _rollback_procurement(index,before)
+        _refresh_resident_offer_ui()
+        return
     _set_carried_model(index)
     _play_click()
-    _save_game()
     _close_resident_offer()
     _message("Local trade-in bought: %s for $%d. Place it on its display." % [str(PRODUCTS[index]["name"]), paid])
     _refresh_ui()
@@ -7714,7 +7724,12 @@ func _decline_resident_offer() -> void:
         _close_resident_offer()
         return
     resident_offer_decided = true
-    _save_game()
+    if not _save_game():
+        resident_offer_decided=false
+        _message("Offer decision not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_resident_offer_ui()
+        return
     _close_resident_offer()
     _message("You passed on today's local offer. Another neighbour may visit tomorrow.")
 
@@ -11023,6 +11038,7 @@ func _buy_bulk(index: int) -> void:
         _request_ui_cue("error")
         _message("Not enough cash for the $%d supplier 3-pack." % cost)
         return
+    var before: Dictionary = _procurement_snapshot(index)
     cash -= cost
     day_cost += cost
     total_wholesale += cost
@@ -11030,8 +11046,10 @@ func _buy_bulk(index: int) -> void:
     _record_textile_arrival(index,3)
     _condition_arrival(condition_shelf,index,stock[index],3)
     supplier_remaining[index] -= 3
+    if not _save_game():
+        _rollback_procurement(index,before)
+        return
     _refresh_shelf(index)
-    _save_game()
     _request_ui_cue("confirm")
     _message("Supplier delivery: three %s items for $%d, 10%% discount." % [str(PRODUCTS[index]["name"]), cost])
     _refresh_ui()
@@ -11506,11 +11524,24 @@ func _change_price(index: int, delta: int) -> void:
         _request_ui_cue("notification")
         _message("Price is already at its limit.")
         return
+    var previous_price: int = prices[index]
+    var previous_step: int = tutorial_step
+    var previous_active: bool = tutorial_active
     prices[index] = proposed_price
-    _tutorial_event("price")
+    var tutorial_notice: String = _stage_tutorial_event("price")
+    if not _save_game():
+        prices[index]=previous_price
+        tutorial_step=previous_step
+        tutorial_active=previous_active
+        _message("Price change not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_ui()
+        return
+    if not tutorial_notice.is_empty():
+        _message(tutorial_notice)
+        _refresh_tutorial_ui()
     _refresh_shelf_price_tag(_product_shelf(index))
     _play_click()
-    _save_game()
     _refresh_ui()
     if tutorial_active and tutorial_step == 4 and desk_ui.visible:
         _focus_menu_controls(desk_ui, "CLOSE / TAB")
@@ -11566,11 +11597,21 @@ func _buy_display_upgrade() -> void:
         _request_ui_cue("error")
         _message("Upgrade costs $%d. Not enough cash." % cost)
         return
+    var previous_cash: int = cash
+    var previous_cost: int = day_cost
+    var previous_level: int = display_level
     cash -= cost
     day_cost += cost
     display_level += 1
+    if not _save_game():
+        cash=previous_cash
+        day_cost=previous_cost
+        display_level=previous_level
+        _message("Display upgrade not saved. Please retry.")
+        _request_ui_cue("error")
+        _refresh_ui()
+        return
     _update_display_decor()
-    _save_game()
     _request_ui_cue("achievement")
     var improvement: String = str(["Curated finds display", "Neighbourhood favourites display", "Old things, new homes display"][display_level - 1])
     _message("Display level %d: %s. New wall art installed; customer budgets increased." % [display_level, improvement])

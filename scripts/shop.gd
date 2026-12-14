@@ -13194,7 +13194,20 @@ func _update_customer(delta: float) -> void:
             if customer_wait <= 0.0:
                 # Recheck stock and price in case the player changed them mid-visit.
                 var sales_before: int = total_sales
-                _complete_sale()
+                if not _complete_sale():
+                    # One delayed retry only. A persistent disk failure must
+                    # not trap a shopper at the counter or create a sale.
+                    if not bool(customer.get_meta("checkout_save_retried",false)):
+                        customer.set_meta("checkout_save_retried",true)
+                        customer_wait = 2.0
+                        return
+                    customer.set_meta("checkout_resolved",true)
+                    customer.set_meta("visit_outcome","save_failed")
+                    customer.set_meta("visit_outcome_text","No sale: payment could not be saved.")
+                    _clear_checkout_basket()
+                    if shopper_speech!=null:
+                        shopper_speech.text="Maybe later. Payment could not be saved."
+                    _message("Checkout cancelled. No payment taken.")
                 customer_phase = "paid_reaction"
                 customer_wait = 0.72
                 _play_customer_animation("emote-yes" if total_sales > sales_before else "emote-no")
@@ -13477,33 +13490,83 @@ func _customer_refusal_feedback(status: String, product_name: String, actual_pri
     _recorded_shopper_line("later",caption)
     _message(notice)
 
-func _complete_sale(allow_purchase: bool = true) -> void:
+# Keep the unpaid basket and all presentation nodes intact until the
+# durable save commits. Roll back only the data touched by a paid sale.
+func _checkout_transaction_snapshot(sku: int) -> Dictionary:
+    var before: Dictionary = _inventory_transfer_snapshot(sku)
+    before["consignment_units"]=consignment_stock[sku]
+    before["cash"]=cash
+    before["total_sales"]=total_sales
+    before["total_revenue"]=total_revenue
+    before["total_wholesale"]=total_wholesale
+    before["day_revenue"]=day_revenue
+    before["day_cost"]=day_cost
+    before["day_sales"]=day_sales
+    before["day_consignment_paid"]=day_consignment_paid
+    before["total_consignment_paid"]=total_consignment_paid
+    before["day_hot_sales"]=day_hot_sales
+    before["day_helped_sales"]=day_helped_sales
+    before["total_helped_sales"]=total_helped_sales
+    before["last_keepsake_index"]=last_keepsake_index
+    before["customer_helped_this_visit"]=customer_helped_this_visit
+    before["last_keepsake_featured"]=last_keepsake_featured
+    before["sold_milestone"]=sold_milestone
+    before["customer_last_purchase"]=customer_last_purchase.duplicate()
+    before["customer_last_purchase_helped"]=customer_last_purchase_helped.duplicate()
+    before["customer_purchase_counts"]=customer_purchase_counts.duplicate()
+    before["discovered_keepsakes"]=discovered_keepsakes.duplicate()
+    before["day_feedback"]=day_feedback.duplicate(true)
+    return before
+
+func _rollback_checkout_transaction(sku: int, before: Dictionary) -> void:
+    consignment_stock[sku]=int(before["consignment_units"])
+    cash=int(before["cash"])
+    total_sales=int(before["total_sales"])
+    total_revenue=int(before["total_revenue"])
+    total_wholesale=int(before["total_wholesale"])
+    day_revenue=int(before["day_revenue"])
+    day_cost=int(before["day_cost"])
+    day_sales=int(before["day_sales"])
+    day_consignment_paid=int(before["day_consignment_paid"])
+    total_consignment_paid=int(before["total_consignment_paid"])
+    day_hot_sales=int(before["day_hot_sales"])
+    day_helped_sales=int(before["day_helped_sales"])
+    total_helped_sales=int(before["total_helped_sales"])
+    last_keepsake_index=int(before["last_keepsake_index"])
+    customer_helped_this_visit=bool(before["customer_helped_this_visit"])
+    last_keepsake_featured=bool(before["last_keepsake_featured"])
+    sold_milestone=bool(before["sold_milestone"])
+    customer_last_purchase.assign(before["customer_last_purchase"])
+    customer_last_purchase_helped.assign(before["customer_last_purchase_helped"])
+    customer_purchase_counts.assign(before["customer_purchase_counts"])
+    discovered_keepsakes.assign(before["discovered_keepsakes"])
+    day_feedback=before["day_feedback"]
+    _rollback_inventory_transfer(sku,before,"Checkout not saved. No payment taken.")
+    if shopper_speech!=null:
+        shopper_speech.text="Payment not saved. Please wait."
+
+# True means the visit's checkout has been resolved (including refusals).
+# False means the save failed before its commit point; retry is safe.
+func _complete_sale(allow_purchase: bool = true) -> bool:
     var checkout_basket: Node3D = customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
     var handoff_from_counter: bool = customer_phase == "pay" and checkout_basket != null and bool(checkout_basket.get_meta("on_counter", false))
-    # A real checkout is resolved once, even if payment is invoked again.
-    if is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false)):
-        if bool(customer.get_meta("checkout_resolved",false)):
-            return
-        customer.set_meta("checkout_resolved",true)
+    var locked: bool = is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false))
+    if locked and bool(customer.get_meta("checkout_resolved",false)):
+        return true
     var assessment: Dictionary=_checkout_assessment()
     var status: String=str(assessment["status"])
     var sold_ordinal: int=int(assessment["ordinal"])
     var actual_price: int=int(assessment["price"])
     var sold_condition: int=int(assessment["condition"])
-    _clear_checkout_basket()
-    if status=="invalid":
-        return
+    if status=="invalid" or status!="ready" or not allow_purchase:
+        if locked:
+            customer.set_meta("checkout_resolved",true)
+        _clear_checkout_basket()
+        if status!="invalid":
+            _customer_refusal_feedback(status if status!="ready" else "declined",str(PRODUCTS[customer_target]["name"]),actual_price)
+        return true
     var product_name: String = str(PRODUCTS[customer_target]["name"])
-    if status!="ready":
-        _customer_refusal_feedback(status,product_name,actual_price)
-        return
-    if not allow_purchase:
-        # An explicit rejection is not a shortage or an over-budget sale.
-        _customer_refusal_feedback("declined",product_name,actual_price)
-        return
-    if shopper_reaction != null:
-        shopper_reaction.text = "+"
-        shopper_reaction.modulate = Color("c2ebc5")
+    var before: Dictionary = _checkout_transaction_snapshot(customer_target)
     var sold_appearance: int=-1
     if customer_target in APPEARANCE_VARIANT_SKUS:
         sold_appearance=_textile_variant_for_unit(customer_target,sold_ordinal)
@@ -13519,37 +13582,54 @@ func _complete_sale(allow_purchase: bool = true) -> void:
         day_consignment_paid += supplier_settlement
         total_consignment_paid += supplier_settlement
     cash += actual_price - supplier_settlement
-    if is_instance_valid(customer):
-        customer.set_meta("visit_outcome","sold")
-        customer.set_meta("visit_outcome_text","Purchased %s for $%d." % [product_name,actual_price])
-    # Reuse the existing world-space reaction instead of adding another HUD
-    # panel. Show the real cash credit (net of any consignment settlement).
-    # No flashing, movement or extra visual effects are required.
-    if shopper_reaction != null:
-        shopper_reaction.text = "+$%d" % (actual_price - supplier_settlement)
     total_sales += 1
     var assisted_checkout: bool = customer_helped_this_visit
     customer_helped_this_visit = false
     if assisted_checkout:
         day_helped_sales += 1
         total_helped_sales += 1
-        _refresh_community_notes()
     if last_customer_appearance >= 0 and last_customer_appearance < customer_last_purchase.size():
         customer_last_purchase[last_customer_appearance] = customer_target
         customer_last_purchase_helped[last_customer_appearance] = assisted_checkout
         customer_purchase_counts[last_customer_appearance] = mini(999999, customer_purchase_counts[last_customer_appearance] + 1)
-    if total_sales == 1:
-        _show_first_sale_feedback()
-    # First featured sale of each day earns a visual story, without changing
-    # money or forcing players to read an interrupting dialog.
     var first_featured_sale: bool = _is_featured_product(customer_target) and day_hot_sales == 0
     var new_keepsake: bool = not customer_target in discovered_keepsakes
     if new_keepsake:
         discovered_keepsakes.append(customer_target)
-    # Presentation-only milestone; existing catalogue size and save state
-    # already determine progress. No new reward or stored counter.
     var collection_milestone: bool = new_keepsake and discovered_keepsakes.size() in [9, 18, PRODUCTS.size()]
-    if new_keepsake or total_sales == 1 or total_sales % 5 == 0 or first_featured_sale:
+    var show_memory: bool = new_keepsake or total_sales == 1 or total_sales % 5 == 0 or first_featured_sale
+    if show_memory and memory_card!=null and customer_target>=0 and customer_target<PRODUCT_PICTURE_TEXTURES.size():
+        last_keepsake_index=customer_target
+        last_keepsake_featured=first_featured_sale
+    day_sales += 1
+    day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
+    var tutorial_notice: String = _stage_tutorial_event("sale")
+    if _is_featured_product(customer_target):
+        day_hot_sales += 1
+    day_revenue += actual_price
+    total_revenue += actual_price
+    var five_sale_milestone: bool = total_sales == 5 and not sold_milestone
+    if five_sale_milestone:
+        sold_milestone=true
+    # One durable commit, including consignment, customer memory and tutorial.
+    # No basket removal, paid parcel, success sound or achievement before it.
+    if not _save_game():
+        _rollback_checkout_transaction(customer_target,before)
+        return false
+    if locked:
+        customer.set_meta("checkout_resolved",true)
+    _clear_checkout_basket()
+    if is_instance_valid(customer):
+        customer.set_meta("visit_outcome","sold")
+        customer.set_meta("visit_outcome_text","Purchased %s for $%d." % [product_name,actual_price])
+    if shopper_reaction != null:
+        shopper_reaction.text = "+$%d" % (actual_price - supplier_settlement)
+        shopper_reaction.modulate = Color("c2ebc5")
+    if assisted_checkout:
+        _refresh_community_notes()
+    if total_sales == 1:
+        _show_first_sale_feedback()
+    if show_memory:
         _show_memory_card(customer_target, first_featured_sale)
     var farewell: String = "Thank you! A lovely find."
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size():
@@ -13561,28 +13641,19 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if shopper_speech != null:
         shopper_speech.text = farewell
     _recorded_shopper_line("thanks", farewell)
-    day_sales += 1
-    day_feedback["pleased"] = int(day_feedback.get("pleased", 0)) + 1
-    _tutorial_event("sale")
-    if _is_featured_product(customer_target):
-        day_hot_sales += 1
-    day_revenue += actual_price
-    total_revenue += actual_price
+    if not tutorial_notice.is_empty():
+        _message(tutorial_notice)
+        _refresh_tutorial_ui()
     _refresh_shelf(customer_target)
     _show_purchased_parcel(handoff_from_counter,sold_appearance,sold_condition,actual_price)
-    # Counts above have been committed by the successful checkout; never
-    # announce progress from catalogue refreshes, browsing or unpaid baskets.
     var new_neighbour_note: bool = assisted_checkout and total_helped_sales in COMMUNITY_NOTE_THRESHOLDS
     var reached_daily_goal: bool = _daily_sales_target() > 0 and day_sales == _daily_sales_target()
     var progress_cue: String = _sale_progress_cue(total_sales, day_sales, _daily_sales_target(), new_neighbour_note, collection_milestone)
-    _save_game()
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
         sale_notice += "\nRegular customer: %s · 3 finds!" % str(SHOPPER_NAMES[last_customer_appearance])
-    if total_sales == 5 and not sold_milestone:
-        sold_milestone = true
+    if five_sale_milestone:
         sale_notice += "\nMilestone: 5 sales! Check the supplier catalogue."
-        _save_game()
     if new_neighbour_note:
         sale_notice += "\nNew neighbour note on the shop wall!"
     if reached_daily_goal:
@@ -13591,10 +13662,6 @@ func _complete_sale(allow_purchase: bool = true) -> void:
     if spoken_ui:
         _speak_short(sale_notice, false)
     _refresh_ui()
-    # Cosmetic feedback follows the completed in-memory checkout. The actual
-    # balance is already updated; failed/declined paths never reach this call.
-    # Keep the sound dispatch next to the credit and achievement effects,
-    # rather than before synchronous save operations.
     _play_sale(progress_cue)
     if ui_vfx != null and _world_guides_available():
         ui_vfx.call("play_cash_credit", actual_price - supplier_settlement, relaxed_mode or spoken_ui)
@@ -13606,6 +13673,7 @@ func _complete_sale(allow_purchase: bool = true) -> void:
             ui_vfx.call("play_accent", "halo", first_featured_sale, collection_milestone)
         if reached_daily_goal:
             ui_vfx.call("play_accent", "burst")
+    return true
 
 func _finish_day() -> void:
     if control_practice_stage > 0:

@@ -2102,14 +2102,17 @@ func _take_reserve_item(sku: int) -> bool:
     if _delivery_space(sku)<=0:
         _message("This item's sales display is full. Manage reserve at the desk.")
         return false
+    var before: Dictionary = _inventory_transfer_snapshot(sku)
     backroom_stock[sku]-=1
     held_textile_variant=_take_textile_reserve_variant(sku)
     held_condition=_condition_remove(condition_reserve,sku,backroom_stock[sku],0)
     carrying = sku
+    if not _save_game():
+        _rollback_inventory_transfer(sku,before,"Collection not saved. Please retry.")
+        return false
     _set_carried_model(sku)
     _refresh_backroom_room()
     _message("Collected: %s. Place on its sales display or return at receiving." % str(PRODUCTS[sku]["name"]))
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
@@ -11184,6 +11187,39 @@ func _buy_to_backroom(index: int) -> bool:
     _refresh_ui()
     return true
 
+# Stage inventory transfers before refreshing models, playing success cues or
+# reporting success. The save writer returns true once recovery can see a
+# committed payload, even if housekeeping promotion is still pending.
+func _inventory_transfer_snapshot(sku: int) -> Dictionary:
+    return {
+        "stock":stock[sku], "reserve":backroom_stock[sku],
+        "carrying":carrying, "held_condition":held_condition,
+        "held_variant":held_textile_variant,
+        "condition_shelf":condition_shelf.duplicate(true),
+        "condition_reserve":condition_reserve.duplicate(true),
+        "textile_shelf":textile_stock_variants.duplicate(true),
+        "textile_reserve":textile_reserve_variants.duplicate(true),
+        "variant_rng":textile_variant_rng.state
+    }
+
+func _rollback_inventory_transfer(sku: int, before: Dictionary, reason: String) -> void:
+    stock[sku]=int(before["stock"])
+    backroom_stock[sku]=int(before["reserve"])
+    carrying=int(before["carrying"])
+    held_condition=int(before["held_condition"])
+    held_textile_variant=int(before["held_variant"])
+    condition_shelf=before["condition_shelf"]
+    condition_reserve=before["condition_reserve"]
+    textile_stock_variants=before["textile_shelf"]
+    textile_reserve_variants=before["textile_reserve"]
+    textile_variant_rng.state=int(before["variant_rng"])
+    # Models have not been touched, so the held and displayed instances
+    # remain intact. Only refresh the existing status and control text.
+    _message(reason)
+    _request_ui_cue("error")
+    _refresh_receiving_status()
+    _refresh_ui()
+
 func _store_carried_backroom(index: int) -> bool:
     if index < 0 or index >= PRODUCTS.size():
         return false
@@ -11193,16 +11229,19 @@ func _store_carried_backroom(index: int) -> bool:
     if not BackroomCapacity.can_accept(backroom_layout_level,_backroom_total()):
         _message("Backroom is full. Place the item on its sales display instead.")
         return false
+    var before: Dictionary = _inventory_transfer_snapshot(index)
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index,held_textile_variant)
     _condition_arrival(condition_reserve,index,backroom_stock[index],1,_held_condition_record())
     held_condition=-1
     held_textile_variant=-1
-    _refresh_backroom_room()
     carrying = -1
+    if not _save_game():
+        _rollback_inventory_transfer(index,before,"Storage not saved. Please retry.")
+        return false
+    _refresh_backroom_room()
     _set_carried_model(-1)
     _message("Stored: %s. No extra charge." % str(PRODUCTS[index]["name"]))
-    _save_game()
     _request_ui_cue("confirm")
     _refresh_ui()
     return true
@@ -11219,16 +11258,19 @@ func _refill_from_backroom(index: int) -> bool:
     if _delivery_space(index) <= 0:
         _message("Shared display is full. Sell an item before refilling.")
         return false
+    var before: Dictionary = _inventory_transfer_snapshot(index)
     backroom_stock[index] -= 1
     var variant: int=_take_textile_reserve_variant(index)
     var record: int=_condition_remove(condition_reserve,index,backroom_stock[index],0)
-    _refresh_backroom_room()
     stock[index] += 1
     _record_textile_arrival(index,1,variant)
     _condition_arrival(condition_shelf,index,stock[index],1,record)
+    if not _save_game():
+        _rollback_inventory_transfer(index,before,"Refill not saved. Please retry.")
+        return false
+    _refresh_backroom_room()
     _refresh_shelf(index)
     _message("Refilled: %s. One paid reserve item is now on sale." % str(PRODUCTS[index]["name"]))
-    _save_game()
     _play_stock_sound()
     _refresh_ui()
     return true

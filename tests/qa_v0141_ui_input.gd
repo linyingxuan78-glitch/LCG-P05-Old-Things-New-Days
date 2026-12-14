@@ -3847,6 +3847,104 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # inventory state, destroy an existing model or advance appearance RNG.
 # Purchases and direct shelf placement must not advance the opening
 # tutorial or publish stock/model changes when the durable save fails.
+# Force an unpublished save failure on a locked real basket, then retry.
+# Test ordinary and consignment sales, including presentation and memory.
+func _check_checkout_durability(shop: Node, problems: Array[String]) -> void:
+    for consigned in [false,true]:
+        shop.call("_new_game")
+        shop.set("tutorial_active",false)
+        shop.set("customer_timer",1000000.0)
+        shop.set("cash",1000)
+        var sku: int=1 if consigned else 0
+        var products: Array=shop.get_script().get_script_constant_map()["PRODUCTS"]
+        if consigned:
+            var inventory: Array=shop.get("stock")
+            var supplier: Array=shop.get("consignment_stock")
+            inventory[sku]=1
+            supplier[sku]=1
+            shop.call("_refresh_shelf",sku)
+        else:
+            shop.call("_buy_product",sku)
+            if int(shop.get("carrying"))!=sku:
+                problems.append("Checkout durability: purchase unavailable")
+                continue
+            shop.call("_stock_from_desk",sku)
+        shop.call("_spawn_customer")
+        var shopper: Node3D=shop.get("customer") as Node3D
+        if not is_instance_valid(shopper):
+            problems.append("Checkout durability: no shopper")
+            continue
+        shop.set("customer_target",sku)
+        shop.set("customer_agreed_price",-1)
+        shop.set("customer_budget",999)
+        shop.set("customer_helped_this_visit",true)
+        shop.call("_route_customer_to_checkout")
+        var basket: Node3D=shopper.get_node_or_null("CheckoutBasket") as Node3D
+        if basket==null:
+            problems.append("Checkout durability: no locked basket")
+            continue
+        var before: Dictionary=shop.call("_checkout_transaction_snapshot",sku)
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var price: int=int(shop.call("_customer_checkout_price"))
+        var settlement: int=int(products[sku]["cost"]) if consigned else 0
+        var manager: Node=shop.get("ui_vfx") as Node
+        var credit_count: int=int(manager.get("trigger_count"))
+        var sound_count: int=int(shop.get("qa_sale_sound_count"))
+        var basket_id: int=basket.get_instance_id()
+        shop.set("qa_force_save_failure",true)
+        var accepted: bool=bool(shop.call("_complete_sale"))
+        shop.set("qa_force_save_failure",false)
+        var after: Dictionary=shop.call("_build_save_payload")
+        saved.erase("notice_history")
+        after.erase("notice_history")
+        var kept: Node3D=shopper.get_node_or_null("CheckoutBasket") as Node3D
+        if accepted or before!=shop.call("_checkout_transaction_snapshot",sku) or saved!=after or kept==null or (kept!=null and kept.get_instance_id()!=basket_id) or bool(shopper.get_meta("checkout_resolved",false)) or shopper.has_node("PurchasedParcel") or int(manager.get("trigger_count"))!=credit_count or int(shop.get("qa_sale_sound_count"))!=sound_count:
+            problems.append("Checkout durability: failed payment mutated ledger, basket or success effects")
+        if not bool(shop.call("_complete_sale")):
+            problems.append("Checkout durability: payment retry failed")
+            continue
+        var paid: Dictionary=shop.call("_build_save_payload")
+        if int(paid["cash"])!=int(saved["cash"])+price-settlement or int(paid["total_revenue"])!=int(saved["total_revenue"])+price or int(paid["day_revenue"])!=int(saved["day_revenue"])+price or int(paid["day_cost"])!=int(saved["day_cost"])+settlement or int(paid["total_wholesale"])!=int(saved["total_wholesale"])+settlement or int(paid["day_consignment_paid"])!=int(saved["day_consignment_paid"])+settlement or int(paid["total_consignment_paid"])!=int(saved["total_consignment_paid"])+settlement or int(paid["total_sales"])!=int(saved["total_sales"])+1 or int(paid["stock"][sku])!=0 or int(paid["consignment_stock"][sku])!=0:
+            problems.append("Checkout durability: successful settlement incorrect")
+        if not shopper.has_node("PurchasedParcel") or shopper.has_node("CheckoutBasket") or not bool(shopper.get_meta("checkout_resolved",false)) or int(manager.get("trigger_count"))!=credit_count+1 or int(paid["total_helped_sales"])!=int(saved["total_helped_sales"])+1:
+            problems.append("Checkout durability: successful feedback or memory incorrect")
+        shop.call("_complete_sale")
+        if paid!=shop.call("_build_save_payload"):
+            problems.append("Checkout durability: duplicate payment mutated save")
+    # Exercise the actual timed payment path with persistent failure: one
+    # retry, then a safe exit without blocking the store or inventing revenue.
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.call("_buy_product",0)
+    shop.call("_stock_from_desk",0)
+    shop.call("_spawn_customer")
+    var visitor: Node3D=shop.get("customer") as Node3D
+    if is_instance_valid(visitor):
+        shop.set("customer_target",0)
+        shop.set("customer_agreed_price",-1)
+        shop.set("customer_budget",999)
+        shop.call("_route_customer_to_checkout")
+        shop.set("customer_phase","pay")
+        shop.set("customer_wait",0.0)
+        var cash_before: int=int(shop.get("cash"))
+        var sales_before: int=int(shop.get("total_sales"))
+        shop.set("qa_force_save_failure",true)
+        shop.call("_update_customer",0.01)
+        if str(shop.get("customer_phase"))!="pay" or not bool(visitor.get_meta("checkout_save_retried",false)) or not visitor.has_node("CheckoutBasket"):
+            problems.append("Checkout durability: first failed payment did not preserve basket for retry")
+        shop.set("customer_wait",0.0)
+        shop.call("_update_customer",0.01)
+        shop.set("qa_force_save_failure",false)
+        if str(shop.get("customer_phase"))!="paid_reaction" or str(visitor.get_meta("visit_outcome",""))!="save_failed" or visitor.has_node("CheckoutBasket") or visitor.has_node("PurchasedParcel") or int(shop.get("cash"))!=cash_before or int(shop.get("total_sales"))!=sales_before or int((shop.get("stock") as Array)[0])!=1:
+            problems.append("Checkout durability: persistent failure did not cancel safely")
+    else:
+        problems.append("Checkout durability: timed fixture unavailable")
+    shop.set("qa_force_save_failure",false)
+    shop.call("_new_game")
+    print("CHECKOUT DURABILITY QA: ordinary and consignment rollback, locked basket, exact retry, memory and credit, duplicate guard, bounded retry and safe cancellation")
+
 func _check_procurement_durability(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("customer_timer",1000000.0)
@@ -9723,6 +9821,7 @@ func _run() -> void:
     _check_restoration_lifecycle(shop, problems)
     _check_inventory_transfer_rollback(shop, problems)
     _check_procurement_durability(shop, problems)
+    _check_checkout_durability(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

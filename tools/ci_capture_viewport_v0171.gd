@@ -777,6 +777,42 @@ func _capture_retail_architecture_audit(shop: Node3D) -> bool:
     print("RETAIL ARCHITECTURE AUDIT: two matched frames; human review required; pass=",ok)
     return ok
 
+# Fixed-camera comparison of both actual ceramic SKUs and all four sculpted
+# profiles. Use the same held model node; only its existing appearance changes.
+func _capture_ceramic_geometry_audit(shop: Node3D) -> bool:
+    root.size=Vector2i(1280,720)
+    var ok: bool=true
+    for sku in [4,13]:
+        if not _prepare_restoration_capture(shop,sku,2):
+            return false
+        var camera: Camera3D=shop.get("camera")
+        var held: Node3D=shop.get("held_item")
+        var original_position: Vector3=held.position
+        var model: Node3D=held.get_child(0)
+        shop.call("_apply_ceramic_variant",model,sku,0)
+        shop.call("_fit_reserve_model",model,Vector3(0.78,0.48,0.40),Vector3(0,-0.24,0))
+        held.position=Vector3(0,-0.05,-1.20)
+        var view: Transform3D=camera.global_transform
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var model_id: int=model.get_instance_id()
+        var pose: Transform3D=model.transform
+        for style in [0,6,7,8,9]:
+            shop.call("_apply_ceramic_variant",model,sku,style)
+            shop.call("_hide_world_guides")
+            await create_timer(0.35).timeout
+            ok=(await _capture("cer128_sku_%02d_style_%02d_1280x720" % [sku+1,style],Vector2i(1280,720))) and ok
+            ok=ok and int(model.get_meta("ceramic_style",-1))==style and model.get_instance_id()==model_id and model.transform.is_equal_approx(pose) and camera.global_transform.is_equal_approx(view) and saved==shop.call("_build_save_payload")
+        # Restore the actual held appearance before leaving the audit.
+        shop.call("_apply_ceramic_variant",model,sku,int(shop.get("held_textile_variant")))
+        held.position=original_position
+    camera_reset_after_ceramic_audit(shop)
+    print("CERAMIC GEOMETRY AUDIT: ten matched native render frames; human review required; pass=",ok)
+    return ok
+
+func camera_reset_after_ceramic_audit(shop: Node3D) -> void:
+    var camera: Camera3D=shop.get("camera")
+    camera.rotation=Vector3.ZERO
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1550,6 +1586,9 @@ func _run_capture() -> void:
     var architecture_ok: bool=await _capture_retail_architecture_audit(shop)
     if not architecture_ok:
         push_error("VISUAL QA FAILED: retail architecture evidence")
+    var ceramic_geometry_ok: bool=await _capture_ceramic_geometry_audit(shop)
+    if not ceramic_geometry_ok:
+        push_error("VISUAL QA FAILED: ceramic geometry evidence")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1560,8 +1599,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok:
-        print("VISUAL QA CAPTURE PASSED: two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok:
+        print("VISUAL QA CAPTURE PASSED: ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

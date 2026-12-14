@@ -964,6 +964,94 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
 # with identical camera, stock, local finishes and saved business state.
 # DEV 137: match actual reserve rack frames at three physical capacities.
 # Seed only isolated QA stock, never the player's save or purchase flow.
+# DEV 138: isolate resource identity rather than changing draw topology.
+# Compare independent copies of immutable packaging assets with the cache.
+func _capture_packaging_resource_audit(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    root.size=Vector2i(1280,720)
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var reserve: Array=shop.get("backroom_stock")
+    var ok: bool=true
+    reserve.fill(0)
+    player.position=Vector3(2.25,0.12,-9.05)
+    if not bool(shop.call("_qa_set_backroom_layout_level",2)):
+        return false
+    reserve[0]=24
+    reserve[4]=24
+    shop.call("_refresh_backroom_room")
+    shop.call("_refresh_ui")
+    player.position=Vector3(8.25,0.12,-9.6)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3.ZERO
+    camera.rotation=Vector3.ZERO
+    camera.look_at(Vector3(8.25,1.35,-13.85),Vector3.UP)
+    var pose: Transform3D=camera.global_transform
+    var paths: Array[String]=["ReservePackage","ReservePackage/Tape","ReservePackage/TapeTop","StockLabelBacking","StockLabelFoot"]
+    var slots: Array=shop.get("backroom_slots")
+    for scenario in range(2):
+        shop.set("high_contrast",scenario==1)
+        shop.call("_apply_accessibility")
+        shop.call("_refresh_backroom_room")
+        shop.call("_hide_world_guides")
+        var records: Array=[]
+        for cell in slots:
+            for i in range(paths.size()):
+                var visual: MeshInstance3D=cell.get_node(paths[i]).get_child(0) as MeshInstance3D
+                records.append([visual,visual.mesh,visual.material_override,i>=3,visual.global_transform])
+        ok=ok and records.size()==240
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var images: Array[Image]=[]
+        for shared in [false,true]:
+            var meshes: Dictionary={}
+            var materials: Dictionary={}
+            for record in records:
+                var visual: MeshInstance3D=record[0]
+                var original: Mesh=record[1]
+                var original_material: Material=record[2]
+                visual.mesh=original if shared else original.duplicate() as Mesh
+                if bool(record[3]):
+                    visual.material_override=original_material if shared else original_material.duplicate() as Material
+                    materials[visual.material_override.get_instance_id()]=true
+                meshes[visual.mesh.get_instance_id()]=true
+                ok=ok and visual.global_transform.is_equal_approx(record[4])
+            ok=ok and meshes.size()==(5 if shared else 240) and materials.size()==(2 if shared else 96)
+            await create_timer(0.5).timeout
+            var counters: Array[int]=[]
+            for i in range(9):
+                await RenderingServer.frame_post_draw
+                counters.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+            counters.sort()
+            var label: String="packaging138_%s_%s" % ["comfort" if scenario==1 else "normal","shared" if shared else "independent"]
+            ok=(await _capture(label+"_1280x720",Vector2i(1280,720))) and ok
+            var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+"_1280x720.png")))
+            if frame==null or frame.is_empty():
+                ok=false
+            else:
+                images.append(frame)
+            ok=ok and counters[4]>0 and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
+            print("PACKAGING RESOURCE AUDIT: ",label," meshes=",meshes.size()," label_materials=",materials.size()," median_draw_calls=",counters[4]," samples=",counters.size()," sorted_draw_calls=",counters)
+        if images.size()==2 and images[0].get_size()==images[1].get_size():
+            var identical: bool=images[0].get_data()==images[1].get_data()
+            print("PACKAGING PIXEL AUDIT: scenario=",scenario," identical=",identical)
+            ok=ok and identical
+        else:
+            ok=false
+    reserve.fill(0)
+    player.position=Vector3(0,0.12,5.2)
+    ok=bool(shop.call("_qa_set_backroom_layout_level",0)) and ok
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    camera.rotation=Vector3.ZERO
+    return ok
+
 func _capture_reserve_structure_audit(shop: Node3D) -> bool:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -2007,6 +2095,9 @@ func _run_capture() -> void:
     var retail_batch_ok: bool = await _capture_retail_fixed_board_audit(shop)
     var inset_batch_ok: bool = await _capture_environment_inset_audit(shop)
     var reserve_batch_ok: bool = await _capture_reserve_structure_audit(shop)
+    var packaging_resource_ok: bool = await _capture_packaging_resource_audit(shop)
+    if not packaging_resource_ok:
+        push_error("VISUAL QA FAILED: packaging resource evidence")
     if not reserve_batch_ok:
         push_error("VISUAL QA FAILED: reserve rack batching evidence")
     if not inset_batch_ok:
@@ -2023,8 +2114,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok:
-        print("VISUAL QA CAPTURE PASSED: eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok:
+        print("VISUAL QA CAPTURE PASSED: four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

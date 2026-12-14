@@ -41,9 +41,14 @@ void fragment() {
     float v = y*9.0+0.23*sin(angle*4.0+y*11.0)+0.10*sin(angle*9.0);
     float line_u = abs(fract(u+0.5)-0.5);
     float line_v = abs(fract(v+0.5)-0.5);
-    float crackle = (1.0-smoothstep(0.012,0.042,min(line_u,line_v)))*crackle_strength;
+    // Filter fine crazing as its periodic grid approaches the pixel footprint.
+    float crackle_visibility = 1.0-smoothstep(0.12,0.5,max(fwidth(u),fwidth(v)));
+    float crackle = (1.0-smoothstep(0.012,0.042,min(line_u,line_v)))*crackle_strength*crackle_visibility;
     float pooled = 0.55*sin(angle*3.0+y*8.0)+0.45*sin(y*22.0+sin(angle*5.0));
-    float flecks = smoothstep(0.78,0.96,sin(angle*29.0+y*101.0)*sin(angle*19.0-y*137.0))*speckle_strength;
+    float fleck_phase_a=angle*29.0+y*101.0;
+    float fleck_phase_b=angle*19.0-y*137.0;
+    float fleck_visibility=1.0-smoothstep(0.65,3.14,max(fwidth(fleck_phase_a),fwidth(fleck_phase_b)));
+    float flecks = smoothstep(0.78,0.96,sin(fleck_phase_a)*sin(fleck_phase_b))*speckle_strength*fleck_visibility;
     vec3 pigment = mix(glaze_color.rgb,accent_color.rgb,clamp(mask,0.0,0.92));
     pigment *= 1.0+glaze_variation*pooled;
     ALBEDO = clamp(mix(pigment,accent_color.rgb,clamp(crackle+flecks,0.0,0.3)),vec3(0.0),vec3(1.0));

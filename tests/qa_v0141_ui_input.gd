@@ -3857,6 +3857,86 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # target or wallet. Controlled arrivals and direct checkout isolate demand
 # economics from navigation timing; this is not a natural-time playtest.
 # Reserve advice and ledger snapshots are observations, not transactions.
+# Product outcomes must match settled transactions, survive a day boundary
+# and round trip, and never invent item-level history for old saves.
+func _check_product_demand_history(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",999)
+    shop.set("customer_agreed_price",-1)
+    shop.call("_route_customer_to_checkout")
+    shop.call("_complete_sale")
+    shop.call("_complete_sale")
+    var observed: Dictionary=shop.get("day_product_demand")
+    if observed.get("0",{})!={"missing":1}:
+        problems.append("Product demand QA: missing outcome or duplicate guard")
+    shop.call("_dismiss_customer")
+    shop.call("_buy_product",1)
+    shop.call("_stock_from_desk",1)
+    shop.call("_spawn_customer")
+    shop.set("customer_target",1)
+    shop.set("customer_budget",1)
+    shop.set("customer_agreed_price",-1)
+    shop.call("_route_customer_to_checkout")
+    shop.call("_complete_sale")
+    shop.call("_complete_sale")
+    if (shop.get("day_product_demand") as Dictionary).get("1",{})!={"expensive":1}:
+        problems.append("Product demand QA: price refusal or duplicate guard")
+    shop.call("_dismiss_customer")
+    shop.call("_buy_product",0)
+    shop.call("_stock_from_desk",0)
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",999)
+    shop.set("customer_agreed_price",-1)
+    shop.call("_route_customer_to_checkout")
+    var before: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=bool(shop.call("_complete_sale"))
+    shop.set("qa_force_save_failure",false)
+    if accepted or before["day_product_demand"]!=shop.get("day_product_demand"):
+        problems.append("Product demand QA: failed payment counted as sale")
+    if not bool(shop.call("_complete_sale")):
+        problems.append("Product demand QA: payment retry failed")
+    shop.call("_complete_sale")
+    observed=(shop.get("day_product_demand") as Dictionary).duplicate(true)
+    if observed.get("0",{})!={"missing":1,"sold":1} or observed.get("1",{})!={"expensive":1}:
+        problems.append("Product demand QA: committed outcome mismatch")
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var decoded: Variant=JSON.parse_string(JSON.stringify(saved))
+    shop.call("_dismiss_customer")
+    if not decoded is Dictionary or not bool(shop.call("_apply_save_payload",decoded)) or shop.get("day_product_demand")!=observed:
+        problems.append("Product demand QA: round trip lost recorded outcomes")
+    shop.call("_recreate_shelf_views")
+    shop.call("_finish_day")
+    var history: Array=shop.get("daily_history")
+    if history.is_empty() or history.back().get("product_demand",{})!=observed:
+        problems.append("Product demand QA: closed-day history lost outcome")
+    shop.call("_close_report")
+    if not (shop.get("day_product_demand") as Dictionary).is_empty():
+        problems.append("Product demand QA: daily counter did not reset")
+    var tip: String=str(shop.call("_product_issue_tip",observed,"missing"))
+    if not tip.contains("Retro Radio") or not tip.contains("1 missing") or not str(shop.call("_product_issue_tip",observed,"expensive")).contains("Old Book Set"):
+        problems.append("Product demand QA: specific advice mismatch")
+    var tie: Dictionary={"1":{"missing":2},"0":{"missing":2}}
+    if not str(shop.call("_product_issue_tip",tie,"missing")).contains("Retro Radio"):
+        problems.append("Product demand QA: unstable issue tie-break")
+    var dirty: Dictionary={"0":{"sold":-1,"missing":2,"expensive":1.5},"1":{"sold":"7"},"99":{"sold":9}}
+    if shop.call("_decode_product_demand",dirty)!={"0":{"missing":2}}:
+        problems.append("Product demand QA: malformed optional values not rejected")
+    saved=shop.call("_build_save_payload")
+    saved.erase("day_product_demand")
+    for record in saved["daily_history"]:
+        record.erase("product_demand")
+    if not bool(shop.call("_apply_save_payload",saved)) or not (shop.get("day_product_demand") as Dictionary).is_empty() or not str(shop.call("_product_issue_tip",{},"missing")).is_empty():
+        problems.append("Product demand QA: legacy save fabricated item history")
+    shop.call("_new_game")
+    print("PRODUCT DEMAND QA: refusal attribution, sale rollback/retry, duplicate guards, JSON round trip, day boundary, legacy and malformed data")
+
 func _check_retail_demand_advice(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10279,6 +10359,7 @@ func _run() -> void:
     _check_multiday_business(shop, problems)
     _check_customer_demand_economy(shop, problems)
     _check_retail_demand_advice(shop, problems)
+    _check_product_demand_history(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

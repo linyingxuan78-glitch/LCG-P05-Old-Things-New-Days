@@ -3845,6 +3845,66 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # customer checkout, then verify that a later same-SKU arrival stays unsold.
 # Verify that failed storage, collection and refill never publish a new
 # inventory state, destroy an existing model or advance appearance RNG.
+# Purchases and direct shelf placement must not advance the opening
+# tutorial or publish stock/model changes when the durable save fails.
+func _check_procurement_durability(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.set("tutorial_active",true)
+    shop.set("tutorial_step",1)
+    var sku: int=0
+    var held: Node3D=shop.get("held_item") as Node3D
+    var before: Dictionary=shop.call("_procurement_snapshot",sku)
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var cost: int=int(shop.call("_supplier_cost",sku))
+    shop.set("qa_force_save_failure",true)
+    shop.call("_buy_product",sku)
+    shop.set("qa_force_save_failure",false)
+    var after: Dictionary=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if before!=shop.call("_procurement_snapshot",sku) or saved!=after or held.get_child_count()!=0:
+        problems.append("Procurement durability: failed hand purchase changed data or model")
+    shop.call("_buy_product",sku)
+    if int(shop.get("carrying"))!=sku or int(shop.get("cash"))!=int(before["cash"])-cost or int(shop.get("day_cost"))!=int(before["day_cost"])+cost or int(shop.get("total_wholesale"))!=int(before["total_wholesale"])+cost or int((shop.get("supplier_remaining") as Array)[sku])!=int(before["supplier_remaining"])-1 or int(shop.get("tutorial_step"))!=2 or held.get_child_count()!=1:
+        problems.append("Procurement durability: hand purchase retry failed")
+        shop.call("_new_game")
+        return
+    var model_id: int=held.get_child(0).get_instance_id()
+    var condition: int=int(shop.get("held_condition"))
+    before=shop.call("_inventory_transfer_snapshot",sku)
+    saved=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_stock_from_desk",sku)
+    shop.set("qa_force_save_failure",false)
+    after=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if before!=shop.call("_inventory_transfer_snapshot",sku) or saved!=after or held.get_child_count()!=1 or (held.get_child_count()==1 and held.get_child(0).get_instance_id()!=model_id):
+        problems.append("Procurement durability: failed shelf placement changed stock, tutorial or model")
+    shop.call("_stock_from_desk",sku)
+    if int(shop.get("carrying"))!=-1 or int(shop.get("tutorial_step"))!=3 or int((shop.get("stock") as Array)[sku])!=1 or (shop.get("condition_shelf") as Dictionary).get(str(sku),[])!=[condition] or held.get_child_count()!=0:
+        problems.append("Procurement durability: shelf placement retry failed")
+        shop.call("_new_game")
+        return
+    shop.set("tutorial_active",false)
+    before=shop.call("_procurement_snapshot",sku)
+    saved=shop.call("_build_save_payload")
+    cost=int(shop.call("_supplier_cost",sku))
+    shop.set("qa_force_save_failure",true)
+    var accepted: bool=bool(shop.call("_buy_to_backroom",sku))
+    shop.set("qa_force_save_failure",false)
+    after=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if accepted or before!=shop.call("_procurement_snapshot",sku) or saved!=after:
+        problems.append("Procurement durability: failed reserve purchase changed supplier or economy")
+    if not bool(shop.call("_buy_to_backroom",sku)) or int(shop.get("cash"))!=int(before["cash"])-cost or int(shop.get("day_cost"))!=int(before["day_cost"])+cost or int(shop.get("total_wholesale"))!=int(before["total_wholesale"])+cost or int((shop.get("supplier_remaining") as Array)[sku])!=int(before["supplier_remaining"])-1 or int((shop.get("backroom_stock") as Array)[sku])!=1 or int((shop.get("stock") as Array)[sku])!=1:
+        problems.append("Procurement durability: reserve purchase retry failed")
+    shop.call("_new_game")
+    print("PROCUREMENT DURABILITY QA: hand purchase, direct display, tutorial progression, reserve purchase, supplier, appearance RNG and financial rollback")
+
 func _check_inventory_transfer_rollback(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9662,6 +9722,7 @@ func _run() -> void:
     _check_restoration_progress_row(shop, problems)
     _check_restoration_lifecycle(shop, problems)
     _check_inventory_transfer_rollback(shop, problems)
+    _check_procurement_durability(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

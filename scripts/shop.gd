@@ -417,6 +417,7 @@ var luggage_finish_cache: Dictionary = {}
 var restored_surface_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var radio_disc_mesh_cache: Dictionary = {}
+var merchandise_box_mesh_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26]
@@ -3421,8 +3422,60 @@ func _register_radio_finish(mesh: MeshInstance3D, kind: int, tint: Color, rough:
     var pair: Array=radio_finish_cache[key]
     mesh.material_override=pair[1] if high_contrast else pair[0]
 
+# A clipped-corner radio cabinet keeps the authored AABB and flat face normals.
+# No new texture, collider or surface material. Godot front faces wind clockwise.
+func _cabinet_triangle(tool: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, normal: Vector3) -> void:
+    for point in [a,b,c]:
+        tool.set_normal(normal)
+        tool.add_vertex(point)
+
+func _merchandise_box_geometry(dimensions: Vector3, cabinet: bool) -> Mesh:
+    var key: String="%s:%s" % [str(dimensions),str(cabinet)]
+    if merchandise_box_mesh_cache.has(key):
+        return merchandise_box_mesh_cache[key] as Mesh
+    var result: Mesh
+    if not cabinet:
+        var box:=BoxMesh.new()
+        box.size=dimensions
+        result=box
+    else:
+        var half: Vector3=dimensions*0.5
+        var cut: float=minf(dimensions.x,dimensions.y)*0.065
+        var ring: Array[Vector2]=[
+            Vector2(-half.x+cut,-half.y),Vector2(half.x-cut,-half.y),
+            Vector2(half.x,-half.y+cut),Vector2(half.x,half.y-cut),
+            Vector2(half.x-cut,half.y),Vector2(-half.x+cut,half.y),
+            Vector2(-half.x,half.y-cut),Vector2(-half.x,-half.y+cut)]
+        var tool:=SurfaceTool.new()
+        tool.begin(Mesh.PRIMITIVE_TRIANGLES)
+        for i in range(8):
+            var a: Vector2=ring[i]
+            var b: Vector2=ring[(i+1)%8]
+            var af:=Vector3(a.x,a.y,half.z)
+            var bf:=Vector3(b.x,b.y,half.z)
+            var ab:=Vector3(a.x,a.y,-half.z)
+            var bb:=Vector3(b.x,b.y,-half.z)
+            _cabinet_triangle(tool,Vector3(0,0,half.z),bf,af,Vector3.BACK)
+            _cabinet_triangle(tool,Vector3(0,0,-half.z),ab,bb,Vector3.FORWARD)
+            var normal:=Vector3(b.y-a.y,a.x-b.x,0).normalized()
+            _cabinet_triangle(tool,af,bf,bb,normal)
+            _cabinet_triangle(tool,af,bb,ab,normal)
+        result=tool.commit()
+    merchandise_box_mesh_cache[key]=result
+    return result
+
+func _merchandise_finish_holder(parent: Node3D, location: Vector3, dimensions: Vector3, label: String, cabinet: bool=false) -> Node3D:
+    var holder:=Node3D.new()
+    holder.name=label
+    holder.position=location
+    parent.add_child(holder)
+    var visual:=MeshInstance3D.new()
+    visual.mesh=_merchandise_box_geometry(dimensions,cabinet)
+    holder.add_child(visual)
+    return holder
+
 func _radio_finish_box(parent: Node3D, location: Vector3, dimensions: Vector3, tint: Color, label: String, kind: int, rough: float, metal: float) -> Node3D:
-    var holder: Node3D=_box(parent,location,dimensions,tint,label)
+    var holder: Node3D=_merchandise_finish_holder(parent,location,dimensions,label,label=="RadioHousing")
     _register_radio_finish(holder.get_child(0) as MeshInstance3D,kind,tint,rough,metal,dimensions*0.5)
     return holder
 
@@ -3899,7 +3952,7 @@ func _sync_furniture_variant_finishes() -> void:
 # A single reusable material pair for matching book surfaces.
 # Local-coordinate motifs remain deterministic across stock transfers.
 func _book_finish_box(parent: Node3D, location: Vector3, dimensions: Vector3, tint: Color, label: String, role: int, motif: int, accent: Color, rough: float) -> Node3D:
-    var holder: Node3D=_box(parent,location,dimensions,tint,label)
+    var holder: Node3D=_merchandise_finish_holder(parent,location,dimensions,label)
     var mesh: MeshInstance3D=holder.get_child(0) as MeshInstance3D
     var key: String="%d:%d:%s:%s:%.3f:%.5f:%.5f:%.5f" % [role,motif,tint.to_html(),accent.to_html(),rough,dimensions.x,dimensions.y,dimensions.z]
     if not book_finish_cache.has(key):

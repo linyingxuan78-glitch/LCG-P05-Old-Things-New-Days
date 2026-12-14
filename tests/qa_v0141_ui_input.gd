@@ -3634,6 +3634,54 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
         for node in surfaces.get(kind,[]):
             var mesh: MeshInstance3D=node as MeshInstance3D
             transforms[mesh.get_instance_id()]=mesh.global_transform
+    var floor_batches: Array=shop.get("interior_floor_batches")
+    var batch_counts: Dictionary={"floor_dark":0,"floor_light":0}
+    var batch_transforms: Dictionary={"floor_dark":[],"floor_light":[]}
+    if floor_batches.size()!=8:
+        problems.append("DEV 133 expected eight spatial floor batches")
+    for node in floor_batches:
+        var batch: MultiMeshInstance3D=node as MultiMeshInstance3D
+        var kind: String=str(batch.get_meta("floor_finish_kind",""))
+        if not batch_counts.has(kind) or batch.multimesh==null or not batch.visible:
+            problems.append("DEV 133 invalid floor batch")
+            continue
+        if batch.material_override!=materials[kind] or batch.multimesh.mesh==null:
+            problems.append("DEV 133 floor material or geometry mismatch")
+        batch_counts[kind]+=batch.multimesh.instance_count
+        for i in range(batch.multimesh.instance_count):
+            (batch_transforms[kind] as Array).append(batch.global_transform*batch.multimesh.get_instance_transform(i))
+    for kind in batch_counts:
+        if int(batch_counts[kind])!=int(expected_counts[kind]):
+            problems.append("DEV 133 floor instance count mismatch")
+        var unmatched: Array=(batch_transforms[kind] as Array).duplicate()
+        for source in surfaces[kind]:
+            var visual: MeshInstance3D=source as MeshInstance3D
+            if visual.visible:
+                problems.append("DEV 133 duplicated floor rendering")
+            var match_index: int=-1
+            for i in range(unmatched.size()):
+                if visual.global_transform.is_equal_approx(unmatched[i]):
+                    match_index=i
+                    break
+            if match_index<0:
+                problems.append("DEV 133 floor instance moved")
+            else:
+                unmatched.remove_at(match_index)
+        if not unmatched.is_empty():
+            problems.append("DEV 133 unmatched floor transforms")
+    var floor_saved: Dictionary=shop.call("_build_save_payload")
+    for enabled in [false,true]:
+        shop.call("_set_floor_plank_batching",enabled)
+        for batch in floor_batches:
+            if (batch as MultiMeshInstance3D).visible!=enabled:
+                problems.append("DEV 133 batch visibility toggle failed")
+        for kind in batch_counts:
+            for source in surfaces[kind]:
+                if (source as MeshInstance3D).visible==enabled:
+                    problems.append("DEV 133 reference visibility toggle failed")
+        if floor_saved!=shop.call("_build_save_payload"):
+            problems.append("DEV 133 visibility changed saved commerce state")
+    print("DEV 133 FLOOR QA: 31 transforms, eight batches, shared finishes, exclusive visibility and unchanged save")
     var world: Node3D=shop.get("world")
     var backroom_floor: Node=world.find_child("StockroomFloor",true,false)
     var reserve_material: Material=null

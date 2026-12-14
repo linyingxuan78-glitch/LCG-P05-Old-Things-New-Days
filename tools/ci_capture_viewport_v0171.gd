@@ -1225,7 +1225,11 @@ func _capture_render_cost_isolation(shop: Node3D) -> bool:
         var pose: Transform3D=camera.global_transform
         for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
             root.size=dims
-            var variants: Array[String]=["baseline_before","plain","hidden","baseline_after"] if fixture=="glass" else ["baseline_before","contacts_hidden","lamps_hidden","baseline_after"]
+            # Typed array assignment must not use an untyped ternary literal (Godot 4.4 runtime).
+            var variants: Array[String]=["baseline_before","plain","hidden","baseline_after"]
+            if fixture!="glass":
+                variants[1]="contacts_hidden"
+                variants[2]="lamps_hidden"
             if dims.x==1920:
                 var swap: String=variants[1]
                 variants[1]=variants[2]

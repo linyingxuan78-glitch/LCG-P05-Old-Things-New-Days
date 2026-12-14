@@ -3648,8 +3648,17 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
         if batch.material_override!=materials[kind] or batch.multimesh.mesh==null:
             problems.append("DEV 133 floor material or geometry mismatch")
         batch_counts[kind]+=batch.multimesh.instance_count
-        for i in range(batch.multimesh.instance_count):
-            (batch_transforms[kind] as Array).append(batch.global_transform*batch.multimesh.get_instance_transform(i))
+        var submitted: Array= batch.get_meta("floor_submitted_transforms",[])
+        if submitted.size()!=batch.multimesh.instance_count:
+            problems.append("DEV 134 floor submitted transform count mismatch")
+            continue
+        for i in range(submitted.size()):
+            var pose: Transform3D=submitted[i]
+            # Real renderer readback is independently required by the Windows
+            # visual audit; native headless tests check the submitted CPU plan.
+            if DisplayServer.get_name()!="headless" and not pose.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                problems.append("DEV 134 rendered floor transform differs from submitted pose")
+            (batch_transforms[kind] as Array).append(batch.global_transform*pose)
     for kind in batch_counts:
         if int(batch_counts[kind])!=int(expected_counts[kind]):
             problems.append("DEV 133 floor instance count mismatch")
@@ -3681,7 +3690,20 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
                     problems.append("DEV 133 reference visibility toggle failed")
         if floor_saved!=shop.call("_build_save_payload"):
             problems.append("DEV 133 visibility changed saved commerce state")
-    print("DEV 133 FLOOR QA: 31 transforms, eight batches, shared finishes, exclusive visibility and unchanged save")
+    print("DEV 134 FLOOR QA: 31 submitted transforms, eight batches, shared finishes, exclusive visibility and unchanged save")
+    var board_cache: Dictionary=shop.get("retail_board_mesh_cache")
+    var boards: Array=shop.get("shelf_wood_meshes")
+    var unique_board_ids: Dictionary={}
+    for node in boards:
+        var board: MeshInstance3D=node as MeshInstance3D
+        var box: BoxMesh=board.mesh as BoxMesh
+        if box==null or board_cache.get(box.size)!=box:
+            problems.append("DEV 134 retail board geometry cache mismatch")
+            continue
+        unique_board_ids[box.get_instance_id()]=true
+    if boards.size()!=27 or unique_board_ids.size()!=2 or board_cache.size()!=2:
+        problems.append("DEV 134 expected 27 board nodes sharing two geometry resources")
+    print("DEV 134 RETAIL BOARD QA: nodes=",boards.size()," unique_meshes=",unique_board_ids.size())
     var world: Node3D=shop.get("world")
     var backroom_floor: Node=world.find_child("StockroomFloor",true,false)
     var reserve_material: Material=null

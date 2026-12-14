@@ -2927,6 +2927,11 @@ func _check_inventory_batch_stress(shop: Node, problems: Array[String], capacity
     print("DEV 140 INVENTORY STRESS: capacity=",capacity," warmup=8 measured=32 retained_groups=",warm_ids.size()," refresh_median_us=",elapsed[16]," refresh_max_us=",elapsed[31])
 
 func _check_reserve_structure_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    if not bool(shop.get("reserve_inventory_batching")):
+        problems.append("DEV 140 default inventory rendering mode is disabled")
+    var coverage: Dictionary=_check_inventory_instance_coverage(shop,problems)
+    if coverage["eligible"]>=24 and coverage["grouped"]<=0:
+        problems.append("DEV 140 default stock rendering did not activate any compatible batches")
     _check_inventory_batch_stress(shop,problems,capacity)
     _check_dynamic_inventory_batches(shop,problems,capacity)
     _check_reserve_packaging_resources(shop,problems,capacity)

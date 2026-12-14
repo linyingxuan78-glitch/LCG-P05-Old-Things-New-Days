@@ -11,6 +11,9 @@ void fragment() {
     vec3 p=local_pos;
     vec3 q=abs(p)/max(half_extent,vec3(0.001));
     float edge=smoothstep(0.82,0.99,max(min(q.x,q.y),max(min(q.x,q.z),min(q.y,q.z))));
+    float brushed_phase=(p.x+p.z)*145.0;
+    float brushed_detail=1.0-smoothstep(0.65,3.14,fwidth(brushed_phase));
+    float grille_detail=1.0-smoothstep(0.65,3.14,max(fwidth(p.x*165.0),fwidth(p.y*165.0)));
     float detail=0.0;
     if (finish_kind==0) {
         float lane=(p.y+p.z)*105.0+1.4*sin(p.x*21.0);
@@ -18,13 +21,13 @@ void fragment() {
     } else if (finish_kind==1) {
         detail=0.45*sin(p.x*55.0+sin(p.y*38.0))*sin(p.z*65.0+p.y*20.0);
     } else if (finish_kind==2) {
-        detail=sin((p.x+p.z)*145.0)*0.6;
+        detail=sin(brushed_phase)*0.6*brushed_detail;
     } else {
-        detail=sin(p.x*165.0)*sin(p.y*165.0);
+        detail=sin(p.x*165.0)*sin(p.y*165.0)*grille_detail;
     }
     float amount=finish_kind==0 ? 0.09 : (finish_kind==3 ? 0.12 : 0.045);
     ALBEDO=clamp(tint.rgb*(1.0+detail*amount)+vec3(edge*0.025),vec3(0.0),vec3(1.0));
-    ROUGHNESS=clamp(finish_roughness+edge*0.06,0.0,1.0);
+    ROUGHNESS=clamp(finish_roughness+edge*0.06+(finish_kind==2 ? detail*0.025 : 0.0),0.0,1.0);
     METALLIC=finish_metallic;
     SPECULAR=0.42;
 }

@@ -3850,6 +3850,169 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # Force an unpublished save failure on a locked real basket, then retry.
 # Test ordinary and consignment sales, including presentation and memory.
 # Exercise additional economic paths under the same durable-save contract.
+# Four controlled business days using real transaction methods and an
+# isolated on-disk save. This is an accounting regression, not a forecast
+# of natural shopper demand or a claim about final game balance.
+func _check_multiday_business(shop: Node, problems: Array[String]) -> void:
+    var previous_path: String=str(shop.get("qa_isolated_save_path"))
+    var previous_fault: String=str(shop.get("qa_save_fault_stage"))
+    var previous_upgrade: bool=bool(shop.get("qa_enable_backroom_upgrades"))
+    var previous_rules: bool=bool(shop.get("qa_use_player_backroom_rules"))
+    var path: String="user://lcg_p05_qa_multiday_112.json"
+    for suffix in ["",".bak",".draft",".pending"]:
+        var file: String=path+suffix
+        if FileAccess.file_exists(file):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+    shop.set("qa_isolated_save_path",path)
+    shop.set("qa_save_fault_stage","")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var sku: int=0
+    var planned: Array[int]=[2,3,2,4]
+    var cumulative_revenue: int=0
+    var cumulative_outlays: int=0
+    var cumulative_rewards: int=0
+    var cumulative_sales: int=0
+    var start_cash: int=int(shop.get("cash"))
+    var reserve_appearance: int=-1
+    for business_day in range(1,5):
+        if int(shop.get("day"))!=business_day:
+            problems.append("Multiday QA: skipped or repeated day")
+            break
+        var opening_cash: int=int(shop.get("cash"))
+        if int(shop.get("day_sales"))!=0 or int(shop.get("day_cost"))!=0 or int(shop.get("day_revenue"))!=0:
+            problems.append("Multiday QA: daily counters not reset")
+        var supply: Array=shop.get("supplier_remaining")
+        for index in range(supply.size()):
+            if int(supply[index])!=int(shop.call("_daily_supplier_quota",index)):
+                problems.append("Multiday QA: opening supplier quota mismatch")
+                break
+        if business_day==1:
+            shop.call("_buy_product",sku)
+            if int(shop.get("carrying"))==sku:
+                shop.set("held_condition",0)
+                shop.call("_refresh_held_condition_metadata")
+                if not bool(shop.call("_inspect_held_condition")) or not bool(shop.call("_clean_held_condition")) or not bool(shop.call("_repair_held_condition")):
+                    problems.append("Multiday QA: first day restoration failed")
+                reserve_appearance=int(shop.get("held_textile_variant"))
+                if not bool(shop.call("_store_carried_backroom",sku)):
+                    problems.append("Multiday QA: restored reserve storage failed")
+            else:
+                problems.append("Multiday QA: reserve purchase failed")
+        if business_day==2:
+            if (shop.get("condition_reserve") as Dictionary).get(str(sku),[])!=[11] or not bool(shop.call("_refill_from_backroom",sku)):
+                problems.append("Multiday QA: overnight restored stock unavailable")
+            elif (shop.get("condition_shelf") as Dictionary).get(str(sku),[])!=[11] or int(shop.call("_textile_variant_for_unit",sku,0))!=reserve_appearance:
+                problems.append("Multiday QA: overnight restored identity changed")
+        for sale_index in range(planned[business_day-1]):
+            var target: int=sku
+            if business_day==2 and sale_index==0:
+                pass # Sell the actual restored reserve item.
+            elif business_day==2 and sale_index==1:
+                if not bool(shop.call("_resident_offer_available")):
+                    problems.append("Multiday QA: no second-day resident offer")
+                    break
+                target=int(shop.get("resident_offer_index"))
+                shop.call("_accept_resident_offer")
+                if int(shop.get("carrying"))!=target:
+                    problems.append("Multiday QA: resident purchase failed")
+                    break
+                shop.call("_stock_from_desk",target)
+                if (shop.get("desk_ui") as Control).visible:
+                    shop.call("_toggle_desk")
+            else:
+                shop.call("_buy_product",target)
+                if int(shop.get("carrying"))!=target:
+                    problems.append("Multiday QA: ordinary purchase failed")
+                    break
+                shop.call("_stock_from_desk",target)
+            shop.set("customer_target",target)
+            shop.set("customer_budget",999)
+            shop.set("customer_agreed_price",-1)
+            var prior_sales: int=int(shop.get("total_sales"))
+            if not bool(shop.call("_complete_sale")) or int(shop.get("total_sales"))!=prior_sales+1:
+                problems.append("Multiday QA: settlement failed")
+                break
+        if business_day==4:
+            var quote: Dictionary=shop.call("_backroom_upgrade_quote")
+            if bool(quote.get("available",false)):
+                shop.set("qa_enable_backroom_upgrades",true)
+                shop.set("qa_use_player_backroom_rules",false)
+                var upgrade_cash: int=int(shop.get("cash"))
+                var upgrade_cost: int=int(shop.get("day_cost"))
+                var wholesale: int=int(shop.get("total_wholesale"))
+                if not bool(shop.call("_qa_purchase_backroom_upgrade",int(quote["target"]),int(quote["fee"]))):
+                    problems.append("Multiday QA: earned expansion failed")
+                elif int(shop.get("cash"))!=upgrade_cash-int(quote["fee"]) or int(shop.get("day_cost"))!=upgrade_cost+int(quote["fee"]) or int(shop.get("total_wholesale"))!=wholesale or int(shop.call("_active_backroom_capacity"))!=int(quote["capacity"]):
+                    problems.append("Multiday QA: expansion accounting mismatch")
+                shop.set("qa_enable_backroom_upgrades",previous_upgrade)
+                shop.set("qa_use_player_backroom_rules",previous_rules)
+            else:
+                problems.append("Multiday QA: earned expansion unavailable")
+        var revenue: int=int(shop.get("day_revenue"))
+        var outlays: int=int(shop.get("day_cost"))
+        var sales: int=int(shop.get("day_sales"))
+        var bonus: int=8+mini(business_day,10)*2 if sales>=int(shop.call("_daily_sales_target")) else 0
+        if sales!=planned[business_day-1] or int(shop.get("cash"))!=opening_cash+revenue-outlays:
+            problems.append("Multiday QA: pre-close cash or planned sales mismatch")
+        if business_day==2:
+            shop.set("qa_save_fault_stage","promote")
+        elif business_day==3:
+            shop.set("qa_save_fault_stage","before_publish")
+        shop.call("_finish_day")
+        var closing_cash: int=int(shop.get("cash"))
+        var history: Array=shop.get("daily_history")
+        var record: Dictionary=history.back() if not history.is_empty() else {}
+        if history.size()!=business_day or int(record.get("day",-1))!=business_day or int(record.get("bonus",-1))!=bonus or int(record.get("cash_change",0))!=revenue-outlays+bonus or closing_cash!=opening_cash+revenue-outlays+bonus:
+            problems.append("Multiday QA: closed-day ledger or reward mismatch")
+        shop.call("_finish_day")
+        if history.size()!=business_day or int(shop.get("cash"))!=closing_cash:
+            problems.append("Multiday QA: duplicate closing changed rewards")
+        cumulative_revenue+=revenue
+        cumulative_outlays+=outlays
+        cumulative_rewards+=bonus
+        cumulative_sales+=sales
+        if business_day==2:
+            var pending: Dictionary=shop.call("_select_valid_save_data",path)
+            if int(pending.get("day",-1))!=business_day or int(pending.get("cash",-1))!=closing_cash or not bool(shop.get("recovered_save")):
+                problems.append("Multiday QA: published pending close not recovered")
+            shop.set("qa_save_fault_stage","")
+            if not bool(shop.call("_apply_save_payload",pending)):
+                problems.append("Multiday QA: pending close failed reload")
+                break
+            shop.call("_recreate_shelf_views")
+            shop.call("_enter_game")
+        elif business_day==3:
+            var committed: Dictionary=shop.call("_select_valid_save_data",path)
+            if not bool(shop.get("report_save_pending")) or (committed.get("daily_history",[]) as Array).size()!=business_day-1:
+                problems.append("Multiday QA: unpublished close exposed new record")
+            shop.call("_close_report")
+            if int(shop.get("day"))!=business_day or int(shop.get("cash"))!=closing_cash:
+                problems.append("Multiday QA: failed retry advanced day")
+            shop.set("qa_save_fault_stage","")
+            shop.call("_close_report")
+        else:
+            shop.call("_close_report")
+        if int(shop.get("day"))!=business_day+1 or int(shop.get("cash"))!=closing_cash or int(shop.get("total_sales"))!=cumulative_sales or int(shop.get("total_revenue"))!=cumulative_revenue or int(shop.get("total_goal_rewards"))!=cumulative_rewards or closing_cash!=start_cash+cumulative_revenue-cumulative_outlays+cumulative_rewards:
+            problems.append("Multiday QA: cumulative cash, sales or next-day mismatch")
+        var disk: Dictionary=shop.call("_select_valid_save_data",path)
+        if int(disk.get("day",-1))!=business_day+1 or int(disk.get("cash",-1))!=closing_cash:
+            problems.append("Multiday QA: new day not durable")
+        shop.set("customer_timer",1000000.0)
+    if cumulative_sales!=11 or cumulative_rewards!=38 or int(shop.get("day"))!=5:
+        problems.append("Multiday QA: four-day scenario not completed")
+    shop.set("qa_save_fault_stage",previous_fault)
+    shop.set("qa_isolated_save_path",previous_path)
+    shop.set("qa_enable_backroom_upgrades",previous_upgrade)
+    shop.set("qa_use_player_backroom_rules",previous_rules)
+    for suffix in ["",".bak",".draft",".pending"]:
+        var file: String=path+suffix
+        if FileAccess.file_exists(file):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(file))
+    shop.call("_new_game")
+    print("MULTIDAY BUSINESS QA: 4 days, 11 planned sales, reserve restoration, local trade, expansion, daily reward, pending recovery and unpublished close retry")
+
 func _check_advanced_business_durability(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -9921,6 +10084,7 @@ func _run() -> void:
     _check_procurement_durability(shop, problems)
     _check_checkout_durability(shop, problems)
     _check_advanced_business_durability(shop, problems)
+    _check_multiday_business(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

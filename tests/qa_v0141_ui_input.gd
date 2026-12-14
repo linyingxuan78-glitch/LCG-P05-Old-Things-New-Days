@@ -5826,6 +5826,19 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
             shared=mesh.material_override
         elif shared!=mesh.material_override:
             problems.append("Retail crown trim did not reuse material")
+    var frames: Node3D=world.get_node_or_null("RetailInsetFrames") as Node3D
+    if frames==null or frames.get_child_count()!=12:
+        problems.append("Retail inset frame geometry missing")
+    else:
+        var frame_meshes: Dictionary={}
+        for node in frames.get_children():
+            var piece: MeshInstance3D=node as MeshInstance3D
+            if piece==null or piece.mesh==null or piece.material_override!=shared:
+                problems.append("Retail inset frame material or geometry mismatch")
+                continue
+            frame_meshes[piece.mesh.get_instance_id()]=true
+        if frame_meshes.size()!=2 or bool(shop.call("_stock_visual_has_collision",frames)) or not frames.find_children("*","Light3D",true,false).is_empty():
+            problems.append("Retail inset frames exceeded geometry reuse or collision budget")
     var lamps: Array=shop.get("shop_lamps")
     var budget: float=0.0
     var retail_count: int=0
@@ -7690,6 +7703,19 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
                 if finish==null or int(finish.get_shader_parameter("finish_kind"))!=int(pair[1]):
                     problems.append("Radio finish role mismatch")
             var repeated: Node3D=shop.call("_make_radio_variant",holder,Vector3.ZERO,1.0,style) as Node3D
+            var knob_mesh: CylinderMesh=knob.mesh as CylinderMesh
+            var volume: MeshInstance3D=model.find_child("VolumeKnob",true,false) as MeshInstance3D
+            var repeated_knob: MeshInstance3D=repeated.find_child("TuningKnob",true,false) as MeshInstance3D
+            if knob_mesh==null or not is_equal_approx(knob_mesh.top_radius,knob_mesh.bottom_radius*0.84) or not is_equal_approx(knob_mesh.height,0.012) or knob_mesh.radial_segments!=16:
+                problems.append("Radio tuning knob taper or geometry budget mismatch")
+            if repeated_knob==null or repeated_knob.mesh!=knob.mesh:
+                problems.append("Repeated radio tuning knob mesh not reused")
+            if volume==null or not volume.mesh is CylinderMesh:
+                problems.append("Radio volume knob geometry missing")
+            else:
+                var volume_mesh: CylinderMesh=volume.mesh as CylinderMesh
+                if not is_equal_approx(volume_mesh.top_radius,volume_mesh.bottom_radius*0.84) or not is_equal_approx(volume_mesh.height,0.012):
+                    problems.append("Radio volume knob taper mismatch")
             var repeated_housing: Node3D=repeated.find_child("RadioHousing",true,false) as Node3D
             var repeated_mesh: MeshInstance3D=repeated_housing.get_child(0) as MeshInstance3D
             if repeated_mesh.material_override!=housing_mesh.material_override:

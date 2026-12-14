@@ -2628,7 +2628,25 @@ func _create_world() -> void:
     _register_interior_surface(_box(world, Vector3(5.875,1.65,-8.65),Vector3(5.75,3.3,0.24),Color("efe8dc"),"BackWallRight",true), "wall")
     _register_interior_surface(_box(world, Vector3(2.25,2.85,-8.65),Vector3(1.50,0.90,0.24),Color("efe8dc"),"BackroomLintel",true), "wall")
     _create_backroom_room()
-    _box(world, Vector3(0, 3.35, 0), Vector3(17.6, 0.16, 17.6), Color("f7f2e9"), "Ceiling")
+    # Restrained matte ceiling and shallow crown trim soften the retail room.
+    # Keep the architecture collision envelope and theme-controlled surfaces unchanged.
+    var ceiling: Node3D=_box(world,Vector3(0,3.35,0),Vector3(17.6,0.16,17.6),Color("e3ddce"),"Ceiling")
+    var ceiling_mesh: MeshInstance3D=ceiling.get_child(0) as MeshInstance3D
+    var ceiling_finish: StandardMaterial3D=ceiling_mesh.material_override as StandardMaterial3D
+    ceiling_finish.roughness=0.94
+    ceiling_finish.metallic_specular=0.12
+    var trim_group:=Node3D.new()
+    trim_group.name="RetailCrownTrim"
+    world.add_child(trim_group)
+    var trim_finish:=StandardMaterial3D.new()
+    trim_finish.albedo_color=Color("bba88b")
+    trim_finish.roughness=0.90
+    trim_finish.metallic_specular=0.18
+    for side in [-1.0,1.0]:
+        var trim: Node3D=_box(trim_group,Vector3(side*8.48,3.12,0),Vector3(0.10,0.13,17.0),trim_finish.albedo_color,"SideCrownTrim")
+        (trim.get_child(0) as MeshInstance3D).material_override=trim_finish
+    var back_trim: Node3D=_box(trim_group,Vector3(0,3.12,-8.48),Vector3(16.86,0.13,0.10),trim_finish.albedo_color,"BackCrownTrim")
+    (back_trim.get_child(0) as MeshInstance3D).material_override=trim_finish
     for n in range(3):
         _register_interior_surface(_box(world, Vector3(-7.6, 1.75, -5.8 + float(n) * 5.3), Vector3(0.08, 2.75, 3.6), Color("82917b"), "GreenInset"), "inset")
     _box(world, Vector3(0, 2.65, -8.45), Vector3(6.5, 0.65, 0.05), Color("25302c"), "BackFeature")
@@ -2702,9 +2720,11 @@ func _create_world() -> void:
     tutorial_world_arrow.visible = false
     world.add_child(tutorial_world_arrow)
     _box(world, Vector3(0, 3.0, 8.7), Vector3(0.12, 0.6, 0.28), COZY_PALETTE[3], "SignHighlight")
-    _make_light(Vector3(-4.7, 3.02, -3.0), 1.15, 10.4)
-    _make_light(Vector3(4.7, 3.02, 1.8), 1.15, 10.4)
-    _make_light(Vector3(0, 3.02, 5.0), 0.95, 10.4)
+    # Lower the retail-only lamp budget after the captured ceiling hotspot review.
+    # Preserve positions, ranges, attenuation and accessibility multipliers.
+    _make_light(Vector3(-4.7, 3.02, -3.0), 1.05, 10.4)
+    _make_light(Vector3(4.7, 3.02, 1.8), 1.05, 10.4)
+    _make_light(Vector3(0, 3.02, 5.0), 0.88, 10.4)
     var checkout_counter: Node3D = _box(world, Vector3(4.0, 0.68, 5.3), Vector3(3.2, 1.3, 1.25), Color("8b634b"), "CashRegisterCounter", true)
     checkout_counter.set_meta("kind", "desk")
     # In-world access to the same management screen; TAB remains an accessibility shortcut.

@@ -880,6 +880,26 @@ func camera_reset_after_ceramic_audit(shop: Node3D) -> void:
     var camera: Camera3D=shop.get("camera")
     camera.rotation=Vector3.ZERO
 
+# Reuse the existing catalogue capture fixtures. Draw calls are the
+# rendered-frame counters, not an assumed saving from resource reuse.
+func _catalogue_render_audit(shop: Node3D, label: String, expected_cards: int) -> bool:
+    var rows: Array=shop.get("desk_rows")
+    var visible_cards: int=0
+    for row in rows:
+        var card: Panel=row["card"] as Panel
+        if card.is_visible_in_tree():
+            visible_cards+=1
+            if (row["picture"] as TextureRect).texture==null or (row["icon"] as TextureRect).texture==null:
+                return false
+    var draw_calls: int=int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+    var before_layout: int=int(shop.get("qa_catalogue_layout_calls"))
+    var before_style: int=int(shop.get("qa_catalogue_style_changes"))
+    shop.call("_refresh_ui")
+    var layouts: int=int(shop.get("qa_catalogue_layout_calls"))-before_layout
+    var styles: int=int(shop.get("qa_catalogue_style_changes"))-before_style
+    print("CATALOGUE RENDER AUDIT: ",label," visible_cards=",visible_cards," draw_calls=",draw_calls," refresh_layouts=",layouts," style_replacements=",styles)
+    return visible_cards==expected_cards and layouts==rows.size() and styles==0
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -946,9 +966,11 @@ func _run_capture() -> void:
     shop.call("_toggle_desk")
     await create_timer(0.4).timeout
     var desk_focus_ok: bool = await _capture("desk_focus_1280x720", Vector2i(1280, 720))
+    desk_focus_ok=_catalogue_render_audit(shop,"desk_focus_1280x720",3) and desk_focus_ok
     shop.call("_toggle_desk_show_all")
     await create_timer(0.4).timeout
     var desk_all_ok: bool = await _capture("desk_all_1280x720", Vector2i(1280, 720))
+    desk_all_ok=_catalogue_render_audit(shop,"desk_all_1280x720",9) and desk_all_ok
     # Exercise the actual full catalogue on small, wide and tall windows.
     var desk: Control = shop.get("desk_ui") as Control
     var responsive_ok: bool = true

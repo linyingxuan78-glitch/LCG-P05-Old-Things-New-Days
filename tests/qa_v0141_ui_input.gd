@@ -7720,6 +7720,20 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
             var repeated_mesh: MeshInstance3D=repeated_housing.get_child(0) as MeshInstance3D
             if repeated_mesh.material_override!=housing_mesh.material_override:
                 problems.append("Radio material cache not reused")
+            if repeated_mesh.mesh!=housing_mesh.mesh:
+                problems.append("Radio cabinet geometry cache not reused")
+            var cabinet: ArrayMesh=housing_mesh.mesh as ArrayMesh
+            var widths: Array[float]=[0.34,0.24,0.30,0.22,0.35]
+            var heights: Array[float]=[0.16,0.21,0.18,0.24,0.145]
+            var depths: Array[float]=[0.12,0.115,0.10,0.13,0.115]
+            var expected_size:=Vector3(widths[style-1],heights[style-1],depths[style-1])
+            if cabinet==null or not cabinet.get_aabb().size.is_equal_approx(expected_size):
+                problems.append("Radio cabinet changed authored geometry envelope")
+            elif cabinet.get_surface_count()!=1 or cabinet.surface_get_array_len(0)!=96:
+                problems.append("Radio cabinet triangle budget mismatch")
+            var repeated_speaker: Node3D=repeated.find_child("SpeakerGrille",true,false) as Node3D
+            if repeated_speaker==null or (repeated_speaker.get_child(0) as MeshInstance3D).mesh!=speaker_mesh.mesh:
+                problems.append("Radio speaker mesh not reused")
             holder.remove_child(repeated)
             repeated.queue_free()
     shop.set("high_contrast",true)
@@ -7971,6 +7985,8 @@ func _check_book_assortment(shop: Node, problems: Array[String]) -> void:
                 var second: Node3D=repeated.find_child("PageBlock",true,false) as Node3D
                 if first==null or second==null or (first.get_child(0) as MeshInstance3D).material_override!=(second.get_child(0) as MeshInstance3D).material_override:
                     problems.append("Book repeated model did not reuse page finish")
+                if first==null or second==null or (first.get_child(0) as MeshInstance3D).mesh!=(second.get_child(0) as MeshInstance3D).mesh:
+                    problems.append("Book repeated model did not reuse page mesh")
                 holder.remove_child(repeated)
                 repeated.queue_free()
     if titles.size()!=35:

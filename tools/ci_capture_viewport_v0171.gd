@@ -1292,6 +1292,92 @@ func _capture_render_cost_isolation(shop: Node3D) -> bool:
     print("DEV 142 RENDER COST ISOLATION: scenarios=",states.size()," frames=",budget_rows.size()-1," pass=",ok)
     return ok
 
+# DEV 142: test a bounded retail-light radius candidate without changing
+# player defaults. The pass marker certifies evidence/restore, not adoption.
+func _capture_retail_range_candidate(shop: Node3D) -> bool:
+    var timings: Array[String]=["scenario,sample,frame_interval_ms"]
+    var budgets: Array[String]=["scenario,sample,draw_calls,render_objects,render_primitives,nodes,resources,orphans,engine_video_bytes"]
+    var states: Dictionary={}
+    var ok: bool=true
+    for fixture in ["normal_floor","comfort_floor","normal_reverse"]:
+        shop.call("_new_game")
+        shop.set("tutorial_active",false)
+        shop.set("customer_timer",1000000.0)
+        shop.call("_dismiss_customer")
+        shop.set("high_contrast",fixture=="comfort_floor")
+        shop.set("large_text",false)
+        shop.set("reduced_motion",true)
+        shop.set("soft_lighting",fixture=="comfort_floor")
+        shop.set("day_event_id","none")
+        shop.call("_apply_accessibility")
+        var player: Node3D=shop.get("player")
+        var head: Node3D=shop.get("head")
+        var camera: Camera3D=shop.get("camera")
+        player.position=Vector3(0,0.12,-6.8 if fixture=="normal_reverse" else 6.8)
+        player.rotation=Vector3(0,PI if fixture=="normal_reverse" else 0.0,0)
+        head.rotation=Vector3(0.07,0,0)
+        camera.rotation=Vector3.ZERO
+        var stock: Array=shop.get("stock")
+        for sku in [0,2,15,17,20,23,24,26]:
+            stock[sku]=2
+            shop.call("_refresh_shelf",sku)
+        shop.call("_refresh_ui")
+        shop.call("_hide_world_guides")
+        var lamps: Array[OmniLight3D]=[]
+        var light_profiles: Array[Dictionary]=[]
+        for lamp in shop.get("shop_lamps"):
+            if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
+                lamps.append(lamp)
+                light_profiles.append({"energy":lamp.light_energy,"color":lamp.light_color,"specular":lamp.light_specular,"attenuation":lamp.omni_attenuation,"shadow":lamp.shadow_enabled,"visible":lamp.visible})
+        if lamps.size()!=3:
+            return false
+        var save: Dictionary=shop.call("_build_save_payload")
+        var pose: Transform3D=camera.global_transform
+        for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
+            root.size=dims
+            var before_image: Image
+            for variant in ["baseline_before","candidate","baseline_after"]:
+                var candidate: bool=variant=="candidate"
+                ok=bool(shop.call("_qa_set_retail_lamp_range_candidate",candidate)) and ok
+                await create_timer(0.40).timeout
+                var ranges: Array[float]=[]
+                for i in range(lamps.size()):
+                    var lamp: OmniLight3D=lamps[i]
+                    var expected_range: float=float(lamp.get_meta("normal_range"))-(0.60 if candidate else 0.0)
+                    ranges.append(lamp.omni_range)
+                    ok=ok and is_equal_approx(lamp.omni_range,expected_range)
+                    ok=ok and light_profiles[i]=={"energy":lamp.light_energy,"color":lamp.light_color,"specular":lamp.light_specular,"attenuation":lamp.omni_attenuation,"shadow":lamp.shadow_enabled,"visible":lamp.visible}
+                var label: String="light142_%s_%s_%dx%d" % [fixture,variant,dims.x,dims.y]
+                var before_rows: int=budgets.size()
+                ok=(await _sample_visual_frame_intervals(label,12,timings,budgets)) and ok
+                ok=(await _capture(label,dims)) and ok
+                var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+".png")))
+                if frame==null or frame.is_empty():
+                    ok=false
+                elif variant=="baseline_before":
+                    before_image=frame
+                elif variant=="baseline_after":
+                    ok=ok and before_image!=null and before_image.get_size()==frame.get_size() and before_image.get_data()==frame.get_data()
+                ok=ok and budgets.size()==before_rows+12 and save==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
+                states[label]={"fixture":fixture,"variant":variant,"width":dims.x,"height":dims.y,"lamp_ranges":ranges,"stock_total":stock.reduce(func(a,b): return int(a)+int(b),0),"high_contrast":bool(shop.get("high_contrast")),"soft_lighting":bool(shop.get("soft_lighting")),"visible_lamps":lamps.size()}
+        ok=bool(shop.call("_qa_set_retail_lamp_range_candidate",false)) and ok
+    shop.call("_new_game")
+    root.size=Vector2i(1280,720)
+    var timing_file: FileAccess=FileAccess.open(OUT_DIR.path_join("light142_frame_intervals.csv"),FileAccess.WRITE)
+    var budget_file: FileAccess=FileAccess.open(OUT_DIR.path_join("light142_render_budget.csv"),FileAccess.WRITE)
+    var state_file: FileAccess=FileAccess.open(OUT_DIR.path_join("light142_scenarios.json"),FileAccess.WRITE)
+    if timing_file==null or budget_file==null or state_file==null:
+        return false
+    timing_file.store_string("\n".join(timings)+"\n")
+    budget_file.store_string("\n".join(budgets)+"\n")
+    state_file.store_string(JSON.stringify({"schema":1,"scope":"developer-only candidate; human visual review and repeat timing required before default adoption","samples_per_scenario":12,"scenarios":states},"  "))
+    timing_file.close()
+    budget_file.close()
+    state_file.close()
+    ok=ok and timings.size()==217 and budgets.size()==217 and states.size()==18
+    print("DEV 142 RETAIL RANGE CANDIDATE: scenarios=",states.size()," frames=",budgets.size()-1," pass=",ok)
+    return ok
+
 func _capture_inventory_integration_regression(shop: Node3D) -> bool:
     var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
@@ -2637,6 +2723,9 @@ func _run_capture() -> void:
     var scene_budget_ok: bool = await _capture_scene_budget_profile(shop)
     var desk_exposure_ok: bool = await _capture_desk_exposure_profile(shop)
     var render_cost_ok: bool = await _capture_render_cost_isolation(shop)
+    var retail_range_ok: bool = await _capture_retail_range_candidate(shop)
+    if not retail_range_ok:
+        push_error("VISUAL QA FAILED: retail range candidate evidence or restoration")
     if not render_cost_ok:
         push_error("VISUAL QA FAILED: independent render cost isolation")
     if not desk_exposure_ok:
@@ -2665,8 +2754,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok:
-        print("VISUAL QA CAPTURE PASSED: sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok:
+        print("VISUAL QA CAPTURE PASSED: eighteen retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

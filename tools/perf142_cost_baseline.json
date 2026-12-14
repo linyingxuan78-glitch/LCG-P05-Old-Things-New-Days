@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "1a70bee9955be47a2a5c8289376a6420575c208b",
+    "run_id": 49300103591,
+    "artifact_id": 16758127692,
+    "engine": "Godot 4.4.1",
+    "scope": "same-run static software-rendered Windows fixtures, not GPU pass times",
+    "samples_per_scenario": 12,
+    "scenarios": 16,
+    "pngs": 16,
+    "samples": 192,
+    "strict_capture_pass": true,
+    "baseline_rgb_changed_pixels": 0
+  },
+  "comparisons": [
+    {
+      "fixture": "glass",
+      "variant": "plain",
+      "reduction_720p_pct": -3.768993,
+      "reduction_1080p_pct": -3.37372
+    },
+    {
+      "fixture": "glass",
+      "variant": "hidden",
+      "reduction_720p_pct": 5.175514,
+      "reduction_1080p_pct": 6.302623
+    },
+    {
+      "fixture": "interior",
+      "variant": "contacts_hidden",
+      "reduction_720p_pct": -0.017626,
+      "reduction_1080p_pct": 0.207002
+    },
+    {
+      "fixture": "interior",
+      "variant": "lamps_hidden",
+      "reduction_720p_pct": 34.94294,
+      "reduction_1080p_pct": 37.102159,
+      "draw_calls_before": 404,
+      "draw_calls_variant": 404,
+      "changed_pixels_720p": 895292,
+      "changed_pixels_1080p": 2014218
+    }
+  ],
+  "decision": "Do not disable lamps or replace glass or remove contact masks. Test a 0.60 unit retail light radius reduction with all other light properties preserved, developer-only. Keep default radius until matched repeat data and human visual approval. Idempotent atmosphere light property writes are a separate state-update optimization, not proven per-frame gain."
+}

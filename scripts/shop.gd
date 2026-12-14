@@ -1437,6 +1437,7 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     light.light_specular = 0.60
     light.name = "WarmShopLamp"
     light.set_meta("normal_energy", energy_value)
+    light.set_meta("normal_range", range_value)
     light.set_meta("interior_style_lamp",true)
     world.add_child(light)
     shop_lamps.append(light)
@@ -1456,6 +1457,27 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
     shop_lamp_shades.append(visual)
 
+# DEV 142: opt-in developer comparison only. Keep the existing player
+# lighting radius until matched render and human visual review approve it.
+# Never change energy, colour, specular, attenuation, shadows or save state.
+func _qa_set_retail_lamp_range_candidate(enabled: bool) -> bool:
+    if not qa_mode:
+        return false
+    var retail_lamps: Array[OmniLight3D]=[]
+    for lamp in shop_lamps:
+        if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
+            if not lamp.has_meta("normal_range") or float(lamp.get_meta("normal_range"))<=0.60:
+                return false
+            retail_lamps.append(lamp)
+    if retail_lamps.size()!=3:
+        return false
+    for lamp in retail_lamps:
+        var original: float=float(lamp.get_meta("normal_range"))
+        var desired: float=original-0.60 if enabled else original
+        if not is_equal_approx(lamp.omni_range,desired):
+            lamp.omni_range=desired
+    return true
+
 func _sync_interior_lamp_palette() -> void:
     var style: int=decoration_draft_accessory if decoration_preview_active else interior_accessory_index
     var original: Color=INTERIOR_LAMP_TINTS[0]
@@ -1467,7 +1489,8 @@ func _sync_interior_lamp_palette() -> void:
         tint=original.lerp(tint,0.5)
     for lamp in shop_lamps:
         if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
-            lamp.light_color=tint
+            if lamp.light_color!=tint:
+                lamp.light_color=tint
     if shop_lamp_shade_finish!=null:
         shop_lamp_shade_finish.albedo_color=INTERIOR_SHADE_TINTS[style]
     if shop_lamp_shade_plain!=null:
@@ -10784,11 +10807,16 @@ func _apply_day_atmosphere() -> void:
     # Preserve their original relative brightness and keep rain changes outside.
     for lamp in shop_lamps:
         if is_instance_valid(lamp):
-            lamp.light_energy = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
+            # DEV 142: do not resubmit unchanged light properties on atmosphere refresh.
+            var desired_energy: float = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
+            if not is_equal_approx(lamp.light_energy,desired_energy):
+                lamp.light_energy=desired_energy
             # Only the retail fittings use this material-highlight profile.
             # Backroom lights retain their original settings.
             if bool(lamp.get_meta("interior_style_lamp",false)):
-                lamp.light_specular = 0.20 if high_contrast else (0.35 if soft_lighting else 0.60)
+                var desired_specular: float = 0.20 if high_contrast else (0.35 if soft_lighting else 0.60)
+                if not is_equal_approx(lamp.light_specular,desired_specular):
+                    lamp.light_specular=desired_specular
     _sync_interior_lamp_palette()
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82

@@ -3861,6 +3861,82 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # and round trip, and never invent item-level history for old saves.
 # Acquisition age follows the actual unit across reserve, hand and display.
 # Unknown legacy dates must remain unknown, not appear newly acquired.
+# Exercise real navigation, partial history coverage and unknown dates.
+func _check_product_analytics_ui(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",1000)
+    var old_large: bool=bool(shop.get("large_text"))
+    var old_font: int=int(shop.get("font_mode"))
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.call("_buy_product",0)
+    shop.call("_stock_from_desk",0)
+    shop.set("day",4)
+    var history: Array=shop.get("daily_history")
+    history.append({"day":1})
+    history.append({"day":2,"product_demand":{"0":{"sold":2,"missing":1}}})
+    history.append({"day":3,"product_demand":{"0":{"expensive":2}}})
+    shop.call("_record_product_demand",0,"missing")
+    var snap: Dictionary=shop.call("_product_analytics_snapshot",0)
+    if int(snap.get("coverage",-1))!=2 or int(snap.get("window",-1))!=3 or snap.get("history",{})!={"sold":2,"missing":1,"expensive":2} or snap.get("today",{})!={"missing":1} or int(snap.get("oldest",-1))!=3:
+        problems.append("Product analytics QA: history coverage or age incorrect")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("ledger_stock_button") as Button).pressed.emit()
+    var tab: Button=shop.get("ledger_product_button") as Button
+    var panel: Control=shop.get("ledger_product_panel") as Control
+    var prev: Button=shop.get("ledger_product_prev") as Button
+    var next: Button=shop.get("ledger_product_next") as Button
+    var summary: Label=shop.get("ledger_text") as Label
+    var before: Dictionary=shop.call("_build_save_payload")
+    var rng_before: int=(shop.get("rng") as RandomNumberGenerator).state
+    tab.pressed.emit()
+    if not panel.is_visible_in_tree() or (shop.get("ledger_stock_chart") as Control).visible or not summary.text.contains("2 of 3 recent days") or not summary.text.contains("3 days"):
+        problems.append("Product analytics QA: page visibility or actual records")
+    prev.pressed.emit()
+    if int(shop.get("ledger_product_index"))!=26:
+        problems.append("Product analytics QA: previous page wrap")
+    next.pressed.emit()
+    if int(shop.get("ledger_product_index"))!=0:
+        problems.append("Product analytics QA: next page wrap")
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility")
+            var bounds: Rect2=Rect2(Vector2.ZERO,(shop.get("ledger_ui") as Control).size)
+            for button in [tab,prev,next]:
+                if not bounds.encloses(button.get_rect()) or panel.get_rect().intersects(button.get_rect()):
+                    problems.append("Product analytics QA: navigation bounds")
+            if (shop.get("ledger_heading") as Label).get_rect().intersects(tab.get_rect()) or tab.get_rect().intersects((shop.get("ledger_events_button") as Button).get_rect()):
+                problems.append("Product analytics QA: header overlap")
+            for index in range(27):
+                shop.set("ledger_product_index",index)
+                shop.call("_refresh_ledger_products")
+                for child in panel.get_children():
+                    var lab: Label=child as Label
+                    var font: Font=lab.get_theme_font("font")
+                    var fs: int=lab.get_theme_font_size("font_size")
+                    if not Rect2(Vector2.ZERO,panel.size).encloses(lab.get_rect()) or font.get_string_size(lab.text,HORIZONTAL_ALIGNMENT_LEFT,-1,fs).x>lab.size.x or font.get_height(fs)>lab.size.y:
+                        problems.append("Product analytics QA: text bounds "+lab.text)
+    (shop.get("ledger_events_button") as Button).pressed.emit()
+    if panel.visible or prev.visible or next.visible or not (shop.get("ledger_events_panel") as Control).visible:
+        problems.append("Product analytics QA: event navigation")
+    tab.pressed.emit()
+    (shop.get("ledger_market_button") as Button).pressed.emit()
+    if panel.visible or tab.visible or prev.visible or next.visible:
+        problems.append("Product analytics QA: market navigation")
+    if before!=shop.call("_build_save_payload") or rng_before!=(shop.get("rng") as RandomNumberGenerator).state:
+        problems.append("Product analytics QA: navigation changed saved economy or RNG")
+    shop.set("large_text",old_large)
+    shop.set("font_mode",old_font)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+    print("PRODUCT ANALYTICS UI QA: actual navigation, 27 pages, partial records, stock age, comfort bounds, immutable state")
+
 func _check_inventory_age_history(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10445,6 +10521,7 @@ func _run() -> void:
     _check_retail_demand_advice(shop, problems)
     _check_product_demand_history(shop, problems)
     _check_inventory_age_history(shop, problems)
+    _check_product_analytics_ui(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

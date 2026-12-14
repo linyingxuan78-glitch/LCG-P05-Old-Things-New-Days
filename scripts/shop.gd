@@ -480,6 +480,10 @@ var textile_contact_mesh: PlaneMesh
 var textile_contact_material: ShaderMaterial
 var textile_contact_shadows: Array[MeshInstance3D] = []
 var textile_shelf_shadows: Dictionary = {}
+# Reusable contact masks for non-textile merchandise; independent from stock.
+var merchandise_contact_mesh: PlaneMesh
+var merchandise_contact_material: ShaderMaterial
+var merchandise_contact_pools: Dictionary={}
 var rug_display_supports: Array[Node3D] = []
 var rug_support_side_mesh: BoxMesh
 var rug_support_back_mesh: BoxMesh
@@ -5126,6 +5130,63 @@ func _add_textile_contact_shadow(parent: Node3D, at: Vector3, footprint: Vector2
 
 # Fixed visual-only masks live beside, not inside, the merchandise holder.
 # A mask never contributes to stock bounds, quantity, physics or stock motion.
+func _create_merchandise_contacts(body: Node3D, slot: int) -> void:
+    if merchandise_contact_mesh==null:
+        merchandise_contact_mesh=PlaneMesh.new()
+        merchandise_contact_mesh.size=Vector2.ONE
+        merchandise_contact_material=ShaderMaterial.new()
+        merchandise_contact_material.shader=preload("res://scripts/showroom_contact_shadow.gdshader")
+        merchandise_contact_material.set_shader_parameter("strength",0.10 if soft_lighting else 0.16)
+    var masks: Array[MeshInstance3D]=[]
+    for cell in range(SHELF_CAPACITY):
+        var mask:=MeshInstance3D.new()
+        mask.name="MerchandiseContact%d" % cell
+        mask.mesh=merchandise_contact_mesh
+        mask.material_override=merchandise_contact_material
+        mask.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+        mask.visible=false
+        mask.set_meta("occupied",false)
+        body.add_child(mask)
+        masks.append(mask)
+    merchandise_contact_pools[slot]=masks
+
+func _refresh_merchandise_contacts(slot: int) -> void:
+    if not merchandise_contact_pools.has(slot):
+        return
+    var masks: Array=merchandise_contact_pools[slot]
+    for mask in masks:
+        mask.visible=false
+        mask.set_meta("occupied",false)
+    for visual in product_visuals[slot].get_children():
+        var sku: int=int(visual.get_meta("stock_sku",-1))
+        if sku<0 or sku>=PRODUCTS.size() or sku in [22,25,26]:
+            continue
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if cell<0 or cell>=masks.size():
+            continue
+        var fitted: AABB=visual.transform*_fixture_stock_bounds(visual)
+        if fitted.size.length_squared()<=0.000001:
+            continue
+        var center: Vector3=fitted.get_center()
+        var width: float=clampf(fitted.size.x+0.02,0.10,0.55)
+        var depth: float=clampf(fitted.size.z+0.02,0.10,0.86)
+        # Match the fitted platform footprint; clamp the soft mask within
+        # the existing board depth, without moving the actual merchandise.
+        var z: float=clampf(center.z,0.05+depth*0.5,0.91-depth*0.5)
+        var mask: MeshInstance3D=masks[cell]
+        mask.position=Vector3(center.x,float(visual.get_meta("fixture_support_y",fitted.position.y))+0.002,z)
+        mask.scale=Vector3(width,1.0,depth)
+        mask.set_meta("occupied",true)
+        mask.visible=not high_contrast
+
+func _sync_merchandise_contacts() -> void:
+    if merchandise_contact_material==null:
+        return
+    merchandise_contact_material.set_shader_parameter("strength",0.10 if soft_lighting else 0.16)
+    for masks in merchandise_contact_pools.values():
+        for mask in masks:
+            mask.visible=bool(mask.get_meta("occupied",false)) and not high_contrast
+
 func _create_textile_shelf_shadows(body: Node3D, slot: int) -> void:
     var masks: Array[MeshInstance3D]=[]
     for cell in range(SHELF_CAPACITY):
@@ -5613,6 +5674,7 @@ func _create_shelves() -> void:
         body.add_child(visuals)
         product_visuals.append(visuals)
         _create_merchandising_risers(body)
+        _create_merchandise_contacts(body,i)
         if i in [_product_shelf(22),_product_shelf(25),_product_shelf(26)]:
             _create_textile_shelf_shadows(body,i)
         # The middle board extends to z=0.97. Mount the price on a
@@ -5925,6 +5987,7 @@ func _refresh_shelf(index: int) -> Node3D:
         holder.remove_child(item)
         item.queue_free()
     _refresh_merchandising_risers(slot)
+    _refresh_merchandise_contacts(slot)
     _refresh_textile_shelf_shadows(slot)
     _refresh_rug_display_supports(slot)
     _refresh_retail_slot_labels(slot)
@@ -10133,6 +10196,7 @@ func _apply_visual_comfort() -> void:
 
 func _apply_day_atmosphere() -> void:
     _sync_textile_contact_shadows()
+    _sync_merchandise_contacts()
     _sync_showroom_contact_shadows()
     # Weather is a presentation of the already-persisted day event.
     # Keep the indoor ambient energy and comfort setting intact.

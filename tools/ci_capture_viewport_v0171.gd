@@ -634,6 +634,86 @@ func _capture_restoration_evidence(shop: Node3D) -> bool:
     print("RESTORATION VISUAL CAPTURE: 13 workbench/comfort/paired merchandise frames; human visual review still required; pass=",ok)
     return ok
 
+# Developer-only, matched real-engine material and lighting evidence.
+# Frame intervals include CI scheduling, synchronization and rendering;
+# they are not GPU-only timing or an estimate of player hardware FPS.
+func _sample_visual_frame_intervals(label: String, samples: int, output: Array[String]) -> bool:
+    for i in range(6):
+        await RenderingServer.frame_post_draw
+    var durations: Array[float]=[]
+    var previous: int=Time.get_ticks_usec()
+    for i in range(samples):
+        await RenderingServer.frame_post_draw
+        var now: int=Time.get_ticks_usec()
+        var ms: float=float(now-previous)/1000.0
+        if ms<=0.0:
+            return false
+        durations.append(ms)
+        output.append("%s,%d,%.3f" % [label,i+1,ms])
+        previous=now
+    durations.sort()
+    var p95: float=durations[clampi(ceili(float(samples)*0.95)-1,0,samples-1)]
+    print("MATERIAL FRAME INTERVAL: %s samples=%d median_ms=%.3f p95_ms=%.3f" % [label,samples,durations[samples/2],p95])
+    return true
+
+func _capture_material_lighting_audit(shop: Node3D) -> bool:
+    var ok: bool=true
+    var timing_rows: Array[String]=["scenario,sample,frame_interval_ms"]
+    root.size=Vector2i(1280,720)
+    # Actual catalogue SKUs: side table, radio, ceramic plant, old books.
+    for sku in [15,0,4,1]:
+        if not _prepare_restoration_capture(shop,sku):
+            return false
+        var camera: Camera3D=shop.get("camera")
+        var held: Node3D=shop.get("held_item")
+        var model: Node3D=held.get_child(0)
+        var model_id: int=model.get_instance_id()
+        var original_position: Vector3=held.position
+        shop.call("_fit_reserve_model",model,Vector3(0.78,0.48,0.40),Vector3(0,-0.24,0))
+        shop.set("day_event_id","none")
+        shop.call("_apply_day_atmosphere")
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var view: Transform3D=camera.global_transform
+        for distance in ["near","far"]:
+            held.position=Vector3(0,-0.05,-1.20 if distance=="near" else -2.35)
+            await create_timer(0.25).timeout
+            ok=(await _capture("mat122_sku_%02d_clear_%s_1280x720" % [sku+1,distance],Vector2i(1280,720))) and ok
+            ok=ok and model.get_instance_id()==model_id and camera.global_transform.is_equal_approx(view) and saved==shop.call("_build_save_payload")
+        held.position=Vector3(0,-0.05,-1.20)
+        shop.set("day_event_id","rain")
+        shop.call("_apply_day_atmosphere")
+        var rain_save: Dictionary=shop.call("_build_save_payload")
+        await create_timer(0.25).timeout
+        ok=(await _capture("mat122_sku_%02d_rain_near_1280x720" % (sku+1),Vector2i(1280,720))) and ok
+        shop.set("soft_lighting",true)
+        shop.set("high_contrast",true)
+        shop.call("_apply_accessibility")
+        shop.call("_hide_world_guides")
+        await create_timer(0.25).timeout
+        ok=(await _capture("mat122_sku_%02d_rain_comfort_1280x720" % (sku+1),Vector2i(1280,720))) and ok
+        ok=ok and model.get_instance_id()==model_id and rain_save==shop.call("_build_save_payload")
+        held.position=original_position
+    # Use the existing full shop scene, with no extra models or light nodes.
+    # The capture harness has gameplay processing paused for determinism.
+    for resolution in [Vector2i(1280,720),Vector2i(1920,1080)]:
+        root.size=resolution
+        for comfort in [false,true]:
+            shop.set("high_contrast",comfort)
+            shop.set("soft_lighting",comfort)
+            shop.set("day_event_id","none")
+            shop.call("_apply_accessibility")
+            shop.call("_hide_world_guides")
+            await create_timer(0.40).timeout
+            var label: String="%dx%d_%s" % [resolution.x,resolution.y,"comfort" if comfort else "normal"]
+            ok=(await _sample_visual_frame_intervals(label,20,timing_rows)) and ok
+    var timing_file: FileAccess=FileAccess.open(OUT_DIR.path_join("mat122_frame_intervals.csv"),FileAccess.WRITE)
+    if timing_file==null:
+        return false
+    timing_file.store_string("\n".join(timing_rows)+"\n")
+    timing_file.close()
+    print("MATERIAL LIGHTING AUDIT: 16 planned matched PNG frames; 80 frame interval samples; human review required; pass=",ok)
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1401,6 +1481,9 @@ func _run_capture() -> void:
     var restoration_visual_ok: bool=await _capture_restoration_evidence(shop)
     if not restoration_visual_ok:
         push_error("VISUAL QA FAILED: restoration workbench or paired material evidence")
+    var material_lighting_ok: bool=await _capture_material_lighting_audit(shop)
+    if not material_lighting_ok:
+        push_error("VISUAL QA FAILED: material lighting evidence or frame interval collection")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1411,8 +1494,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok:
-        print("VISUAL QA CAPTURE PASSED: 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok:
+        print("VISUAL QA CAPTURE PASSED: 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

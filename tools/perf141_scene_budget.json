@@ -1,0 +1,322 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "3140cd6dd045580476a76985028d656961f118d7",
+    "run_id": 49292759489,
+    "artifact_id": 16754191834,
+    "engine": "Godot 4.4.1 stable",
+    "renderer": "gl_compatibility; ANGLE Microsoft Basic Render Driver",
+    "cpu": "AMD EPYC 7763; 4 logical processors",
+    "samples_per_scenario": 12,
+    "source_files": [
+      "scene141_frame_intervals.csv",
+      "scene141_render_budget.csv",
+      "scene141_scenarios.json"
+    ]
+  },
+  "scope": "Internal matched static scene profile. Engine-wide counters, not triangle counts per asset or physical VRAM. Not a player FPS guarantee.",
+  "review_policy": {
+    "comparison": "Same scenario, resolution, inventory, accessibility state and renderer. Do not compare timing across different runners without qualification.",
+    "count_review": "Proposed investigation alert when a count exceeds its observed maximum by more than 5%; not an automatic release waiver or hard GPU target.",
+    "timing_review": "Proposed investigation alert at median frame interval >115% of observed median on comparable runner. Repeat before attributing cause.",
+    "orphan_nodes_expected": 0,
+    "visual_and_existing_qa": "All existing pixel, functional, accessibility, save and collision gates remain mandatory.",
+    "p95_note": "Nearest-rank p95 with 12 samples is the maximum; short sample, not a long-duration tail estimate."
+  },
+  "scenarios": {
+    "scene141_empty_floor_1280x720": {
+      "observed_max": {
+        "draw_calls": 336,
+        "render_objects": 353,
+        "render_primitives": 7538,
+        "nodes": 2535,
+        "resources": 277,
+        "orphans": 0,
+        "engine_video_bytes": 64070511
+      },
+      "median_frame_interval_ms": 63.3745,
+      "nearest_rank_p95_ms": 66.518,
+      "proposed_review_above": {
+        "draw_calls": 353,
+        "render_objects": 371,
+        "render_primitives": 7915,
+        "nodes": 2662,
+        "resources": 291,
+        "median_frame_interval_ms": 72.881
+      }
+    },
+    "scene141_empty_floor_1920x1080": {
+      "observed_max": {
+        "draw_calls": 336,
+        "render_objects": 353,
+        "render_primitives": 7538,
+        "nodes": 2535,
+        "resources": 277,
+        "orphans": 0,
+        "engine_video_bytes": 84848495
+      },
+      "median_frame_interval_ms": 128.495,
+      "nearest_rank_p95_ms": 132.741,
+      "proposed_review_above": {
+        "draw_calls": 353,
+        "render_objects": 371,
+        "render_primitives": 7915,
+        "nodes": 2662,
+        "resources": 291,
+        "median_frame_interval_ms": 147.769
+      }
+    },
+    "scene141_stocked_floor_1280x720": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 421,
+        "render_primitives": 11658,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 64368795
+      },
+      "median_frame_interval_ms": 65.9255,
+      "nearest_rank_p95_ms": 66.497,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 443,
+        "render_primitives": 12241,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 75.814
+      }
+    },
+    "scene141_stocked_floor_1920x1080": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 421,
+        "render_primitives": 11658,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 85933211
+      },
+      "median_frame_interval_ms": 132.2835,
+      "nearest_rank_p95_ms": 137.705,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 443,
+        "render_primitives": 12241,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 152.126
+      }
+    },
+    "scene141_customer_1280x720": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 483,
+        "render_primitives": 12102,
+        "nodes": 2619,
+        "resources": 319,
+        "orphans": 0,
+        "engine_video_bytes": 65544663
+      },
+      "median_frame_interval_ms": 66.303,
+      "nearest_rank_p95_ms": 71.15,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 508,
+        "render_primitives": 12708,
+        "nodes": 2750,
+        "resources": 335,
+        "median_frame_interval_ms": 76.248
+      }
+    },
+    "scene141_customer_1920x1080": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 483,
+        "render_primitives": 12102,
+        "nodes": 2619,
+        "resources": 319,
+        "orphans": 0,
+        "engine_video_bytes": 86584791
+      },
+      "median_frame_interval_ms": 130.7025,
+      "nearest_rank_p95_ms": 137.334,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 508,
+        "render_primitives": 12708,
+        "nodes": 2750,
+        "resources": 335,
+        "median_frame_interval_ms": 150.308
+      }
+    },
+    "scene141_rain_1280x720": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 421,
+        "render_primitives": 11658,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 64368795
+      },
+      "median_frame_interval_ms": 66.484,
+      "nearest_rank_p95_ms": 71.745,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 443,
+        "render_primitives": 12241,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 76.457
+      }
+    },
+    "scene141_rain_1920x1080": {
+      "observed_max": {
+        "draw_calls": 404,
+        "render_objects": 421,
+        "render_primitives": 11658,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 85933211
+      },
+      "median_frame_interval_ms": 132.5435,
+      "nearest_rank_p95_ms": 135.184,
+      "proposed_review_above": {
+        "draw_calls": 425,
+        "render_objects": 443,
+        "render_primitives": 12241,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 152.425
+      }
+    },
+    "scene141_desk_1280x720": {
+      "observed_max": {
+        "draw_calls": 470,
+        "render_objects": 788,
+        "render_primitives": 19119,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 65803863
+      },
+      "median_frame_interval_ms": 74.0355,
+      "nearest_rank_p95_ms": 79.753,
+      "proposed_review_above": {
+        "draw_calls": 494,
+        "render_objects": 828,
+        "render_primitives": 20075,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 85.141
+      }
+    },
+    "scene141_desk_1920x1080": {
+      "observed_max": {
+        "draw_calls": 469,
+        "render_objects": 787,
+        "render_primitives": 19110,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 88416615
+      },
+      "median_frame_interval_ms": 146.843,
+      "nearest_rank_p95_ms": 150.848,
+      "proposed_review_above": {
+        "draw_calls": 493,
+        "render_objects": 827,
+        "render_primitives": 20066,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 168.869
+      }
+    },
+    "scene141_decor_preview_1280x720": {
+      "observed_max": {
+        "draw_calls": 416,
+        "render_objects": 433,
+        "render_primitives": 11778,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 64371875
+      },
+      "median_frame_interval_ms": 67.145,
+      "nearest_rank_p95_ms": 70.346,
+      "proposed_review_above": {
+        "draw_calls": 437,
+        "render_objects": 455,
+        "render_primitives": 12367,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 77.217
+      }
+    },
+    "scene141_decor_preview_1920x1080": {
+      "observed_max": {
+        "draw_calls": 416,
+        "render_objects": 433,
+        "render_primitives": 11778,
+        "nodes": 2608,
+        "resources": 281,
+        "orphans": 0,
+        "engine_video_bytes": 85936291
+      },
+      "median_frame_interval_ms": 133.377,
+      "nearest_rank_p95_ms": 138.128,
+      "proposed_review_above": {
+        "draw_calls": 437,
+        "render_objects": 455,
+        "render_primitives": 12367,
+        "nodes": 2739,
+        "resources": 296,
+        "median_frame_interval_ms": 153.384
+      }
+    },
+    "scene141_warehouse_full_1280x720": {
+      "observed_max": {
+        "draw_calls": 87,
+        "render_objects": 157,
+        "render_primitives": 3868,
+        "nodes": 2924,
+        "resources": 277,
+        "orphans": 0,
+        "engine_video_bytes": 64692429
+      },
+      "median_frame_interval_ms": 46.6735,
+      "nearest_rank_p95_ms": 47.779,
+      "proposed_review_above": {
+        "draw_calls": 92,
+        "render_objects": 165,
+        "render_primitives": 4062,
+        "nodes": 3071,
+        "resources": 291,
+        "median_frame_interval_ms": 53.675
+      }
+    },
+    "scene141_warehouse_full_1920x1080": {
+      "observed_max": {
+        "draw_calls": 86,
+        "render_objects": 103,
+        "render_primitives": 3814,
+        "nodes": 2924,
+        "resources": 277,
+        "orphans": 0,
+        "engine_video_bytes": 85863629
+      },
+      "median_frame_interval_ms": 96.0185,
+      "nearest_rank_p95_ms": 99.009,
+      "proposed_review_above": {
+        "draw_calls": 91,
+        "render_objects": 109,
+        "render_primitives": 4005,
+        "nodes": 3071,
+        "resources": 291,
+        "median_frame_interval_ms": 110.421
+      }
+    }
+  }
+}

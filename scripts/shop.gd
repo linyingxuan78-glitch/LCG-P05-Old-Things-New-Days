@@ -420,6 +420,8 @@ var restored_surface_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var radio_disc_mesh_cache: Dictionary = {}
 var merchandise_box_mesh_cache: Dictionary = {}
+var merchandise_frustum_mesh_cache: Dictionary = {}
+var merchandise_frustum_material_cache: Dictionary = {}
 var book_finish_cache: Dictionary = {}
 const WOOD_FURNITURE_SKUS = [15,23,24]
 const APPEARANCE_VARIANT_SKUS = [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26]
@@ -3626,17 +3628,28 @@ func _make_lamp_variant(parent: Node3D, sku: int, location: Vector3, size_factor
 func _lamp_frustum(parent: Node3D, at: Vector3, top: float, bottom: float, height: float, tint: Color, metallic: float, roughness: float, label: String) -> void:
     var part:=MeshInstance3D.new()
     part.name=label
-    var mesh:=CylinderMesh.new()
-    mesh.top_radius=top
-    mesh.bottom_radius=bottom
-    mesh.height=height
-    mesh.radial_segments=24
-    part.mesh=mesh
-    var material:=StandardMaterial3D.new()
-    material.albedo_color=tint
-    material.metallic=metallic
-    material.roughness=roughness
-    part.material_override=material
+    # This builder is shared by table/floor lamps and luggage details.
+    # Share only immutable mesh geometry and authored default materials;
+    # instance transforms, condition metadata and finish overrides stay local.
+    var geometry_key:=Vector3(top,bottom,height)
+    if not merchandise_frustum_mesh_cache.has(geometry_key):
+        var mesh:=CylinderMesh.new()
+        mesh.top_radius=top
+        mesh.bottom_radius=bottom
+        mesh.height=height
+        mesh.radial_segments=24
+        merchandise_frustum_mesh_cache[geometry_key]=mesh
+    part.mesh=merchandise_frustum_mesh_cache[geometry_key]
+    var finish_key:=Vector2(metallic,roughness)
+    var finishes: Dictionary=merchandise_frustum_material_cache.get(tint,{})
+    if not finishes.has(finish_key):
+        var material:=StandardMaterial3D.new()
+        material.albedo_color=tint
+        material.metallic=metallic
+        material.roughness=roughness
+        finishes[finish_key]=material
+        merchandise_frustum_material_cache[tint]=finishes
+    part.material_override=finishes[finish_key]
     part.position=at
     parent.add_child(part)
 

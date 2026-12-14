@@ -960,6 +960,94 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
     camera.rotation=Vector3.ZERO
     return ok
 
+# DEV 135: compare fixed board batches against their original meshes
+# with identical camera, stock, local finishes and saved business state.
+func _capture_retail_fixed_board_audit(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.call("_hide_world_guides")
+    root.size=Vector2i(1280,720)
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var shelves: Array=shop.get("shelves")
+    var batches: Array=shop.get("retail_fixed_board_batches")
+    var ok: bool=batches.size()==5
+    var verified: int=0
+    for node in batches:
+        var batch: MultiMeshInstance3D=node
+        var sources: Array=batch.get_meta("retail_board_sources",[])
+        var submitted: Array=batch.get_meta("retail_board_transforms",[])
+        if batch.multimesh==null or submitted.size()!=batch.multimesh.instance_count or sources.size()!=submitted.size():
+            ok=false
+            continue
+        for i in range(submitted.size()):
+            var expected: Transform3D=submitted[i]
+            var source: MeshInstance3D=sources[i]
+            if expected.is_equal_approx(batch.multimesh.get_instance_transform(i)) and source.global_transform.is_equal_approx(batch.global_transform*expected):
+                verified+=1
+            else:
+                ok=false
+    ok=ok and verified==12
+    print("DEV 135 RETAIL RENDER READBACK: verified=",verified,"/12 batches=",batches.size())
+    var local_finishes: Array=shop.get("retail_local_finishes")
+    var old_local: int=int(local_finishes[0])
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    for scenario in range(3):
+        shop.set("high_contrast",scenario==1)
+        local_finishes[0]=1 if scenario==2 else old_local
+        shop.call("_apply_accessibility")
+        shop.call("_sync_shelf_wood_material")
+        shop.call("_hide_world_guides")
+        var shelf: Node3D=shelves[0 if scenario!=1 else 1]
+        var target: Vector3=shelf.to_global(Vector3(0,0,0.45))
+        var eye: Vector3=shelf.to_global(Vector3(0.55,-0.8,3.2))
+        player.global_position=eye
+        player.rotation=Vector3.ZERO
+        head.rotation=Vector3.ZERO
+        camera.rotation=Vector3.ZERO
+        camera.look_at(target,Vector3.UP)
+        var pose: Transform3D=camera.global_transform
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var images: Array[Image]=[]
+        for enabled in [false,true]:
+            shop.call("_set_retail_fixed_board_batching",enabled)
+            await create_timer(0.5).timeout
+            var counters: Array[int]=[]
+            for i in range(9):
+                await RenderingServer.frame_post_draw
+                counters.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+            counters.sort()
+            var label: String="retail135_%s_%s" % [["wood","contrast","local"][scenario],"batched" if enabled else "reference"]
+            ok=(await _capture(label+"_1280x720",Vector2i(1280,720))) and ok
+            var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+"_1280x720.png")))
+            if frame==null or frame.is_empty():
+                ok=false
+            else:
+                images.append(frame)
+            ok=ok and counters[4]>0 and camera.global_transform.is_equal_approx(pose) and saved==shop.call("_build_save_payload")
+            print("RETAIL BATCH RENDER AUDIT: ",label," median_draw_calls=",counters[4]," samples=",counters.size()," sorted_draw_calls=",counters)
+        if images.size()==2 and images[0].get_size()==images[1].get_size():
+            # Compare exact frame bytes; also report any differences for
+            # review instead of assuming visual equivalence.
+            var identical: bool=images[0].get_data()==images[1].get_data()
+            print("RETAIL BATCH PIXEL AUDIT: scenario=",scenario," identical=",identical)
+            if not identical:
+                ok=false
+        else:
+            ok=false
+    local_finishes[0]=old_local
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_sync_shelf_wood_material")
+    shop.call("_set_retail_fixed_board_batching",true)
+    camera.rotation=Vector3.ZERO
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1471,6 +1559,9 @@ func _run_capture() -> void:
         var wood_plain: StandardMaterial3D = shop.get("shelf_wood_plain") as StandardMaterial3D
         wood_shader_ok = wood_boards.size() == 27 and wood_material != null and wood_plain != null
         if wood_shader_ok:
+            # This legacy shader/plain comparison directly assigns materials
+            # to reference boards. Keep the same visible geometry for it.
+            shop.call("_set_retail_fixed_board_batching",false)
             var middle: MeshInstance3D = wood_boards[1] as MeshInstance3D
             var board_front: Vector3 = middle.to_global(Vector3(0, 0.01, 0.52))
             settle_camera.look_at(board_front, Vector3.UP)
@@ -1484,6 +1575,7 @@ func _run_capture() -> void:
                 (board as MeshInstance3D).material_override = wood_plain
             wood_shader_ok = (await _capture("shelf_wood_plain_1280x720", Vector2i(1280, 720))) and wood_shader_ok
             shop.call("_sync_shelf_wood_material")
+            shop.call("_set_retail_fixed_board_batching",true)
             wood_shader_ok = wood_shader_ok and settle_camera.global_transform.is_equal_approx(wood_transform)
             var grain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_wood_shader_1280x720.png")))
             var plain_image: Image = Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join("shelf_wood_plain_1280x720.png")))
@@ -1739,6 +1831,7 @@ func _run_capture() -> void:
     if not ceramic_geometry_ok:
         push_error("VISUAL QA FAILED: ceramic geometry evidence")
     var floor_batch_ok: bool=await _capture_floor_batch_audit(shop)
+    var retail_batch_ok: bool = await _capture_retail_fixed_board_audit(shop)
     if not floor_batch_ok:
         push_error("VISUAL QA FAILED: floor batching matched render evidence")
     shop.set_process(true)
@@ -1751,8 +1844,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok:
-        print("VISUAL QA CAPTURE PASSED: four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok:
+        print("VISUAL QA CAPTURE PASSED: six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

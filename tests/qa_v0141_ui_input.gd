@@ -2824,6 +2824,7 @@ func _check_dynamic_inventory_batches(shop: Node, problems: Array[String], capac
     var original: Array=reserve.duplicate()
     var before: Dictionary=shop.call("_build_save_payload")
     var contrast: bool=bool(shop.get("high_contrast"))
+    var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_set_reserve_inventory_batching",true)
     for amount in [0,1,int(capacity/2),capacity,0]:
         reserve.fill(0)
@@ -2856,6 +2857,8 @@ func _check_dynamic_inventory_batches(shop: Node, problems: Array[String], capac
     reserve.assign(original)
     shop.call("_refresh_backroom_room")
     shop.call("_set_reserve_inventory_batching",false)
+    _check_inventory_instance_coverage(shop,problems)
+    shop.call("_set_reserve_inventory_batching",original_enabled)
     _check_inventory_instance_coverage(shop,problems)
     if before!=shop.call("_build_save_payload"):
         problems.append("DEV 139 test restoration changed saved data")

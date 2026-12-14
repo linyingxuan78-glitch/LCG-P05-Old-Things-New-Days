@@ -2860,7 +2860,71 @@ func _check_dynamic_inventory_batches(shop: Node, problems: Array[String], capac
     if before!=shop.call("_build_save_payload"):
         problems.append("DEV 139 test restoration changed saved data")
 
+# DEV 140: bounded accelerated lifecycle regression. Warm the finite set
+# of rack/category groups, then check stable batch identity across 32 changes.
+func _check_inventory_batch_stress(shop: Node, problems: Array[String], capacity: int) -> void:
+    var reserve: Array=shop.get("backroom_stock")
+    var original: Array=reserve.duplicate()
+    var before: Dictionary=shop.call("_build_save_payload")
+    var original_contrast: bool=bool(shop.get("high_contrast"))
+    var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
+    shop.call("_set_reserve_inventory_batching",true)
+    var warm_ids: Dictionary={}
+    var elapsed: Array[int]=[]
+    var cases: Array[int]=[0,1,int(capacity/2),capacity,capacity-1,2,capacity,0]
+    for step in range(40):
+        var phase: int=step%cases.size()
+        var amount: int=cases[phase]
+        reserve.fill(0)
+        if phase in [3,6]:
+            reserve[3]=int(amount/2)
+            reserve[4]=amount-int(amount/2)
+        elif phase==4:
+            reserve[0]=int(amount/3)
+            reserve[5]=amount-int(amount/3)
+        else:
+            reserve[3]=amount
+        var t: int=Time.get_ticks_usec()
+        shop.call("_refresh_backroom_room")
+        elapsed.append(Time.get_ticks_usec()-t)
+        var snapshot: Dictionary=shop.call("_build_save_payload")
+        var state: Dictionary=_check_inventory_instance_coverage(shop,problems)
+        var occupied: int=0
+        for cell in shop.get("backroom_slots"):
+            occupied+=int(cell.visible)
+        if occupied!=amount:
+            problems.append("DEV 140 stock occupancy drift")
+        if amount<=1 and not state["active"].is_empty():
+            problems.append("DEV 140 empty or singleton active batch")
+        shop.set("high_contrast",step%2==0)
+        shop.call("_sync_reserve_paper_materials")
+        _check_inventory_instance_coverage(shop,problems)
+        shop.set("high_contrast",original_contrast)
+        shop.call("_sync_reserve_paper_materials")
+        if snapshot!=shop.call("_build_save_payload"):
+            problems.append("DEV 140 render stress changed saved state")
+        var current: Dictionary={}
+        for node in shop.call("_reserve_inventory_batches"):
+            var batch: MultiMeshInstance3D=node
+            current[str(batch.get_meta("reserve_inventory_group",""))]=batch.get_instance_id()
+        if current.size()>int(capacity/12)*10:
+            problems.append("DEV 140 exceeded finite per-rack batch bound")
+        if step==7:
+            warm_ids=current.duplicate()
+        elif step>=8 and current!=warm_ids:
+            problems.append("DEV 140 post-warmup batch identity or count drift")
+    elapsed=elapsed.slice(8)
+    elapsed.sort()
+    reserve.assign(original)
+    shop.call("_refresh_backroom_room")
+    shop.call("_set_reserve_inventory_batching",original_enabled)
+    _check_inventory_instance_coverage(shop,problems)
+    if before!=shop.call("_build_save_payload"):
+        problems.append("DEV 140 stress restoration changed saved state")
+    print("DEV 140 INVENTORY STRESS: capacity=",capacity," warmup=8 measured=32 retained_groups=",warm_ids.size()," refresh_median_us=",elapsed[16]," refresh_max_us=",elapsed[31])
+
 func _check_reserve_structure_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    _check_inventory_batch_stress(shop,problems,capacity)
     _check_dynamic_inventory_batches(shop,problems,capacity)
     _check_reserve_packaging_resources(shop,problems,capacity)
     var batches: Array=shop.call("_reserve_structure_batches")

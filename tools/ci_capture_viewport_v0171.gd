@@ -318,6 +318,28 @@ func _capture_customer_insight(shop: Node3D) -> bool:
     ok = (await _capture("ledger_customer_empty_1280x720", Vector2i(1280,720))) and ok
     return ok and not (chart.get("snapshot") as Dictionary).get("active",false) and bool(chart.call("content_fits"))
 
+# Record the actual visible ledger state after a rendered frame. This is a
+# clip-region audit, not an assumed one-to-one draw call saving.
+func _ledger_render_audit(shop: Node3D, label: String, field: String) -> bool:
+    var cross: Label=shop.get("hud_crosshair") as Label
+    var status: Label=shop.get("hud_status") as Label
+    var labels: Array=shop.get(field)
+    var fitted: int=0
+    var clipped: int=0
+    var wrapped: int=0
+    for node in labels:
+        var lab: Label=node as Label
+        if lab==null or not lab.is_visible_in_tree():
+            return false
+        if lab.autowrap_mode!=TextServer.AUTOWRAP_OFF:
+            wrapped+=1
+        elif lab.clip_text:
+            clipped+=1
+        else:
+            fitted+=1
+    print("LEDGER RENDER AUDIT: ",label," fitted=",fitted," clipped=",clipped," wrapped=",wrapped," draw_calls=",int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+    return cross!=null and not cross.is_visible_in_tree() and status!=null and status.is_visible_in_tree() and fitted>0 and fitted+clipped+wrapped==labels.size()
+
 func _capture_memory_and_day(shop: Node3D) -> bool:
     root.size = Vector2i(1280,720)
     shop.call("_new_game")
@@ -352,11 +374,13 @@ func _capture_memory_and_day(shop: Node3D) -> bool:
     var summary: Label = shop.get("ledger_text") as Label
     var ok: bool = memory.is_visible_in_tree() and summary.text.contains("Retro Radio") and summary.text.contains("5 visits")
     ok = (await _capture("ledger_memory_1280x720",Vector2i(1280,720))) and ok
+    ok = _ledger_render_audit(shop,"ledger_memory_1280x720","ledger_memory_labels") and ok
     shop.set("large_text",true)
     shop.set("high_contrast",true)
     shop.set("reduced_motion",true)
     shop.call("_apply_accessibility")
     ok = (await _capture("ledger_memory_comfort_1280x720",Vector2i(1280,720))) and ok
+    ok = _ledger_render_audit(shop,"ledger_memory_comfort_1280x720","ledger_memory_labels") and ok
     shop.set("large_text",false)
     shop.set("high_contrast",false)
     shop.set("reduced_motion",false)
@@ -420,6 +444,7 @@ func _capture_world_and_events(shop: Node3D) -> bool:
     (shop.get("ledger_events_button") as Button).pressed.emit()
     ok = event_panel.is_visible_in_tree() and not world.visible and summary.text.contains("Awaiting decision") and summary.text.contains("2 / 8 boxes") and ok
     ok = (await _capture("ledger_events_pending_1280x720",Vector2i(1280,720))) and ok
+    ok = _ledger_render_audit(shop,"ledger_events_pending_1280x720","ledger_events_labels") and ok
     # A handled fixture retains a cleanup action; no production choice is made.
     events.set("handled",true)
     events.set("outcome_summary","Boxes kept safely.\nThey still occupy backroom space.")
@@ -430,6 +455,7 @@ func _capture_world_and_events(shop: Node3D) -> bool:
     shop.call("_refresh_ledger")
     ok = summary.text.contains("CLEAR STORED BOXES") and summary.text.contains("Boxes kept safely") and ok
     ok = (await _capture("ledger_events_handled_comfort_1280x720",Vector2i(1280,720))) and ok
+    ok = _ledger_render_audit(shop,"ledger_events_handled_comfort_1280x720","ledger_events_labels") and ok
     for panel in [world,event_panel]:
         for child in panel.get_children():
             if child is Label:

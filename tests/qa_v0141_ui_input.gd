@@ -3849,6 +3849,104 @@ func _check_item_repair(shop: Node, problems: Array[String]) -> void:
 # tutorial or publish stock/model changes when the durable save fails.
 # Force an unpublished save failure on a locked real basket, then retry.
 # Test ordinary and consignment sales, including presentation and memory.
+# Exercise additional economic paths under the same durable-save contract.
+func _check_advanced_business_durability(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.set("total_sales",3)
+    var sku: int=0
+    var supply: Array=shop.get("supplier_remaining")
+    supply[sku]=3
+    var cost: int=int(shop.call("_bulk_price",sku))
+    var before: Dictionary=shop.call("_procurement_snapshot",sku)
+    var saved: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_buy_bulk",sku)
+    shop.set("qa_force_save_failure",false)
+    var after: Dictionary=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if before!=shop.call("_procurement_snapshot",sku) or saved!=after:
+        problems.append("Advanced business QA: failed bulk changed inventory or finances")
+    shop.call("_buy_bulk",sku)
+    if int((shop.get("stock") as Array)[sku])!=3 or int(shop.get("cash"))!=int(before["cash"])-cost or int(shop.get("day_cost"))!=int(before["day_cost"])+cost or int(shop.get("total_wholesale"))!=int(before["total_wholesale"])+cost or int((shop.get("supplier_remaining") as Array)[sku])!=0:
+        problems.append("Advanced business QA: bulk retry did not deliver exactly three")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("cash",1000)
+    shop.set("day",2)
+    shop.set("resident_offer_index",sku)
+    shop.set("resident_offer_cost",4)
+    shop.set("resident_offer_decided",false)
+    shop.call("_open_resident_offer")
+    before=shop.call("_procurement_snapshot",sku)
+    saved=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_accept_resident_offer")
+    shop.set("qa_force_save_failure",false)
+    after=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if before!=shop.call("_procurement_snapshot",sku) or saved!=after or bool(shop.get("resident_offer_decided")):
+        problems.append("Advanced business QA: failed resident purchase consumed offer or funds")
+    shop.call("_accept_resident_offer")
+    if int(shop.get("carrying"))!=sku or not bool(shop.get("resident_offer_decided")) or int(shop.get("cash"))!=int(saved["cash"])-4 or int(shop.get("resident_purchases_total"))!=int(saved["resident_purchases_total"])+1 or int(shop.get("resident_purchase_spending"))!=int(saved["resident_purchase_spending"])+4 or int((shop.get("supplier_remaining") as Array)[sku])!=int(before["supplier_remaining"]):
+        problems.append("Advanced business QA: resident purchase retry accounting")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("day",2)
+    shop.set("resident_offer_index",sku)
+    shop.set("resident_offer_cost",4)
+    shop.set("resident_offer_decided",false)
+    shop.call("_open_resident_offer")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_decline_resident_offer")
+    shop.set("qa_force_save_failure",false)
+    if bool(shop.get("resident_offer_decided")):
+        problems.append("Advanced business QA: failed decline consumed offer")
+    shop.call("_decline_resident_offer")
+    if not bool(shop.get("resident_offer_decided")):
+        problems.append("Advanced business QA: decline retry did not consume offer")
+    shop.call("_new_game")
+    shop.set("tutorial_active",true)
+    shop.set("tutorial_step",3)
+    var old_price: int=int((shop.get("prices") as Array)[sku])
+    saved=shop.call("_build_save_payload")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_change_price",sku,1)
+    shop.set("qa_force_save_failure",false)
+    after=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if saved!=after:
+        problems.append("Advanced business QA: failed price change advanced tutorial or price")
+    shop.call("_change_price",sku,1)
+    if int((shop.get("prices") as Array)[sku])!=old_price+1 or int(shop.get("tutorial_step"))!=4:
+        problems.append("Advanced business QA: price retry failed")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("cash",1000)
+    saved=shop.call("_build_save_payload")
+    var decor: Array=(shop.get("display_elements") as Array).duplicate()
+    shop.set("qa_force_save_failure",true)
+    shop.call("_buy_display_upgrade")
+    shop.set("qa_force_save_failure",false)
+    after=shop.call("_build_save_payload")
+    saved.erase("notice_history")
+    after.erase("notice_history")
+    if saved!=after or decor!=shop.get("display_elements"):
+        problems.append("Advanced business QA: failed display upgrade changed decor or funds")
+    shop.call("_buy_display_upgrade")
+    var upgrade_prices: Array=shop.get_script().get_script_constant_map()["DISPLAY_LEVEL_PRICES"]
+    var fee: int=int(upgrade_prices[int(saved["display_level"])])
+    if int(shop.get("display_level"))!=int(saved["display_level"])+1 or int(shop.get("cash"))!=int(saved["cash"])-fee or int(shop.get("day_cost"))!=int(saved["day_cost"])+fee:
+        problems.append("Advanced business QA: display upgrade retry accounting")
+    shop.call("_new_game")
+    print("ADVANCED BUSINESS DURABILITY QA: bulk, resident acceptance and decline, price tutorial and display upgrade failure/retry")
+
 func _check_checkout_durability(shop: Node, problems: Array[String]) -> void:
     for consigned in [false,true]:
         shop.call("_new_game")
@@ -9822,6 +9920,7 @@ func _run() -> void:
     _check_inventory_transfer_rollback(shop, problems)
     _check_procurement_durability(shop, problems)
     _check_checkout_durability(shop, problems)
+    _check_advanced_business_durability(shop, problems)
     _check_decoration_immediate_rollback(shop, problems)
     _check_decoration_integration(shop, problems)
     _check_modular_dividers(shop, problems)

@@ -2722,7 +2722,60 @@ func _check_backroom_room(shop: Node, problems: Array[String]) -> void:
 
 # This exercise uses the actual shop world, not stand-alone fixture factories.
 # The expanded tier is intentionally QA-only and cannot be purchased or saved.
+# DEV 138: immutable shared geometry and label finishes, not shared stock state.
+func _check_reserve_packaging_resources(shop: Node, problems: Array[String], capacity: int) -> void:
+    var slots: Array=shop.get("backroom_slots")
+    var cache: Dictionary=shop.get("reserve_packaging_mesh_cache")
+    var label_cache: Dictionary=shop.get("reserve_label_material_cache")
+    var paths: Array[String]=["ReservePackage","ReservePackage/Tape","ReservePackage/TapeTop","StockLabelBacking","StockLabelFoot"]
+    var dimensions: Array[Vector3]=[Vector3(0.62,0.40,0.66),Vector3(0.09,0.40,0.006),Vector3(0.09,0.006,0.66),Vector3(0.58,0.22,0.018),Vector3(0.58,0.04,0.12)]
+    var mesh_ids: Dictionary={}
+    var label_ids: Dictionary={}
+    var node_ids: Dictionary={}
+    var records: Array=[]
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    if slots.size()!=capacity or cache.size()!=5 or label_cache.size()!=2:
+        problems.append("DEV 138 invalid packaging cache or capacity")
+    for cell in slots:
+        for i in range(paths.size()):
+            var holder: Node3D=cell.get_node_or_null(paths[i]) as Node3D
+            var visual: MeshInstance3D=holder.get_child(0) as MeshInstance3D if holder!=null and holder.get_child_count()>0 else null
+            if visual==null or not visual.mesh is BoxMesh or visual.mesh!=cache.get(dimensions[i]):
+                problems.append("DEV 138 missing or non-shared packaging geometry")
+                continue
+            if (visual.mesh as BoxMesh).size!=dimensions[i] or node_ids.has(visual.get_instance_id()):
+                problems.append("DEV 138 incorrect geometry or shared scene node")
+            node_ids[visual.get_instance_id()]=true
+            mesh_ids[visual.mesh.get_instance_id()]=true
+            if i>=3:
+                label_ids[visual.material_override.get_instance_id()]=true
+                if not label_cache.values().has(visual.material_override):
+                    problems.append("DEV 138 label finish is not cached")
+            records.append([visual,visual.mesh,visual.global_transform])
+    var contrast: bool=bool(shop.get("high_contrast"))
+    for value in [not contrast,contrast]:
+        shop.set("high_contrast",value)
+        shop.call("_sync_reserve_paper_materials")
+        shop.call("_refresh_backroom_room")
+        for cell in slots:
+            var sku: int=int(cell.get_meta("reserve_sku",-1))
+            var parcel: Node3D=cell.get_node("ReservePackage")
+            if cell.visible!=(sku>=0) or parcel.visible!=bool(shop.call("_uses_reserve_carton",sku)):
+                problems.append("DEV 138 stock visibility mismatch")
+            var tape_finish: Material=shop.get("packing_tape_plain") if value else shop.get("packing_tape")
+            for path in ["Tape","TapeTop"]:
+                if (parcel.get_node(path).get_child(0) as MeshInstance3D).material_override!=tape_finish:
+                    problems.append("DEV 138 tape contrast mismatch")
+    for record in records:
+        var visual: MeshInstance3D=record[0]
+        if visual.mesh!=record[1] or not visual.global_transform.is_equal_approx(record[2]):
+            problems.append("DEV 138 stock refresh rebuilt or moved packaging")
+    if node_ids.size()!=capacity*5 or mesh_ids.size()!=5 or label_ids.size()!=2 or snapshot!=shop.call("_build_save_payload"):
+        problems.append("DEV 138 packaging resource or save contract mismatch")
+    print("DEV 138 PACKAGING QA: capacity=",capacity," nodes=",node_ids.size()," meshes=",mesh_ids.size()," label_materials=",label_ids.size())
+
 func _check_reserve_structure_batches(shop: Node, problems: Array[String], capacity: int) -> void:
+    _check_reserve_packaging_resources(shop,problems,capacity)
     var batches: Array=shop.call("_reserve_structure_batches")
     var expected: int=int(capacity/12)*2
     var seen: Dictionary={}

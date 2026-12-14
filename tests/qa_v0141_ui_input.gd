@@ -247,6 +247,62 @@ func _check_idle_desk_work(shop: Node, problems: Array[String]) -> void:
     print("UI WORK QA: 120 real desk process calls + 120 explicit idle refreshes; one sync per call; frozen timers, notices, finances and world resume checked")
     shop.call("_new_game")
 
+# Ledger keeps business status, but never submits the occluded aiming glyph.
+# Verify fitted labels and the overflow fallback using the real ledger nodes.
+func _check_ledger_render_budget(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_large: bool=bool(shop.get("large_text"))
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var cross: Label=shop.get("hud_crosshair") as Label
+    var hud: Control=shop.get("hud_ui") as Control
+    var status: Label=shop.get("hud_status") as Label
+    var saved: Dictionary=shop.call("_build_save_payload")
+    shop.call("_toggle_desk")
+    shop.call("_open_ledger")
+    if cross==null or cross.visible or not hud.is_visible_in_tree() or not status.is_visible_in_tree():
+        problems.append("Ledger render isolation lost business status or drew aiming glyph")
+    var memory: Array=shop.get("ledger_memory_labels")
+    var events: Array=shop.get("ledger_events_labels")
+    if memory.is_empty() or events.size()!=8:
+        problems.append("Ledger render audit missing authored text")
+    else:
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility")
+            shop.call("_refresh_ledger_memory")
+            shop.call("_refresh_ledger_events")
+            var lab: Label=memory[0]
+            var original_text: String=lab.text
+            var original_rect: Rect2=lab.get_rect()
+            var original_summary: String=(shop.get("ledger_text") as Label).text
+            lab.text="QA"
+            shop.call("_layout_ledger_memory")
+            if lab.clip_text:
+                problems.append("Fitting ledger text still requests individual clipping")
+            lab.text="W".repeat(180)
+            shop.call("_layout_ledger_memory")
+            if not lab.clip_text or lab.position!=Vector2.ZERO or not is_equal_approx(lab.size.x,405.0):
+                problems.append("Long ledger text lost overflow protection or column alignment")
+            lab.text=original_text
+            shop.call("_layout_ledger_memory")
+            if lab.get_rect()!=original_rect or (shop.get("ledger_text") as Label).text!=original_summary:
+                problems.append("Ledger clipping optimization changed layout or narration")
+            if (events[6] as Label).autowrap_mode!=TextServer.AUTOWRAP_WORD_SMART:
+                problems.append("Ledger event outcome lost wrapped reading area")
+    shop.call("_close_ledger")
+    shop.call("_toggle_desk")
+    if cross!=null and not cross.is_visible_in_tree():
+        problems.append("World aiming glyph did not return after ledger close")
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    if saved!=shop.call("_build_save_payload"):
+        problems.append("Ledger render optimization changed business state")
+    print("LEDGER RENDER QA: visible status, hidden aiming glyph, fitted and overflowing text, large text and world resume")
+    shop.call("_new_game")
+
 func _check_reading_modal_isolation(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active", false)
@@ -10883,6 +10939,7 @@ func _run() -> void:
     _check_idle_desk_work(shop, problems)
     _check_shared_hud_ray_query(shop, problems)
     _check_reading_modal_isolation(shop, problems)
+    _check_ledger_render_budget(shop, problems)
     _check_paid_sale_vfx(shop, problems)
     _check_light_accent_events(shop, problems)
     _check_daily_goal_light(shop, problems)

@@ -410,6 +410,8 @@ var product_visuals: Array[Node3D] = []
 # Samples reflect the existing stock; no additional saleable units.
 var furniture_showroom: Dictionary = {}
 var furniture_finish_cache: Dictionary = {}
+var furniture_geometry_cache: Dictionary = {}
+var furniture_surface_profile_cache: Dictionary = {}
 var lamp_cloth_cache: Dictionary = {}
 var floor_lamp_metal_cache: Dictionary = {}
 var luggage_finish_cache: Dictionary = {}
@@ -1065,6 +1067,8 @@ func _model(parent: Node3D, filename: String, location: Vector3, size_factor: fl
             garment_mesh.add_to_group("vintage_cloth_surface")
             garment_mesh.material_override = vintage_cloth_plain[j] if high_contrast else vintage_cloth_materials[j]
         return anchor
+    if filename in ["expanded/sideTable","expanded/chairRounded"]:
+        anchor.set_meta("furniture_geometry_profile",filename)
     var asset_path: String = "res://assets/models/%s.glb" % filename
     if filename.begins_with("expanded/"):
         asset_path = "res://assets/expanded_v0153/%s.glb" % filename.trim_prefix("expanded/")
@@ -3871,25 +3875,102 @@ func _make_luggage_variant(parent: Node3D, location: Vector3, size_factor: float
 
 # Use only the authored wood surface of each imported model. Geometry,
 # original non-wood surfaces and collision bounds never change.
+# Rebuild only the two inspected static furniture imports.  The original
+# style retains its source mesh, and all five refinished styles share one
+# subtle thickness refinement.  Remap every surface together to keep seams.
+func _refined_furniture_geometry(source: ArrayMesh, profile: String) -> ArrayMesh:
+    var variants: Dictionary=furniture_geometry_cache.get(source,{})
+    if variants.has(profile):
+        return variants[profile] as ArrayMesh
+    var bounds: AABB=source.get_aabb()
+    var base_y: float=bounds.position.y
+    var height: float=bounds.size.y
+    var table: bool=profile=="expanded/sideTable"
+    if (table and absf(height-0.38440755)>0.001) or (not table and absf(height-0.455)>0.001):
+        return source
+    var low: float=base_y+(height-0.060 if table else 0.070)
+    var mid: float=base_y+(height-0.030 if table else 0.170)
+    var high: float=base_y+(height if table else 0.220)
+    var lift: float=0.006 if table else 0.008
+    var refined:=ArrayMesh.new()
+    for surface in range(source.get_surface_count()):
+        var arrays: Array=source.surface_get_arrays(surface)
+        var vertices: PackedVector3Array=arrays[Mesh.ARRAY_VERTEX]
+        var normals: PackedVector3Array=arrays[Mesh.ARRAY_NORMAL] if arrays[Mesh.ARRAY_NORMAL]!=null else PackedVector3Array()
+        var tangents: PackedFloat32Array=arrays[Mesh.ARRAY_TANGENT] if arrays[Mesh.ARRAY_TANGENT]!=null else PackedFloat32Array()
+        for i in range(vertices.size()):
+            var p: Vector3=vertices[i]
+            if p.y<=low or p.y>=high:
+                continue
+            var ascending: bool=p.y<=mid
+            var span: float=(mid-low) if ascending else (high-mid)
+            var t: float=(p.y-low)/span if ascending else (high-p.y)/span
+            var weight: float=t*t*(3.0-2.0*t)
+            var slope: float=1.0+lift*6.0*t*(1.0-t)/span*(1.0 if ascending else -1.0)
+            p.y+=lift*weight
+            vertices[i]=p
+            if normals.size()==vertices.size():
+                var normal: Vector3=normals[i]
+                normals[i]=Vector3(normal.x,normal.y/slope,normal.z).normalized()
+            if tangents.size()==vertices.size()*4:
+                var k: int=i*4
+                var tangent:=Vector3(tangents[k],tangents[k+1]*slope,tangents[k+2]).normalized()
+                tangents[k]=tangent.x
+                tangents[k+1]=tangent.y
+                tangents[k+2]=tangent.z
+        arrays[Mesh.ARRAY_VERTEX]=vertices
+        if not normals.is_empty():
+            arrays[Mesh.ARRAY_NORMAL]=normals
+        if not tangents.is_empty():
+            arrays[Mesh.ARRAY_TANGENT]=tangents
+        refined.add_surface_from_arrays(source.surface_get_primitive_type(surface),arrays)
+        refined.surface_set_material(surface,source.surface_get_material(surface))
+        refined.surface_set_name(surface,source.surface_get_name(surface))
+    # Reject any unexpected import or surface rebuild rather than changing
+    # the physical fit of the showroom, reserve or held merchandise.
+    if refined.get_surface_count()!=source.get_surface_count() or refined.get_aabb()!=bounds:
+        return source
+    variants[profile]=refined
+    furniture_geometry_cache[source]=variants
+    return refined
+
+# Geometry is immutable in this path; cache the wood role and exact bounds
+# once per shared mesh rather than walking its vertices on every style change.
+func _furniture_surface_profile(source: Mesh) -> Dictionary:
+    if furniture_surface_profile_cache.has(source):
+        return furniture_surface_profile_cache[source]
+    var result: Dictionary={}
+    for i in range(source.get_surface_count()):
+        var original: Material=source.surface_get_material(i)
+        if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+            result[i]=_textile_surface_bounds(source,i)
+    furniture_surface_profile_cache[source]=result
+    return result
+
 func _apply_furniture_variant(root: Node3D, variant: int) -> void:
     var style: int=clampi(variant,0,5)
     if int(root.get_meta("furniture_style",-1))==style:
         return
     root.set_meta("furniture_style",style)
     root.set_meta("textile_display_variant",style)
+    var profile: String=str(root.get_meta("furniture_geometry_profile",""))
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
         if mesh.mesh==null:
             continue
+        if profile in ["expanded/sideTable","expanded/chairRounded"]:
+            var source: ArrayMesh=mesh.get_meta("furniture_geometry_source",mesh.mesh) as ArrayMesh
+            if source!=null:
+                mesh.set_meta("furniture_geometry_source",source)
+                var desired: ArrayMesh=_refined_furniture_geometry(source,profile) if style>0 else source
+                if mesh.mesh!=desired:
+                    mesh.mesh=desired
         var wood_surfaces: Array[int]=[]
-        var wood_bounds: Dictionary={}
-        for i in range(mesh.mesh.get_surface_count()):
-            var original: Material=mesh.mesh.surface_get_material(i)
-            if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
-                wood_surfaces.append(i)
-                var bounds: AABB=_textile_surface_bounds(mesh.mesh,i)
-                wood_bounds[i]=bounds
-                mesh.set_surface_override_material(i,_furniture_finish(style,bounds,bool(mesh.get_meta("condition_restored_finish",false))))
+        var wood_bounds: Dictionary=_furniture_surface_profile(mesh.mesh)
+        for i in wood_bounds:
+            wood_surfaces.append(int(i))
+            var bounds: AABB=wood_bounds[i]
+            mesh.set_surface_override_material(int(i),_furniture_finish(style,bounds,bool(mesh.get_meta("condition_restored_finish",false))))
         if not wood_surfaces.is_empty():
             mesh.set_meta("furniture_wood_surfaces",wood_surfaces)
             mesh.set_meta("furniture_wood_bounds",wood_bounds)

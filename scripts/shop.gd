@@ -254,6 +254,8 @@ var packing_paper_plain: StandardMaterial3D
 var packing_tape: StandardMaterial3D
 var packing_tape_plain: StandardMaterial3D
 var packing_tape_meshes: Array[MeshInstance3D] = []
+var reserve_packaging_mesh_cache: Dictionary = {}
+var reserve_label_material_cache: Dictionary = {}
 var backroom_dispatch: StaticBody3D
 var backroom_dispatch_sign: Label3D
 var backroom_dispatch_card: MeshInstance3D
@@ -1037,14 +1039,33 @@ func _box(parent: Node3D, location: Vector3, dimensions: Vector3, color: Color, 
     holder.position = location
     parent.add_child(holder)
     var visual := MeshInstance3D.new()
-    var mesh := BoxMesh.new()
-    mesh.size = dimensions
-    visual.mesh = mesh
-    var mat := StandardMaterial3D.new()
-    mat.albedo_color = color
-    mat.metallic = metallic
-    mat.roughness = 0.78
-    visual.material_override = mat
+    # DEV 138: only the five immutable reserve-cell packaging profiles
+    # share geometry. All nodes, visibility and category overrides stay local.
+    var reserve_profile: bool = not solid and ((str(parent.name).begins_with("ReserveSlot") and name_tag in ["ReservePackage","StockLabelBacking","StockLabelFoot"]) or (str(parent.name)=="ReservePackage" and name_tag in ["Tape","TapeTop"]))
+    var mesh: BoxMesh
+    if reserve_profile and reserve_packaging_mesh_cache.has(dimensions):
+        mesh=reserve_packaging_mesh_cache[dimensions] as BoxMesh
+    else:
+        mesh=BoxMesh.new()
+        mesh.size=dimensions
+        if reserve_profile:
+            reserve_packaging_mesh_cache[dimensions]=mesh
+    visual.mesh=mesh
+    var share_label: bool=reserve_profile and name_tag in ["StockLabelBacking","StockLabelFoot"]
+    var material_key: String="%s:%s:%s" % [name_tag,color.to_html(),str(metallic)]
+    var mat: StandardMaterial3D
+    if share_label and reserve_label_material_cache.has(material_key):
+        mat=reserve_label_material_cache[material_key] as StandardMaterial3D
+    else:
+        mat=StandardMaterial3D.new()
+        mat.albedo_color=color
+        mat.metallic=metallic
+        mat.roughness=0.78
+        if share_label:
+            reserve_label_material_cache[material_key]=mat
+    visual.material_override=mat
+    if reserve_profile:
+        visual.set_meta("reserve_packaging_profile",name_tag)
     holder.add_child(visual)
     return holder
 

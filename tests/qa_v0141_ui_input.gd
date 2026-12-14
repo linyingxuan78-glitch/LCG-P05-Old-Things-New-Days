@@ -6878,6 +6878,89 @@ func _check_display_textiles(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("DISPLAY TEXTILE QA: mannequin topology, three garment surfaces, cushion, rug, comfort and contact masks")
 
+# Visual-only masks must follow existing cells without altering inventory.
+func _check_merchandise_contacts(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    shop.set("high_contrast",false)
+    var pools: Dictionary=shop.get("merchandise_contact_pools")
+    var holders: Array=shop.get("product_visuals")
+    var stock: Array=shop.get("stock")
+    var mesh: PlaneMesh=shop.get("merchandise_contact_mesh")
+    var material: ShaderMaterial=shop.get("merchandise_contact_material")
+    if pools.size()!=holders.size() or mesh==null or material==null:
+        problems.append("Merchandise contact QA: missing shelf pools or shared resources")
+        shop.set("high_contrast",old_contrast)
+        shop.call("_new_game")
+        return
+    for slot in range(holders.size()):
+        var masks: Array=pools.get(slot,[])
+        var holder: Node3D=holders[slot]
+        if masks.size()!=6:
+            problems.append("Merchandise contact QA: wrong pool capacity")
+            continue
+        var ids: Array[int]=[]
+        for mask in masks:
+            ids.append(mask.get_instance_id())
+            if mask.get_parent()!=holder.get_parent() or mask.mesh!=mesh or mask.material_override!=material or mask.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+                problems.append("Merchandise contact QA: invalid visual-only shared mask")
+        var sku: int=-1
+        for index in range(stock.size()):
+            if int(shop.call("_product_shelf",index))==slot and index not in [22,25,26]:
+                sku=index
+                break
+        if sku<0:
+            continue
+        for qty in [1,3,0]:
+            stock[sku]=qty
+            shop.call("_refresh_shelf",sku)
+            if holder.get_child_count()!=qty:
+                problems.append("Merchandise contact QA: stock holder count changed")
+            var before: Dictionary=shop.call("_build_save_payload")
+            for contrast in [false,true,false]:
+                shop.set("high_contrast",contrast)
+                shop.call("_sync_merchandise_contacts")
+                var visible_count: int=0
+                for cell in range(masks.size()):
+                    var mask: MeshInstance3D=masks[cell]
+                    visible_count+=int(mask.visible)
+                    if mask.get_instance_id()!=ids[cell]:
+                        problems.append("Merchandise contact QA: pool recreated")
+                if visible_count!=(0 if contrast else qty):
+                    problems.append("Merchandise contact QA: visibility or occupancy mismatch")
+                for visual in holder.get_children():
+                    var cell: int=int(visual.get_meta("fixture_slot",-1))
+                    if cell<0 or cell>=masks.size():
+                        problems.append("Merchandise contact QA: missing cell")
+                        continue
+                    var mask: MeshInstance3D=masks[cell]
+                    var bounds: AABB=visual.transform*shop.call("_fixture_stock_bounds",visual)
+                    var center: Vector3=bounds.get_center()
+                    var width: float=clampf(bounds.size.x+0.02,0.10,0.55)
+                    var depth: float=clampf(bounds.size.z+0.02,0.10,0.86)
+                    var z: float=clampf(center.z,0.05+depth*0.5,0.91-depth*0.5)
+                    if not mask.position.is_equal_approx(Vector3(center.x,float(visual.get_meta("fixture_support_y"))+0.002,z)) or not mask.scale.is_equal_approx(Vector3(width,1,depth)):
+                        problems.append("Merchandise contact QA: fitted support or footprint mismatch")
+            if before!=shop.call("_build_save_payload"):
+                problems.append("Merchandise contact QA: visual sync altered save")
+    stock[22]=1
+    shop.call("_refresh_shelf",22)
+    var textile_slot: int=int(shop.call("_product_shelf",22))
+    for mask in pools[textile_slot]:
+        if mask.visible:
+            problems.append("Merchandise contact QA: duplicated textile mask")
+    for soft in [false,true]:
+        shop.set("soft_lighting",soft)
+        shop.call("_sync_merchandise_contacts")
+        if not is_equal_approx(float(material.get_shader_parameter("strength")),0.10 if soft else 0.16):
+            problems.append("Merchandise contact QA: soft lighting strength")
+    shop.set("high_contrast",old_contrast)
+    shop.set("soft_lighting",old_soft)
+    shop.call("_new_game")
+    shop.call("_sync_merchandise_contacts")
+    print("MERCHANDISE CONTACT QA: reusable shelf pools, fitted footprints, occupancy, textile separation, comfort and immutable save")
+
 func _check_textile_shelf_shadows(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     var old_contrast: bool=bool(shop.get("high_contrast"))
@@ -10532,6 +10615,7 @@ func _run() -> void:
     _check_display_textiles(shop, problems)
     _check_garment_sculpt(shop, problems)
     _check_textile_shelf_shadows(shop, problems)
+    _check_merchandise_contacts(shop, problems)
     _check_textile_assortment(shop, problems)
     _check_layered_textile_display(shop, problems)
     _check_saved_textile_arrivals(shop, problems)

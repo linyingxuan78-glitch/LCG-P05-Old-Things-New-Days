@@ -6088,6 +6088,49 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
             frame_meshes[piece.mesh.get_instance_id()]=true
         if frame_meshes.size()!=2 or bool(shop.call("_stock_visual_has_collision",frames)) or not frames.find_children("*","Light3D",true,false).is_empty():
             problems.append("Retail inset frames exceeded geometry reuse or collision budget")
+    var inset_batches: Array=shop.get("retail_inset_batches")
+    var included: Dictionary={}
+    var panel_kinds: Dictionary={}
+    var batch_root: Node3D=world.get_node_or_null("RetailInsetRenderBatches") as Node3D
+    if inset_batches.size()!=6 or batch_root==null or bool(shop.call("_stock_visual_has_collision",batch_root)):
+        problems.append("DEV 136 invalid inset batch count or collision")
+    for node in inset_batches:
+        var batch: MultiMeshInstance3D=node
+        var sources: Array=batch.get_meta("inset_sources",[])
+        var submitted: Array=batch.get_meta("inset_transforms",[])
+        var panel: int=int(batch.get_meta("inset_panel",-1))
+        if batch.multimesh==null or batch.multimesh.instance_count!=2 or sources.size()!=2 or submitted.size()!=2 or panel<0 or panel>=3 or batch.get_parent()!=batch_root:
+            problems.append("DEV 136 invalid inset instance contract")
+            continue
+        var key: String="%d:%s" % [panel,str(sources[0].get_meta("inset_kind",""))]
+        if panel_kinds.has(key):
+            problems.append("DEV 136 duplicate panel and profile")
+        panel_kinds[key]=true
+        for i in range(2):
+            var piece: MeshInstance3D=sources[i]
+            var pose: Transform3D=submitted[i]
+            if piece.get_parent()!=frames or included.has(piece.get_instance_id()) or int(piece.get_meta("inset_panel",-1))!=panel or piece.mesh!=batch.multimesh.mesh or piece.material_override!=batch.material_override:
+                problems.append("DEV 136 crossed panel or incompatible source")
+            included[piece.get_instance_id()]=true
+            if not piece.global_transform.is_equal_approx(batch.global_transform*pose):
+                problems.append("DEV 136 source transform mismatch")
+            if DisplayServer.get_name()!="headless" and not pose.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                problems.append("DEV 136 renderer transform mismatch")
+    if included.size()!=12 or panel_kinds.size()!=6:
+        problems.append("DEV 136 incomplete inset coverage")
+    var inset_before: Dictionary=shop.call("_build_save_payload")
+    for enabled in [false,true]:
+        shop.call("_set_retail_inset_batching",enabled)
+        for node in inset_batches:
+            if (node as MultiMeshInstance3D).visible!=enabled:
+                problems.append("DEV 136 batch visibility mismatch")
+        if frames!=null:
+            for piece in frames.get_children():
+                if (piece as MeshInstance3D).visible==enabled:
+                    problems.append("DEV 136 reference visibility mismatch")
+        if inset_before!=shop.call("_build_save_payload"):
+            problems.append("DEV 136 visibility changed saved state")
+    print("DEV 136 INSET QA: instances=",included.size()," batches=",inset_batches.size()," panels=",panel_kinds.size())
     var lamps: Array=shop.get("shop_lamps")
     var budget: float=0.0
     var retail_count: int=0

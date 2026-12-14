@@ -548,6 +548,8 @@ var interior_floor_index: int=0
 var interior_surfaces: Dictionary={}
 var interior_floor_batches: Array[MultiMeshInstance3D] = []
 var retail_board_mesh_cache: Dictionary = {}
+var retail_fixed_board_batches: Array[MultiMeshInstance3D] = []
+var retail_fixed_board_batching: bool = true
 var interior_finish_materials: Dictionary={}
 var interior_wall_board: StaticBody3D
 var interior_floor_board: StaticBody3D
@@ -5930,6 +5932,7 @@ func _create_shelves() -> void:
             _create_adjustable_fixture_parts(body)
         if i == _product_shelf(25):
             _create_clothing_sample_rack(body)
+    _create_retail_fixed_board_batches()
     for i in range(SHELF_POINTS.size()):
         _refresh_shelf(i)
     stock_wayfinder = Label3D.new()
@@ -10437,6 +10440,61 @@ func _shelf_wood_finish_for_slot(slot: int) -> Material:
             return retail_local_plain[preset] if high_contrast else retail_local_materials[preset]
     return shelf_wood_plain if high_contrast else shelf_wood_material
 
+# DEV 135: batch only fixed, same-sized horizontal boards within each
+# fixture. Adjustable open displays and rear headers remain independent.
+# Per-fixture batches preserve local finish selection and culling bounds.
+func _create_retail_fixed_board_batches() -> void:
+    if not retail_fixed_board_batches.is_empty():
+        return
+    for slot in range(shelves.size()):
+        if str(SHELF_FIXTURE_PROFILES[slot])=="open_display":
+            continue
+        var body: Node3D=shelves[slot]
+        var members: Array[MeshInstance3D]=[]
+        for board_name in ["ShelfBoardLower","ShelfBoardUpper","ShelfBoardTop"]:
+            var holder: Node3D=body.get_node_or_null(board_name) as Node3D
+            if holder!=null:
+                var visual: MeshInstance3D=holder.get_child(0) as MeshInstance3D
+                if visual!=null:
+                    members.append(visual)
+        if members.size()<2:
+            continue
+        var shared: Mesh=members[0].mesh
+        var compatible: bool=true
+        for visual in members:
+            if visual.mesh!=shared or visual.cast_shadow!=members[0].cast_shadow:
+                compatible=false
+        if not compatible:
+            continue
+        var instances:=MultiMesh.new()
+        instances.transform_format=MultiMesh.TRANSFORM_3D
+        instances.mesh=shared
+        instances.instance_count=members.size()
+        var submitted: Array[Transform3D]=[]
+        for i in range(members.size()):
+            var pose: Transform3D=body.global_transform.affine_inverse()*members[i].global_transform
+            submitted.append(pose)
+            instances.set_instance_transform(i,pose)
+        var batch:=MultiMeshInstance3D.new()
+        batch.name="FixedBoardBatch"
+        batch.multimesh=instances
+        batch.material_override=_shelf_wood_finish_for_slot(slot)
+        batch.cast_shadow=members[0].cast_shadow
+        batch.set_meta("retail_finish_slot",slot)
+        batch.set_meta("retail_board_sources",members)
+        batch.set_meta("retail_board_transforms",submitted)
+        body.add_child(batch)
+        retail_fixed_board_batches.append(batch)
+    _set_retail_fixed_board_batching(retail_fixed_board_batching)
+
+# Developer comparison switch, independent of saved gameplay.
+func _set_retail_fixed_board_batching(enabled: bool) -> void:
+    retail_fixed_board_batching=enabled
+    for batch in retail_fixed_board_batches:
+        batch.visible=enabled
+        for source in batch.get_meta("retail_board_sources",[]):
+            (source as MeshInstance3D).visible=not enabled
+
 func _sync_shelf_wood_material() -> void:
     if shelf_wood_material == null or shelf_wood_plain == null:
         return
@@ -10447,6 +10505,10 @@ func _sync_shelf_wood_material() -> void:
         var desired: Material = _shelf_wood_finish_for_slot(int(board.get_meta("retail_finish_slot",-1)))
         if board.material_override!=desired:
             board.material_override=desired
+    for batch in retail_fixed_board_batches:
+        var desired: Material=_shelf_wood_finish_for_slot(int(batch.get_meta("retail_finish_slot",-1)))
+        if batch.material_override!=desired:
+            batch.material_override=desired
     _sync_merchandising_riser_finishes()
     _sync_retail_divider_finishes()
 

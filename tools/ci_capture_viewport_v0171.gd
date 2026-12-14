@@ -644,7 +644,7 @@ func _capture_restoration_evidence(shop: Node3D) -> bool:
 # Developer-only, matched real-engine material and lighting evidence.
 # Frame intervals include CI scheduling, synchronization and rendering;
 # they are not GPU-only timing or an estimate of player hardware FPS.
-func _sample_visual_frame_intervals(label: String, samples: int, output: Array[String]) -> bool:
+func _sample_visual_frame_intervals(label: String, samples: int, output: Array[String], budget_rows: Array[String]) -> bool:
     for i in range(6):
         await RenderingServer.frame_post_draw
     var durations: Array[float]=[]
@@ -657,6 +657,17 @@ func _sample_visual_frame_intervals(label: String, samples: int, output: Array[S
             return false
         durations.append(ms)
         output.append("%s,%d,%.3f" % [label,i+1,ms])
+        # Engine-wide counters at the same post-draw boundary. These include
+        # UI and other renderer passes; primitives are not asset triangle totals.
+        budget_rows.append("%s,%d,%d,%d,%d,%d,%d,%d,%d" % [
+            label,i+1,
+            int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),
+            int(Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME)),
+            int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME)),
+            int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),
+            int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),
+            int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),
+            int(Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED))])
         previous=now
     durations.sort()
     var p95: float=durations[clampi(ceili(float(samples)*0.95)-1,0,samples-1)]
@@ -664,9 +675,26 @@ func _sample_visual_frame_intervals(label: String, samples: int, output: Array[S
     print("MATERIAL FRAME INTERVAL: %s samples=%d median_ms=%.3f p95_ms=%.3f" % [label,samples,median,p95])
     return true
 
+# Cache cardinality is distinct from live resources and engine memory.
+# Count nested variants/finishes rather than only top-level source keys.
+func _asset_cache_snapshot(shop: Node3D) -> Dictionary:
+    var snapshot: Dictionary={}
+    for cache_name in ["merchandise_box_mesh_cache","radio_disc_mesh_cache","merchandise_frustum_mesh_cache","merchandise_frustum_material_cache","furniture_geometry_cache","furniture_surface_profile_cache","ceramic_geometry_cache","ceramic_surface_profile_cache"]:
+        var cache: Dictionary=shop.get(cache_name)
+        var entries: int=cache.size()
+        if cache_name in ["merchandise_frustum_material_cache","furniture_geometry_cache"]:
+            entries=0
+            for value in cache.values():
+                if value is Dictionary:
+                    entries+=value.size()
+        snapshot[cache_name]=entries
+    return snapshot
+
 func _capture_material_lighting_audit(shop: Node3D) -> bool:
     var ok: bool=true
     var timing_rows: Array[String]=["scenario,sample,frame_interval_ms"]
+    var budget_rows: Array[String]=["scenario,sample,draw_calls,render_objects,render_primitives,nodes,resources,orphans,engine_video_bytes"]
+    var cache_snapshots: Dictionary={}
     root.size=Vector2i(1280,720)
     # Actual catalogue SKUs: side table, radio, ceramic plant, old books.
     for sku in [15,0,4,1]:
@@ -726,12 +754,25 @@ func _capture_material_lighting_audit(shop: Node3D) -> bool:
             shop.call("_hide_world_guides")
             await create_timer(0.40).timeout
             var label: String="%dx%d_%s" % [resolution.x,resolution.y,"comfort" if comfort else "normal"]
-            ok=(await _sample_visual_frame_intervals(label,20,timing_rows)) and ok
+            ok=(await _sample_visual_frame_intervals(label,20,timing_rows,budget_rows)) and ok
+            cache_snapshots[label]=_asset_cache_snapshot(shop)
     var timing_file: FileAccess=FileAccess.open(OUT_DIR.path_join("mat122_frame_intervals.csv"),FileAccess.WRITE)
     if timing_file==null:
         return false
     timing_file.store_string("\n".join(timing_rows)+"\n")
     timing_file.close()
+    var budget_file: FileAccess=FileAccess.open(OUT_DIR.path_join("perf130_render_budget.csv"),FileAccess.WRITE)
+    if budget_file==null:
+        return false
+    budget_file.store_string("\n".join(budget_rows)+"\n")
+    budget_file.close()
+    var cache_file: FileAccess=FileAccess.open(OUT_DIR.path_join("perf130_cache_budget.json"),FileAccess.WRITE)
+    if cache_file==null:
+        return false
+    cache_file.store_string(JSON.stringify({"schema":1,"scope":"developer-only static sales-floor view; counts not bytes; no absolute performance gate","scenarios":cache_snapshots}, "  "))
+    cache_file.close()
+    ok=ok and budget_rows.size()==81 and cache_snapshots.size()==4
+    print("RENDER RESOURCE AUDIT: ",budget_rows.size()-1," sampled frames, cache snapshots=",cache_snapshots.size())
     print("MATERIAL LIGHTING AUDIT: 16 planned matched PNG frames; 80 frame interval samples; human review required; pass=",ok)
     return ok
 

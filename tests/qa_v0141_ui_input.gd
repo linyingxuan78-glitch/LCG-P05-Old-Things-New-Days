@@ -5800,6 +5800,57 @@ func _check_accessory_presets(shop: Node, problems: Array[String]) -> void:
     print("TR-18 ACCESSORY QA: four presets, ray interaction, preview, cancel, retry, migration and visual-only geometry")
 
 # Decorative geometry is style-driven, reusable and never a stock fixture.
+# Retail-only visual refinements must not create a new navigation obstacle.
+func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var world: Node3D=shop.get("world")
+    var ceiling: Node3D=world.get_node_or_null("Ceiling") as Node3D
+    var trim: Node3D=world.get_node_or_null("RetailCrownTrim") as Node3D
+    if ceiling==null or trim==null or trim.get_child_count()!=3:
+        problems.append("Retail environment finish or crown trim missing")
+        return
+    var ceiling_mesh: MeshInstance3D=ceiling.get_child(0) as MeshInstance3D
+    var ceiling_finish: StandardMaterial3D=ceiling_mesh.material_override as StandardMaterial3D
+    if ceiling_finish==null or ceiling_finish.albedo_color!=Color("e3ddce") or not is_equal_approx(ceiling_finish.roughness,0.94) or not is_equal_approx(ceiling_finish.metallic_specular,0.12):
+        problems.append("Retail ceiling matte finish mismatch")
+    if bool(shop.call("_stock_visual_has_collision",trim)):
+        problems.append("Retail crown trim introduced collision")
+    var shared: Material=null
+    for piece in trim.get_children():
+        var mesh: MeshInstance3D=piece.get_child(0) as MeshInstance3D
+        if mesh==null or piece.position.y<3.0:
+            problems.append("Retail crown trim outside upper wall envelope")
+            continue
+        if shared==null:
+            shared=mesh.material_override
+        elif shared!=mesh.material_override:
+            problems.append("Retail crown trim did not reuse material")
+    var lamps: Array=shop.get("shop_lamps")
+    var budget: float=0.0
+    var retail_count: int=0
+    var old_soft: bool=bool(shop.get("soft_lighting"))
+    var saved: Dictionary=shop.call("_build_save_payload")
+    for lamp in lamps:
+        if bool(lamp.get_meta("interior_style_lamp",false)):
+            budget+=float(lamp.get_meta("normal_energy"))
+            retail_count+=1
+    if retail_count!=3 or not is_equal_approx(budget,2.98):
+        problems.append("Retail lamp balance budget mismatch")
+    for soft in [false,true]:
+        shop.set("soft_lighting",soft)
+        shop.call("_apply_day_atmosphere")
+        for lamp in lamps:
+            if bool(lamp.get_meta("interior_style_lamp",false)):
+                if not is_equal_approx(lamp.light_energy,float(lamp.get_meta("normal_energy"))*(0.78 if soft else 1.0)):
+                    problems.append("Retail balance lost comfort multiplier")
+    if saved!=shop.call("_build_save_payload"):
+        problems.append("Retail environmental balance changed saved business data")
+    shop.set("soft_lighting",old_soft)
+    shop.call("_apply_day_atmosphere")
+    shop.call("_new_game")
+    print("RETAIL ENVIRONMENT BALANCE QA: matte ceiling, shared collision-free trim, existing light budget and comfort")
+
 func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -10695,6 +10746,7 @@ func _run() -> void:
     _check_decoration_style_sets(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
+    _check_retail_environment_balance(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
     _check_material_highlight_profiles(shop, problems)
     _check_item_inspection(shop, problems)

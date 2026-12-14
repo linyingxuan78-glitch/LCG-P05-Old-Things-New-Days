@@ -1311,6 +1311,7 @@ func _make_light(position_3d: Vector3, energy_value: float, range_value: float) 
     light.omni_range = range_value
     light.omni_attenuation = 1.10
     light.shadow_enabled = false
+    light.light_specular = 0.60
     light.name = "WarmShopLamp"
     light.set_meta("normal_energy", energy_value)
     light.set_meta("interior_style_lamp",true)
@@ -2611,6 +2612,7 @@ func _create_world() -> void:
     sunlight.rotation_degrees = Vector3(-55, 18, 0)
     sunlight.light_color = Color("fff3dc")
     sunlight.light_energy = 0.95
+    sunlight.light_specular = 0.78
     sunlight_light = sunlight
     world.add_child(sunlight)
     # Warm walnut plank floor, ivory wall panels and green display niches.
@@ -10204,11 +10206,17 @@ func _apply_day_atmosphere() -> void:
     if sunlight_light != null:
         sunlight_light.light_energy = (0.72 if soft_lighting else 0.95) * (0.88 if rainy else 1.0)
         sunlight_light.light_color = Color("e2e8ed") if rainy else Color("fff3dc")
+        # Static highlight profiles separate surface response from diffuse energy.
+        sunlight_light.light_specular = 0.25 if high_contrast else ((0.38 if rainy else 0.55) if soft_lighting else (0.55 if rainy else 0.78))
     # The comfort switch must affect the indoor lamps as well as sunlight.
     # Preserve their original relative brightness and keep rain changes outside.
     for lamp in shop_lamps:
         if is_instance_valid(lamp):
             lamp.light_energy = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
+            # Only the retail fittings use this material-highlight profile.
+            # Backroom lights retain their original settings.
+            if bool(lamp.get_meta("interior_style_lamp",false)):
+                lamp.light_specular = 0.20 if high_contrast else (0.35 if soft_lighting else 0.60)
     _sync_interior_lamp_palette()
     if shop_environment != null:
         shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82

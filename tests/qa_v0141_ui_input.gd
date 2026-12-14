@@ -1799,7 +1799,75 @@ func _check_shop_opening_transition(shop: Node, problems: Array[String]) -> void
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_fixed_retail_board_batches(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var boards: Array=shop.get("shelf_wood_meshes")
+    var batches: Array=shop.get("retail_fixed_board_batches")
+    var shelves: Array=shop.get("shelves")
+    var included: Dictionary={}
+    var slots: Dictionary={}
+    if batches.size()!=5:
+        problems.append("DEV 135 expected five fixed fixture batches")
+    for node in batches:
+        var batch: MultiMeshInstance3D=node as MultiMeshInstance3D
+        var slot: int=int(batch.get_meta("retail_finish_slot",-1))
+        var sources: Array=batch.get_meta("retail_board_sources",[])
+        var submitted: Array=batch.get_meta("retail_board_transforms",[])
+        if slot<0 or slot>=shelves.size() or slots.has(slot) or batch.get_parent()!=shelves[slot] or str(shelves[slot].get_meta("fixture_profile",""))=="open_display":
+            problems.append("DEV 135 batch crossed fixture or adjustable display")
+            continue
+        slots[slot]=true
+        if batch.multimesh==null or sources.size()!=submitted.size() or sources.size()!=batch.multimesh.instance_count or sources.size()<2:
+            problems.append("DEV 135 invalid instance contract")
+            continue
+        for i in range(sources.size()):
+            var visual: MeshInstance3D=sources[i]
+            var pose: Transform3D=submitted[i]
+            if not boards.has(visual) or included.has(visual.get_instance_id()) or visual.mesh!=batch.multimesh.mesh or visual.material_override!=batch.material_override:
+                problems.append("DEV 135 duplicated or incompatible board")
+            included[visual.get_instance_id()]=true
+            if not visual.global_transform.is_equal_approx(batch.global_transform*pose):
+                problems.append("DEV 135 board transform mismatch")
+            if DisplayServer.get_name()!="headless" and not pose.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                problems.append("DEV 135 renderer readback mismatch")
+    if included.size()!=12 or boards.size()!=27:
+        problems.append("DEV 135 expected twelve fixed boards and fifteen independent boards")
+    var before: Dictionary=shop.call("_build_save_payload")
+    for enabled in [false,true]:
+        shop.call("_set_retail_fixed_board_batching",enabled)
+        for node in batches:
+            if (node as MultiMeshInstance3D).visible!=enabled:
+                problems.append("DEV 135 batch visibility mismatch")
+        for node in boards:
+            var visual: MeshInstance3D=node as MeshInstance3D
+            if visual.visible!=(not enabled or not included.has(visual.get_instance_id())):
+                problems.append("DEV 135 source visibility mismatch")
+        if before!=shop.call("_build_save_payload"):
+            problems.append("DEV 135 visibility changed saved state")
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    var local_finishes: Array=shop.get("retail_local_finishes")
+    var old_local: int=int(local_finishes[0])
+    local_finishes[0]=1
+    for contrast in [false,true,false]:
+        shop.set("high_contrast",contrast)
+        shop.call("_sync_shelf_wood_material")
+        for node in batches:
+            var batch: MultiMeshInstance3D=node
+            var slot: int=int(batch.get_meta("retail_finish_slot",-1))
+            if batch.material_override!=shop.call("_shelf_wood_finish_for_slot",slot):
+                problems.append("DEV 135 independent finish or contrast fallback mismatch")
+            for source in batch.get_meta("retail_board_sources",[]):
+                if (source as MeshInstance3D).material_override!=batch.material_override:
+                    problems.append("DEV 135 reference material mismatch")
+    local_finishes[0]=old_local
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_shelf_wood_material")
+    if before!=shop.call("_build_save_payload"):
+        problems.append("DEV 135 temporary finish test changed saved state")
+    print("DEV 135 RETAIL BATCH QA: fixed_boards=",included.size()," batches=",batches.size()," independent=",boards.size()-included.size())
+
 func _check_shelf_wood_shader(shop: Node, problems: Array[String]) -> void:
+    _check_fixed_retail_board_batches(shop, problems)
     shop.call("_new_game")
     var old_contrast: bool = bool(shop.get("high_contrast"))
     shop.set("high_contrast", false)

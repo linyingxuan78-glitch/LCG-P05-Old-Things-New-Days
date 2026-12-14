@@ -519,6 +519,7 @@ var kitchen_finish_cache: Dictionary = {}
 var tech_finish_cache: Dictionary = {}
 var ceramic_finish_cache: Dictionary = {}
 var ceramic_geometry_cache: Dictionary = {}
+var ceramic_surface_profile_cache: Dictionary = {}
 var ceramic_glaze_shader: Shader
 var toy_shared_sphere: SphereMesh
 var toy_material_cache: Dictionary = {}
@@ -4159,8 +4160,11 @@ func _ceramic_sculpt_mesh(source: ArrayMesh, surfaces: Array[int], bounds: AABB,
     if ceramic_geometry_cache.has(key):
         return ceramic_geometry_cache[key] as ArrayMesh
     var result:=ArrayMesh.new()
-    var base_x: Array[float]=[0.72,0.92,0.82,0.58]
-    var base_z: Array[float]=[0.72,0.60,0.82,0.80]
+    # Keep the existing four profile IDs. Refine the foot proportions and
+    # shoulder transition without moving the authored rim or the foliage.
+    var base_x: Array[float]=[0.76,0.90,0.80,0.64]
+    var base_z: Array[float]=[0.76,0.64,0.80,0.76]
+    var waist: Array[float]=[0.04,0.08,0.18,0.06]
     var bottom_x: float=base_x[style-6]
     var bottom_z: float=base_z[style-6]
     var center: Vector3=bounds.get_center()
@@ -4173,19 +4177,18 @@ func _ceramic_sculpt_mesh(source: ArrayMesh, surfaces: Array[int], bounds: AABB,
             for j in range(vertices.size()):
                 var p: Vector3=vertices[j]
                 var t: float=clampf((p.y-bounds.position.y)/taper_height,0.0,1.0)
+                # The entire upper attachment band remains byte-for-byte
+                # unchanged. The waist curve has zero slope at both ends.
+                if t>=1.0:
+                    continue
                 var fade: float=t*t*(3.0-2.0*t)
                 var derivative: float=6.0*t*(1.0-t)/taper_height
-                var sx: float=lerpf(bottom_x,1.0,fade)
-                var sz: float=lerpf(bottom_z,1.0,fade)
-                if style==8:
-                    fade=sin(PI*t)
-                    sx-=0.20*fade
-                    sz-=0.20*fade
-                var dx: float=(1.0-bottom_x)*derivative
-                var dz: float=(1.0-bottom_z)*derivative
-                if style==8 and t<1.0:
-                    dx-=0.20*PI*cos(PI*t)/taper_height
-                    dz-=0.20*PI*cos(PI*t)/taper_height
+                var belt: float=16.0*t*t*(1.0-t)*(1.0-t)
+                var belt_slope: float=32.0*t*(1.0-t)*(1.0-2.0*t)/taper_height
+                var sx: float=lerpf(bottom_x,1.0,fade)-waist[style-6]*belt
+                var sz: float=lerpf(bottom_z,1.0,fade)-waist[style-6]*belt
+                var dx: float=(1.0-bottom_x)*derivative-waist[style-6]*belt_slope
+                var dz: float=(1.0-bottom_z)*derivative-waist[style-6]*belt_slope
                 var rx: float=p.x-center.x
                 var rz: float=p.z-center.z
                 vertices[j]=Vector3(center.x+rx*sx,p.y,center.z+rz*sz)
@@ -4199,8 +4202,26 @@ func _ceramic_sculpt_mesh(source: ArrayMesh, surfaces: Array[int], bounds: AABB,
             arrays[Mesh.ARRAY_TANGENT]=null
         result.add_surface_from_arrays(source.surface_get_primitive_type(i),arrays)
         result.surface_set_material(i,source.surface_get_material(i))
+        result.surface_set_name(i,source.surface_get_name(i))
     ceramic_geometry_cache[key]=result
     return result
+
+# Imported surfaces are immutable. Retain their resource key and profile so
+# stock, reserve and preview instances need not rescan the same vertices.
+func _ceramic_surface_profile(source: ArrayMesh) -> Dictionary:
+    if ceramic_surface_profile_cache.has(source):
+        return ceramic_surface_profile_cache[source]
+    var surfaces: Array[int]=[]
+    var bounds:=AABB()
+    for i in range(source.get_surface_count()):
+        var original: Material=source.surface_get_material(i)
+        if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
+            var surface_bounds: AABB=_textile_surface_bounds(source,i)
+            bounds=surface_bounds if surfaces.is_empty() else bounds.merge(surface_bounds)
+            surfaces.append(i)
+    var profile: Dictionary={"surfaces":surfaces,"bounds":bounds}
+    ceramic_surface_profile_cache[source]=profile
+    return profile
 
 func _apply_ceramic_variant(root: Node3D, sku: int, variant: int) -> void:
     var style: int=clampi(variant,0,CERAMIC_APPEARANCE_COUNT-1)
@@ -4213,14 +4234,9 @@ func _apply_ceramic_variant(root: Node3D, sku: int, variant: int) -> void:
         var source: ArrayMesh=mesh.get_meta("ceramic_source_mesh",mesh.mesh) as ArrayMesh
         if source==null:
             continue
-        var surfaces: Array[int]=[]
-        var bounds:=AABB()
-        for i in range(source.get_surface_count()):
-            var original: Material=source.surface_get_material(i)
-            if original!=null and original.resource_name.to_lower() in ["wood","wooddark"]:
-                var surface_bounds: AABB=_textile_surface_bounds(source,i)
-                bounds=surface_bounds if surfaces.is_empty() else bounds.merge(surface_bounds)
-                surfaces.append(i)
+        var profile: Dictionary=_ceramic_surface_profile(source)
+        var surfaces: Array[int]=profile["surfaces"]
+        var bounds: AABB=profile["bounds"]
         if surfaces.is_empty():
             continue
         mesh.set_meta("ceramic_source_mesh",source)

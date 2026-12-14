@@ -7749,6 +7749,17 @@ func _check_radio_assortment(shop: Node, problems: Array[String]) -> void:
     print("RADIO ASSORTMENT QA: six real silhouettes, metadata and visual-only geometry")
 
 # Verify shared static primitives on actual authored products, not a mock.
+# Count cache entries (including nested finish keys) independently of node
+# lifetime. Repeated construction of an already warmed profile must not grow it.
+func _frustum_cache_cardinality(shop: Node) -> Vector2i:
+    var meshes: Dictionary=shop.get("merchandise_frustum_mesh_cache")
+    var finishes: Dictionary=shop.get("merchandise_frustum_material_cache")
+    var material_count: int=0
+    for group in finishes.values():
+        if group is Dictionary:
+            material_count+=group.size()
+    return Vector2i(meshes.size(),material_count)
+
 func _check_shared_merchandise_frustums(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -7758,6 +7769,7 @@ func _check_shared_merchandise_frustums(shop: Node, problems: Array[String]) -> 
     for category in ["table","floor","luggage"]:
         for style in ([1,2,3,4,5] if category=="table" else ([6,7,8,9] if category=="floor" else [2,9])):
             var pair: Array[Node3D]=[]
+            var warmed: Vector2i=Vector2i.ZERO
             for copy in range(2):
                 var model: Node3D
                 if category=="table":
@@ -7767,6 +7779,11 @@ func _check_shared_merchandise_frustums(shop: Node, problems: Array[String]) -> 
                 else:
                     model=shop.call("_make_luggage_variant",holder,Vector3.ZERO,1.0,style) as Node3D
                 pair.append(model)
+                var counts: Vector2i=_frustum_cache_cardinality(shop)
+                if copy==0:
+                    warmed=counts
+                elif counts!=warmed:
+                    problems.append("Warm frustum profile increased cache cardinality")
             var cylinders_a: Array[MeshInstance3D]=[]
             var cylinders_b: Array[MeshInstance3D]=[]
             for node in pair[0].find_children("*","MeshInstance3D",true,false):
@@ -7802,7 +7819,7 @@ func _check_shared_merchandise_frustums(shop: Node, problems: Array[String]) -> 
                 model.queue_free()
     if tested==0:
         problems.append("Shared frustum audit tested no components")
-    print("MERCHANDISE FRUSTUM QA: paired_components=",tested," unique_meshes=",unique_meshes.size()," unique_finishes=",unique_materials.size())
+    print("MERCHANDISE FRUSTUM QA: paired_components=",tested," unique_meshes=",unique_meshes.size()," unique_finishes=",unique_materials.size()," cache_cardinality=",_frustum_cache_cardinality(shop))
     shop.remove_child(holder)
     holder.queue_free()
 

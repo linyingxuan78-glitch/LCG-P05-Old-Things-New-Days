@@ -550,6 +550,7 @@ var interior_floor_batches: Array[MultiMeshInstance3D] = []
 var retail_board_mesh_cache: Dictionary = {}
 var retail_fixed_board_batches: Array[MultiMeshInstance3D] = []
 var retail_fixed_board_batching: bool = true
+var retail_inset_batches: Array[MultiMeshInstance3D] = []
 var interior_finish_materials: Dictionary={}
 var interior_wall_board: StaticBody3D
 var interior_floor_board: StaticBody3D
@@ -1345,6 +1346,58 @@ func _create_retail_inset_frames(finish: Material) -> void:
             stile.material_override=finish
             stile.position=Vector3(-7.542,1.75,center_z+side*1.7625)
             group.add_child(stile)
+    _create_retail_inset_batches(group)
+
+# DEV 136: batch each decorative inset independently, keeping its culling
+# bounds local. Preserve all original frame nodes for inspection and QA.
+func _create_retail_inset_batches(group: Node3D) -> void:
+    if not retail_inset_batches.is_empty():
+        return
+    var batch_root:=Node3D.new()
+    batch_root.name="RetailInsetRenderBatches"
+    world.add_child(batch_root)
+    for panel in range(3):
+        for kind in ["InsetRail","InsetStile"]:
+            var members: Array[MeshInstance3D]=[]
+            for node in group.get_children():
+                var piece: MeshInstance3D=node as MeshInstance3D
+                if piece==null or not str(piece.name).begins_with(kind):
+                    continue
+                var center_z: float=-5.8+float(panel)*5.3
+                if absf(piece.position.z-center_z)<2.0:
+                    members.append(piece)
+            if members.size()!=2:
+                continue
+            var first: MeshInstance3D=members[0]
+            var second: MeshInstance3D=members[1]
+            if first.mesh!=second.mesh or first.material_override!=second.material_override or first.cast_shadow!=second.cast_shadow:
+                continue
+            var instances:=MultiMesh.new()
+            instances.transform_format=MultiMesh.TRANSFORM_3D
+            instances.mesh=first.mesh
+            instances.instance_count=2
+            var submitted: Array[Transform3D]=[]
+            for i in range(2):
+                var pose: Transform3D=batch_root.global_transform.affine_inverse()*members[i].global_transform
+                submitted.append(pose)
+                instances.set_instance_transform(i,pose)
+            var batch:=MultiMeshInstance3D.new()
+            batch.name="Inset_%d_%s" % [panel,kind]
+            batch.multimesh=instances
+            batch.material_override=first.material_override
+            batch.cast_shadow=first.cast_shadow
+            batch.set_meta("inset_sources",members)
+            batch.set_meta("inset_transforms",submitted)
+            batch.set_meta("inset_panel",panel)
+            batch_root.add_child(batch)
+            retail_inset_batches.append(batch)
+    _set_retail_inset_batching(true)
+
+func _set_retail_inset_batching(enabled: bool) -> void:
+    for batch in retail_inset_batches:
+        batch.visible=enabled
+        for source in batch.get_meta("inset_sources",[]):
+            (source as MeshInstance3D).visible=not enabled
 
 func _make_light(position_3d: Vector3, energy_value: float, range_value: float) -> void:
     var light := OmniLight3D.new()

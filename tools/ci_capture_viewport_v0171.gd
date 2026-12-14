@@ -1152,6 +1152,142 @@ func _capture_desk_exposure_profile(shop: Node3D) -> bool:
     print("DEV 142 DESK EXPOSURE: scenarios=",states.size()," frames=",budgets.size()-1," pass=",ok)
     return ok
 
+# DEV 142: developer-only, one-factor-at-a-time rendering cost isolation.
+# Hiding glass/contact geometry includes submission and blending effects;
+# this is NOT a direct measurement of fragment overdraw or GPU pass time.
+func _capture_render_cost_isolation(shop: Node3D) -> bool:
+    if not bool(shop.get("qa_mode")):
+        return false
+    var timing_rows: Array[String]=["scenario,sample,frame_interval_ms"]
+    var budget_rows: Array[String]=["scenario,sample,draw_calls,render_objects,render_primitives,nodes,resources,orphans,engine_video_bytes"]
+    var states: Dictionary={}
+    var ok: bool=true
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.set("day_event_id","none")
+    shop.call("_apply_accessibility")
+    var stock: Array=shop.get("stock")
+    for sku in [0,2,15,17,20,23,24,26]:
+        stock[sku]=2
+        shop.call("_refresh_shelf",sku)
+    shop.call("_refresh_ui")
+    shop.call("_hide_world_guides")
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var panes: Array=shop.get("storefront_window_meshes")
+    var fallbacks: Array=shop.get("weather_window_materials")
+    if panes.size()!=2 or fallbacks.size()!=2:
+        return false
+    var original_materials: Array[Material]=[]
+    var original_pane_visibility: Array[bool]=[]
+    for pane in panes:
+        original_materials.append((pane as MeshInstance3D).material_override)
+        original_pane_visibility.append((pane as MeshInstance3D).visible)
+    var contact_visibility: Dictionary={}
+    var pools: Dictionary=shop.get("merchandise_contact_pools")
+    for pool in pools.values():
+        for mask in pool:
+            if is_instance_valid(mask):
+                contact_visibility[mask]=(mask as MeshInstance3D).visible
+    var lamp_visibility: Dictionary={}
+    for lamp in shop.get("shop_lamps"):
+        if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
+            lamp_visibility[lamp]=(lamp as Light3D).visible
+    var active_contacts: int=0
+    for mask in contact_visibility:
+        active_contacts+=int(contact_visibility[mask] and (mask as MeshInstance3D).is_visible_in_tree())
+    var active_lamps: int=0
+    for lamp in lamp_visibility:
+        active_lamps+=int(lamp_visibility[lamp] and (lamp as Light3D).is_visible_in_tree())
+    if active_contacts<=0 or active_lamps<=0 or not original_pane_visibility[0]:
+        return false
+    var saved: Dictionary=shop.call("_build_save_payload")
+    for fixture in ["glass","interior"]:
+        if fixture=="glass":
+            var pane_center: Vector3=(panes[0] as MeshInstance3D).global_position
+            player.position=Vector3(pane_center.x,0.12,pane_center.z-3.0)
+            player.rotation=Vector3(0,PI,0)
+            head.rotation=Vector3.ZERO
+            camera.look_at(pane_center,Vector3.UP)
+            ok=ok and not camera.is_position_behind(pane_center)
+        else:
+            player.position=Vector3(0,0.12,6.8)
+            player.rotation=Vector3.ZERO
+            head.rotation=Vector3(0.07,0,0)
+            camera.rotation=Vector3.ZERO
+        var pose: Transform3D=camera.global_transform
+        for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
+            root.size=dims
+            var variants: Array[String]=["baseline_before","plain","hidden","baseline_after"] if fixture=="glass" else ["baseline_before","contacts_hidden","lamps_hidden","baseline_after"]
+            if dims.x==1920:
+                var swap: String=variants[1]
+                variants[1]=variants[2]
+                variants[2]=swap
+            for variant in variants:
+                # Restore every affected property first, then alter one factor.
+                for i in range(panes.size()):
+                    var pane: MeshInstance3D=panes[i]
+                    pane.visible=original_pane_visibility[i] and variant!="hidden"
+                    pane.material_override=fallbacks[i] if variant=="plain" else original_materials[i]
+                for mask in contact_visibility:
+                    (mask as MeshInstance3D).visible=bool(contact_visibility[mask]) and variant!="contacts_hidden"
+                for lamp in lamp_visibility:
+                    (lamp as Light3D).visible=bool(lamp_visibility[lamp]) and variant!="lamps_hidden"
+                await create_timer(0.40).timeout
+                var pane_count: int=0
+                var plain_count: int=0
+                var contact_count: int=0
+                var lamp_count: int=0
+                for i in range(panes.size()):
+                    var pane: MeshInstance3D=panes[i]
+                    pane_count+=int(pane.is_visible_in_tree())
+                    plain_count+=int(pane.material_override==fallbacks[i])
+                for mask in contact_visibility:
+                    contact_count+=int((mask as MeshInstance3D).is_visible_in_tree())
+                for lamp in lamp_visibility:
+                    lamp_count+=int((lamp as Light3D).is_visible_in_tree())
+                ok=ok and (pane_count==0 if variant=="hidden" else pane_count==2)
+                ok=ok and (plain_count==2 if variant=="plain" else plain_count==0)
+                ok=ok and contact_count==(0 if variant=="contacts_hidden" else active_contacts)
+                ok=ok and lamp_count==(0 if variant=="lamps_hidden" else active_lamps)
+                var label: String="cost142_%s_%s_%dx%d" % [fixture,variant,dims.x,dims.y]
+                var before_rows: int=budget_rows.size()
+                ok=(await _sample_visual_frame_intervals(label,12,timing_rows,budget_rows)) and ok
+                ok=(await _capture(label,dims)) and ok
+                ok=ok and budget_rows.size()==before_rows+12 and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
+                states[label]={"fixture":fixture,"variant":variant,"visible_panes":pane_count,"plain_panes":plain_count,"visible_contact_nodes":contact_count,"visible_retail_lights":lamp_count,"width":dims.x,"height":dims.y,"stock_total":stock.reduce(func(a,b): return int(a)+int(b),0)}
+    # Last variant restores baseline, and explicit checks guard future edits.
+    for i in range(panes.size()):
+        var pane: MeshInstance3D=panes[i]
+        ok=ok and pane.visible==original_pane_visibility[i] and pane.material_override==original_materials[i]
+    for mask in contact_visibility:
+        ok=ok and (mask as MeshInstance3D).visible==bool(contact_visibility[mask])
+    for lamp in lamp_visibility:
+        ok=ok and (lamp as Light3D).visible==bool(lamp_visibility[lamp])
+    shop.call("_new_game")
+    root.size=Vector2i(1280,720)
+    var timing_file: FileAccess=FileAccess.open(OUT_DIR.path_join("cost142_frame_intervals.csv"),FileAccess.WRITE)
+    var budget_file: FileAccess=FileAccess.open(OUT_DIR.path_join("cost142_render_budget.csv"),FileAccess.WRITE)
+    var state_file: FileAccess=FileAccess.open(OUT_DIR.path_join("cost142_scenarios.json"),FileAccess.WRITE)
+    if timing_file==null or budget_file==null or state_file==null:
+        return false
+    timing_file.store_string("\n".join(timing_rows)+"\n")
+    budget_file.store_string("\n".join(budget_rows)+"\n")
+    state_file.store_string(JSON.stringify({"schema":1,"scope":"static single-factor developer fixtures; wall-clock intervals, not GPU timestamps; visible counts not frustum counts","samples_per_scenario":12,"scenarios":states},"  "))
+    timing_file.close()
+    budget_file.close()
+    state_file.close()
+    ok=ok and timing_rows.size()==193 and budget_rows.size()==193 and states.size()==16
+    print("DEV 142 RENDER COST ISOLATION: scenarios=",states.size()," frames=",budget_rows.size()-1," pass=",ok)
+    return ok
+
 func _capture_inventory_integration_regression(shop: Node3D) -> bool:
     var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
@@ -2496,6 +2632,9 @@ func _run_capture() -> void:
     var integration_regression_ok: bool = await _capture_inventory_integration_regression(shop)
     var scene_budget_ok: bool = await _capture_scene_budget_profile(shop)
     var desk_exposure_ok: bool = await _capture_desk_exposure_profile(shop)
+    var render_cost_ok: bool = await _capture_render_cost_isolation(shop)
+    if not render_cost_ok:
+        push_error("VISUAL QA FAILED: independent render cost isolation")
     if not desk_exposure_ok:
         push_error("VISUAL QA FAILED: paired desk exposure profile")
     if not scene_budget_ok:
@@ -2522,8 +2661,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok:
-        print("VISUAL QA CAPTURE PASSED: eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok:
+        print("VISUAL QA CAPTURE PASSED: sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

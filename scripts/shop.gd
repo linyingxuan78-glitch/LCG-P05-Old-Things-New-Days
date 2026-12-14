@@ -684,6 +684,13 @@ var ledger_customer_mode: bool = false
 var ledger_customer_chart: Control
 var ledger_customer_button: Button
 var ledger_events_mode: bool = false
+var ledger_product_mode: bool=false
+var ledger_product_index: int=0
+var ledger_product_button: Button
+var ledger_product_prev: Button
+var ledger_product_next: Button
+var ledger_product_panel: Control
+var ledger_product_labels: Array[Label]=[]
 var ledger_events_button: Button
 var ledger_events_panel: Control
 var ledger_events_labels: Array[Label] = []
@@ -8203,6 +8210,26 @@ func _create_ledger_ui(parent: Node) -> void:
         lab.vertical_alignment = VERTICAL_ALIGNMENT_TOP if i == 6 else VERTICAL_ALIGNMENT_CENTER
         ledger_events_labels.append(lab)
     ledger_events_panel.hide()
+    ledger_product_button=_button(ledger_ui,"PRODUCTS",Vector2(215,20),Vector2(155,41),_toggle_ledger_products,"navigation")
+    ledger_product_button.tooltip_text="Review recorded demand and inventory age for each product."
+    ledger_product_button.hide()
+    ledger_product_panel=Control.new()
+    ledger_product_panel.position=Vector2(32,88)
+    ledger_product_panel.size=Vector2(706,350)
+    ledger_product_panel.mouse_filter=Control.MOUSE_FILTER_IGNORE
+    ledger_product_panel.clip_contents=true
+    ledger_ui.add_child(ledger_product_panel)
+    for i in range(8):
+        var lab: Label=_text(ledger_product_panel,Vector2(0,i*42),Vector2(706,40),20 if i==0 else 18,Color("eee8d8"))
+        lab.autowrap_mode=TextServer.AUTOWRAP_OFF
+        lab.clip_text=true
+        lab.vertical_alignment=VERTICAL_ALIGNMENT_CENTER
+        ledger_product_labels.append(lab)
+    ledger_product_panel.hide()
+    ledger_product_prev=_button(ledger_ui,"PREVIOUS ITEM",Vector2(32,449),Vector2(250,40),_turn_ledger_product.bind(-1),"navigation")
+    ledger_product_next=_button(ledger_ui,"NEXT ITEM",Vector2(488,449),Vector2(250,40),_turn_ledger_product.bind(1),"navigation")
+    ledger_product_prev.hide()
+    ledger_product_next.hide()
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
@@ -8226,6 +8253,7 @@ func _open_ledger() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     _refresh_keepsake_album()
     _refresh_ledger()
     _refresh_tutorial_ui()
@@ -8256,6 +8284,7 @@ func _toggle_ledger_trend() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_trend_button.text, true)
@@ -8272,6 +8301,7 @@ func _toggle_ledger_stock() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_stock_button.text, true)
@@ -8288,6 +8318,7 @@ func _toggle_ledger_market() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui, ledger_market_button.text, true)
@@ -8302,6 +8333,7 @@ func _toggle_ledger_customer() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     ledger_stock_mode = false
     ledger_market_mode = false
     _refresh_keepsake_album()
@@ -8314,11 +8346,93 @@ func _toggle_ledger_events() -> void:
     if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_stock_mode:
         return
     ledger_events_mode = not ledger_events_mode
+    ledger_product_mode=false
     _refresh_keepsake_album()
     _refresh_ledger()
     _focus_menu_controls(ledger_ui,ledger_events_button.text,true)
     if spoken_ui:
         _speak_short(ledger_text.text)
+
+func _toggle_ledger_products() -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_trend_mode or not ledger_stock_mode:
+        return
+    ledger_product_mode=not ledger_product_mode
+    ledger_events_mode=false
+    if ledger_product_mode:
+        ledger_product_index=0
+    _refresh_keepsake_album()
+    _refresh_ledger()
+    _focus_menu_controls(ledger_ui,ledger_product_button.text,true)
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+func _turn_ledger_product(delta: int) -> void:
+    if not ledger_ui.is_visible_in_tree() or not ledger_product_mode or not ledger_stock_mode or not ledger_trend_mode:
+        return
+    ledger_product_index=posmod(ledger_product_index+delta,PRODUCTS.size())
+    _refresh_ledger_products()
+    if spoken_ui:
+        _speak_short(ledger_text.text)
+
+# Prior closed days are separate from today's partial day. Legacy days
+# without item records are excluded rather than assigned invented zeros.
+func _product_analytics_snapshot(sku: int) -> Dictionary:
+    if sku<0 or sku>=PRODUCTS.size():
+        return {}
+    var key: String=str(sku)
+    var observed: Dictionary=_decode_product_demand(day_product_demand)
+    var today: Dictionary=observed.get(key,{})
+    var totals: Dictionary={"sold":0,"missing":0,"expensive":0}
+    var coverage: int=0
+    var window: int=mini(7,daily_history.size())
+    for i in range(daily_history.size()-window,daily_history.size()):
+        var record: Dictionary=daily_history[i]
+        if not record.has("product_demand") or not record["product_demand"] is Dictionary:
+            continue
+        coverage+=1
+        var history: Dictionary=_decode_product_demand(record["product_demand"])
+        var counts: Dictionary=history.get(key,{})
+        for outcome in totals.keys():
+            totals[outcome]+=int(counts.get(outcome,0))
+    var dates: Array=_acquired_sequence(acquired_shelf,sku,stock[sku])
+    dates.append_array(_acquired_sequence(acquired_reserve,sku,backroom_stock[sku]))
+    if carrying==sku:
+        dates.append(held_acquired_day)
+    var oldest: int=-1
+    var unknown: int=0
+    for value in dates:
+        if _valid_acquired_day(value):
+            oldest=maxi(oldest,day-int(value))
+        else:
+            unknown+=1
+    return {"sku":sku,"name":str(PRODUCTS[sku]["name"]),"display":stock[sku],"reserve":backroom_stock[sku],
+        "held":1 if carrying==sku else 0,"today":today,"history":totals,"coverage":coverage,"window":window,
+        "oldest":oldest,"unknown":unknown,"total_units":dates.size()}
+
+func _layout_ledger_products() -> void:
+    for i in range(ledger_product_labels.size()):
+        ledger_product_labels[i].position=Vector2(0,i*42)
+        ledger_product_labels[i].set_size(Vector2(706,40))
+
+func _refresh_ledger_products() -> void:
+    var snap: Dictionary=_product_analytics_snapshot(ledger_product_index)
+    if snap.is_empty() or ledger_product_labels.size()!=8:
+        return
+    var today: Dictionary=snap["today"]
+    var past: Dictionary=snap["history"]
+    ledger_product_labels[0].text="%d / %d  |  %s" % [ledger_product_index+1,PRODUCTS.size(),snap["name"]]
+    ledger_product_labels[1].text="Display %d  |  Reserve %d  |  In hand %d" % [snap["display"],snap["reserve"],snap["held"]]
+    ledger_product_labels[2].text="Today recorded: sold %d | missing %d | over budget %d" % [today.get("sold",0),today.get("missing",0),today.get("expensive",0)]
+    ledger_product_labels[3].text="Closed-day records: %d of %d recent days" % [snap["coverage"],snap["window"]]
+    ledger_product_labels[4].text="Recorded: sold %d | missing %d | over budget %d" % [past["sold"],past["missing"],past["expensive"]] if int(snap["coverage"])>0 else "No item-level closed-day records."
+    ledger_product_labels[5].text="Oldest known holding: %d days" % snap["oldest"] if int(snap["oldest"])>=0 else "No known acquisition date."
+    ledger_product_labels[6].text="Unknown dates: %d of %d units" % [snap["unknown"],snap["total_units"]]
+    ledger_product_labels[7].text="Review stock age; demand is not guaranteed." if int(snap["oldest"])>=3 else "Recorded outcomes only; not a demand forecast."
+    var spoken: PackedStringArray=[]
+    for lab in ledger_product_labels:
+        spoken.append(lab.text)
+    ledger_text.text=". ".join(spoken)
+    _layout_ledger_products()
 
 func _layout_ledger_events() -> void:
     for i in range(ledger_events_labels.size()):
@@ -8606,6 +8720,7 @@ func _toggle_keepsake_album() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     ledger_stock_mode = false
     ledger_trend_mode = false
     if notice_history_mode:
@@ -8653,6 +8768,7 @@ func _toggle_notice_history() -> void:
     ledger_day_mode = false
     ledger_world_mode = false
     ledger_events_mode = false
+    ledger_product_mode=false
     ledger_stock_mode = false
     ledger_trend_mode = false
     notice_history_mode = not notice_history_mode
@@ -8710,9 +8826,15 @@ func _refresh_keepsake_album() -> void:
     if world_navigation and ledger_world_mode:
         ledger_heading.text = "WORLD OVERVIEW"
     var events_navigation: bool = ledger_trend_mode and ledger_stock_mode and not keepsake_album_mode and not notice_history_mode
-    if events_navigation and ledger_events_mode:
-        ledger_heading.text = "SHOP EVENTS"
-    ledger_heading.set_size(Vector2(345 if ledger_customer_mode or day_navigation or world_navigation or events_navigation else 495,53))
+    if events_navigation:
+        ledger_heading.text="PRODUCTS" if ledger_product_mode else ("EVENTS" if ledger_events_mode else "STOCK")
+    ledger_heading.set_size(Vector2(175 if events_navigation else (345 if ledger_customer_mode or day_navigation or world_navigation else 495),53))
+    if ledger_product_button!=null:
+        ledger_product_button.visible=events_navigation
+        ledger_product_button.text="STOCK" if ledger_product_mode else "PRODUCTS"
+        ledger_product_panel.visible=events_navigation and ledger_product_mode
+        ledger_product_prev.visible=ledger_product_panel.visible
+        ledger_product_next.visible=ledger_product_panel.visible
     if ledger_events_button != null:
         ledger_events_button.visible = events_navigation
         ledger_events_button.text = "STOCK" if ledger_events_mode else "EVENTS"
@@ -8747,7 +8869,7 @@ func _refresh_keepsake_album() -> void:
         ledger_market_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_market_button.text = "CASH FLOW" if ledger_market_mode else "MARKET"
     if ledger_stock_chart != null:
-        ledger_stock_chart.visible = ledger_trend_mode and ledger_stock_mode and not ledger_events_mode
+        ledger_stock_chart.visible = ledger_trend_mode and ledger_stock_mode and not ledger_events_mode and not ledger_product_mode
     if ledger_stock_button != null:
         ledger_stock_button.visible = ledger_trend_mode and not keepsake_album_mode and not notice_history_mode
         ledger_stock_button.text = "CASH FLOW" if ledger_stock_mode else "STOCK"
@@ -8791,6 +8913,9 @@ func _refresh_keepsake_album() -> void:
 
 func _refresh_ledger() -> void:
     if ledger_text == null or notice_history_mode:
+        return
+    if ledger_trend_mode and ledger_stock_mode and ledger_product_mode:
+        _refresh_ledger_products()
         return
     if ledger_trend_mode and ledger_stock_mode and ledger_events_mode:
         _refresh_ledger_events()
@@ -9994,6 +10119,7 @@ func _apply_accessibility() -> void:
     _layout_ledger_day()
     _layout_ledger_world()
     _layout_ledger_events()
+    _layout_ledger_products()
     _layout_ledger_analytics_buttons()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)

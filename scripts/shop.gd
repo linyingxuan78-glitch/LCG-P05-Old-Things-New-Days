@@ -1821,6 +1821,34 @@ func _sync_backroom_surface_materials() -> void:
         var desired: Material = pair["plain"] if high_contrast else pair["refined"]
         if visual.material_override!=desired:
             visual.material_override=desired
+        # Batches are rack-owned, including staged/removed annex racks.
+        # Their material follows the original registered surface.
+        if visual.has_meta("reserve_structure_batch"):
+            var batch: MultiMeshInstance3D=visual.get_meta("reserve_structure_batch") as MultiMeshInstance3D
+            if is_instance_valid(batch) and batch.material_override!=desired:
+                batch.material_override=desired
+
+# DEV 137: resolve live batches from the current scene, not a retained list.
+# Annex replacement therefore cannot leave stale batch references.
+func _reserve_structure_batches() -> Array[MultiMeshInstance3D]:
+    var batches: Array[MultiMeshInstance3D]=[]
+    if not is_instance_valid(world):
+        return batches
+    var room: Node3D=world.get_node_or_null("BackroomRoom") as Node3D
+    if room==null:
+        return batches
+    for node in room.find_children("*","MultiMeshInstance3D",true,false):
+        var batch: MultiMeshInstance3D=node as MultiMeshInstance3D
+        if batch.has_meta("reserve_structure_sources"):
+            batches.append(batch)
+    return batches
+
+func _set_reserve_structure_batching(enabled: bool) -> void:
+    for batch in _reserve_structure_batches():
+        batch.visible=enabled
+        for source in batch.get_meta("reserve_structure_sources",[]):
+            (source as MeshInstance3D).visible=not enabled
+
 
 func _refresh_reserve_bin(cell: Node3D, sku: int, appearance: int = 0) -> void:
     var bin: Node3D = cell.get_node_or_null("ReserveBin") as Node3D

@@ -7873,6 +7873,67 @@ func _check_extended_luggage_save(shop: Node, problems: Array[String]) -> void:
         problems.append("Legacy luggage IDs changed")
     shop.call("_new_game")
 
+# Compare the actual imported mesh against the reusable refined version.
+func _check_furniture_geometry_refinement(shop: Node, problems: Array[String]) -> void:
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    for filename in ["expanded/sideTable","expanded/chairRounded"]:
+        var model: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
+        var repeated: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
+        var before: AABB=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY)
+        var original: MeshInstance3D=null
+        for node in model.find_children("*","MeshInstance3D",true,false):
+            if node.mesh is ArrayMesh:
+                original=node as MeshInstance3D
+                break
+        if original==null:
+            problems.append("Furniture geometry source missing: "+filename)
+            continue
+        var source: ArrayMesh=original.mesh as ArrayMesh
+        shop.call("_apply_furniture_variant",model,1)
+        shop.call("_apply_furniture_variant",repeated,4)
+        var refined: ArrayMesh=original.mesh as ArrayMesh
+        var same_mesh: bool=false
+        for node in repeated.find_children("*","MeshInstance3D",true,false):
+            if node.mesh==refined:
+                same_mesh=true
+        if refined==null or refined==source or not same_mesh:
+            problems.append("Furniture refinement missing or geometry not reused: "+filename)
+            continue
+        if refined.get_aabb()!=source.get_aabb() or before!=shop.call("_preview_mesh_bounds",model,Transform3D.IDENTITY):
+            problems.append("Furniture refinement changed original fit: "+filename)
+        if refined.get_surface_count()!=source.get_surface_count():
+            problems.append("Furniture refinement changed surface count: "+filename)
+            continue
+        var moved: bool=false
+        for surface in range(source.get_surface_count()):
+            var old_arrays: Array=source.surface_get_arrays(surface)
+            var new_arrays: Array=refined.surface_get_arrays(surface)
+            var old_vertices: PackedVector3Array=old_arrays[Mesh.ARRAY_VERTEX]
+            var new_vertices: PackedVector3Array=new_arrays[Mesh.ARRAY_VERTEX]
+            if old_vertices.size()!=new_vertices.size() or old_arrays[Mesh.ARRAY_INDEX]!=new_arrays[Mesh.ARRAY_INDEX] or refined.surface_get_material(surface)!=source.surface_get_material(surface):
+                problems.append("Furniture refinement changed topology or source material")
+                continue
+            for i in range(old_vertices.size()):
+                if absf(old_vertices[i].y-new_vertices[i].y)>0.0001:
+                    moved=true
+                if not is_equal_approx(old_vertices[i].x,new_vertices[i].x) or not is_equal_approx(old_vertices[i].z,new_vertices[i].z):
+                    problems.append("Furniture refinement changed horizontal envelope")
+                    break
+        if not moved:
+            problems.append("Furniture refinement did not change authored geometry")
+        shop.call("_apply_furniture_variant",model,5)
+        if original.mesh!=refined:
+            problems.append("Furniture finish change rebuilt shared geometry")
+        shop.call("_apply_furniture_variant",model,0)
+        if original.mesh!=source:
+            problems.append("Original furniture source geometry not restored")
+        if bool(shop.call("_stock_visual_has_collision",model)):
+            problems.append("Furniture refinement introduced collision")
+    shop.remove_child(holder)
+    holder.queue_free()
+    print("FURNITURE GEOMETRY QA: source topology, shared refinement, original restoration and fit")
+
 func _check_furniture_assortment(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
     shop.add_child(holder)
@@ -10768,6 +10829,7 @@ func _run() -> void:
     _check_luggage_assortment(shop, problems)
     _check_extended_luggage_save(shop, problems)
     _check_furniture_assortment(shop, problems)
+    _check_furniture_geometry_refinement(shop, problems)
     _check_book_assortment(shop, problems)
     _check_ceramic_assortment(shop, problems)
     _check_extended_ceramic_geometry(shop, problems)

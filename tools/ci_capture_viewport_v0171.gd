@@ -735,6 +735,48 @@ func _capture_material_lighting_audit(shop: Node3D) -> bool:
     print("MATERIAL LIGHTING AUDIT: 16 planned matched PNG frames; 80 frame interval samples; human review required; pass=",ok)
     return ok
 
+# Capture the current architecture at a fixed angle, separate from merchandise close-ups.
+func _capture_retail_architecture_audit(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.call("_apply_accessibility")
+    shop.call("_hide_world_guides")
+    root.size=Vector2i(1280,720)
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var world: Node3D=shop.get("world")
+    var frames: Node3D=world.get_node_or_null("RetailInsetFrames") as Node3D
+    if frames==null or frames.get_child_count()!=12:
+        push_error("VISUAL QA FAILED: retail inset frame resources")
+        return false
+    player.position=Vector3(-3.8,0.12,1.0)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3.ZERO
+    camera.rotation=Vector3.ZERO
+    var target:=Vector3(-7.54,2.65,-0.5)
+    camera.look_at(target,Vector3.UP)
+    var view: Transform3D=camera.global_transform
+    var before: Dictionary=shop.call("_build_save_payload")
+    var ok: bool=not camera.is_position_behind(target)
+    for comfort in [false,true]:
+        shop.set("high_contrast",comfort)
+        shop.set("soft_lighting",comfort)
+        shop.call("_apply_accessibility")
+        shop.call("_hide_world_guides")
+        await create_timer(0.4).timeout
+        ok=(await _capture("arch125_inset_%s_1280x720" % ("comfort" if comfort else "normal"),Vector2i(1280,720))) and ok
+        ok=ok and camera.global_transform.is_equal_approx(view) and before==shop.call("_build_save_payload")
+    camera.rotation=Vector3.ZERO
+    print("RETAIL ARCHITECTURE AUDIT: two matched frames; human review required; pass=",ok)
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -1505,6 +1547,9 @@ func _run_capture() -> void:
     var material_lighting_ok: bool=await _capture_material_lighting_audit(shop)
     if not material_lighting_ok:
         push_error("VISUAL QA FAILED: material lighting evidence or frame interval collection")
+    var architecture_ok: bool=await _capture_retail_architecture_audit(shop)
+    if not architecture_ok:
+        push_error("VISUAL QA FAILED: retail architecture evidence")
     shop.set_process(true)
     shop.set_physics_process(true)
 
@@ -1515,8 +1560,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok:
-        print("VISUAL QA CAPTURE PASSED: 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok:
+        print("VISUAL QA CAPTURE PASSED: two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

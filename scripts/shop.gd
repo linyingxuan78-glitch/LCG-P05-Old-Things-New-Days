@@ -546,6 +546,7 @@ const INTERIOR_FLOOR_COLORS = [
 var interior_wall_index: int=0
 var interior_floor_index: int=0
 var interior_surfaces: Dictionary={}
+var interior_floor_batches: Array[MultiMeshInstance3D] = []
 var interior_finish_materials: Dictionary={}
 var interior_wall_board: StaticBody3D
 var interior_floor_board: StaticBody3D
@@ -2660,6 +2661,7 @@ func _create_world() -> void:
         var z_value := -8.5 + float(n) * 0.55
         var brown := Color("ad805e") if n % 4 != 0 else Color("bd8a63")
         _register_interior_surface(_box(world, Vector3(0, 0.006, z_value), Vector3(17.2, 0.014, 0.53), brown, "FloorPlank"),"floor_light" if n%4==0 else "floor_dark")
+    _create_floor_plank_batches()
     _register_interior_surface(_box(world, Vector3(-8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "LeftWall", true), "wall")
     _register_interior_surface(_box(world, Vector3(8.65, 1.65, 0), Vector3(0.24, 3.3, 17.5), Color("efe8dc"), "RightWall", true), "wall")
     # Preserve the wall except for a 1.50m staff doorway between shelf rows.
@@ -10009,6 +10011,50 @@ func _create_retail_finish_board() -> void:
     _sync_retail_finish()
 
 # Register only explicit sales-room architecture. One material per surface kind.
+# DEV 133: batch only permanent visual floor strips by finish and spatial zone.
+# Keep the original reference meshes and shared theme materials intact for QA,
+# and preserve the solid base floor collision. No merchant item is batched.
+func _create_floor_plank_batches() -> void:
+    if not interior_floor_batches.is_empty():
+        return
+    for kind in ["floor_dark","floor_light"]:
+        var sources: Array = interior_surfaces.get(kind, [])
+        for zone in range(4):
+            var members: Array[MeshInstance3D] = []
+            for source in sources:
+                var visual: MeshInstance3D = source as MeshInstance3D
+                var local: Transform3D = world.global_transform.affine_inverse() * visual.global_transform
+                var source_zone: int = clampi(floori((local.origin.z+8.501)/4.4),0,3)
+                if source_zone==zone:
+                    members.append(visual)
+            if members.is_empty():
+                continue
+            var instances := MultiMesh.new()
+            instances.transform_format = MultiMesh.TRANSFORM_3D
+            instances.mesh = members[0].mesh
+            instances.instance_count = members.size()
+            for i in range(members.size()):
+                instances.set_instance_transform(i,world.global_transform.affine_inverse()*members[i].global_transform)
+            var batch := MultiMeshInstance3D.new()
+            batch.name = "FloorBatch_%s_%d" % [kind,zone]
+            batch.multimesh = instances
+            batch.material_override = interior_finish_materials[kind]
+            batch.cast_shadow = members[0].cast_shadow
+            batch.set_meta("floor_finish_kind",kind)
+            world.add_child(batch)
+            interior_floor_batches.append(batch)
+    _set_floor_plank_batching(true)
+
+# Developer comparison path: no saved state, settings or collisions are changed.
+func _set_floor_plank_batching(enabled: bool) -> void:
+    if interior_floor_batches.is_empty():
+        return
+    for batch in interior_floor_batches:
+        batch.visible = enabled
+    for kind in ["floor_dark","floor_light"]:
+        for source in interior_surfaces.get(kind, []):
+            (source as MeshInstance3D).visible = not enabled
+
 func _register_interior_surface(holder: Node3D, kind: String) -> void:
     var mesh: MeshInstance3D=holder.get_child(holder.get_child_count()-1) as MeshInstance3D
     if mesh==null:

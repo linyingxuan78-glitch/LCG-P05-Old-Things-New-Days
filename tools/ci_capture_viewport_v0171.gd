@@ -919,6 +919,24 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
     var camera: Camera3D=shop.get("camera")
     var saved: Dictionary=shop.call("_build_save_payload")
     var ok: bool=true
+    # Validate actual instance readback using the real renderer, rather than
+    # relying solely on the headless CPU transform contract.
+    var batches: Array=shop.get("interior_floor_batches")
+    var verified: int=0
+    for node in batches:
+        var batch: MultiMeshInstance3D=node as MultiMeshInstance3D
+        var submitted: Array=batch.get_meta("floor_submitted_transforms",[])
+        if batch.multimesh==null or submitted.size()!=batch.multimesh.instance_count:
+            ok=false
+            continue
+        for i in range(submitted.size()):
+            var expected: Transform3D=submitted[i]
+            if expected.is_equal_approx(batch.multimesh.get_instance_transform(i)):
+                verified+=1
+            else:
+                ok=false
+    ok=ok and batches.size()==8 and verified==31
+    print("DEV 134 FLOOR RENDER READBACK: verified=",verified,"/31 batches=",batches.size())
     for view_id in range(2):
         player.position=Vector3(0,0.12,5.8) if view_id==0 else Vector3(-3.8,0.12,1.0)
         player.rotation=Vector3.ZERO
@@ -937,7 +955,7 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
             var label: String="floor133_view%d_%s" % [view_id+1,"batched" if enabled else "reference"]
             ok=(await _capture(label+"_1280x720",Vector2i(1280,720))) and ok
             ok=ok and counters[4]>0 and camera.global_transform.is_equal_approx(pose) and saved==shop.call("_build_save_payload")
-            print("FLOOR BATCH RENDER AUDIT: ",label," median_draw_calls=",counters[4]," samples=",counters.size())
+            print("FLOOR BATCH RENDER AUDIT: ",label," median_draw_calls=",counters[4]," samples=",counters.size()," sorted_draw_calls=",counters)
     shop.call("_set_floor_plank_batching",true)
     camera.rotation=Vector3.ZERO
     return ok

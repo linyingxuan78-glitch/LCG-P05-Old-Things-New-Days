@@ -968,7 +968,99 @@ func _capture_floor_batch_audit(shop: Node3D) -> bool:
 # Compare independent copies of immutable packaging assets with the cache.
 # DEV 139: exercise real occupancy changes with rack-local instancing.
 # Empty and single-item cases must fall back without phantom packaging.
+# DEV 140: matched full-stock render regression at two real resolutions.
+# Timing is observed wall-clock frame interval, not isolated GPU timing.
+func _capture_inventory_integration_regression(shop: Node3D) -> bool:
+    var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_dismiss_customer")
+    shop.set("reduced_motion",true)
+    shop.set("soft_lighting",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    var player: Node3D=shop.get("player")
+    var head: Node3D=shop.get("head")
+    var camera: Camera3D=shop.get("camera")
+    var reserve: Array=shop.get("backroom_stock")
+    reserve.fill(0)
+    player.position=Vector3(2.25,0.12,-9.05)
+    if not bool(shop.call("_qa_set_backroom_layout_level",2)):
+        return false
+    reserve[3]=24
+    reserve[4]=8
+    reserve[0]=16
+    shop.call("_refresh_backroom_room")
+    shop.call("_refresh_ui")
+    shop.call("_hide_world_guides")
+    player.position=Vector3(8.25,0.12,-9.6)
+    player.rotation=Vector3.ZERO
+    head.rotation=Vector3.ZERO
+    camera.rotation=Vector3.ZERO
+    camera.look_at(Vector3(8.25,1.35,-13.85),Vector3.UP)
+    var pose: Transform3D=camera.global_transform
+    var saved: Dictionary=shop.call("_build_save_payload")
+    var ok: bool=true
+    var initial_groups: int=0
+    for node in shop.call("_reserve_inventory_batches"):
+        if (node as MultiMeshInstance3D).visible:
+            initial_groups+=1
+    print("DEV 140 INTEGRATION DEFAULT: enabled=",original_enabled," active_groups=",initial_groups)
+    if original_enabled:
+        ok=ok and initial_groups>0
+    for resolution in [Vector2i(1280,720),Vector2i(1920,1080)]:
+        root.size=resolution
+        await create_timer(0.75).timeout
+        var images: Array[Image]=[]
+        var medians: Array[float]=[]
+        for enabled in [true,false]:
+            shop.call("_set_reserve_inventory_batching",enabled)
+            await create_timer(0.5).timeout
+            var draws: Array[int]=[]
+            var intervals: Array[int]=[]
+            var previous: int=Time.get_ticks_usec()
+            for i in range(18):
+                await RenderingServer.frame_post_draw
+                var now: int=Time.get_ticks_usec()
+                intervals.append(now-previous)
+                previous=now
+                draws.append(int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)))
+            var sorted_draws: Array[int]=draws.duplicate()
+            var sorted_intervals: Array[int]=intervals.duplicate()
+            sorted_draws.sort()
+            sorted_intervals.sort()
+            var median_draw: float=float(sorted_draws[8]+sorted_draws[9])/2.0
+            var median_interval: float=float(sorted_intervals[8]+sorted_intervals[9])/2.0
+            medians.append(median_draw)
+            var occupied: int=0
+            for cell in shop.get("backroom_slots"):
+                occupied+=int(cell.visible)
+            var label: String="integration140_%dx%d_%s" % [resolution.x,resolution.y,"batched" if enabled else "reference"]
+            ok=(await _capture(label,resolution)) and ok
+            var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+".png")))
+            if frame==null or frame.is_empty():
+                ok=false
+            else:
+                images.append(frame)
+            ok=ok and occupied==48 and median_draw>0 and median_interval>0 and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
+            print("DEV 140 INTEGRATION PERF: ",label," occupied=",occupied," median_draw_calls=",median_draw," median_interval_us=",median_interval," max_interval_us=",sorted_intervals[17]," nodes=",int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))," resources=",int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))," orphans=",int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))," draws=",draws," intervals_us=",intervals)
+        var identical: bool=images.size()==2 and images[0].get_size()==images[1].get_size() and images[0].get_data()==images[1].get_data()
+        var draw_pass: bool=medians.size()==2 and medians[0]<medians[1]
+        print("DEV 140 INTEGRATION PARITY: resolution=",resolution," identical=",identical," draw_reduction=",draw_pass)
+        ok=ok and identical and draw_pass
+    reserve.fill(0)
+    shop.call("_refresh_backroom_room")
+    player.position=Vector3(0,0.12,5.2)
+    ok=bool(shop.call("_qa_set_backroom_layout_level",0)) and ok
+    shop.call("_set_reserve_inventory_batching",original_enabled)
+    shop.call("_new_game")
+    camera.rotation=Vector3.ZERO
+    root.size=Vector2i(1280,720)
+    return ok
+
 func _capture_dynamic_inventory_audit(shop: Node3D) -> bool:
+    var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
     shop.set("tutorial_active",false)
     shop.set("customer_timer",1000000.0)
@@ -1080,10 +1172,13 @@ func _capture_dynamic_inventory_audit(shop: Node3D) -> bool:
     shop.set("high_contrast",false)
     shop.call("_apply_accessibility")
     shop.call("_new_game")
+    shop.call("_set_reserve_inventory_batching",original_enabled)
     camera.rotation=Vector3.ZERO
     return ok
 
 func _capture_packaging_resource_audit(shop: Node3D) -> bool:
+    var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
+    shop.call("_set_reserve_inventory_batching",false)
     shop.call("_new_game")
     shop.set("tutorial_active",false)
     shop.set("customer_timer",1000000.0)
@@ -1099,6 +1194,7 @@ func _capture_packaging_resource_audit(shop: Node3D) -> bool:
     reserve.fill(0)
     player.position=Vector3(2.25,0.12,-9.05)
     if not bool(shop.call("_qa_set_backroom_layout_level",2)):
+        shop.call("_set_reserve_inventory_batching",original_enabled)
         return false
     reserve[0]=24
     reserve[4]=24
@@ -1166,6 +1262,7 @@ func _capture_packaging_resource_audit(shop: Node3D) -> bool:
     shop.set("high_contrast",false)
     shop.call("_apply_accessibility")
     shop.call("_new_game")
+    shop.call("_set_reserve_inventory_batching",original_enabled)
     camera.rotation=Vector3.ZERO
     return ok
 
@@ -2214,6 +2311,9 @@ func _run_capture() -> void:
     var reserve_batch_ok: bool = await _capture_reserve_structure_audit(shop)
     var packaging_resource_ok: bool = await _capture_packaging_resource_audit(shop)
     var inventory_instance_ok: bool = await _capture_dynamic_inventory_audit(shop)
+    var integration_regression_ok: bool = await _capture_inventory_integration_regression(shop)
+    if not integration_regression_ok:
+        push_error("VISUAL QA FAILED: inventory integration performance regression")
     if not inventory_instance_ok:
         push_error("VISUAL QA FAILED: dynamic inventory instance evidence")
     if not packaging_resource_ok:
@@ -2234,8 +2334,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok:
-        print("VISUAL QA CAPTURE PASSED: ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok:
+        print("VISUAL QA CAPTURE PASSED: four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

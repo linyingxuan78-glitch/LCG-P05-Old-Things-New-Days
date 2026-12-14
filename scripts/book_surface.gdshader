@@ -11,15 +11,21 @@ void vertex() { local_pos=VERTEX; }
 void fragment() {
     vec3 p=local_pos;
     vec3 q=p/max(half_extent,vec3(0.0001));
+    // Compute pixel footprints outside material-role branches.
+    float page_phase=p.x*3300.0;
+    float cover_phase_y=p.y*550.0;
+    float cover_phase_xz=(p.x+p.z)*510.0;
+    float page_detail=1.0-smoothstep(0.65,3.14,fwidth(page_phase));
+    float cover_detail=1.0-smoothstep(0.65,3.14,max(fwidth(cover_phase_y),fwidth(cover_phase_xz)));
     float grain=0.0;
     float decoration=0.0;
     float edge=smoothstep(0.82,0.99,max(abs(q.y),abs(q.z)));
     if (book_role==0) {
         // Page layers run across the thickness axis; slight edge discoloration.
-        grain=sin(p.x*3300.0)*0.045;
+        grain=sin(page_phase)*0.045*page_detail;
         grain-=edge*0.035;
     } else if (book_role==1 || book_role==2) {
-        grain=sin(p.y*550.0)*sin((p.x+p.z)*510.0)*0.035;
+        grain=sin(cover_phase_y)*sin(cover_phase_xz)*0.035*cover_detail;
         float border=1.0-smoothstep(0.012,0.035,abs(max(abs(q.y),abs(q.z))-0.80));
         if (book_role==1) { decoration=border*0.35; }
         if (book_role==2) { decoration=(1.0-smoothstep(0.02,0.05,abs(abs(q.y)-0.60)))*0.28; }
@@ -41,7 +47,7 @@ void fragment() {
         decoration=motif*0.65;
     }
     ALBEDO=clamp(mix(tint.rgb*(1.0+grain),ornament.rgb,decoration),vec3(0.0),vec3(1.0));
-    ROUGHNESS=finish_roughness;
+    ROUGHNESS=clamp(finish_roughness+(book_role==0 ? edge*0.025 : abs(grain)*0.12),0.0,1.0);
     METALLIC=0.0;
     SPECULAR=0.35;
 }

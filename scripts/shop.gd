@@ -453,6 +453,11 @@ const ITEM_REPAIRED_RECORD: int = 11
 var condition_shelf: Dictionary={}
 var condition_reserve: Dictionary={}
 var held_condition: int=-1
+# Acquisition day follows each unit, not its shelf or refurbishment date.
+# -1 is unknown (including old saves); do not manufacture historical ages.
+var acquired_shelf: Dictionary={}
+var acquired_reserve: Dictionary={}
+var held_acquired_day: int=-1
 var backroom_inspection: StaticBody3D
 var backroom_inspection_sign: Label3D
 var backroom_cleaning: StaticBody3D
@@ -925,6 +930,9 @@ func _reset_model() -> bool:
     held_textile_variant=-1
     condition_shelf.clear()
     condition_reserve.clear()
+    acquired_shelf.clear()
+    acquired_reserve.clear()
+    held_acquired_day=-1
     held_condition=-1
     textile_variant_rng.randomize()
     carrying = -1
@@ -2109,6 +2117,7 @@ func _take_reserve_item(sku: int) -> bool:
     backroom_stock[sku]-=1
     held_textile_variant=_take_textile_reserve_variant(sku)
     held_condition=_condition_remove(condition_reserve,sku,backroom_stock[sku],0)
+    held_acquired_day=_acquired_remove(acquired_reserve,sku,backroom_stock[sku],0)
     carrying = sku
     if not _save_game():
         _rollback_inventory_transfer(sku,before,"Collection not saved. Please retry.")
@@ -4591,6 +4600,82 @@ func _condition_sequence(ledger: Dictionary, sku: int, count: int) -> Array:
     for i in range(maxi(0,count)):
         sequence.append(int(raw[i]) if i<raw.size() else _baseline_condition(sku))
     return sequence
+
+func _valid_acquired_day(value: Variant) -> bool:
+    return _valid_save_number(value) and float(value)==floorf(float(value)) and float(value)>=1.0 and float(value)<=float(day)
+
+func _acquired_sequence(ledger: Dictionary, sku: int, count: int) -> Array:
+    var sequence: Array=[]
+    var raw: Variant=ledger.get(str(sku),[])
+    var aligned: bool=raw is Array and raw.size()==count
+    for i in range(maxi(0,count)):
+        var value: Variant=raw[i] if aligned else -1
+        sequence.append(int(value) if _valid_acquired_day(value) else -1)
+    return sequence
+
+func _write_acquired_sequence(ledger: Dictionary, sku: int, sequence: Array) -> void:
+    for value in sequence:
+        if int(value)>0:
+            ledger[str(sku)]=sequence
+            return
+    ledger.erase(str(sku))
+
+func _acquired_arrival(ledger: Dictionary, sku: int, count: int, amount: int, acquired_day: int) -> void:
+    var sequence: Array=_acquired_sequence(ledger,sku,count-amount)
+    for i in range(amount):
+        sequence.append(acquired_day if _valid_acquired_day(acquired_day) else -1)
+    _write_acquired_sequence(ledger,sku,sequence)
+
+func _acquired_remove(ledger: Dictionary, sku: int, count: int, ordinal: int) -> int:
+    var sequence: Array=_acquired_sequence(ledger,sku,count+1)
+    if ordinal<0 or ordinal>=sequence.size():
+        ledger.erase(str(sku))
+        return -1
+    var removed: int=int(sequence.pop_at(ordinal))
+    _write_acquired_sequence(ledger,sku,sequence)
+    return removed
+
+func _restore_acquired_ledger(raw: Variant, counts: Array) -> Dictionary:
+    var result: Dictionary={}
+    if not raw is Dictionary:
+        return result
+    for sku in range(PRODUCTS.size()):
+        _write_acquired_sequence(result,sku,_acquired_sequence(raw,sku,int(counts[sku])))
+    return result
+
+# Read-only signal: length of ownership is not proof of low demand.
+func _oldest_stock_snapshot() -> Dictionary:
+    var result: Dictionary={"sku":-1,"days":-1,"location":"","known":0,"unknown":0}
+    for sku in range(PRODUCTS.size()):
+        for location in ["display","reserve"]:
+            var ledger: Dictionary=acquired_shelf if location=="display" else acquired_reserve
+            var count: int=int(stock[sku]) if location=="display" else int(backroom_stock[sku])
+            for acquired in _acquired_sequence(ledger,sku,count):
+                if int(acquired)<1:
+                    result["unknown"]+=1
+                    continue
+                result["known"]+=1
+                var age: int=day-int(acquired)
+                if age>int(result["days"]):
+                    result["sku"]=sku
+                    result["days"]=age
+                    result["location"]=location
+    if carrying>=0 and carrying<PRODUCTS.size():
+        if _valid_acquired_day(held_acquired_day):
+            result["known"]+=1
+            if day-held_acquired_day>int(result["days"]):
+                result["sku"]=carrying
+                result["days"]=day-held_acquired_day
+                result["location"]="in hand"
+        else:
+            result["unknown"]+=1
+    return result
+
+func _stock_age_tip() -> String:
+    var oldest: Dictionary=_oldest_stock_snapshot()
+    if int(oldest["sku"])<0 or int(oldest["days"])<3:
+        return ""
+    return "Stock check: %s held %d days." % [str(PRODUCTS[int(oldest["sku"])]["name"]),int(oldest["days"])]
 
 func _condition_arrival(ledger: Dictionary, sku: int, count: int, amount: int, fixed: int=-1) -> void:
     var sequence: Array=_condition_sequence(ledger,sku,count-amount)
@@ -7706,6 +7791,7 @@ func _accept_resident_offer() -> void:
     carrying = index
     held_textile_variant=_new_textile_purchase(index)
     held_condition=_new_condition(index)
+    held_acquired_day=day
     resident_offer_decided = true
     resident_purchases_total += 1
     resident_purchase_spending += paid
@@ -8753,7 +8839,8 @@ func _refresh_ledger() -> void:
     summary += "Substitute suggestions: %d | Assisted sales: %d\n" % [total_assisted_shoppers, total_helped_sales]
     summary += "Supplier-funded items are not counted as owned inventory.\n"
     summary += _demand_message() + "\n\n"
-    # One optional coaching line for the most recent completed day only.
+    # One optional coaching line, preferring observed demand over age alone.
+    var coaching: String=""
     if not daily_history.is_empty():
         var latest: Dictionary = daily_history.back()
         var feedback: Variant = latest.get("feedback", {})
@@ -8765,7 +8852,11 @@ func _refresh_ledger() -> void:
             elif tip=="Tip: review shelf prices.":
                 specific=_product_issue_tip(latest.get("product_demand",{}),"expensive")
             if not tip.is_empty():
-                summary += (specific if not specific.is_empty() else tip) + "\n"
+                coaching=specific if not specific.is_empty() else tip
+    if coaching.is_empty():
+        coaching=_stock_age_tip()
+    if not coaching.is_empty():
+        summary += coaching + "\n"
     summary += "RECENT CLOSED DAYS   (cash movement, not accounting profit)\n"
     if daily_history.is_empty():
         summary += "No completed days yet. Close a business day to add a report."
@@ -11089,6 +11180,7 @@ func _buy_bulk(index: int) -> void:
     stock[index] += 3
     _record_textile_arrival(index,3)
     _condition_arrival(condition_shelf,index,stock[index],3)
+    _acquired_arrival(acquired_shelf,index,stock[index],3,day)
     supplier_remaining[index] -= 3
     if not _save_game():
         _rollback_procurement(index,before)
@@ -11150,13 +11242,21 @@ func _request_consignment() -> void:
     var index: int = CONSIGNMENT_PRODUCT_INDEX
     # A single book set is loaned by the supplier: the wholesale fee is due only on sale.
     # Prevent loss-making prices for supplier-funded inventory.
+    var before: Dictionary=_inventory_transfer_snapshot(index)
+    var old_price: int=prices[index]
+    var old_consigned: int=consignment_stock[index]
     prices[index] = maxi(prices[index], int(PRODUCTS[index]["cost"]) + 1)
     stock[index] += 1
     consignment_stock[index] += 1
     _record_textile_arrival(index,1,0)
     _condition_arrival(condition_shelf,index,stock[index],1,_baseline_condition(index))
+    _acquired_arrival(acquired_shelf,index,stock[index],1,day)
+    if not _save_game():
+        prices[index]=old_price
+        consignment_stock[index]=old_consigned
+        _rollback_inventory_transfer(index,before,"Consignment not saved. Please retry.")
+        return
     _refresh_shelf(index)
-    _save_game()
     _play_click()
     _message("Supplier consignment: one Old Book Set. Pay its $%d cost only after it sells." % int(PRODUCTS[index]["cost"]))
     _refresh_ui()
@@ -11250,6 +11350,7 @@ func _buy_to_backroom(index: int) -> bool:
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index)
     _condition_arrival(condition_reserve,index,backroom_stock[index],1)
+    _acquired_arrival(acquired_reserve,index,backroom_stock[index],1,day)
     if not _save_game():
         _rollback_procurement(index,before)
         return false
@@ -11266,6 +11367,9 @@ func _inventory_transfer_snapshot(sku: int) -> Dictionary:
     return {
         "stock":stock[sku], "reserve":backroom_stock[sku],
         "carrying":carrying, "held_condition":held_condition,
+        "held_acquired_day":held_acquired_day,
+        "acquired_shelf":acquired_shelf.duplicate(true),
+        "acquired_reserve":acquired_reserve.duplicate(true),
         "held_variant":held_textile_variant,
         "condition_shelf":condition_shelf.duplicate(true),
         "condition_reserve":condition_reserve.duplicate(true),
@@ -11280,6 +11384,9 @@ func _rollback_inventory_transfer(sku: int, before: Dictionary, reason: String) 
     backroom_stock[sku]=int(before["reserve"])
     carrying=int(before["carrying"])
     held_condition=int(before["held_condition"])
+    held_acquired_day=int(before["held_acquired_day"])
+    acquired_shelf=before["acquired_shelf"]
+    acquired_reserve=before["acquired_reserve"]
     held_textile_variant=int(before["held_variant"])
     condition_shelf=before["condition_shelf"]
     condition_reserve=before["condition_reserve"]
@@ -11308,6 +11415,8 @@ func _store_carried_backroom(index: int) -> bool:
     backroom_stock[index] += 1
     _record_textile_reserve_arrival(index,held_textile_variant)
     _condition_arrival(condition_reserve,index,backroom_stock[index],1,_held_condition_record())
+    _acquired_arrival(acquired_reserve,index,backroom_stock[index],1,held_acquired_day)
+    held_acquired_day=-1
     held_condition=-1
     held_textile_variant=-1
     carrying = -1
@@ -11337,9 +11446,11 @@ func _refill_from_backroom(index: int) -> bool:
     backroom_stock[index] -= 1
     var variant: int=_take_textile_reserve_variant(index)
     var record: int=_condition_remove(condition_reserve,index,backroom_stock[index],0)
+    var acquired: int=_acquired_remove(acquired_reserve,index,backroom_stock[index],0)
     stock[index] += 1
     _record_textile_arrival(index,1,variant)
     _condition_arrival(condition_shelf,index,stock[index],1,record)
+    _acquired_arrival(acquired_shelf,index,stock[index],1,acquired)
     if not _save_game():
         _rollback_inventory_transfer(index,before,"Refill not saved. Please retry.")
         return false
@@ -11406,6 +11517,7 @@ func _buy_product(index: int) -> void:
     carrying = index
     held_textile_variant=_new_textile_purchase(index)
     held_condition=_new_condition(index)
+    held_acquired_day=day
     var tutorial_notice: String = _stage_tutorial_event("buy")
     if not _save_game():
         _rollback_procurement(index,before)
@@ -11525,6 +11637,8 @@ func _stock_from_desk(index: int) -> void:
     stock[index] += 1
     _record_textile_arrival(index,1,held_textile_variant)
     _condition_arrival(condition_shelf,index,stock[index],1,_held_condition_record())
+    _acquired_arrival(acquired_shelf,index,stock[index],1,held_acquired_day)
+    held_acquired_day=-1
     held_condition=-1
     held_textile_variant=-1
     carrying = -1
@@ -13711,6 +13825,7 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
     stock[customer_target] -= 1
     _record_textile_sale(customer_target,sold_ordinal)
     _condition_remove(condition_shelf,customer_target,stock[customer_target],sold_ordinal)
+    _acquired_remove(acquired_shelf,customer_target,stock[customer_target],sold_ordinal)
     var supplier_settlement: int = 0
     if consignment_stock[customer_target] > 0:
         consignment_stock[customer_target] -= 1
@@ -13972,6 +14087,9 @@ func _build_save_payload() -> Dictionary:
         "condition_shelf":condition_shelf.duplicate(true),
         "condition_reserve":condition_reserve.duplicate(true),
         "held_condition":held_condition if carrying>=0 else -1,
+        "acquired_shelf":acquired_shelf.duplicate(true),
+        "acquired_reserve":acquired_reserve.duplicate(true),
+        "held_acquired_day":held_acquired_day if carrying>=0 else -1,
         "retail_raised_slots":retail_raised_slots.duplicate(),
         "retail_finish_index":retail_finish_index,
         "interior_wall_index":interior_wall_index,
@@ -14384,6 +14502,10 @@ func _apply_save_payload(data: Dictionary) -> bool:
     _restore_textile_transfer_variants(data.get("textile_reserve_variants",{}),data.get("held_textile_variant",-1))
     condition_shelf=_restore_condition_ledger(data.get("condition_shelf",{}),stock)
     condition_reserve=_restore_condition_ledger(data.get("condition_reserve",{}),backroom_stock)
+    acquired_shelf=_restore_acquired_ledger(data.get("acquired_shelf",{}),stock)
+    acquired_reserve=_restore_acquired_ledger(data.get("acquired_reserve",{}),backroom_stock)
+    var saved_acquired: Variant=data.get("held_acquired_day",-1)
+    held_acquired_day=int(saved_acquired) if carrying>=0 and _valid_acquired_day(saved_acquired) else -1
     held_condition=-1
     var saved_condition: Variant=data.get("held_condition",-1)
     if carrying>=0 and _valid_condition_record(saved_condition):

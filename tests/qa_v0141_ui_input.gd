@@ -8135,9 +8135,11 @@ func _check_extended_ceramic_geometry(shop: Node, problems: Array[String]) -> vo
         var filename: String="pottedPlant" if sku==4 else "expanded/plantSmall2"
         var model: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
         shop.call("_apply_ceramic_variant",model,sku,0)
+        var repeated: Node3D=shop.call("_model",holder,filename,Vector3.ZERO,1.0) as Node3D
         var seen: Array[Mesh]=[]
         for style in range(6,10):
             shop.call("_apply_ceramic_variant",model,sku,style)
+            shop.call("_apply_ceramic_variant",repeated,sku,style)
             if int(model.get_meta("ceramic_style",-1))!=style:
                 problems.append("Extended ceramic ID lost")
             var changed: bool=false
@@ -8151,6 +8153,18 @@ func _check_extended_ceramic_geometry(shop: Node, problems: Array[String]) -> vo
                 if source==mesh.mesh or mesh.mesh in seen:
                     problems.append("Ceramic silhouettes must use distinct geometry")
                 seen.append(mesh.mesh)
+                var shared: bool=false
+                for other in repeated.find_children("*","MeshInstance3D",true,false):
+                    if other.mesh==mesh.mesh:
+                        shared=true
+                var profiles: Dictionary=shop.get("ceramic_surface_profile_cache")
+                if not shared or not profiles.has(source):
+                    problems.append("Ceramic source profile or cross-instance geometry reuse missing")
+                elif profiles[source]["bounds"]!=bounds or profiles[source]["surfaces"]!=surfaces:
+                    problems.append("Ceramic cached source profile mismatch")
+                if source.get_surface_count()!=mesh.mesh.get_surface_count():
+                    problems.append("Ceramic surface count changed")
+                    continue
                 for surface in range(source.get_surface_count()):
                     var old_arrays: Array=source.surface_get_arrays(surface)
                     var new_arrays: Array=mesh.mesh.surface_get_arrays(surface)
@@ -8159,6 +8173,8 @@ func _check_extended_ceramic_geometry(shop: Node, problems: Array[String]) -> vo
                     if old_vertices.size()!=new_vertices.size() or old_arrays[Mesh.ARRAY_INDEX]!=new_arrays[Mesh.ARRAY_INDEX]:
                         problems.append("Ceramic sculpt changed topology")
                         continue
+                    if source.surface_get_material(surface)!=mesh.mesh.surface_get_material(surface) or source.surface_get_name(surface)!=mesh.mesh.surface_get_name(surface):
+                        problems.append("Ceramic sculpt changed source surface identity")
                     if not surface in surfaces:
                         if old_vertices!=new_vertices:
                             problems.append("Ceramic sculpt changed foliage")
@@ -8171,8 +8187,11 @@ func _check_extended_ceramic_geometry(shop: Node, problems: Array[String]) -> vo
                         var b: Vector3=new_vertices[j]
                         if not a.is_equal_approx(b):
                             changed=true
-                        if not is_equal_approx(a.y,b.y) or (a.y>=bounds.position.y+bounds.size.y*0.85 and not a.is_equal_approx(b)):
+                        if not is_equal_approx(a.y,b.y) or (a.y>=bounds.position.y+bounds.size.y*0.85 and a!=b):
                             problems.append("Ceramic sculpt changed rim or height")
+                        var center: Vector3=bounds.get_center()
+                        if absf(b.x-center.x)>absf(a.x-center.x)+0.000001 or absf(b.z-center.z)>absf(a.z-center.z)+0.000001:
+                            problems.append("Ceramic refinement exceeded original radial envelope")
                     var finish: ShaderMaterial=mesh.get_surface_override_material(surface) as ShaderMaterial
                     if finish==null or int(finish.get_shader_parameter("pattern_id"))!=1+posmod(style-1,5):
                         problems.append("Extended ceramic finish missing")

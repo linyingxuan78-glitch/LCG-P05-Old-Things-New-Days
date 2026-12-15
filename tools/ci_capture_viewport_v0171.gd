@@ -616,7 +616,19 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=ok and committed==shop.call("_build_save_payload")
     await create_timer(0.40).timeout
     ok=(await _capture("tr18_cancel_restored_1280x720",Vector2i(1280,720))) and ok
-    print("TR-18 VISUAL CAPTURE: eighteen theme/comfort/cancel/compact/desk/poster/board frames; human visual review still required; pass=",ok)
+    var accent: Node3D=world.get_node_or_null("CounterBotanicalAccent") as Node3D
+    if accent==null:
+        push_error("DEV147 counter accent missing in real render")
+        ok=false
+    else:
+        var original_view: Transform3D=camera.global_transform
+        var target: Vector3=accent.global_position+Vector3(0,0.13,0)
+        camera.global_position=target+Vector3(-0.12,0.38,1.02)
+        camera.look_at(target,Vector3.UP)
+        await create_timer(0.45).timeout
+        ok=(await _capture("dev147_counter_botanical_1280x720",Vector2i(1280,720))) and ok
+        camera.global_transform=original_view
+    print("TR-18 VISUAL CAPTURE: eighteen theme/comfort/cancel/compact/desk/poster/board frames; plus DEV147 counter botanical closeup; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

@@ -108,6 +108,7 @@ jobs:
               ("dev146_poster_coastal_1280x720.png",(1280,720)),
               ("dev146_decor_boards_comfort_1280x720.png",(1280,720)),
               ("dev146_decor_boards_normal_1920x1080.png",(1920,1080)),
+              ("dev147_counter_botanical_1280x720.png",(1280,720)),
               ("button_press_motion_1280x720.png",(1280,720)),
               ("notice_slide_1280x720.png",(1280,720)),
               ("album_fade_1280x720.png",(1280,720)),

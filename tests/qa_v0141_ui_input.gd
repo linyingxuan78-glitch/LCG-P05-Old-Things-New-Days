@@ -6572,6 +6572,34 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
     shop.call("_new_game")
     print("RETAIL ENVIRONMENT BALANCE QA: matte ceiling, shared collision-free trim, existing light budget and comfort")
 
+func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    var world: Node3D=shop.get("world")
+    var anchor: Node3D=world.get_node_or_null("CounterBotanicalAccent") as Node3D
+    if anchor==null or not ResourceLoader.exists("res://assets/models/plantSmall3.glb"):
+        problems.append("DEV147 missing uploaded counter plant")
+        return
+    var meshes:=anchor.find_children("*","MeshInstance3D",true,false)
+    if meshes.is_empty() or bool(shop.call("_stock_visual_has_collision",anchor)) or not anchor.find_children("*","Light3D",true,false).is_empty():
+        problems.append("DEV147 counter plant geometry or interaction isolation failed")
+    if not anchor.position.is_equal_approx(Vector3(5.31,1.445,5.60)) or not anchor.scale.is_equal_approx(Vector3.ONE*1.7):
+        problems.append("DEV147 counter plant placement changed")
+    for node in meshes:
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null:
+            problems.append("DEV147 empty imported mesh")
+            continue
+        var bounds: AABB=mesh.global_transform*mesh.get_aabb()
+        if bounds.position.x<2.335-0.01 or bounds.end.x>5.665+0.01 or bounds.position.z<4.62-0.01 or bounds.end.z>5.98+0.01 or bounds.position.y<1.435 or bounds.end.y>2.02:
+            problems.append("DEV147 plant extends beyond counter safe bounds: "+str(bounds))
+    var before: Dictionary=shop.call("_build_save_payload")
+    var id: int=anchor.get_instance_id()
+    shop.call("_preview_decoration_style")
+    shop.call("_cancel_decoration_preview")
+    if not is_instance_valid(anchor) or anchor.get_instance_id()!=id or before!=shop.call("_build_save_payload") or (shop.get("stock") as Array).size()!=27:
+        problems.append("DEV147 plant changed commerce state or was recreated")
+    print("DEV147 COUNTER ASSET QA: original GLB, actual mesh bounds, noncollision, no lights, retained node, 27 SKU and save isolation")
+
 func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -11682,6 +11710,7 @@ func _run() -> void:
     _check_decor_board_polish(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
+    _check_counter_botanical_accent(shop, problems)
     _check_retail_environment_balance(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
     _check_material_highlight_profiles(shop, problems)

@@ -23,7 +23,7 @@ BUNDLED THIRD-PARTY MEDIA (author / source set / declared license)
   https://github.com/shorepine/kenney/blob/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/city-suburban/Textures/colormap.png
 - Kenney — Factory Kit — CC0 1.0 (1 media file(s))
   https://github.com/shorepine/kenney/blob/3694c6879e487c108f55677be7dd2ca75b07cc3b/3d/factory/Textures/colormap.png
-- Kenney — Furniture Kit — CC0 1.0 (32 media file(s))
+- Kenney — Furniture Kit — CC0 1.0 (33 media file(s))
   https://kenney.nl/assets/furniture-kit
 - Kenney — Furniture Kit — CC0 1.0 derivative / project-authored composition (25 media file(s))
   https://kenney.nl/assets/furniture-kit

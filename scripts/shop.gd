@@ -3038,6 +3038,7 @@ func _create_world() -> void:
     world.add_child(counter_sign)
     _box(world, Vector3(4.0, 1.38, 5.3), Vector3(3.33, 0.13, 1.36), Color("f0e5d2"), "CounterTop")
     _model(world, "computerScreen", Vector3(4.2, 1.51, 5.15), 1.5)
+    _create_counter_botanical_accent()
     _model(world, "pottedPlant", Vector3(5.1, 0, 3.0), 1.65)
     _create_furniture_showroom()
     # v0.14.4: reuse already bundled Kenney CC0 props for a lived-in resale shop.
@@ -3097,6 +3098,21 @@ func _create_world() -> void:
 
 # Small permanent architectural details, independent of saleable stock and
 # earned upgrades. All geometry stays on existing walls/window planes.
+# DEV147: exact CC0 model from the owner's uploaded Furniture Kit.
+# Static counter decoration, separate from products, saves and interaction.
+func _create_counter_botanical_accent() -> void:
+    if world.has_node("CounterBotanicalAccent"):
+        return
+    var anchor := Node3D.new()
+    anchor.name = "CounterBotanicalAccent"
+    anchor.position = Vector3(5.31,1.445,5.60)
+    anchor.set_meta("decor_source","Kenney Furniture Kit 2.0 / plantSmall3")
+    world.add_child(anchor)
+    var plant: Node3D = preload("res://assets/models/plantSmall3.glb").instantiate() as Node3D
+    anchor.add_child(plant)
+    # Preserve the source transform on the imported scene root.
+    anchor.scale = Vector3.ONE * 1.7
+
 func _create_shop_personality() -> void:
     if world.has_node("ShopPersonality"):
         return

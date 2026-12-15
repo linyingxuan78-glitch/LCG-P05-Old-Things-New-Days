@@ -1,0 +1,4 @@
+# Generated internal evidence stays in CI archives.
+/*.jsonl
+/*.log
+/independent_review.json

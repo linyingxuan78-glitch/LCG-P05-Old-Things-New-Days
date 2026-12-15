@@ -1508,6 +1508,10 @@ func _cpu143_prepare(shop: Node3D, fixture: String) -> void:
         shop.call("_refresh_shelf",sku)
     shop.call("_refresh_ui")
     shop.call("_hide_world_guides")
+    # Static atmosphere profiling must not include the timed shop-opening HUD
+    # accent triggered by _new_game. Its normal visual QA remains untouched.
+    var manager: Node=shop.get("ui_vfx")
+    manager.call("reset_session_feedback")
     var player: Node3D=shop.get("player")
     var head: Node3D=shop.get("head")
     var camera: Camera3D=shop.get("camera")
@@ -1532,6 +1536,11 @@ func _capture_atmosphere_cpu_profile(shop: Node3D) -> bool:
     var fixtures: Array[String]=["normal","rain","soft","contrast"]
     for fixture in fixtures:
         _cpu143_prepare(shop,fixture)
+        var manager: Node=shop.get("ui_vfx")
+        var opening: Control=manager.call("accent_for","shop_opening") as Control
+        if not is_instance_valid(opening) or opening.visible:
+            push_error("VISUAL QA FAILED: atmosphere fixture opening accent was not reset")
+            return false
         var saved: Dictionary=shop.call("_build_save_payload")
         var camera: Camera3D=shop.get("camera")
         var pose: Transform3D=camera.global_transform
@@ -1557,7 +1566,7 @@ func _capture_atmosphere_cpu_profile(shop: Node3D) -> bool:
                     else:
                         pixels_match=reference!=null and reference.get_size()==frame.get_size() and reference.get_data()==frame.get_data()
                 var state_match: bool=expected==_cpu143_snapshot(shop)
-                ok=ok and pixels_match and state_match and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
+                ok=ok and pixels_match and state_match and not opening.visible and saved==shop.call("_build_save_payload") and camera.global_transform.is_equal_approx(pose)
                 states[label]={"fixture":fixture,"mode":mode,"width":dims.x,"height":dims.y,"pixels_match_reference":pixels_match,"state_match_reference":state_match,"snapshot_entries":expected.size()}
         root.size=Vector2i(1280,720)
         var order: Array[int]=[0,1,2,1,0,2]

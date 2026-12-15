@@ -1,0 +1,36 @@
+{
+  "schema": 1,
+  "base_commit": "7320c8b4c39b87e823ddcddbd859ab9bb905cf88",
+  "scope": "QA-only bounded accelerated business lifecycle experiment; no production script changed",
+  "fixture": {
+    "days": 12,
+    "trades_per_day": 2,
+    "sku": 0,
+    "routes": [
+      "held procurement and shelf",
+      "reserve procurement and refill"
+    ],
+    "customer": "actual spawn, controlled SKU/budget, real checkout selection/payment and dismiss; not natural navigation",
+    "persistence": "existing QA no-disk mode, save payload consistency only",
+    "resolution": [
+      1280,
+      720
+    ]
+  },
+  "evidence": {
+    "trade_records": 24,
+    "checkpoints": 14,
+    "frame_intervals_per_checkpoint": 5,
+    "tracked_release_roots": 108,
+    "inventory_and_cash_identity": true,
+    "duplicate_settlement_check": true,
+    "orphan_gate": "not above settled baseline",
+    "memory": "report raw static bytes, objects, resources and nodes; no leak inference from cache growth alone"
+  },
+  "limitations": [
+    "Single accelerated test, fixed SKU, reduced motion, process disabled by visual harness; not real-time soak or full playthrough.",
+    "No real preference or save disk writes, no physical GPU, no human playtest.",
+    "DEV144 rollback visual gate pending at time of plan; keep separate evidence."
+  ],
+  "release": "HOLD"
+}

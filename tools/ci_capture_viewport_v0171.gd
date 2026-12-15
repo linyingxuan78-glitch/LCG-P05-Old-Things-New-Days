@@ -1981,6 +1981,177 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
     print("DEV 144 ACCESSIBILITY EVENT PROFILE: screenshots=",states.size()," events=",rows.size()-1," pass=",ok)
     return ok
 
+# DEV 145: bounded integrated business lifecycle profile. No player save
+# or production runtime changes. Customer demand is controlled, not a claim
+# of natural AI navigation or real-time long-duration gameplay.
+func _runtime145_settle() -> void:
+    for frame in range(3):
+        await process_frame
+        await RenderingServer.frame_post_draw
+
+func _runtime145_sample(shop: Node3D, stage: String, completed_days: int, elapsed_us: int) -> Dictionary:
+    var intervals: Array[int]=[]
+    var previous: int=Time.get_ticks_usec()
+    for i in range(5):
+        await RenderingServer.frame_post_draw
+        var now: int=Time.get_ticks_usec()
+        intervals.append(now-previous)
+        previous=now
+    var payload: Dictionary=shop.call("_build_save_payload")
+    var stock_total: int=0
+    var reserve_total: int=0
+    for count in payload["stock"]:
+        stock_total+=int(count)
+    for count in payload["backroom_stock"]:
+        reserve_total+=int(count)
+    return {"stage":stage,"completed_days":completed_days,"elapsed_us":elapsed_us,"day":int(payload["day"]),"cash":int(payload["cash"]),"sales":int(payload["total_sales"]),"revenue":int(payload["total_revenue"]),"wholesale":int(payload["total_wholesale"]),"bonuses":int(payload["total_goal_rewards"]),"visitors":int(payload["total_visitors"]),"ledger_days":(payload["daily_history"] as Array).size(),"stock":stock_total,"reserve":reserve_total,"carrying":int(payload["carrying"]),"memory_static_bytes":int(Performance.get_monitor(Performance.MEMORY_STATIC)),"objects":int(Performance.get_monitor(Performance.OBJECT_COUNT)),"resources":int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT)),"nodes":int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT)),"orphans":int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)),"draw_calls":int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)),"frame_intervals_us":intervals}
+
+func _capture_runtime_lifecycle_profile(shop: Node3D) -> bool:
+    if not bool(shop.get("qa_mode")) or not str(shop.get("qa_isolated_save_path")).is_empty():
+        push_error("VISUAL QA FAILED: DEV 145 requires a nonpersistent QA fixture")
+        return false
+    root.size=Vector2i(1280,720)
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    shop.set("high_contrast",false)
+    shop.set("soft_lighting",false)
+    shop.set("reduced_motion",true)
+    shop.call("_dismiss_customer")
+    shop.call("_apply_accessibility")
+    var manager: Node=shop.get("ui_vfx")
+    manager.call("reset_session_feedback")
+    await _runtime145_settle()
+    var start: int=Time.get_ticks_usec()
+    var checkpoints: Array[Dictionary]=[]
+    var trades: Array[Dictionary]=[]
+    var baseline: Dictionary=await _runtime145_sample(shop,"baseline",0,0)
+    checkpoints.append(baseline)
+    var initial_cash: int=int(baseline["cash"])
+    var ok: bool=int(baseline["stock"])==0 and int(baseline["reserve"])==0 and int(baseline["sales"])==0 and int(baseline["day"])==1 and int(baseline["carrying"])==-1
+    var completed_days: int=0
+    for business_day in range(1,13):
+        if not ok:
+            break
+        for route in range(2):
+            var ids: Dictionary={}
+            var cash_before: int=int(shop.get("cash"))
+            var cost: int=int(shop.call("_supplier_cost",0))
+            var sales_before: int=int(shop.get("total_sales"))
+            var revenue_before: int=int(shop.get("total_revenue"))
+            var wholesale_before: int=int(shop.get("total_wholesale"))
+            var visitors_before: int=int(shop.get("total_visitors"))
+            var stock: Array=shop.get("stock")
+            var reserve: Array=shop.get("backroom_stock")
+            if int(stock[0])!=0 or int(reserve[0])!=0 or int(shop.get("carrying"))!=-1:
+                ok=false
+                break
+            var started: int=Time.get_ticks_usec()
+            var supply_ok: bool=true
+            if route==0:
+                shop.call("_buy_product",0)
+                var held: Node3D=shop.get("held_item")
+                supply_ok=int(shop.get("carrying"))==0 and held.get_child_count()>0
+                if supply_ok:
+                    ids["held"]=held.get_child(0).get_instance_id()
+                    shop.call("_stock_from_desk",0)
+            else:
+                supply_ok=bool(shop.call("_buy_to_backroom",0))
+                supply_ok=supply_ok and int(reserve[0])==1 and int(stock[0])==0
+                if supply_ok:
+                    supply_ok=bool(shop.call("_refill_from_backroom",0))
+            supply_ok=supply_ok and int(stock[0])==1 and int(reserve[0])==0 and int(shop.get("carrying"))==-1 and int(shop.get("cash"))==cash_before-cost and int(shop.get("total_wholesale"))==wholesale_before+cost
+            var holder: Node3D=(shop.get("product_visuals") as Array)[int(shop.call("_product_shelf",0))]
+            for child in holder.get_children():
+                if int(child.get_meta("stock_sku",-1))==0:
+                    ids["shelf"]=child.get_instance_id()
+            if not supply_ok or not ids.has("shelf"):
+                ok=false
+                break
+            # Real spawned visitor and real checkout selection; control only
+            # SKU and budget so every iteration exercises the same sale path.
+            shop.call("_spawn_customer")
+            var visitor: Node3D=shop.get("customer")
+            if not is_instance_valid(visitor):
+                ok=false
+                break
+            ids["customer"]=visitor.get_instance_id()
+            shop.set("customer_target",0)
+            shop.set("customer_budget",999)
+            shop.set("customer_agreed_price",-1)
+            shop.call("_route_customer_to_checkout")
+            var basket: Node3D=visitor.get_node_or_null("CheckoutBasket") as Node3D
+            if not is_instance_valid(basket):
+                ok=false
+                break
+            ids["basket"]=basket.get_instance_id()
+            shop.call("_begin_checkout_payment")
+            var assessment: Dictionary=shop.call("_checkout_assessment")
+            var price: int=int(assessment["price"])
+            if str(assessment["status"])!="ready" or price<=0:
+                ok=false
+                break
+            await _runtime145_settle()
+            var sold: bool=bool(shop.call("_complete_sale"))
+            var parcel: Node3D=visitor.get_node_or_null("PurchasedParcel") as Node3D
+            if is_instance_valid(parcel):
+                ids["parcel"]=parcel.get_instance_id()
+            var sale_ok: bool=sold and int(stock[0])==0 and int(reserve[0])==0 and int(shop.get("total_sales"))==sales_before+1 and int(shop.get("total_revenue"))==revenue_before+price and int(shop.get("cash"))==cash_before-cost+price and int(shop.get("total_visitors"))==visitors_before+1 and ids.has("parcel")
+            # Locked checkout is idempotent: a duplicate settlement must not
+            # change the save payload, inventory, or cash a second time.
+            var sold_payload: Dictionary=shop.call("_build_save_payload")
+            var duplicate_ok: bool=bool(shop.call("_complete_sale")) and sold_payload==shop.call("_build_save_payload")
+            shop.call("_dismiss_customer")
+            manager.call("reset_session_feedback")
+            await _runtime145_settle()
+            var released: Dictionary={}
+            for label in ids:
+                released[label]=not is_instance_id_valid(int(ids[label]))
+                ok=ok and bool(released[label])
+            var cash_after: int=int(shop.get("cash"))
+            var record: Dictionary={"day":business_day,"route":"held" if route==0 else "reserve","sku":0,"cost":cost,"price":price,"cash_before":cash_before,"cash_after":cash_after,"sales_before":sales_before,"sales_after":int(shop.get("total_sales")),"revenue_before":revenue_before,"revenue_after":int(shop.get("total_revenue")),"wholesale_before":wholesale_before,"wholesale_after":int(shop.get("total_wholesale")),"visitors_before":visitors_before,"visitors_after":int(shop.get("total_visitors")),"supply_ok":supply_ok,"sale_ok":sale_ok,"duplicate_ok":duplicate_ok,"released":released,"elapsed_us":Time.get_ticks_usec()-started}
+            trades.append(record)
+            ok=ok and sale_ok and duplicate_ok and released.size()==(5 if route==0 else 4) and shop.get("customer")==null
+            if not ok:
+                break
+        if not ok:
+            break
+        shop.call("_finish_day")
+        var report: Control=shop.get("report_ui")
+        var closed: Dictionary=shop.call("_build_save_payload")
+        var history: Array=closed["daily_history"]
+        var ledger_ok: bool=report.visible and history.size()==business_day
+        if ledger_ok:
+            var last: Dictionary=history.back()
+            ledger_ok=int(last["day"])==business_day and int(last["sales"])==2 and int(last["visitors"])==2 and int(last["cash_change"])==int(last["revenue"])-int(last["outlays"])+int(last["bonus"])
+        shop.call("_close_report")
+        manager.call("reset_session_feedback")
+        await _runtime145_settle()
+        var sample: Dictionary=await _runtime145_sample(shop,"day_closed",business_day,Time.get_ticks_usec()-start)
+        sample["ledger_ok"]=ledger_ok
+        checkpoints.append(sample)
+        ok=ok and ledger_ok and not report.visible and int(sample["day"])==business_day+1 and int(sample["sales"])==business_day*2 and int(sample["visitors"])==business_day*2 and int(sample["ledger_days"])==business_day and int(sample["stock"])==0 and int(sample["reserve"])==0 and int(sample["carrying"])==-1 and int(sample["cash"])==initial_cash+int(sample["revenue"])-int(sample["wholesale"])+int(sample["bonuses"]) and int(sample["orphans"])<=int(baseline["orphans"])
+        completed_days=business_day
+        print("DEV 145 DAY CHECKPOINT: day=",business_day," sales=",sample["sales"]," nodes=",sample["nodes"]," resources=",sample["resources"]," orphans=",sample["orphans"]," static_bytes=",sample["memory_static_bytes"]," pass=",ok)
+    # Matched empty inventory after a new session. Resource cache growth
+    # is recorded, not automatically equated with a leak.
+    shop.call("_dismiss_customer")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.call("_apply_accessibility")
+    manager.call("reset_session_feedback")
+    await _runtime145_settle()
+    var reset: Dictionary=await _runtime145_sample(shop,"reset",completed_days,Time.get_ticks_usec()-start)
+    checkpoints.append(reset)
+    ok=ok and completed_days==12 and trades.size()==24 and checkpoints.size()==14 and int(reset["day"])==1 and int(reset["sales"])==0 and int(reset["stock"])==0 and int(reset["reserve"])==0 and int(reset["carrying"])==-1 and int(reset["orphans"])<=int(baseline["orphans"])
+    var output: FileAccess=FileAccess.open(OUT_DIR.path_join("runtime145_lifecycle.json"),FileAccess.WRITE)
+    if output==null:
+        return false
+    output.store_string(JSON.stringify({"schema":1,"scope":"bounded accelerated real business handlers; seeded demand; no natural navigation, persistence or long real-time soak certification","days":completed_days,"trades":trades,"checkpoints":checkpoints,"elapsed_us":Time.get_ticks_usec()-start,"pass":ok},"  "))
+    output.close()
+    print("DEV 145 RUNTIME LIFECYCLE: days=",completed_days," trades=",trades.size()," checkpoints=",checkpoints.size()," pass=",ok)
+    return ok
+
 func _capture_inventory_integration_regression(shop: Node3D) -> bool:
     var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
@@ -3330,6 +3501,9 @@ func _run_capture() -> void:
     var atmosphere_cpu_ok: bool = await _capture_atmosphere_cpu_profile(shop)
     var palette_dedup_ok: bool = await _capture_palette_dedup_profile(shop)
     var accessibility_event_ok: bool = await _capture_accessibility_event_profile(shop)
+    var runtime_lifecycle_ok: bool = await _capture_runtime_lifecycle_profile(shop)
+    if not runtime_lifecycle_ok:
+        push_error("VISUAL QA FAILED: DEV 145 bounded business lifecycle evidence")
     if not accessibility_event_ok:
         push_error("VISUAL QA FAILED: accessibility event state or pixel evidence")
     if not palette_dedup_ok:
@@ -3366,7 +3540,7 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok and palette_dedup_ok and accessibility_event_ok:
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok and palette_dedup_ok and accessibility_event_ok and runtime_lifecycle_ok:
         print("VISUAL QA CAPTURE PASSED: twenty-four accessibility event comparison frames plus thirty-two palette dedup comparison frames plus twenty-four atmosphere CPU comparison frames plus forty representative retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:

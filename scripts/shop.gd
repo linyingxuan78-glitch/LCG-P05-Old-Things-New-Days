@@ -3129,6 +3129,30 @@ func _fit_licensed_furnishing(parent: Node3D, decor_id: String, category: String
     parent.add_child(anchor)
     return anchor
 
+# DEV147 visual polish: two verified GLB primitives per model. Copy materials
+# only for these fixed decorative instances; saleable copies retain source colours.
+func _polish_licensed_furnishing(anchor: Node3D, colors: Array[Color]) -> bool:
+    var meshes := anchor.find_children("*", "MeshInstance3D", true, false)
+    if meshes.size() != 1 or colors.size() != 2:
+        return false
+    var visual: MeshInstance3D = meshes[0] as MeshInstance3D
+    if visual.mesh == null or visual.mesh.get_surface_count() != colors.size():
+        return false
+    var locals: Array[StandardMaterial3D] = []
+    for surface in range(colors.size()):
+        var source: StandardMaterial3D = visual.get_active_material(surface) as StandardMaterial3D
+        if source == null:
+            return false
+        var local: StandardMaterial3D = source.duplicate() as StandardMaterial3D
+        local.albedo_color = colors[surface]
+        local.roughness = 0.94
+        local.emission_enabled = false
+        locals.append(local)
+    for surface in range(locals.size()):
+        visual.set_surface_override_material(surface, locals[surface])
+    anchor.set_meta("decor_polish", true)
+    return true
+
 func _create_licensed_furnishing_accents(desk: Node3D, original_plant: Node3D) -> void:
     if world.has_node("LicensedFurnishingAccents"):
         return
@@ -3154,6 +3178,13 @@ func _create_licensed_furnishing_accents(desk: Node3D, original_plant: Node3D) -
     if plant == null:
         group.free()
         return
+    # GLB primitive order checked against the registered source binaries:
+    # lamp shade/metal; stand wood/default; plant pot/foliage.
+    # Muted amber, bronze and walnut separate the silhouettes from pale walls
+    # and warm flooring, without adding lights, geometry or collision.
+    _polish_licensed_furnishing(lamp, [Color("b88b50"), Color("52473b")])
+    _polish_licensed_furnishing(stand, [Color("76563f"), Color("a18059")])
+    _polish_licensed_furnishing(plant, [Color("9e6650"), Color("50775d")])
     group.set_meta("entry_original_envelope", original_bounds)
     group.set_meta("desk_original_envelope", desk_bounds)
     # Only remove the previous decorative instance after the bounded

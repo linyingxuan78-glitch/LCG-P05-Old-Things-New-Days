@@ -6607,6 +6607,35 @@ func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> 
             problems.append("DEV147 desk accent not supported by original furniture")
     if actual.size() != 4:
         return
+    # Instance-local palette must not modify shared saleable source material.
+    var polish_palettes: Dictionary = {
+        "DeskLamp": [Color("b88b50"), Color("52473b")],
+        "EntryPlantStand": [Color("76563f"), Color("a18059")],
+        "EntryPlant": [Color("9e6650"), Color("50775d")]
+    }
+    var polish_ids: Dictionary = {}
+    for decor_name in polish_palettes:
+        var polished: Node3D = group.get_node(decor_name) as Node3D
+        var meshes := polished.find_children("*", "MeshInstance3D", true, false)
+        if not bool(polished.get_meta("decor_polish", false)) or meshes.size() != 1:
+            problems.append("DEV147 furnishing polish missing: " + str(decor_name))
+            continue
+        var visual: MeshInstance3D = meshes[0] as MeshInstance3D
+        if visual.mesh == null or visual.mesh.get_surface_count() != 2:
+            problems.append("DEV147 furnishing polish surface contract failed")
+            continue
+        var material_ids: Array[int] = []
+        for surface in range(2):
+            var local: StandardMaterial3D = visual.get_surface_override_material(surface) as StandardMaterial3D
+            var source: StandardMaterial3D = visual.mesh.surface_get_material(surface) as StandardMaterial3D
+            if local == null or source == null or local == source:
+                problems.append("DEV147 furnishing material not isolated")
+                continue
+            var wanted: Color = polish_palettes[decor_name][surface]
+            if not local.albedo_color.is_equal_approx(wanted) or source.albedo_color.is_equal_approx(wanted) or local.emission_enabled or not is_equal_approx(local.roughness, 0.94):
+                problems.append("DEV147 furnishing palette or shared source altered")
+            material_ids.append(local.get_instance_id())
+        polish_ids[decor_name] = material_ids
     var lamp_bounds: AABB = actual["DeskLamp"]
     var book_bounds: AABB = actual["DeskBooks"]
     var stand_bounds: AABB = actual["EntryPlantStand"]
@@ -6624,7 +6653,18 @@ func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> 
         after_ids.append(child.get_instance_id())
     if ids != after_ids or before != shop.call("_build_save_payload") or (shop.get("stock") as Array).size() != 27:
         problems.append("DEV147 furnishing preview changed identity or commerce")
-    print("DEV147 LICENSED FURNISHING QA: four reused CC0 instances, supported bounds, no collision/light, stable identity, save isolation")
+    for decor_name in polish_ids:
+        var polished: Node3D = group.get_node(decor_name) as Node3D
+        var meshes := polished.find_children("*", "MeshInstance3D", true, false)
+        var visual: MeshInstance3D = meshes[0] as MeshInstance3D
+        var after_material_ids: Array[int] = []
+        for surface in range(2):
+            var local: Material = visual.get_surface_override_material(surface)
+            if local != null:
+                after_material_ids.append(local.get_instance_id())
+        if after_material_ids != polish_ids[decor_name]:
+            problems.append("DEV147 furnishing polish material replaced during theme preview")
+    print("DEV147 LICENSED FURNISHING QA: four reused CC0 instances, supported bounds, isolated local palette, no collision/light, stable identity, save isolation")
 
 func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

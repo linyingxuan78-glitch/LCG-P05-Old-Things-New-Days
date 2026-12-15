@@ -627,6 +627,15 @@ func _capture_interior_styles(shop: Node3D) -> bool:
         camera.look_at(target,Vector3.UP)
         await create_timer(0.45).timeout
         ok=(await _capture("dev147_counter_botanical_1280x720",Vector2i(1280,720))) and ok
+        for style in [1,2,3]:
+            ok=bool(shop.call("_preview_decoration_style")) and ok
+            ok=ok and int(shop.call("_decoration_style_index"))==style
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev147_counter_theme_%s_1280x720" % names[style],Vector2i(1280,720))) and ok
+        ok=bool(shop.call("_cancel_decoration_preview")) and ok
+        ok=ok and committed==shop.call("_build_save_payload")
+        await create_timer(0.45).timeout
+        ok=(await _capture("dev147_counter_theme_restored_1280x720",Vector2i(1280,720))) and ok
         camera.global_transform=original_view
     print("TR-18 VISUAL CAPTURE: eighteen theme/comfort/cancel/compact/desk/poster/board frames; plus DEV147 counter botanical closeup; human visual review still required; pass=",ok)
     return ok

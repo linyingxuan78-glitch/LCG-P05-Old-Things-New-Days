@@ -595,6 +595,9 @@ var accessory_poster_papers: Array[StandardMaterial3D]=[]
 var accessory_poster_labels: Array[Label3D]=[]
 var accessory_motif_groups: Array[Node3D]=[]
 var accessory_motif_material: StandardMaterial3D
+# DEV147: instance-local palette variants retain the exact uploaded GLB.
+var counter_botanical_materials: Array[StandardMaterial3D]=[]
+var counter_botanical_originals: Array[Color]=[]
 var accessory_poster_rule_mesh: ArrayMesh
 var accessory_poster_rule_material: StandardMaterial3D
 var accessory_accent_materials: Array[StandardMaterial3D]=[]
@@ -3112,6 +3115,31 @@ func _create_counter_botanical_accent() -> void:
     anchor.add_child(plant)
     # Preserve the source transform on the imported scene root.
     anchor.scale = Vector3.ONE * 1.7
+    # GLB primitive order: pot (wood), foliage (plant). Duplicate once for
+    # this placed decoration; never mutate the shared imported resource.
+    for node in anchor.find_children("*","MeshInstance3D",true,false):
+        var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.mesh==null or mesh.mesh.get_surface_count()!=2:
+            continue
+        for surface in range(2):
+            var source: StandardMaterial3D=mesh.get_active_material(surface) as StandardMaterial3D
+            if source==null:
+                continue
+            var local: StandardMaterial3D=source.duplicate() as StandardMaterial3D
+            counter_botanical_originals.append(source.albedo_color)
+            counter_botanical_materials.append(local)
+            mesh.set_surface_override_material(surface,local)
+    _sync_counter_botanical_finish(interior_accessory_index)
+
+func _sync_counter_botanical_finish(style: int) -> void:
+    if counter_botanical_materials.size()!=2 or counter_botanical_originals.size()!=2:
+        return
+    # Match the existing accessory themes without adding geometry or lights.
+    var pot: Array[Color]=[counter_botanical_originals[0],Color("a68b68"),Color("9b6b57"),Color("b6a995")]
+    var leaves: Array[Color]=[counter_botanical_originals[1],Color("668f67"),Color("637c5b"),Color("749997")]
+    var selected: int=clampi(style,0,3)
+    counter_botanical_materials[0].albedo_color=pot[selected]
+    counter_botanical_materials[1].albedo_color=leaves[selected]
 
 func _create_shop_personality() -> void:
     if world.has_node("ShopPersonality"):
@@ -10531,6 +10559,7 @@ func _sync_accessory_finish() -> void:
         if is_instance_valid(group):
             group.visible=int(group.get_meta("accessory_style",0))==style
     _sync_interior_lamp_palette()
+    _sync_counter_botanical_finish(style)
     if interior_accessory_sign!=null:
         interior_accessory_sign.text="ACCESSORIES\n%s\nE / A · PREVIEW" % ACCESSORY_NAMES[style]
 

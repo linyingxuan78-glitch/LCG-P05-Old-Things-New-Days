@@ -6594,10 +6594,25 @@ func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> voi
             problems.append("DEV147 plant extends beyond counter safe bounds: "+str(bounds))
     var before: Dictionary=shop.call("_build_save_payload")
     var id: int=anchor.get_instance_id()
+    var mats: Array=shop.get("counter_botanical_materials")
+    var original: Array=shop.get("counter_botanical_originals")
+    if mats.size()!=2 or original.size()!=2:
+        problems.append("DEV147 imported counter plant material contract failed")
+        return
+    var mat_ids: Array[int]=[mats[0].get_instance_id(),mats[1].get_instance_id()]
+    var pots: Array[Color]=[original[0],Color("a68b68"),Color("9b6b57"),Color("b6a995")]
+    var leaves: Array[Color]=[original[1],Color("668f67"),Color("637c5b"),Color("749997")]
+    for style in [1,2,3,0]:
+        shop.call("_preview_decoration_style")
+        if int(shop.call("_decoration_style_index"))!=style or mats[0].albedo_color!=pots[style] or mats[1].albedo_color!=leaves[style]:
+            problems.append("DEV147 counter theme palette mismatch "+str(style))
+        if mat_ids!=[mats[0].get_instance_id(),mats[1].get_instance_id()] or before!=shop.call("_build_save_payload"):
+            problems.append("DEV147 counter material replaced or preview changed save")
     shop.call("_preview_decoration_style")
     shop.call("_cancel_decoration_preview")
-    if not is_instance_valid(anchor) or anchor.get_instance_id()!=id or before!=shop.call("_build_save_payload") or (shop.get("stock") as Array).size()!=27:
-        problems.append("DEV147 plant changed commerce state or was recreated")
+    if not is_instance_valid(anchor) or anchor.get_instance_id()!=id or before!=shop.call("_build_save_payload") or (shop.get("stock") as Array).size()!=27 or mats[0].albedo_color!=original[0] or mats[1].albedo_color!=original[1]:
+        problems.append("DEV147 plant changed commerce state, was recreated or failed palette restore")
+    print("DEV147 COUNTER THEME QA: four accessory palettes, stable material IDs, save isolation, cancellation restore")
     print("DEV147 COUNTER ASSET QA: original GLB, actual mesh bounds, noncollision, no lights, retained node, 27 SKU and save isolation")
 
 func _check_environmental_details(shop: Node, problems: Array[String]) -> void:

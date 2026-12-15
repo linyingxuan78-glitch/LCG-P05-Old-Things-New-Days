@@ -244,7 +244,7 @@ func _business_fields(p: Dictionary) -> Dictionary:
             fields[key]=p[key]
     return fields
 func _same(a: Dictionary,b: Dictionary) -> bool:
-    return JSON.stringify(a)==JSON.stringify(b)
+    return JSON.parse_string(JSON.stringify(a))==JSON.parse_string(JSON.stringify(b))
 func _disk_checkpoint(shop: Node3D,elapsed: int) -> Dictionary:
     var path: String=str(shop.get("qa_isolated_save_path"))
     var before: Dictionary=_business_fields(shop.call("_build_save_payload"))
@@ -254,6 +254,34 @@ func _disk_checkpoint(shop: Node3D,elapsed: int) -> Dictionary:
     var saved: Dictionary=shop.call("_select_valid_save_data",path)
     var disk: Dictionary=_business_fields(saved)
     return {"elapsed_us":elapsed,"write_us":write_us,"wrote":wrote,"file_exists":FileAccess.file_exists(path),"expected":before,"disk":disk,"pass":wrote and not saved.is_empty() and _same(before,disk)}
+# The dependency graph is a bounded probe, not an enumeration of every
+# Godot Resource, runtime-created material, shader or renderer allocation.
+func _dependencies() -> Array[String]:
+    var todo: Array[String]=["res://main.tscn"]
+    var seen: Dictionary={}
+    while not todo.is_empty():
+        var path: String=todo.pop_back()
+        if seen.has(path):
+            continue
+        seen[path]=true
+        for encoded in ResourceLoader.get_dependencies(path):
+            var parts: PackedStringArray=encoded.split("::")
+            var dep: String=parts[parts.size()-1]
+            if dep.begins_with("res://") and not seen.has(dep):
+                todo.append(dep)
+    var paths: Array[String]=[]
+    for path in seen:
+        paths.append(str(path))
+    paths.sort()
+    return paths
+func _retention_sample(paths: Array[String]) -> Dictionary:
+    var cached: Array[String]=[]
+    for path in paths:
+        if ResourceLoader.has_cached(path):
+            cached.append(path)
+    var sample: Dictionary=_monitors()
+    sample["cached_dependency_paths"]=cached
+    return sample
 func _release_scene(shop: Node3D) -> Dictionary:
     var id: int=shop.get_instance_id()
     root.remove_child(shop)
@@ -265,7 +293,8 @@ func _run() -> void:
         quit(1)
         return
     root.size=Vector2i(1280,720)
-    var before: Dictionary=_monitors()
+    var paths: Array[String]=_dependencies()
+    var before: Dictionary=_retention_sample(paths)
     var sessions: Array[Dictionary]=[]
     var ok: bool=true
     for i in range(1,SESSIONS+1):
@@ -292,7 +321,7 @@ func _run() -> void:
         shop=null
         scene=null
         await _settle()
-        record["after_unload"]=_monitors()
+        record["after_unload"]=_retention_sample(paths)
         record["first_scene_released"]=released["instance_released"]
         # Fresh scene, same process, real disk read and production payload restore.
         scene=load("res://main.tscn") as PackedScene
@@ -315,27 +344,32 @@ func _run() -> void:
         restored=null
         scene=null
         await _settle()
-        record["after_reload_unload"]=_monitors()
+        record["after_reload_unload"]=_retention_sample(paths)
+        for quiet_frame in range(60):
+            await process_frame
+            await RenderingServer.frame_post_draw
+        record["after_quiet_frames"]=_retention_sample(paths)
         record["second_scene_released"]=second["instance_released"]
         var clean: bool=true
         for suffix in ["",".bak",".pending",".draft"]:
             if FileAccess.file_exists(path+suffix):
-                clean=clean and DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))==OK
+                var removed: bool=DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))==OK
+                clean=removed and clean
             clean=clean and not FileAccess.file_exists(path+suffix)
         record["isolated_save_cleaned"]=clean
         var teardown: bool=true
-        for stage in ["after_unload","after_reload_unload"]:
+        for stage in ["after_unload","after_reload_unload","after_quiet_frames"]:
             var p: Dictionary=record[stage]
             teardown=teardown and int(p["orphans"])<=int(before["orphans"]) and int(p["nodes"])==int(before["nodes"])
         record["teardown_pass"]=teardown
         ok=ok and bool(record["invariants_pass"]) and bool(record["coverage_pass"]) and bool(record["restore"]["pass"]) and bool(record["first_scene_released"]) and bool(record["second_scene_released"]) and teardown and clean
         sessions.append(record)
-    var after: Dictionary=_monitors()
+    var after: Dictionary=_retention_sample(paths)
     var file: FileAccess=FileAccess.open(OUT_DIR.path_join("runtime145_extended.json"),FileAccess.WRITE)
     if file==null:
         quit(1)
         return
-    file.store_string(JSON.stringify({"schema":2,"scope":"600-second real-time sessions, production process and physics, isolated QA disk saves, explicit payload reconstruction; no human play, no hardware certification; long-frame association is not causation","duration_us_per_session":DURATION_US,"sessions":sessions,"before_scene":before,"after_scene":after,"pass":ok},"  "))
+    file.store_string(JSON.stringify({"schema":2,"scope":"600-second real-time sessions, production process and physics, isolated QA disk saves, explicit payload reconstruction; no human play, no hardware certification; long-frame association is not causation","duration_us_per_session":DURATION_US,"dependency_probe_paths":paths,"sessions":sessions,"before_scene":before,"after_scene":after,"pass":ok},"  "))
     file.close()
     print("DEV 145 EXTENDED PROFILE: sessions=",sessions.size()," pass=",ok)
     quit(0 if ok else 1)

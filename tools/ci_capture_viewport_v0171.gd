@@ -1799,11 +1799,19 @@ func _capture_palette_dedup_profile(shop: Node3D) -> bool:
 # Candidate is QA-only, and all other accessibility controls must retain
 # their original complete visual-comfort path.
 func _event144_toggle(shop: Node3D, event: String, candidate: bool) -> void:
+    # Mode 1 calls the same defaults used by the actual player buttons.
+    # Mode 0 retains the old full-refresh path only as a QA reference.
     if event=="font":
-        shop.call("_toggle_ui_font",candidate)
+        if candidate:
+            shop.call("_toggle_ui_font")
+        else:
+            shop.call("_toggle_ui_font",false)
     else:
         var which: int={"large_text":0,"contrast":1,"motion":2,"pictures":3,"compact_hud":4,"camera":5,"soft":6}[event]
-        shop.call("_toggle_accessibility",which,candidate)
+        if candidate:
+            shop.call("_toggle_accessibility",which)
+        else:
+            shop.call("_toggle_accessibility",which,false)
 
 func _event144_prefs(shop: Node3D) -> Array:
     var prefs: Array=[]
@@ -1909,8 +1917,12 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
                 var target_ok: bool=(int(shop.get("font_mode"))==0 if event=="font" else (bool(shop.get("large_text")) if event=="large_text" else bool(shop.get("compact_hud")) and not (shop.get("hud_help_panel") as Control).visible))
                 ok=ok and exact and ui_match and world_match and save_match and changed and target_ok and count==1-mode
                 states[label]={"fixture":fixture,"event":event,"mode":mode,"width":dims.x,"height":dims.y,"world_refresh_calls":count,"rgba_exact":exact,"ui_match":ui_match,"world_match":world_match,"save_match":save_match,"target_ok":target_ok,"snapshot_entries":expected.size()}
-                _event144_toggle(shop,event,false)
-                ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
+                # Restore via the same path, including the production default.
+                shop.set("qa_accessibility_world_calls",0)
+                _event144_toggle(shop,event,mode==1)
+                var restore_calls: int=int(shop.get("qa_accessibility_world_calls"))
+                shop.set("qa_accessibility_world_calls",-1)
+                ok=ok and restore_calls==1-mode and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
         root.size=Vector2i(1280,720)
         await process_frame
         if event!="compact_hud":
@@ -1931,7 +1943,7 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
                 rows.append("%s,%d,%d,%d,1,%d" % [fixture,mode,window+1,sample+1,elapsed])
                 ok=ok and elapsed>0
             ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
-    # Exercise real noncandidate switches even when QA requests the shortcut.
+    # Exercise every noncandidate switch through its production default.
     # Every switch must still perform one full world refresh in both directions.
     _cpu143_prepare(shop,"normal")
     shop.call("_open_settings_menu")
@@ -1954,7 +1966,7 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
     if tf==null or sf==null:
         return false
     tf.store_string("\n".join(rows)+"\n")
-    sf.store_string(JSON.stringify({"schema":1,"scope":"QA-only full setting event timing; excludes real preference disk write; not GPU or FPS","calls_per_batch":1,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"noncandidate_controls":controls,"restored_counter":int(shop.get("qa_accessibility_world_calls"))},"  "))
+    sf.store_string(JSON.stringify({"schema":1,"scope":"Production-default vs QA reference setting event timing; excludes real preference disk write; not GPU or FPS","calls_per_batch":1,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"noncandidate_controls":controls,"restored_counter":int(shop.get("qa_accessibility_world_calls"))},"  "))
     tf.close()
     sf.close()
     ok=ok and rows.size()==193 and states.size()==24 and controls.size()==5

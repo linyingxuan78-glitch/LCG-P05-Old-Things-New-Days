@@ -1,0 +1,151 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "6a7cb33c174f3d4d188d0488ec444f3841e5f7d7",
+    "linux_run": 49488187867,
+    "windows_visual_run": 49488187945,
+    "artifact_id": 16854469928,
+    "archive_bytes": 60653140,
+    "archive_sha256": "e3fdbab2e6168d25a7a1fe4001281b100b797c32af38c97df319d36649f36a7f",
+    "archive_pngs": 334,
+    "validator": "dev144_event_review.py",
+    "validator_exit": 0,
+    "screenshots": 24,
+    "exact_rgba_pairs": 12,
+    "timed_events": 192,
+    "noncandidate_switches": 10,
+    "previous_windows_native_exe_commit": "c79371836209696f2ecc39b67e52444660ed898a",
+    "previous_windows_native_exe_run": 49484452955
+  },
+  "method": "ABBA/BAAB, 16 observations per mode per fixture, nearest-rank P95 (max of 16), median per window of 8. Synchronous event handler wall time in one Windows CI software-rendering run; QA excludes disk writes. No statistical significance, physical GPU or user input-to-photon claim.",
+  "comparisons": [
+    {
+      "fixture": "font_normal",
+      "reference_us": 139404.5,
+      "candidate_us": 137163,
+      "reference_p95_us": 146383,
+      "candidate_p95_us": 144915,
+      "reference_windows_us": [
+        140951,
+        139404.5
+      ],
+      "candidate_windows_us": [
+        137783.5,
+        137163
+      ],
+      "reduction_pct": 1.6079107919758688,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "font_comfort",
+      "reference_us": 141549,
+      "candidate_us": 136492,
+      "reference_p95_us": 147925,
+      "candidate_p95_us": 147097,
+      "reference_windows_us": [
+        141717.5,
+        141192.5
+      ],
+      "candidate_windows_us": [
+        135198,
+        138103.5
+      ],
+      "reduction_pct": 3.5726144303386107,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "large_text_normal",
+      "reference_us": 137623,
+      "candidate_us": 134730.5,
+      "reference_p95_us": 143345,
+      "candidate_p95_us": 141017,
+      "reference_windows_us": [
+        137807.5,
+        137623
+      ],
+      "candidate_windows_us": [
+        134730.5,
+        134994.5
+      ],
+      "reduction_pct": 2.101756247138923,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "large_text_comfort",
+      "reference_us": 137205,
+      "candidate_us": 135291.5,
+      "reference_p95_us": 147929,
+      "candidate_p95_us": 139305,
+      "reference_windows_us": [
+        137753,
+        137097
+      ],
+      "candidate_windows_us": [
+        135040,
+        135550
+      ],
+      "reduction_pct": 1.394628475638643,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "compact_hud_normal",
+      "reference_us": 134931.5,
+      "candidate_us": 132221.5,
+      "reference_p95_us": 138893,
+      "candidate_p95_us": 136327,
+      "reference_windows_us": [
+        135120.5,
+        134931.5
+      ],
+      "candidate_windows_us": [
+        132550.5,
+        132221.5
+      ],
+      "reduction_pct": 2.00842649788967,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "compact_hud_comfort",
+      "reference_us": 135997,
+      "candidate_us": 131096.5,
+      "reference_p95_us": 145854,
+      "candidate_p95_us": 136932,
+      "reference_windows_us": [
+        135997,
+        136243
+      ],
+      "candidate_windows_us": [
+        132200.5,
+        128435.5
+      ],
+      "reduction_pct": 3.6033883100362507,
+      "both_candidate_windows_below_both_reference_windows": true
+    }
+  ],
+  "summary": {
+    "positive_fixtures": 6,
+    "all_candidate_windows_faster_fixtures": 6,
+    "p95_not_increased_fixtures": 6,
+    "mean_fixture_reduction_pct": 2.3814541255029944
+  },
+  "decision": {
+    "production": "ENABLE_SCOPED_UI_ONLY_EVENTS_ON_DEVELOPMENT_BRANCH",
+    "scope": [
+      "font",
+      "large_text",
+      "compact_hud"
+    ],
+    "full_refresh": [
+      "initialization",
+      "contrast",
+      "motion",
+      "pictures",
+      "camera",
+      "soft"
+    ],
+    "reason": "12 exact RGBA pairs, state/save checks, 10 noncandidate full refresh controls, all six positive and separated median windows. Small event-only gain; final production-default regression required before release.",
+    "limitations": "One runner, limited fixtures, sampled atmosphere state, not all resource states, no human art or hardware certification. Preference persistence code unchanged but actual disk write not included in timing.",
+    "regression": "Mode 1 invokes actual default setting handlers; Mode 0 remains QA reference. Verify reverse toggle through same path, full visual and native QA plus internal EXE; no acceptance claim before results.",
+    "release": "HOLD"
+  }
+}

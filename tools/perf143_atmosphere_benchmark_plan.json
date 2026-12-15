@@ -1,0 +1,30 @@
+{
+  "schema": 1,
+  "base_commit": "11bc0e06046d729294a3d8e5fc180622a31aa494",
+  "source_paths": [
+    "scripts/shop.gd",
+    "tools/ci_capture_viewport_v0171.gd"
+  ],
+  "scope": "DEV 143 developer-only comparative experiment, no player visual setting changed",
+  "modes": {
+    "0": "pre-142 retail lamp property submissions (reference within the new common code)",
+    "1": "existing player lamp guards",
+    "2": "existing lamp guards plus candidate live readback guards for sun, ambient, shade/window/sidewalk color, reflection/contact shader uniforms and contact/puddle visibility"
+  },
+  "fixtures": [
+    "normal",
+    "rain",
+    "soft",
+    "contrast",
+    "transition"
+  ],
+  "steady_screenshots": 24,
+  "samples_per_window": 8,
+  "windows_per_fixture": 6,
+  "calls_per_batch": 16,
+  "timed_batches": 240,
+  "timed_refresh_calls": 3840,
+  "method": "Synchronous Time.get_ticks_usec batches after post-draw, no per-call pixel capture or readback inside timing. Compare per-window distributions and paired mode windows. Transition fixture includes field assignments. Mode 0 is reconstructed reference, not archived binary; common QA branches may add overhead. Actual state readback and exact RGBA comparison required. No default mode 2 until measured evidence supports it.",
+  "adoption": "Retain mode 1 by default. Do not claim CPU or GPU improvements before completed native/visual evidence.",
+  "release": "HOLD"
+}

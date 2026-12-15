@@ -213,6 +213,7 @@ var daily_history: Array[Dictionary] = []
 var consignment_stock: Array[int] = []
 var paused: bool = false
 var qa_mode: bool = false # QA scripts must never overwrite a real player save.
+var qa_atmosphere_profile_mode: int = 1 # DEV 143: reference=0, shipped guards=1, candidate=2; QA-only.
 var qa_force_save_failure: bool = false # Fault injection for Godot QA only.
 var qa_save_fault_stage: String = "" # before_publish or promote; isolated QA only.
 var qa_isolated_save_path: String = "" # Exercise real save code without a player file.
@@ -1479,6 +1480,8 @@ func _qa_set_retail_lamp_range_candidate(enabled: bool) -> bool:
     return true
 
 func _sync_interior_lamp_palette() -> void:
+    var guarded: bool=_qa_atmosphere_resource_guard()
+    var reference_lights: bool=qa_mode and qa_atmosphere_profile_mode==0
     var style: int=decoration_draft_accessory if decoration_preview_active else interior_accessory_index
     var original: Color=INTERIOR_LAMP_TINTS[0]
     var tint: Color=INTERIOR_LAMP_TINTS[style]
@@ -1489,11 +1492,11 @@ func _sync_interior_lamp_palette() -> void:
         tint=original.lerp(tint,0.5)
     for lamp in shop_lamps:
         if is_instance_valid(lamp) and bool(lamp.get_meta("interior_style_lamp",false)):
-            if lamp.light_color!=tint:
+            if reference_lights or lamp.light_color!=tint:
                 lamp.light_color=tint
-    if shop_lamp_shade_finish!=null:
+    if shop_lamp_shade_finish!=null and (not guarded or shop_lamp_shade_finish.albedo_color!=INTERIOR_SHADE_TINTS[style]):
         shop_lamp_shade_finish.albedo_color=INTERIOR_SHADE_TINTS[style]
-    if shop_lamp_shade_plain!=null:
+    if shop_lamp_shade_plain!=null and (not guarded or shop_lamp_shade_plain.albedo_color!=INTERIOR_SHADE_TINTS[0]):
         shop_lamp_shade_plain.albedo_color=INTERIOR_SHADE_TINTS[0]
 
 func _sync_shop_lamp_shades() -> void:
@@ -1586,12 +1589,17 @@ func _create_showroom_contact_shadow(body: Node3D, fitted: AABB) -> MeshInstance
 func _sync_showroom_contact_shadows() -> void:
     if showroom_shadow_material==null:
         return
-    showroom_shadow_material.set_shader_parameter("strength",0.14 if soft_lighting else 0.22)
+    var guarded: bool=_qa_atmosphere_resource_guard()
+    var strength: float=0.14 if soft_lighting else 0.22
+    if not guarded or not _atmosphere_shader_matches(showroom_shadow_material,"strength",strength):
+        showroom_shadow_material.set_shader_parameter("strength",strength)
     for bay in furniture_showroom.values():
         var contact: MeshInstance3D=bay["contact_shadow"]
         var sample: Node3D=bay["visual"]
         if is_instance_valid(contact):
-            contact.visible=sample.visible and not high_contrast
+            var desired: bool=sample.visible and not high_contrast
+            if not guarded or contact.visible!=desired:
+                contact.visible=desired
 
 # Reversible placement uses precisely the original five occupied footprints.
 # Each whole bay travels with its model, collision, sign and SKU identity.
@@ -5646,10 +5654,15 @@ func _refresh_merchandise_contacts(slot: int) -> void:
 func _sync_merchandise_contacts() -> void:
     if merchandise_contact_material==null:
         return
-    merchandise_contact_material.set_shader_parameter("strength",0.10 if soft_lighting else 0.16)
+    var guarded: bool=_qa_atmosphere_resource_guard()
+    var strength: float=0.10 if soft_lighting else 0.16
+    if not guarded or not _atmosphere_shader_matches(merchandise_contact_material,"strength",strength):
+        merchandise_contact_material.set_shader_parameter("strength",strength)
     for masks in merchandise_contact_pools.values():
         for mask in masks:
-            mask.visible=bool(mask.get_meta("occupied",false)) and not high_contrast
+            var desired: bool=bool(mask.get_meta("occupied",false)) and not high_contrast
+            if not guarded or mask.visible!=desired:
+                mask.visible=desired
 
 func _create_textile_shelf_shadows(body: Node3D, slot: int) -> void:
     var masks: Array[MeshInstance3D]=[]
@@ -5730,13 +5743,19 @@ func _refresh_textile_shelf_shadows(slot: int) -> void:
 func _sync_textile_contact_shadows() -> void:
     if textile_contact_material==null:
         return
-    textile_contact_material.set_shader_parameter("strength",0.12 if soft_lighting else 0.18)
+    var guarded: bool=_qa_atmosphere_resource_guard()
+    var strength: float=0.12 if soft_lighting else 0.18
+    if not guarded or not _atmosphere_shader_matches(textile_contact_material,"strength",strength):
+        textile_contact_material.set_shader_parameter("strength",strength)
     for contact in textile_contact_shadows:
         if is_instance_valid(contact):
-            contact.visible=not high_contrast
+            if not guarded or contact.visible!=(not high_contrast):
+                contact.visible=not high_contrast
     for masks in textile_shelf_shadows.values():
         for mask in masks:
-            mask.visible=bool(mask.get_meta("occupied_textile",false)) and not high_contrast
+            var desired: bool=bool(mask.get_meta("occupied_textile",false)) and not high_contrast
+            if not guarded or mask.visible!=desired:
+                mask.visible=desired
 
 func _split_clothing_rack(mesh: Mesh) -> Array[ArrayMesh]:
     var result: Array[ArrayMesh] = []
@@ -10791,7 +10810,28 @@ func _apply_visual_comfort() -> void:
         camera.fov = 70.0 if gentle_camera else 74.0
     _apply_day_atmosphere()
 
+# DEV 143: compare the actual atmosphere paths without enabling an
+# unmeasured candidate for players. No persisted setting or gameplay toggle.
+func _qa_set_atmosphere_profile_mode(mode: int) -> bool:
+    if not qa_mode or mode<0 or mode>2:
+        return false
+    qa_atmosphere_profile_mode=mode
+    return true
+
+func _qa_atmosphere_resource_guard() -> bool:
+    return qa_mode and qa_atmosphere_profile_mode==2
+
+# Read the live shader value rather than caching it: a replaced material or
+# a real state transition must still receive its desired value.
+func _atmosphere_shader_matches(material: ShaderMaterial, parameter: StringName, desired: Variant) -> bool:
+    var current: Variant=material.get_shader_parameter(parameter)
+    if typeof(current)==TYPE_FLOAT and typeof(desired)==TYPE_FLOAT:
+        return is_equal_approx(float(current),float(desired))
+    return current==desired
+
 func _apply_day_atmosphere() -> void:
+    var guarded: bool=_qa_atmosphere_resource_guard()
+    var reference_lights: bool=qa_mode and qa_atmosphere_profile_mode==0
     _sync_textile_contact_shadows()
     _sync_merchandise_contacts()
     _sync_showroom_contact_shadows()
@@ -10799,55 +10839,77 @@ func _apply_day_atmosphere() -> void:
     # Keep the indoor ambient energy and comfort setting intact.
     var rainy: bool = playing and day_event_id == "rain"
     if sunlight_light != null:
-        sunlight_light.light_energy = (0.72 if soft_lighting else 0.95) * (0.88 if rainy else 1.0)
-        sunlight_light.light_color = Color("e2e8ed") if rainy else Color("fff3dc")
+        var sun_energy: float=(0.72 if soft_lighting else 0.95) * (0.88 if rainy else 1.0)
+        var sun_color: Color=Color("e2e8ed") if rainy else Color("fff3dc")
         # Static highlight profiles separate surface response from diffuse energy.
-        sunlight_light.light_specular = 0.25 if high_contrast else ((0.38 if rainy else 0.55) if soft_lighting else (0.55 if rainy else 0.78))
+        var sun_specular: float=0.25 if high_contrast else ((0.38 if rainy else 0.55) if soft_lighting else (0.55 if rainy else 0.78))
+        if not guarded or not is_equal_approx(sunlight_light.light_energy,sun_energy):
+            sunlight_light.light_energy=sun_energy
+        if not guarded or sunlight_light.light_color!=sun_color:
+            sunlight_light.light_color=sun_color
+        if not guarded or not is_equal_approx(sunlight_light.light_specular,sun_specular):
+            sunlight_light.light_specular=sun_specular
     # The comfort switch must affect the indoor lamps as well as sunlight.
     # Preserve their original relative brightness and keep rain changes outside.
     for lamp in shop_lamps:
         if is_instance_valid(lamp):
             # DEV 142: do not resubmit unchanged light properties on atmosphere refresh.
             var desired_energy: float = float(lamp.get_meta("normal_energy")) * (0.78 if soft_lighting else 1.0)
-            if not is_equal_approx(lamp.light_energy,desired_energy):
+            if reference_lights or not is_equal_approx(lamp.light_energy,desired_energy):
                 lamp.light_energy=desired_energy
             # Only the retail fittings use this material-highlight profile.
             # Backroom lights retain their original settings.
             if bool(lamp.get_meta("interior_style_lamp",false)):
                 var desired_specular: float = 0.20 if high_contrast else (0.35 if soft_lighting else 0.60)
-                if not is_equal_approx(lamp.light_specular,desired_specular):
+                if reference_lights or not is_equal_approx(lamp.light_specular,desired_specular):
                     lamp.light_specular=desired_specular
     _sync_interior_lamp_palette()
     if shop_environment != null:
-        shop_environment.ambient_light_energy = 0.74 if soft_lighting else 0.82
-        shop_environment.background_color = Color("a3b5bb") if rainy else COZY_PALETTE[7]
+        var ambient: float=0.74 if soft_lighting else 0.82
+        var background: Color=Color("a3b5bb") if rainy else COZY_PALETTE[7]
+        if not guarded or not is_equal_approx(shop_environment.ambient_light_energy,ambient):
+            shop_environment.ambient_light_energy=ambient
+        if not guarded or shop_environment.background_color!=background:
+            shop_environment.background_color=background
     var window_tint := Color(0.47, 0.62, 0.69, 0.34) if rainy else Color(0.55, 0.79, 0.79, 0.24)
     for material in weather_window_materials:
-        material.albedo_color = window_tint
+        if not guarded or material.albedo_color!=window_tint:
+            material.albedo_color=window_tint
     if storefront_glass_material != null and storefront_glass_material.get_shader_parameter("pane_tint") != window_tint:
         storefront_glass_material.set_shader_parameter("pane_tint", window_tint)
     _sync_glass_reflection_profiles(rainy)
     _sync_weather_sidewalk(rainy)
     for puddle in weather_puddles:
-        puddle.visible = rainy
+        if not guarded or puddle.visible!=rainy:
+            puddle.visible=rainy
 
 # Restrained stylized reflections; no scene capture or extra lights.
 func _sync_glass_reflection_profiles(rainy: bool) -> void:
+    var guarded: bool=_qa_atmosphere_resource_guard()
     var comfort: float = 0.60 if soft_lighting else 1.0
     if high_contrast:
         comfort=0.0
     if storefront_glass_material!=null:
-        storefront_glass_material.set_shader_parameter("reflection_strength",(0.035 if rainy else 0.06)*comfort)
-        storefront_glass_material.set_shader_parameter("reflection_tint",Color("d4e3e9") if rainy else Color("f5e8d1"))
+        var strength: float=(0.035 if rainy else 0.06)*comfort
+        var tint: Color=Color("d4e3e9") if rainy else Color("f5e8d1")
+        if not guarded or not _atmosphere_shader_matches(storefront_glass_material,"reflection_strength",strength):
+            storefront_glass_material.set_shader_parameter("reflection_strength",strength)
+        if not guarded or not _atmosphere_shader_matches(storefront_glass_material,"reflection_tint",tint):
+            storefront_glass_material.set_shader_parameter("reflection_tint",tint)
     if collectible_glass_material!=null:
-        collectible_glass_material.set_shader_parameter("reflection_strength",0.035*comfort)
-        collectible_glass_material.set_shader_parameter("reflection_tint",Color("f5e8d1"))
+        var strength: float=0.035*comfort
+        var tint: Color=Color("f5e8d1")
+        if not guarded or not _atmosphere_shader_matches(collectible_glass_material,"reflection_strength",strength):
+            collectible_glass_material.set_shader_parameter("reflection_strength",strength)
+        if not guarded or not _atmosphere_shader_matches(collectible_glass_material,"reflection_tint",tint):
+            collectible_glass_material.set_shader_parameter("reflection_tint",tint)
 
 func _sync_weather_sidewalk(rainy: bool) -> void:
     if weather_sidewalk_material == null or weather_sidewalk_shader == null or not is_instance_valid(weather_sidewalk_mesh):
         return
     var tint: Color = Color("a2aaa9") if rainy else Color("c6beb0")
-    weather_sidewalk_material.albedo_color = tint
+    if not _qa_atmosphere_resource_guard() or weather_sidewalk_material.albedo_color!=tint:
+        weather_sidewalk_material.albedo_color=tint
     if weather_sidewalk_shader.get_shader_parameter("surface_tint") != tint:
         weather_sidewalk_shader.set_shader_parameter("surface_tint", tint)
     if weather_sidewalk_shader.get_shader_parameter("rainy") != rainy:

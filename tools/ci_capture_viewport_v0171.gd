@@ -598,13 +598,25 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     camera.look_at(board_centre,Vector3.UP)
     await create_timer(0.45).timeout
     ok=(await _capture("dev146_decor_boards_comfort_1280x720",Vector2i(1280,720))) and ok
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.set("soft_lighting",false)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.55).timeout
+    ok=(await _capture("dev146_decor_boards_normal_1920x1080",Vector2i(1920,1080))) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.set("soft_lighting",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
     camera.global_transform=overview
     ok=bool(shop.call("_cancel_decoration_preview")) and ok
     ok=ok and not preview_panel.visible
     ok=ok and committed==shop.call("_build_save_payload")
     await create_timer(0.40).timeout
     ok=(await _capture("tr18_cancel_restored_1280x720",Vector2i(1280,720))) and ok
-    print("TR-18 VISUAL CAPTURE: seventeen theme/comfort/cancel/compact/desk/poster/board frames; human visual review still required; pass=",ok)
+    print("TR-18 VISUAL CAPTURE: eighteen theme/comfort/cancel/compact/desk/poster/board frames; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

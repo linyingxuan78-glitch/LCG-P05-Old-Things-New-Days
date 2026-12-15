@@ -584,6 +584,7 @@ const DECORATION_STYLE_NAMES = ["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
 const DECORATION_STYLES = [[0,0,0,0],[1,1,0,1],[2,3,1,2],[3,2,2,3]]
 var interior_style_board: StaticBody3D
 var interior_style_sign: Label3D
+var interior_decor_backplate: MeshInstance3D
 var interior_accessory_sign: Label3D
 var accessory_mat_material: StandardMaterial3D
 var accessory_mat_original: Color
@@ -10472,6 +10473,11 @@ func _create_interior_finish_controls() -> void:
     interior_style_board=_box(world,Vector3(8.46,2.40,5.45),Vector3(1.05,0.64,0.12),Color("35463b"),"InteriorStyleBoard",true) as StaticBody3D
     interior_style_board.rotation.y=-PI/2.0
     interior_style_sign=_make_finish_control_label(interior_style_board)
+    # The six controls share one shallow matte wall backing. Keep the board
+    # bodies and all collision/interaction coordinates unchanged.
+    var backing: Node3D=_box(world,Vector3(8.51,2.025,6.65),Vector3(0.032,1.57,3.58),Color("c6c7b8"),"DecorationWallBacking")
+    interior_decor_backplate=backing.get_child(0) as MeshInstance3D
+    interior_decor_backplate.cast_shadow=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
     _sync_interior_finish()
 
 func _sync_accessory_finish() -> void:
@@ -10534,7 +10540,27 @@ func _sync_interior_finish() -> void:
     if interior_cancel_sign!=null:
         interior_cancel_sign.text="CANCEL DECOR\nE / A · REVERT" if decoration_preview_active else "CANCEL DECOR\nNO DRAFT"
     _sync_accessory_finish()
+    _sync_decoration_board_presentation()
     _refresh_decoration_preview_summary()
+
+# Only the six theme controls use the enlarged, measured lettering.
+# World-space width/height budgets include outline and line spacing.
+func _sync_decoration_board_presentation() -> void:
+    if interior_decor_backplate!=null:
+        var wall: int=decoration_draft_wall if decoration_preview_active else interior_wall_index
+        (interior_decor_backplate.material_override as StandardMaterial3D).albedo_color=INTERIOR_WALL_COLORS[wall].lerp(INTERIOR_INSET_COLORS[wall],0.36)
+    for label: Label3D in [interior_wall_sign,interior_floor_sign,interior_apply_sign,interior_cancel_sign,interior_accessory_sign,interior_style_sign]:
+        if label==null:
+            continue
+        label.font_size=34 if large_text else 30
+        label.modulate=Color.WHITE if high_contrast else Color("fff1ce")
+        var font: Font=label.font if label.font!=null else ThemeDB.fallback_font
+        var lines: PackedStringArray=label.text.split("\n")
+        var width: float=1.0
+        for line in lines:
+            width=maxf(width,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size).x+2.0*label.outline_size)
+        var height: float=maxf(1.0,float(lines.size())*(font.get_height(label.font_size)+absf(label.line_spacing))+2.0*label.outline_size)
+        label.pixel_size=minf(0.0026,minf(0.90/width,0.50/height))
 
 func _start_decoration_preview() -> void:
     if decoration_preview_active:
@@ -11067,6 +11093,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
         return
     _apply_accessibility_node(ui_layer)
     _layout_decoration_preview_hud()
+    _sync_decoration_board_presentation()
     if ledger_trend_chart != null:
         ledger_trend_chart.call("set_contrast", high_contrast)
     if ledger_stock_chart != null:

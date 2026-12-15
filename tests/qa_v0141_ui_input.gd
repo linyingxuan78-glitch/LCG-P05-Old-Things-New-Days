@@ -4198,6 +4198,55 @@ func _check_decoration_preview_geometry(panel: Panel, rows: Array[Label], tag: S
             problems.append("Decoration HUD measured text overflow/overlap: %s %s min=%s size=%s at=%s panel=%s" % [tag,label.text.split("\n")[0],minimum,label.size,label.position,panel.size])
         previous_bottom=label.position.y+label.size.y
 
+func _check_decor_board_polish(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
+    var backing: MeshInstance3D=shop.get("interior_decor_backplate")
+    if backing==null or backing.mesh==null or backing.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF or bool(shop.call("_stock_visual_has_collision",backing.get_parent())):
+        problems.append("DEV146 decoration wall backing missing or interactive")
+        return
+    var backing_id: int=backing.get_instance_id()
+    var material: StandardMaterial3D=backing.material_override
+    var old_large: bool=shop.get("large_text")
+    var old_contrast: bool=shop.get("high_contrast")
+    var old_payload: Dictionary=shop.call("_build_save_payload")
+    var wall_colors: Array[Color]=[Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
+    var inset_colors: Array[Color]=[Color("82917b"),Color("788f79"),Color("a67f79"),Color("778e9a")]
+    var wall_indices: Array[int]=[1,2,3,0]
+    for wall in wall_indices:
+        shop.call("_preview_decoration_finish","wall")
+        for large in [false,true]:
+            for contrast in [false,true]:
+                shop.set("large_text",large)
+                shop.set("high_contrast",contrast)
+                shop.call("_apply_accessibility")
+                if backing.get_instance_id()!=backing_id or backing.material_override!=material or material.albedo_color!=wall_colors[wall].lerp(inset_colors[wall],0.36):
+                    problems.append("DEV146 decoration backing palette or identity mismatch")
+                for key in ["interior_wall_sign","interior_floor_sign","interior_apply_sign","interior_cancel_sign","interior_accessory_sign","interior_style_sign"]:
+                    var label: Label3D=shop.get(key)
+                    if label==null:
+                        problems.append("DEV146 missing board label "+key)
+                        continue
+                    var font: Font=label.font if label.font!=null else ThemeDB.fallback_font
+                    var lines: PackedStringArray=label.text.split("\n")
+                    var width: float=0.0
+                    for line in lines:
+                        width=maxf(width,font.get_string_size(line,HORIZONTAL_ALIGNMENT_LEFT,-1,label.font_size).x+2.0*label.outline_size)
+                    var height: float=float(lines.size())*(font.get_height(label.font_size)+absf(label.line_spacing))+2.0*label.outline_size
+                    if label.font_size!=(34 if large else 30) or label.pixel_size<=0.0 or width*label.pixel_size>0.901 or height*label.pixel_size>0.501 or (contrast and label.modulate!=Color.WHITE):
+                        problems.append("DEV146 board lettering exceeds world-space budget "+key)
+                if old_payload!=shop.call("_build_save_payload"):
+                    problems.append("DEV146 board polish changed saved state")
+    shop.call("_cancel_decoration_preview")
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    if material.albedo_color!=wall_colors[0].lerp(inset_colors[0],0.36):
+        problems.append("DEV146 decoration backing failed to restore")
+    shop.call("_new_game")
+    print("DEV146 DECOR BOARD POLISH QA: 16 wall/comfort combinations, 96 measured labels, static noncollision backing and saved state")
+
 func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -11630,6 +11679,7 @@ func _run() -> void:
     await _check_interior_finishes(shop, problems)
     _check_decoration_preview(shop, problems)
     _check_decoration_style_sets(shop, problems)
+    _check_decor_board_polish(shop, problems)
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
     _check_retail_environment_balance(shop, problems)

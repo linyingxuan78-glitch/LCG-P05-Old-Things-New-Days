@@ -1,0 +1,144 @@
+{
+  "schema": 1,
+  "source": {
+    "natural": {
+      "commit": "c787b6ff497c0fe770989c836924aabdbed2ab36",
+      "run": 49501598976,
+      "artifact": 16860347369,
+      "sha256": "882c4f2744c6fabca733a377015f61ffeccbdc9cda7da9d963ec3117d5f9b972"
+    },
+    "realtime": {
+      "commit": "21744b8528122eddc06c9dcd921fef055fc602c2",
+      "run": 49505005701,
+      "artifact": 16861789453,
+      "sha256": "afbf29092274d115d59acd0dbb4c91d1335630befa68aad88c356fc0730a64bf"
+    },
+    "linux": {
+      "run": 49505005783,
+      "artifact": 16860433963,
+      "sha256": "593902b1e54f71143f9348942f50f5594a19e342f6586b12c2d29a6cf308ffbc"
+    }
+  },
+  "independent_review": {
+    "tool": "dev145_integrated_review.py (locally implemented and executed; prior review scripts not found at expected tools paths)",
+    "current_exit": 0,
+    "historical_exit": 2,
+    "historical_artifact": 16860074702,
+    "historical_rejection": "All three live_start orphan samples exceed baseline; startup traces absent."
+  },
+  "linux": {
+    "suites_passed": 24,
+    "suites_failed": 0,
+    "import_errors": 0,
+    "startup_errors": 0
+  },
+  "visual": {
+    "png_count": 334,
+    "scope": "archive count and capture log, not manual visual review"
+  },
+  "lifecycle": {
+    "days": 12,
+    "trades": 24,
+    "releases": 108,
+    "checkpoints": 14,
+    "frame_samples": 70
+  },
+  "natural": {
+    "visits": 18,
+    "sales": 9,
+    "out_of_stock": 8,
+    "over_budget": 1,
+    "scenario_sales": [
+      0,
+      5,
+      4
+    ],
+    "scenario_order": [
+      "empty",
+      "affordable",
+      "ordinary"
+    ],
+    "tracked_release_flags": 45,
+    "checkpoints": 9,
+    "frame_samples": 45,
+    "reset_memory_bytes": [
+      100553693,
+      100760025,
+      100832517
+    ]
+  },
+  "realtime": {
+    "duration_us": [
+      180050096,
+      180053656,
+      180046359
+    ],
+    "focused_us": [
+      180049738,
+      180053303,
+      180046042
+    ],
+    "visitors": 24,
+    "sales": 12,
+    "natural_departures": 21,
+    "forced_cleanup": 3,
+    "release_flags": 60,
+    "reports_closed": 3,
+    "live_checkpoints": 39,
+    "frame_samples": 540,
+    "median_us": 57449,
+    "p95_nearest_rank_us": 102968,
+    "max_us": 710889,
+    "startup_orphan_traces": [
+      [
+        9,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9,
+        0,
+        0,
+        0,
+        0
+      ],
+      [
+        9,
+        0,
+        0,
+        0,
+        0
+      ]
+    ],
+    "live_and_reset_orphans": 0,
+    "reset_memory_bytes": [
+      94717215,
+      94782607,
+      94847095
+    ],
+    "reset_objects": [
+      7845,
+      7846,
+      7846
+    ],
+    "reset_resources": [
+      255,
+      255,
+      255
+    ],
+    "reset_nodes": [
+      2535,
+      2535,
+      2535
+    ],
+    "scene_before_memory": 25422543,
+    "scene_after_memory": 66544267,
+    "scene_before_nodes": 1,
+    "scene_after_nodes": 1,
+    "scene_before_resources": 1,
+    "scene_after_resources": 63
+  },
+  "decision": "Bounded runtime and natural-customer archive gates pass. Retain production logic. Transient startup orphan counts clear after first sampled frame; specific identities not recorded. Small retained static allocation growth and post-teardown caches require longer investigation; no leak-free or target hardware performance certification. Windows ANGLE Microsoft Basic Render Driver, QA silent/no disk. Full current Windows native/EXE/visual revalidation and manual play remain open. Release HOLD."
+}

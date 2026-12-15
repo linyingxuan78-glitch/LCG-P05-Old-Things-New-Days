@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "e9e596824341ffc29af6181a4e5251a5f8bd02fc",
+    "linux_run": 49449246546,
+    "visual_run": 49449246578,
+    "artifact_id": 16838345660,
+    "strict_validator_exit": 0,
+    "screenshots": 24,
+    "exact_rgba_pairs": 16,
+    "timed_batches": 240,
+    "refresh_calls": 3840
+  },
+  "median_us": {
+    "normal": [
+      110.59375,
+      112.21875,
+      118.21875
+    ],
+    "rain": [
+      106.09375,
+      105.53125,
+      110.84375
+    ],
+    "soft": [
+      106.21875,
+      113.75,
+      120.03125
+    ],
+    "contrast": [
+      113.28125,
+      113.71875,
+      116.90625
+    ],
+    "transition": [
+      147.125,
+      148.34375,
+      171.34375
+    ]
+  },
+  "decision": "Reject mode 2; mode 1 retained as current path, no demonstrated speedup. No global atmosphere cache. QA-only duplicate palette call candidate; original player behavior remains.",
+  "candidate_plan": {
+    "fixtures": [
+      "normal",
+      "rain",
+      "comfort",
+      "decor_preview",
+      "decor_cancelled",
+      "inventory_changed",
+      "annex_expanded",
+      "annex_removed"
+    ],
+    "screenshots": 32,
+    "exact_pairs": 16,
+    "batches": 256,
+    "refresh_calls": 2048,
+    "mode_order": "ABBA or BAAB by fixture",
+    "expected_palette_calls": [
+      2,
+      1
+    ],
+    "scope": "whole visual comfort CPU timing, count outside measured batches, exact snapshot/save/PNG tests, candidate not enabled for players"
+  },
+  "release": "HOLD"
+}

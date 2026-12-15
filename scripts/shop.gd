@@ -214,6 +214,7 @@ var consignment_stock: Array[int] = []
 var paused: bool = false
 var qa_mode: bool = false # QA scripts must never overwrite a real player save.
 var qa_atmosphere_profile_mode: int = 1 # DEV 143: reference=0, shipped guards=1, candidate=2; QA-only.
+var qa_palette_call_count: int = -1 # DEV 143: nonnegative only during untimed QA counting.
 var qa_force_save_failure: bool = false # Fault injection for Godot QA only.
 var qa_save_fault_stage: String = "" # before_publish or promote; isolated QA only.
 var qa_isolated_save_path: String = "" # Exercise real save code without a player file.
@@ -1480,6 +1481,8 @@ func _qa_set_retail_lamp_range_candidate(enabled: bool) -> bool:
     return true
 
 func _sync_interior_lamp_palette() -> void:
+    if qa_mode and qa_palette_call_count>=0:
+        qa_palette_call_count+=1
     var guarded: bool=_qa_atmosphere_resource_guard()
     var reference_lights: bool=qa_mode and qa_atmosphere_profile_mode==0
     var style: int=decoration_draft_accessory if decoration_preview_active else interior_accessory_index
@@ -1499,8 +1502,9 @@ func _sync_interior_lamp_palette() -> void:
     if shop_lamp_shade_plain!=null and (not guarded or shop_lamp_shade_plain.albedo_color!=INTERIOR_SHADE_TINTS[0]):
         shop_lamp_shade_plain.albedo_color=INTERIOR_SHADE_TINTS[0]
 
-func _sync_shop_lamp_shades() -> void:
-    _sync_interior_lamp_palette()
+func _sync_shop_lamp_shades(sync_palette: bool = true) -> void:
+    if sync_palette:
+        _sync_interior_lamp_palette()
     for visual in shop_lamp_shades:
         if is_instance_valid(visual):
             visual.material_override=shop_lamp_shade_plain if high_contrast else shop_lamp_shade_finish
@@ -10779,7 +10783,7 @@ func _sync_storefront_metal_material() -> void:
         if is_instance_valid(metal_mesh) and metal_mesh.material_override != desired:
             metal_mesh.material_override = desired
 
-func _apply_visual_comfort() -> void:
+func _apply_visual_comfort(qa_skip_duplicate_palette: bool = false) -> void:
     if reduced_motion or high_contrast:
         _stop_restoration_feedback()
     _sync_shelf_wood_material()
@@ -10803,7 +10807,9 @@ func _apply_visual_comfort() -> void:
     _sync_radio_finishes()
     _sync_book_finishes()
     _sync_toy_finishes()
-    _sync_shop_lamp_shades()
+    # DEV 143 candidate: atmosphere below applies the same palette again.
+    # No cross-frame cache, and the player path remains unchanged.
+    _sync_shop_lamp_shades(not (qa_mode and qa_skip_duplicate_palette))
     # Static, non-pulsing lighting and player-controlled camera parameters.
     # These lower discomfort potential but do not certify seizure safety.
     if camera != null:

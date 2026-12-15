@@ -1642,6 +1642,159 @@ func _capture_atmosphere_cpu_profile(shop: Node3D) -> bool:
     print("DEV 143 ATMOSPHERE CPU PROFILE: screenshots=",states.size()," batches=",timings.size()-1," calls=",(timings.size()-1)*16," pass=",ok)
     return ok
 
+# DEV 143: compare the whole synchronous visual-comfort entry point.
+# Reuse the strict atmosphere snapshot; test real local fixture changes.
+func _palette143_fixture(shop: Node3D, fixture: String) -> bool:
+    _cpu143_prepare(shop,"rain" if fixture=="rain" else ("contrast" if fixture=="comfort" else "normal"))
+    var ok: bool=true
+    if fixture.begins_with("decor"):
+        var committed: Dictionary=shop.call("_build_save_payload")
+        ok=bool(shop.call("_preview_decoration_finish","accessory"))
+        ok=ok and bool(shop.get("decoration_preview_active")) and int(shop.get("decoration_draft_accessory"))==1
+        ok=ok and committed==shop.call("_build_save_payload")
+        if fixture=="decor_cancelled":
+            ok=bool(shop.call("_cancel_decoration_preview")) and ok
+            ok=ok and not bool(shop.get("decoration_preview_active")) and committed==shop.call("_build_save_payload")
+    if fixture=="inventory_changed":
+        var stock: Array=shop.get("stock")
+        stock[0]=0
+        stock[26]=1
+        shop.call("_refresh_shelf",0)
+        shop.call("_refresh_shelf",26)
+        ok=ok and int(stock[0])==0 and int(stock[26])==1 and int(stock.reduce(func(a,b):return int(a)+int(b),0))==13
+    if fixture.begins_with("annex"):
+        var reserve: Array=shop.get("backroom_stock")
+        reserve.fill(0)
+        ok=bool(shop.call("_qa_set_backroom_layout_level",1)) and ok
+        reserve[0]=18
+        shop.call("_refresh_backroom_room")
+        ok=ok and (shop.get("backroom_slots") as Array).size()==36
+        if fixture=="annex_removed":
+            reserve.fill(0)
+            ok=bool(shop.call("_qa_set_backroom_layout_level",0)) and ok
+            shop.call("_refresh_backroom_room")
+        var level: int=0 if fixture=="annex_removed" else 1
+        var expected_capacity: int=24 if level==0 else 36
+        ok=ok and int(shop.get("backroom_layout_level"))==level and (shop.get("backroom_slots") as Array).size()==expected_capacity
+        var player: Node3D=shop.get("player")
+        var head: Node3D=shop.get("head")
+        var camera: Camera3D=shop.get("camera")
+        player.position=Vector3(2.25,0.12,-9.05) if level==0 else Vector3(8.25,0.12,-9.6)
+        player.rotation=Vector3.ZERO
+        head.rotation=Vector3.ZERO
+        camera.rotation=Vector3.ZERO
+        camera.look_at(Vector3(2.25,1.35,-13.85) if level==0 else Vector3(8.25,1.35,-13.85),Vector3.UP)
+    shop.call("_refresh_ui")
+    shop.call("_hide_world_guides")
+    var manager: Node=shop.get("ui_vfx")
+    manager.call("reset_session_feedback")
+    return ok
+
+# Both modes must recover from the same deliberately changed light inputs.
+# No artificial resource mutation or persistent state change is left behind.
+func _palette143_changed_start(shop: Node3D) -> bool:
+    var contrast: bool=bool(shop.get("high_contrast"))
+    var soft: bool=bool(shop.get("soft_lighting"))
+    var event: String=str(shop.get("day_event_id"))
+    var style_field: String="decoration_draft_accessory" if bool(shop.get("decoration_preview_active")) else "interior_accessory_index"
+    var style: int=int(shop.get(style_field))
+    shop.set("high_contrast",not contrast)
+    shop.set("soft_lighting",not soft)
+    shop.set("day_event_id","none" if event=="rain" else "rain")
+    shop.set(style_field,(style+1)%4)
+    shop.call("_apply_visual_comfort",false)
+    var changed: Array=_cpu143_snapshot(shop)
+    shop.set("high_contrast",contrast)
+    shop.set("soft_lighting",soft)
+    shop.set("day_event_id",event)
+    shop.set(style_field,style)
+    return not changed.is_empty()
+
+func _palette143_inventory_readback(shop: Node3D) -> Dictionary:
+    var stock: Array=shop.get("stock")
+    var reserve: Array=shop.get("backroom_stock")
+    var slots: Array=shop.get("backroom_slots")
+    var visible_reserve: int=0
+    for slot in slots:
+        visible_reserve+=int(slot.visible)
+    return {"stock_total":stock.reduce(func(a,b):return int(a)+int(b),0),"reserve_total":reserve.reduce(func(a,b):return int(a)+int(b),0),"reserve_visible":visible_reserve,"capacity":slots.size(),"layout":int(shop.get("backroom_layout_level")),"preview":bool(shop.get("decoration_preview_active")),"accessory":int(shop.get("decoration_draft_accessory")) if bool(shop.get("decoration_preview_active")) else int(shop.get("interior_accessory_index")),"rain":str(shop.get("day_event_id"))=="rain","contrast":bool(shop.get("high_contrast")),"soft":bool(shop.get("soft_lighting"))}
+
+func _capture_palette_dedup_profile(shop: Node3D) -> bool:
+    if not bool(shop.get("qa_mode")):
+        return false
+    var rows: Array[String]=["fixture,mode,window,sample,calls,elapsed_us"]
+    var states: Dictionary={}
+    var fixtures: Array[String]=["normal","rain","comfort","decor_preview","decor_cancelled","inventory_changed","annex_expanded","annex_removed"]
+    var ok: bool=true
+    for fixture in fixtures:
+        ok=_palette143_fixture(shop,fixture) and ok
+        shop.call("_apply_visual_comfort",false)
+        var expected: Array=_cpu143_snapshot(shop)
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var inventory: Dictionary=_palette143_inventory_readback(shop)
+        ok=ok and not expected.is_empty() and inventory["reserve_total"]==inventory["reserve_visible"]
+        var camera: Camera3D=shop.get("camera")
+        var pose: Transform3D=camera.global_transform
+        var fov: float=camera.fov
+        for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
+            root.size=dims
+            var reference: Image
+            for mode in [0,1]:
+                ok=_palette143_changed_start(shop) and ok
+                var previous: Array=_cpu143_snapshot(shop)
+                ok=ok and previous!=expected
+                shop.set("qa_palette_call_count",0)
+                shop.call("_apply_visual_comfort",mode==1)
+                var count: int=int(shop.get("qa_palette_call_count"))
+                shop.set("qa_palette_call_count",-1)
+                var state_match: bool=expected==_cpu143_snapshot(shop) and inventory==_palette143_inventory_readback(shop) and saved==shop.call("_build_save_payload")
+                await create_timer(0.40).timeout
+                var label: String="palette143_%s_m%d_%dx%d" % [fixture,mode,dims.x,dims.y]
+                ok=(await _capture(label,dims)) and ok
+                var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+".png")))
+                var exact: bool=false
+                if frame!=null and not frame.is_empty():
+                    if mode==0:
+                        reference=frame
+                        exact=true
+                    else:
+                        exact=reference!=null and reference.get_size()==frame.get_size() and reference.get_data()==frame.get_data()
+                ok=ok and state_match and exact and count==2-mode and camera.global_transform.is_equal_approx(pose) and is_equal_approx(camera.fov,fov)
+                states[label]={"fixture":fixture,"mode":mode,"width":dims.x,"height":dims.y,"palette_calls":count,"state_match":state_match,"rgba_exact":exact,"snapshot_entries":expected.size(),"inventory":inventory}
+        root.size=Vector2i(1280,720)
+        var order: Array[int]=[0,1,1,0]
+        if fixtures.find(fixture)%2==1:
+            order.reverse()
+            order=[1,0,0,1]
+        for window in range(order.size()):
+            var mode: int=order[window]
+            for warmup in range(3):
+                shop.call("_apply_visual_comfort",mode==1)
+            for sample in range(8):
+                await RenderingServer.frame_post_draw
+                var started: int=Time.get_ticks_usec()
+                for repeat in range(8):
+                    shop.call("_apply_visual_comfort",mode==1)
+                var elapsed: int=Time.get_ticks_usec()-started
+                rows.append("%s,%d,%d,%d,8,%d" % [fixture,mode,window+1,sample+1,elapsed])
+                ok=ok and elapsed>0
+            ok=ok and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload") and inventory==_palette143_inventory_readback(shop)
+    # Restore base fixture before returning to other visual QA.
+    shop.set("qa_palette_call_count",-1)
+    shop.call("_new_game")
+    root.size=Vector2i(1280,720)
+    var tf: FileAccess=FileAccess.open(OUT_DIR.path_join("palette143_batches.csv"),FileAccess.WRITE)
+    var sf: FileAccess=FileAccess.open(OUT_DIR.path_join("palette143_states.json"),FileAccess.WRITE)
+    if tf==null or sf==null:
+        return false
+    tf.store_string("\n".join(rows)+"\n")
+    sf.store_string(JSON.stringify({"schema":1,"scope":"QA-only synchronous duplicate palette candidate; timed whole visual comfort call; not GPU or FPS","calls_per_batch":8,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"restored_counter":int(shop.get("qa_palette_call_count"))},"  "))
+    tf.close()
+    sf.close()
+    ok=ok and rows.size()==257 and states.size()==32
+    print("DEV 143 PALETTE DEDUP PROFILE: screenshots=",states.size()," batches=",rows.size()-1," calls=",(rows.size()-1)*8," pass=",ok)
+    return ok
+
 func _capture_inventory_integration_regression(shop: Node3D) -> bool:
     var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
@@ -2989,6 +3142,9 @@ func _run_capture() -> void:
     var render_cost_ok: bool = await _capture_render_cost_isolation(shop)
     var retail_range_ok: bool = await _capture_retail_range_candidate(shop)
     var atmosphere_cpu_ok: bool = await _capture_atmosphere_cpu_profile(shop)
+    var palette_dedup_ok: bool = await _capture_palette_dedup_profile(shop)
+    if not palette_dedup_ok:
+        push_error("VISUAL QA FAILED: synchronous palette dedup state or pixel evidence")
     if not atmosphere_cpu_ok:
         push_error("VISUAL QA FAILED: atmosphere CPU profile or exact state/pixel restoration")
     if not retail_range_ok:
@@ -3021,8 +3177,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok:
-        print("VISUAL QA CAPTURE PASSED: twenty-four atmosphere CPU comparison frames plus forty representative retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok and palette_dedup_ok:
+        print("VISUAL QA CAPTURE PASSED: thirty-two palette dedup comparison frames plus twenty-four atmosphere CPU comparison frames plus forty representative retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

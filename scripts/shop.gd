@@ -547,8 +547,9 @@ const INTERIOR_WALL_COLORS = [Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Co
 const INTERIOR_INSET_COLORS = [Color("82917b"),Color("788f79"),Color("a67f79"),Color("778e9a")]
 const INTERIOR_FLOOR_COLORS = [
     [Color("a57754"),Color("ad805e"),Color("bd8a63")],
-    [Color("aa8b63"),Color("bca078"),Color("c7ae86")],
-    [Color("c2ad8d"),Color("d0bda1"),Color("dcc9aa")],
+    # DEV146: matched-render validated oak and birch (rollback: 373df1d).
+    [Color("987c59"),Color("a58b6a"),Color("b59876")],
+    [Color("9a907c"),Color("ab9f89"),Color("baad95")],
     [Color("6f5040"),Color("805e4b"),Color("916e55")]
 ]
 var interior_wall_index: int=0
@@ -593,6 +594,8 @@ var accessory_poster_papers: Array[StandardMaterial3D]=[]
 var accessory_poster_labels: Array[Label3D]=[]
 var accessory_motif_groups: Array[Node3D]=[]
 var accessory_motif_material: StandardMaterial3D
+var accessory_poster_rule_mesh: ArrayMesh
+var accessory_poster_rule_material: StandardMaterial3D
 var accessory_accent_materials: Array[StandardMaterial3D]=[]
 var accessory_accent_originals: Array[Color]=[]
 var retail_local_finishes: Array[int] = [-1,-1,-1,-1,-1,-1,-1,-1,-1]
@@ -3138,8 +3141,42 @@ func _create_shop_personality() -> void:
         line.outline_size = 0
         poster.add_child(line)
         accessory_poster_labels.append(line)
+        _create_accessory_paper_rule(poster)
         _create_accessory_poster_motifs(poster)
     _sync_accessory_finish()
+
+# DEV146: original inked inset rule, four thin strips in ONE shared mesh.
+# It sits on the paper, behind the label plane. No collision/light nodes,
+# no per-style allocations and no changes to the original wall fixtures.
+func _create_accessory_paper_rule(poster: Node3D) -> void:
+    if accessory_poster_rule_mesh == null:
+        var surface := SurfaceTool.new()
+        surface.begin(Mesh.PRIMITIVE_TRIANGLES)
+        var strips: Array[Rect2] = [
+            Rect2(-0.58, 0.264, 1.16, 0.012),
+            Rect2(-0.58, -0.276, 1.16, 0.012),
+            Rect2(-0.58, -0.264, 0.012, 0.528),
+            Rect2(0.568, -0.264, 0.012, 0.528)
+        ]
+        for strip in strips:
+            var a := Vector3(strip.position.x, strip.position.y, 0.0)
+            var b := Vector3(strip.end.x, strip.position.y, 0.0)
+            var c := Vector3(strip.end.x, strip.end.y, 0.0)
+            var d := Vector3(strip.position.x, strip.end.y, 0.0)
+            for vertex in [a,c,b,a,d,c]:
+                surface.set_normal(Vector3(0,0,1))
+                surface.add_vertex(vertex)
+        accessory_poster_rule_mesh = surface.commit()
+        accessory_poster_rule_material = StandardMaterial3D.new()
+        accessory_poster_rule_material.roughness = 0.90
+        accessory_poster_rule_material.cull_mode = BaseMaterial3D.CULL_DISABLED
+    var rule := MeshInstance3D.new()
+    rule.name = "PaperRule"
+    rule.mesh = accessory_poster_rule_mesh
+    rule.material_override = accessory_poster_rule_material
+    rule.position.z = 0.061
+    rule.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+    poster.add_child(rule)
 
 # Original procedural ornament geometry on the poster frame corners.
 # All three designs are allocated once; switching style changes visibility only.
@@ -10464,6 +10501,8 @@ func _sync_accessory_finish() -> void:
     # Existing wall accents retain their original colours in the original style.
     for i in range(accessory_accent_materials.size()):
         accessory_accent_materials[i].albedo_color=accessory_accent_originals[i] if style==0 else (mats[style] if i%2==0 else frames[style])
+    if accessory_poster_rule_material!=null:
+        accessory_poster_rule_material.albedo_color=papers[style].lerp(inks[style],0.65)
     if accessory_motif_material!=null:
         accessory_motif_material.albedo_color=trim[style]
     for group in accessory_motif_groups:

@@ -1,0 +1,14 @@
+# Development 146 — integrated interior art (internal, pending regression)
+
+Rollback / immutable pre-integration baseline: 373df1d68bc5a8352e513facc966ac02bfbd9826. Previous production validation: a6eb281f29fd4ba5b6ca2181335da7a8a60356a0; Linux at 373df1d passed 24/24 (run 49526256372, artifact 16871820870, SHA256 a2bcf38c8447e9e7368196e1202b58083d18b9c6cc342fb1cc07a92f0ff0e64d).
+Windows QA and standalone internal EXE at a6eb281 passed (run 49525429281); full visual run 49525429263 passed (artifact 16873025374, SHA256 ef794ac9149408e36a95dd7ae4f142ad4d587843a6b007a00ad96fb7ad82b885). All 341 PNGs structurally valid, 17 TR-18 frames present, capture/import/performance logs without ERROR markers. Assistant visual inspection of the 720p contact sheet: four themes discernible; poster corner marks visible but paper surface sparse; six decoration boards visible but relatively small text; compact and full preview present and hidden in desk. These are pre-integration images, not new production visual acceptance or human playtest.
+
+Floor candidate run 49526256430 / artifact 16872250724 (SHA256 1f90a9d099777c8d6ce004d326b98f64f566045bd65a0b33f595e8854be8d22d) passed 8/8 A/B/A and 24/24 capture targets, independent review zero issues. Integrated exactly the previously tested six albedo values:
+- Natural oak (floor index 1): old aa8b63,bca078,c7ae86 -> new 987c59,a58b6a,b59876.
+- Pale birch (floor index 2): old c2ad8d,d0bda1,dcc9aa -> new 9a907c,ab9f89,baad95.
+- Original walnut and dark chestnut remain unchanged. No change to theme indices, save schema, stock, prices, lighting or material identity. Existing player saves keep the same theme selection and see the refined albedo.
+- Historical A/B/A is reproducible at 373df1d. Current harness applies legacy values only in QA and verifies candidate via ordinary _sync_interior_finish; restores legacy for comparison then reasserts integrated production palette. Independent checker now expects the true integrated-default marker, not historical archives.
+
+Original art refinement: two poster paper inset borders, each one MeshInstance3D, sharing one original procedural eight-triangle ArrayMesh and one material, no new light/collision, no shadow casting. Theme-specific ink-paper blended color, existing motifs and wording untouched. Exact new art not accepted until rendered; wall layers and control-board typography deferred to avoid unverified layout changes. Tests retain prior theme transactions and assert all 12 floor swatches, material identity, border geometry, color switching, and cancel.
+
+Full Linux + Windows native/EXE + visual regression and integrated A/B/A recheck triggered by changed production and QA files. Release HOLD; no merge main, Drive replacement, version change, paid assets or disabled accessibility mechanisms. Dev145 physical hardware, long-frame attribution and human playtest gates stay open.

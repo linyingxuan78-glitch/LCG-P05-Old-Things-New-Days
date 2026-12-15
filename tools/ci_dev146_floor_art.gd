@@ -1,5 +1,6 @@
 extends SceneTree
-# DEV146 original palette experiment. QA-only; never replaces the player palette.
+# DEV146 integrated palette verification. A/B/A uses legacy colour only in QA.
+# Actual candidate is now the normal player material sync; previous evidence remains at 373df1d.
 # The same scene, camera, shop data and materials are reused in each A/B/A pair.
 const OUT_DIR: String = "res://documentation/dev146_floor_art"
 const KEYS: Array[String] = ["floor_base","floor_dark","floor_light"]
@@ -34,9 +35,9 @@ func _ids(materials: Dictionary) -> Array[int]:
         values.append((materials[key] as StandardMaterial3D).get_instance_id())
     return values
 
-func _apply_candidate(materials: Dictionary, style: int) -> void:
+func _apply_legacy(materials: Dictionary, style: int) -> void:
     for i in range(KEYS.size()):
-        (materials[KEYS[i]] as StandardMaterial3D).albedo_color = Color(CANDIDATE[style][i])
+        (materials[KEYS[i]] as StandardMaterial3D).albedo_color = Color(ORIGINAL[style][i])
 
 func _capture(shop: Node3D, materials: Dictionary, style: int, comfort: bool, dims: Vector2i, stage: String, committed: Dictionary, ids: Array[int], view: Transform3D) -> void:
     await _settle()
@@ -124,13 +125,18 @@ func _run() -> void:
                 var committed: Dictionary=shop.call("_build_save_payload")
                 var ids: Array[int]=_ids(materials)
                 var view: Transform3D=camera.global_transform
-                await _capture(shop,materials,style,comfort,dims,"baseline",committed,ids,view)
-                _apply_candidate(materials,style)
-                await _capture(shop,materials,style,comfort,dims,"candidate",committed,ids,view)
                 shop.call("_sync_interior_finish")
+                ok=(_palette(materials)==CANDIDATE[style]) and ok
+                _apply_legacy(materials,style)
+                await _capture(shop,materials,style,comfort,dims,"baseline",committed,ids,view)
+                shop.call("_sync_interior_finish")
+                await _capture(shop,materials,style,comfort,dims,"candidate",committed,ids,view)
+                _apply_legacy(materials,style)
                 await _capture(shop,materials,style,comfort,dims,"restored",committed,ids,view)
+                shop.call("_sync_interior_finish")
+                ok=(_palette(materials)==CANDIDATE[style]) and ok
     ok=bool(shop.call("_cancel_decoration_preview")) and ok
-    sink.store_line(JSON.stringify({"result":true,"pass":ok,"candidate_default_enabled":false,"pairs":8,"captures":24}))
+    sink.store_line(JSON.stringify({"result":true,"pass":ok,"candidate_default_enabled":true,"pairs":8,"captures":24}))
     sink.close()
     root.remove_child(shop)
     shop.free()

@@ -4091,12 +4091,16 @@ func _check_interior_finishes(shop: Node, problems: Array[String]) -> void:
     head.rotation=original_head
     var before: Dictionary=shop.call("_build_save_payload")
     var wall_colors: Array[Color]=[Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
-    var floor_colors: Array[Color]=[Color("ad805e"),Color("bca078"),Color("d0bda1"),Color("805e4b")]
+    var floor_colors: Array[Color]=[Color("ad805e"),Color("a58b6a"),Color("ab9f89"),Color("805e4b")]
+    var floor_base: Array[Color]=[Color("a57754"),Color("987c59"),Color("9a907c"),Color("6f5040")]
+    var floor_light: Array[Color]=[Color("bd8a63"),Color("b59876"),Color("baad95"),Color("916e55")]
     for preset in [1,2,3,0]:
         if int(shop.get("interior_wall_index"))!=preset or int(shop.get("interior_floor_index"))!=preset:
             problems.append("Interior preset cycle mismatch")
         if (materials["wall"] as StandardMaterial3D).albedo_color!=wall_colors[preset] or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=floor_colors[preset]:
             problems.append("Interior preset color mismatch")
+        if (materials["floor_base"] as StandardMaterial3D).albedo_color!=floor_base[preset] or (materials["floor_light"] as StandardMaterial3D).albedo_color!=floor_light[preset]:
+            problems.append("DEV146 floor base/light integration mismatch")
         for kind in surfaces:
             for node in surfaces[kind]:
                 var mesh: MeshInstance3D=node as MeshInstance3D
@@ -4147,7 +4151,7 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     var original: Dictionary=shop.call("_build_save_payload")
     if not bool(shop.call("_preview_decoration_finish","wall")) or not bool(shop.call("_preview_decoration_finish","floor")) or not bool(shop.call("_cycle_retail_finish")):
         problems.append("Decoration preview did not start or cycle all three finishes")
-    if not bool(shop.get("decoration_preview_active")) or (materials["wall"] as StandardMaterial3D).albedo_color!=Color("c5d0bd") or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=Color("bca078") or wood.albedo_color!=Color("927052"):
+    if not bool(shop.get("decoration_preview_active")) or (materials["wall"] as StandardMaterial3D).albedo_color!=Color("c5d0bd") or (materials["floor_dark"] as StandardMaterial3D).albedo_color!=Color("a58b6a") or wood.albedo_color!=Color("927052"):
         problems.append("Decoration draft did not update world materials")
     if original!=shop.call("_build_save_payload") or not bool(shop.call("_save_game")) or original!=shop.call("_build_save_payload"):
         problems.append("Unconfirmed decoration leaked into save payload")
@@ -4224,7 +4228,7 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     var names: Array[String]=["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
     var palettes: Array=[[0,0,0,0],[1,1,0,1],[2,3,1,2],[3,2,2,3]]
     var walls: Array[Color]=[Color("efe8dc"),Color("c5d0bd"),Color("ddc2bc"),Color("c3d0d5")]
-    var floors: Array[Color]=[Color("ad805e"),Color("bca078"),Color("d0bda1"),Color("805e4b")]
+    var floors: Array[Color]=[Color("ad805e"),Color("a58b6a"),Color("ab9f89"),Color("805e4b")]
     var woods: Array[Color]=[Color("bea16e"),Color("927052"),Color("d5bc90")]
     var mats: Array[Color]=[original_mat,Color("788f79"),Color("a77c65"),Color("718b99")]
     var saved: Dictionary=shop.call("_build_save_payload")
@@ -6530,6 +6534,25 @@ func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
     if groups.size()!=6 or material==null or accents.size()!=6 or originals.size()!=6:
         problems.append("Environmental detail resources incomplete")
         return
+    var rule_mesh: ArrayMesh=shop.get("accessory_poster_rule_mesh")
+    var rule_material: StandardMaterial3D=shop.get("accessory_poster_rule_material")
+    var world: Node3D=shop.get("world")
+    var rules: Array[MeshInstance3D]=[]
+    var rule_ids: Array[int]=[]
+    for i in [1,2]:
+        var rule: MeshInstance3D=world.get_node_or_null("ShopPersonality/ShopPoster%d/PaperRule" % i) as MeshInstance3D
+        if rule==null:
+            problems.append("DEV146 missing poster paper rule")
+            return
+        rules.append(rule)
+        rule_ids.append(rule.get_instance_id())
+        if rule.mesh!=rule_mesh or rule.material_override!=rule_material or not is_equal_approx(rule.position.z,0.061) or bool(shop.call("_stock_visual_has_collision",rule)) or rule.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
+            problems.append("DEV146 poster rule resource, placement or collision mismatch")
+    if rule_mesh==null or rule_material==null or rule_mesh.get_surface_count()!=1 or rule_mesh.surface_get_array_len(0)!=24:
+        problems.append("DEV146 poster rule must reuse one eight-triangle mesh")
+        return
+    var papers: Array[Color]=[Color("f1e4c9"),Color("e4e7d3"),Color("ecd8be"),Color("dce6e3")]
+    var inks: Array[Color]=[Color("405746"),Color("405746"),Color("694d3c"),Color("385565")]
     var ids: Array[int]=[]
     for group in groups:
         ids.append(group.get_instance_id())
@@ -6554,6 +6577,11 @@ func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
                 problems.append("Poster ornament selection or reuse failed")
         if visible_count!=(0 if style==0 else 2):
             problems.append("Incorrect number of active ornament groups")
+        if rule_material.albedo_color!=papers[style].lerp(inks[style],0.65):
+            problems.append("DEV146 poster paper rule did not follow theme")
+        for i in range(rules.size()):
+            if rules[i].get_instance_id()!=rule_ids[i] or rules[i].mesh!=rule_mesh or rules[i].material_override!=rule_material:
+                problems.append("DEV146 poster paper rule replaced during theme preview")
         for i in range(accents.size()):
             var expected: Color=originals[i] if style==0 else (accent_colors[style-1] if i%2==0 else frame_colors[style-1])
             if accents[i].albedo_color!=expected:
@@ -6567,6 +6595,8 @@ func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
     if accepted or not bool(shop.get("decoration_preview_active")):
         problems.append("Environmental draft lost on save failure")
     shop.call("_cancel_decoration_preview")
+    if rule_material.albedo_color!=papers[0].lerp(inks[0],0.65):
+        problems.append("DEV146 cancelled paper rule did not restore")
     for group in groups:
         if group.visible:
             problems.append("Cancelled environmental preview retained ornament")

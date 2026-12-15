@@ -26,7 +26,7 @@ def pixels(path, width, height):
 def audit(directory):
     issues=[]; pairs=[]
     rows=[json.loads(s) for s in (directory/"floor_ab.jsonl").read_text(encoding="utf-8").splitlines() if s.strip()]
-    if len(rows)!=25 or rows[-1]!={"result":True,"pass":True,"candidate_default_enabled":False,"pairs":8,"captures":24}:
+    if len(rows)!=25 or rows[-1]!={"result":True,"pass":True,"candidate_default_enabled":True,"pairs":8,"captures":24}:
         raise ValueError("incomplete or failed engine result")
     order=list(itertools.product([1,3],[False,True],[(1280,720),(1920,1080)]))
     labels=[]
@@ -51,7 +51,7 @@ def audit(directory):
         eligible=(peak_reduction>=10 if b["peak_pct"]>=20 else peak_reduction>=-2) and 0<=brightness_reduction<=65 and c["encoded_intensity_median"]>=120
         pairs.append({"style":style,"comfort":comfort,"size":[w,h],"metrics":metrics,"peak_reduction_pp":peak_reduction,"encoded_intensity_reduction":brightness_reduction,"restored":restored,"eligible_for_visual_review":eligible})
     if sorted(p.name for p in directory.glob("*.png"))!=sorted(labels):issues.append("unexpected/missing image set")
-    return {"pass":not issues,"issues":issues,"pairs":pairs,"screen_eligible":sum(p["eligible_for_visual_review"] for p in pairs),"limits":"Fixed ROI, gamma-encoded intensity proxy, not physical luminance or full-screen exposure. Software renderer; no human art or device certification. Candidate remains QA-only."}
+    return {"pass":not issues,"issues":issues,"pairs":pairs,"screen_eligible":sum(p["eligible_for_visual_review"] for p in pairs),"limits":"Fixed ROI, gamma-encoded intensity proxy, not physical luminance or full-screen exposure. Software renderer; no human art or device certification. Integrated default verified by actual material sync; no aesthetic certification."}
 
 def main():
     p=argparse.ArgumentParser();p.add_argument("directory",type=Path);p.add_argument("--out",type=Path,required=True);a=p.parse_args()

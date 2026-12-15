@@ -6572,6 +6572,91 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
     shop.call("_new_game")
     print("RETAIL ENVIRONMENT BALANCE QA: matte ceiling, shared collision-free trim, existing light budget and comfort")
 
+# DEV148: verify the real read-only UI, isolated model lifetime and guards.
+func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
+    var catalog = preload("res://scripts/renovation_catalog.gd")
+    var entries: Array[Dictionary] = catalog.entries()
+    if entries.size() != 4 or not catalog.entries("invalid").is_empty() or not catalog.lookup("invalid").is_empty():
+        problems.append("DEV148 catalog cardinality/filter failure")
+        return
+    var ids: Array[String] = []
+    for entry in entries:
+        if str(entry["id"]) in ids or bool(entry["purchasable"]) or entry["license"] != "CC0 1.0" or not ResourceLoader.exists(str(entry["asset"])) or str(entry["sha256"]).length() != 64:
+            problems.append("DEV148 invalid independent catalog entry")
+        ids.append(str(entry["id"]))
+    entries[0]["title"] = "Mutated test copy"
+    if catalog.lookup("DeskLamp")["title"] == "Mutated test copy":
+        problems.append("DEV148 immutable-by-copy catalog failure")
+    shop.call("_new_game")
+    shop.call("_open_pause")
+    if bool(shop.call("_open_renovation_catalog")):
+        problems.append("DEV148 tutorial guard failed")
+        shop.call("_close_renovation_catalog")
+    shop.call("_resume_pause")
+    shop.set("tutorial_active", false)
+    shop.set("customer_timer", 1000000.0)
+    shop.call("_open_pause")
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    var day_before: float = shop.get("day_clock")
+    var timer_before: float = shop.get("customer_timer")
+    var world: Node3D = shop.get("world")
+    var panel: Panel = shop.get("renovation_catalog_ui")
+    if not bool(shop.call("_open_renovation_catalog")) or not panel.visible or not bool(shop.call("_world_ui_blocks_gameplay")) or shop.call("_active_controller_menu") != panel:
+        problems.append("DEV148 catalog modal entry failed")
+        shop.call("_close_renovation_catalog")
+        shop.call("_resume_pause")
+        return
+    var previous_id: int = 0
+    for category in ["lighting","tabletop","furniture","greenery"]:
+        if not bool(shop.call("_filter_renovation_catalog", category)) or (shop.get("renovation_visible_entries") as Array).size() != 1:
+            problems.append("DEV148 category filter failed")
+        var viewport: SubViewport = shop.get("renovation_preview_viewport")
+        var pivot: Node3D = shop.get("renovation_preview_pivot")
+        if viewport == null or pivot == null or pivot.get_child_count() != 1:
+            problems.append("DEV148 preview model missing")
+            continue
+        if viewport.find_children("*", "Camera3D", true, false).size() != 1 or not viewport.own_world_3d or viewport.find_world_3d() == world.get_world_3d():
+            problems.append("DEV148 preview world or camera not isolated")
+        if previous_id != 0 and is_instance_id_valid(previous_id):
+            problems.append("DEV148 previous viewport not released")
+        previous_id = viewport.get_instance_id()
+        if not bool(shop.call("_select_renovation_index", 0)) or (shop.get("renovation_preview_viewport") as SubViewport).get_instance_id() != previous_id:
+            problems.append("DEV148 repeated selection recreated preview")
+        var prior: Basis = pivot.transform.basis
+        shop.call("_rotate_renovation_preview")
+        if pivot.transform.basis.is_equal_approx(prior):
+            problems.append("DEV148 preview rotation did not apply")
+    if bool(shop.call("_select_renovation_index", -1)) or bool(shop.call("_filter_renovation_catalog", "invalid")):
+        problems.append("DEV148 invalid UI selection accepted")
+    var old_large: bool = shop.get("large_text")
+    var old_contrast: bool = shop.get("high_contrast")
+    for mode in [false, true]:
+        shop.set("large_text", mode)
+        shop.set("high_contrast", mode)
+        shop.call("_apply_accessibility")
+        for child in panel.get_children():
+            if child is Button and child.visible:
+                var control: Button = child as Button
+                if not Rect2(Vector2.ZERO, panel.size).encloses(Rect2(control.position,control.size)):
+                    problems.append("DEV148 accessible button outside panel")
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_process", 0.25)
+    shop.call("_physics_process", 0.25)
+    shop.call("_resume_pause")
+    if not bool(shop.get("paused")) or not panel.visible or day_before != float(shop.get("day_clock")) or timer_before != float(shop.get("customer_timer")) or snapshot != shop.call("_build_save_payload"):
+        problems.append("DEV148 catalog mutated world or business state")
+    if not bool(shop.call("_alternate_menu_back")) or panel.visible or shop.get("renovation_preview_viewport") != null or (previous_id != 0 and is_instance_id_valid(previous_id)):
+        problems.append("DEV148 back/preview cleanup failed")
+    if shop.get_viewport().gui_get_focus_owner() != shop.get("renovation_entry_button"):
+        problems.append("DEV148 pause entry focus not restored")
+    if snapshot != shop.call("_build_save_payload") or (shop.get("stock") as Array).size() != 27:
+        problems.append("DEV148 catalog altered save or SKU count")
+    shop.call("_resume_pause")
+    shop.call("_new_game")
+    print("DEV148 RENOVATION CATALOG QA: four licensed entries, filtering, separate viewport, rotation, modal guards, accessibility, cleanup and immutable save")
+
 func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active", false)
@@ -11833,6 +11918,7 @@ func _run() -> void:
     _check_environmental_details(shop, problems)
     _check_counter_botanical_accent(shop, problems)
     _check_licensed_furnishing_accents(shop, problems)
+    _check_renovation_catalog(shop, problems)
     _check_retail_environment_balance(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
     _check_material_highlight_profiles(shop, problems)

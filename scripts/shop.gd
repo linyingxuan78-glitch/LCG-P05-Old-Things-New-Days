@@ -1,6 +1,7 @@
 extends Node3D
 
 const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
+const RenovationCatalog = preload("res://scripts/renovation_catalog.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -700,6 +701,20 @@ var close_day_return_to_desk: bool = false
 var settings_return_to_game: bool = false
 var settings_source: String = "title"
 var pause_ui: Panel
+# DEV148: transient browsing state; never serialized or added to sale stock.
+var renovation_catalog_ui: Panel
+var renovation_entry_button: Button
+var renovation_category_buttons: Array[Button] = []
+var renovation_item_buttons: Array[Button] = []
+var renovation_visible_entries: Array[Dictionary] = []
+var renovation_category: String = "all"
+var renovation_selected_id: String = ""
+var renovation_preview_image: TextureRect
+var renovation_preview_caption: Label
+var renovation_catalog_status: Label
+var renovation_rotate_button: Button
+var renovation_preview_viewport: SubViewport
+var renovation_preview_pivot: Node3D
 var ledger_ui: Panel
 var ledger_text: Label
 var ledger_trend_mode: bool = false
@@ -926,6 +941,7 @@ func _notification(what: int) -> void:
         Input.set_custom_mouse_cursor(null)
 
 func _reset_model() -> bool:
+    _hide_renovation_catalog()
     # Restore the base scene before clearing the existing business state.
     if backroom_layout_level!=BACKROOM_ACTIVE_LEVEL:
         if not _set_backroom_layout_level(BACKROOM_ACTIVE_LEVEL,true):
@@ -7554,6 +7570,7 @@ func _create_ui() -> void:
     _create_community_finale_ui(ui_root)
     _create_ledger_ui(ui_root)
     _create_pause_ui(ui_root)
+    _create_renovation_catalog_ui(ui_root)
     _create_credits_ui(ui_root)
     _create_settings_ui(ui_root)
     _create_keyboard_ui(ui_root)
@@ -8838,7 +8855,7 @@ func _create_report_ui(parent: Node) -> void:
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:
-    pause_ui = _panel(parent, Vector2(383, 145), Vector2(514, 480), Color(0.055, 0.12, 0.11, 0.98))
+    pause_ui = _panel(parent, Vector2(383, 95), Vector2(514, 530), Color(0.055, 0.12, 0.11, 0.98))
     _center_panel(pause_ui)
     var title := _text(pause_ui, Vector2(30, 12), Vector2(460, 49), UI_FONT_PAGE, Color("f4eee1"))
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -8859,7 +8876,189 @@ func _create_pause_ui(parent: Node) -> void:
     _button(pause_ui, "HEALTHY PLAY / FAMILY", Vector2(120, 329), Vector2(274, 43), _open_healthy_play)
     _button(pause_ui, "PRIVACY / SAFETY", Vector2(120, 375), Vector2(274, 43), _open_privacy_safety)
     _button(pause_ui, "SAVE & MAIN MENU", Vector2(120, 421), Vector2(274, 43), _pause_to_menu, "navigation")
+    renovation_entry_button = _button(pause_ui, "RENOVATION CATALOG", Vector2(120, 467), Vector2(274, 43), _open_renovation_catalog, "navigation")
+    renovation_entry_button.tooltip_text = "Browse decoration models. No purchases or save changes."
     pause_ui.visible = false
+
+# DEV148: preview-only catalogue reached through the existing paused menu.
+# All controls are direct children so the existing keyboard/controller focus
+# loop, font scaling, contrast, spoken button feedback and cues apply.
+func _create_renovation_catalog_ui(parent: Node) -> void:
+    renovation_catalog_ui = _panel(parent, Vector2(160, 50), Vector2(960, 620), Color(0.055, 0.12, 0.11, 0.98))
+    _center_panel(renovation_catalog_ui)
+    var heading := _text(renovation_catalog_ui, Vector2(24, 18), Vector2(730, 46), 28, Color("f4eee1"))
+    heading.text = "RENOVATION CATALOG"
+    _button(renovation_catalog_ui, "BACK / ESC", Vector2(788, 17), Vector2(148, 46), _close_renovation_catalog, "navigation")
+    var titles: Array[String] = ["ALL","LIGHTING","FURNITURE","TABLETOP","GREENERY"]
+    for index in range(RenovationCatalog.CATEGORIES.size()):
+        var category: String = RenovationCatalog.CATEGORIES[index]
+        var filter := _button(renovation_catalog_ui, titles[index], Vector2(24 + index * 184, 72), Vector2(174, 46), _filter_renovation_catalog.bind(category), "navigation")
+        filter.toggle_mode = true
+        renovation_category_buttons.append(filter)
+    for index in range(4):
+        var item := _button(renovation_catalog_ui, "", Vector2(24, 140 + index * 63), Vector2(304, 53), _select_renovation_index.bind(index))
+        renovation_item_buttons.append(item)
+    renovation_catalog_status = _text(renovation_catalog_ui, Vector2(24, 410), Vector2(304, 178), 19, Color("eedab5"))
+    renovation_preview_image = TextureRect.new()
+    renovation_preview_image.position = Vector2(348, 136)
+    renovation_preview_image.size = Vector2(588, 330)
+    renovation_preview_image.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    renovation_preview_image.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    renovation_preview_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    renovation_catalog_ui.add_child(renovation_preview_image)
+    renovation_preview_caption = _text(renovation_catalog_ui, Vector2(348, 474), Vector2(588, 82), 19, Color("f4eee1"))
+    renovation_rotate_button = _button(renovation_catalog_ui, "ROTATE 90°", Vector2(348, 563), Vector2(260, 43), _rotate_renovation_preview, "navigation")
+    renovation_catalog_ui.visible = false
+
+func _open_renovation_catalog() -> bool:
+    if renovation_catalog_ui == null or not playing or not paused or not pause_ui.visible or tutorial_active or decoration_preview_active or control_practice_stage > 0 or _active_controller_menu() != pause_ui:
+        return false
+    pause_ui.visible = false
+    renovation_catalog_ui.visible = true
+    renovation_category = "all"
+    renovation_selected_id = ""
+    _filter_renovation_catalog("all")
+    _refresh_tutorial_ui()
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _focus_menu_controls(renovation_catalog_ui, "ALL")
+    _request_ui_cue("panel_open")
+    return true
+
+func _hide_renovation_catalog() -> void:
+    _clear_renovation_preview()
+    renovation_visible_entries.clear()
+    renovation_selected_id = ""
+    if renovation_catalog_ui != null:
+        renovation_catalog_ui.visible = false
+
+func _close_renovation_catalog() -> void:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible:
+        return
+    _hide_renovation_catalog()
+    if playing and paused:
+        pause_ui.visible = true
+        Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+        _focus_menu_controls(pause_ui, "RENOVATION CATALOG")
+    _refresh_tutorial_ui()
+    _request_ui_cue("panel_close")
+
+func _filter_renovation_catalog(category: String) -> bool:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
+        return false
+    renovation_category = category
+    renovation_visible_entries = RenovationCatalog.entries(category)
+    for index in range(renovation_category_buttons.size()):
+        renovation_category_buttons[index].set_pressed_no_signal(RenovationCatalog.CATEGORIES[index] == category)
+    var keep_id: bool = false
+    for index in range(renovation_item_buttons.size()):
+        var item: Button = renovation_item_buttons[index]
+        item.visible = index < renovation_visible_entries.size()
+        item.disabled = not item.visible
+        if item.visible:
+            var entry: Dictionary = renovation_visible_entries[index]
+            item.text = str(entry["title"])
+            item.tooltip_text = str(entry["category"]).capitalize() + " · " + str(entry["surface"])
+            if entry["id"] == renovation_selected_id:
+                keep_id = true
+    renovation_catalog_status.text = "%d items · %s\n\nBrowse and inspect only.\nNo purchases, ownership or placement. No change to your shop." % [renovation_visible_entries.size(), category.capitalize()]
+    if not keep_id:
+        renovation_selected_id = ""
+        if not renovation_visible_entries.is_empty():
+            _select_renovation_index(0)
+    _focus_menu_controls(renovation_catalog_ui, "", true)
+    return true
+
+func _select_renovation_index(index: int) -> bool:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or index < 0 or index >= renovation_visible_entries.size():
+        return false
+    var entry: Dictionary = renovation_visible_entries[index]
+    if renovation_selected_id == entry["id"] and is_instance_valid(renovation_preview_viewport):
+        return true
+    renovation_selected_id = str(entry["id"])
+    var ok: bool = _build_renovation_preview(entry)
+    renovation_preview_caption.text = "%s\n%s · %s\nKenney · CC0 1.0 · %s" % [entry["title"], str(entry["category"]).capitalize(), entry["surface"], "Preview only" if ok else "Preview unavailable"]
+    renovation_rotate_button.disabled = not ok
+    if spoken_ui:
+        _speak_short(renovation_preview_caption.text, false)
+    return ok
+
+# An isolated render-only viewport, created on demand and freed on selection
+# change or close. No physics bodies, shop camera changes, or persistent state.
+func _clear_renovation_preview() -> void:
+    if renovation_preview_image != null:
+        renovation_preview_image.texture = null
+    if is_instance_valid(renovation_preview_viewport):
+        renovation_preview_viewport.free()
+    renovation_preview_viewport = null
+    renovation_preview_pivot = null
+
+func _build_renovation_preview(entry: Dictionary) -> bool:
+    _clear_renovation_preview()
+    var packed: PackedScene = load(str(entry["asset"])) as PackedScene
+    if packed == null:
+        return false
+    var anchor := Node3D.new()
+    var model: Node3D = packed.instantiate() as Node3D
+    if model == null:
+        anchor.free()
+        return false
+    anchor.add_child(model)
+    var bounds: AABB = _preview_mesh_bounds(anchor, Transform3D.IDENTITY)
+    var extent: float = maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z))
+    if extent <= 0.001 or _stock_visual_has_collision(anchor) or not anchor.find_children("*", "Light3D", true, false).is_empty():
+        anchor.free()
+        return false
+    var palette: Array[Color] = []
+    for swatch in entry["palette"]:
+        palette.append(Color(str(swatch)))
+    if not palette.is_empty() and not _polish_licensed_furnishing(anchor, palette):
+        anchor.free()
+        return false
+    var factor: float = 1.75 / extent
+    anchor.scale = Vector3.ONE * factor
+    anchor.position = -bounds.get_center() * factor
+    var viewport := SubViewport.new()
+    viewport.name = "RenovationPreview"
+    viewport.size = Vector2i(588, 330)
+    viewport.own_world_3d = true
+    viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+    viewport.gui_disable_input = true
+    renovation_catalog_ui.add_child(viewport)
+    renovation_preview_viewport = viewport
+    var environment := WorldEnvironment.new()
+    var ambient := Environment.new()
+    ambient.background_mode = Environment.BG_COLOR
+    ambient.background_color = Color("b7ac96")
+    ambient.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+    ambient.ambient_light_color = Color("fff4e0")
+    ambient.ambient_light_energy = 0.65
+    environment.environment = ambient
+    viewport.add_child(environment)
+    var key := DirectionalLight3D.new()
+    key.rotation_degrees = Vector3(-50, -35, 0)
+    key.light_energy = 0.80
+    key.shadow_enabled = false
+    viewport.add_child(key)
+    var camera_preview := Camera3D.new()
+    camera_preview.projection = Camera3D.PROJECTION_ORTHOGONAL
+    camera_preview.size = 3.2
+    camera_preview.position = Vector3(3.0, 2.0, 3.0)
+    viewport.add_child(camera_preview)
+    camera_preview.look_at(Vector3.ZERO, Vector3.UP)
+    camera_preview.make_current()
+    renovation_preview_pivot = Node3D.new()
+    renovation_preview_pivot.name = "PreviewModel"
+    viewport.add_child(renovation_preview_pivot)
+    renovation_preview_pivot.add_child(anchor)
+    renovation_preview_image.texture = viewport.get_texture()
+    viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+    return true
+
+func _rotate_renovation_preview() -> void:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
+        return
+    renovation_preview_pivot.rotate_y(PI / 2.0)
+    renovation_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _update_relaxed_button() -> void:
     if relaxed_button != null:
@@ -9934,11 +10133,16 @@ func _open_pause() -> void:
     if pause_status_label != null:
         pause_status_label.text = "No countdown · press N to end day." if relaxed_mode else "Trading stops while paused."
     _update_relaxed_button()
+    if renovation_entry_button != null:
+        renovation_entry_button.disabled = tutorial_active or decoration_preview_active
+        renovation_entry_button.tooltip_text = "Finish the tutorial or cancel/apply the decoration draft first." if renovation_entry_button.disabled else "Browse decoration models. No purchases or save changes."
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(pause_ui, "RESUME")
 
 func _resume_pause() -> void:
+    if renovation_catalog_ui != null and renovation_catalog_ui.visible:
+        return
     paused = false
     pause_ui.visible = false
     if playing:
@@ -10341,7 +10545,9 @@ func _read_focused_control() -> void:
         focused = null
     if focused is Button:
         var context: String = ""
-        if customer_bargain_ui.visible:
+        if renovation_catalog_ui != null and renovation_catalog_ui.visible:
+            context = renovation_catalog_status.text + ". " + renovation_preview_caption.text + ". "
+        elif customer_bargain_ui.visible:
             context = customer_bargain_description.text + ". "
         elif resident_offer_ui.visible:
             context = resident_offer_description.text + ". "
@@ -11949,7 +12155,7 @@ func _sync_desk_hud() -> void:
     # Settings and the daily report are self-contained reading surfaces.
     # Do not obscure them with old world notices or the crosshair. Other
     # trading dialogs keep their existing error/notice route.
-    var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or (report_ui != null and report_ui.visible)
+    var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or (report_ui != null and report_ui.visible) or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
     var world_visible: bool = playing and not desk_open and not reading_modal
     # The ledger obscures the centre of the world; its status and notices
     # remain available, but there is no aiming interaction while it is open.
@@ -12148,6 +12354,7 @@ func _skip_splash() -> void:
     _show_title()
 
 func _show_title() -> void:
+    _hide_renovation_catalog()
     _discard_decoration_preview()
     if ui_vfx != null:
         ui_vfx.call("reset_session_feedback")
@@ -13558,7 +13765,9 @@ func _interact_shelf() -> void:
 func _alternate_menu_back() -> bool:
     if (privacy_safety != null and bool(privacy_safety.call("is_open"))) or (healthy_play != null and bool(healthy_play.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
         return false
-    if keyboard_ui.visible:
+    if renovation_catalog_ui != null and renovation_catalog_ui.visible:
+        _close_renovation_catalog()
+    elif keyboard_ui.visible:
         if not keyboard_pending.is_empty():
             return false
         _close_keyboard_ui()
@@ -13591,7 +13800,7 @@ func _alternate_menu_back() -> bool:
 func _active_alternate_menu() -> Control:
     if (privacy_safety != null and bool(privacy_safety.call("is_open"))) or (healthy_play != null and bool(healthy_play.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
         return null
-    for panel in [keyboard_ui, close_day_confirm_ui, new_game_confirm_ui, customer_bargain_ui, resident_offer_ui, community_finale_ui, help_ui, credits_ui, settings_ui, report_ui, ledger_ui, pause_ui, desk_ui, title_ui]:
+    for panel in [renovation_catalog_ui, keyboard_ui, close_day_confirm_ui, new_game_confirm_ui, customer_bargain_ui, resident_offer_ui, community_finale_ui, help_ui, credits_ui, settings_ui, report_ui, ledger_ui, pause_ui, desk_ui, title_ui]:
         if panel != null and panel.is_visible_in_tree():
             return panel as Control
     return null
@@ -13831,6 +14040,11 @@ func _unhandled_input(event: InputEvent) -> void:
             _cancel_new_game()
             get_viewport().set_input_as_handled()
         return
+    if renovation_catalog_ui != null and renovation_catalog_ui.visible:
+        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+            _close_renovation_catalog()
+        get_viewport().set_input_as_handled()
+        return
     if not playing or settings_ui.visible:
         return
     if event is InputEventKey and event.pressed and not event.echo:
@@ -13885,6 +14099,7 @@ func _world_ui_blocks_gameplay() -> bool:
         or keyboard_ui.visible
         or paused
         or ledger_ui.visible
+        or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
         or help_ui.visible
         or community_finale_ui.visible
         or resident_offer_ui.visible

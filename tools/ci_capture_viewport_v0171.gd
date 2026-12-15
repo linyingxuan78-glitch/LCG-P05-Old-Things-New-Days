@@ -665,7 +665,31 @@ func _capture_interior_styles(shop: Node3D) -> bool:
         camera.global_transform=furnish_view
         root.size=Vector2i(1280,720)
         ok=ok and committed==shop.call("_build_save_payload")
-    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 licensed furnishing normal/comfort closeups; human visual review still required; pass=",ok)
+    # DEV148 real UI and on-demand viewport renders, not concept images.
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    shop.call("_open_pause")
+    ok=bool(shop.call("_open_renovation_catalog")) and ok
+    var catalog_save: Dictionary=shop.call("_build_save_payload")
+    root.size=Vector2i(1280,720)
+    for category in ["lighting","tabletop","furniture","greenery"]:
+        ok=bool(shop.call("_filter_renovation_catalog",category)) and ok
+        await create_timer(0.65).timeout
+        ok=(await _capture("dev148_catalog_%s_1280x720" % category,Vector2i(1280,720))) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    ok=bool(shop.call("_filter_renovation_catalog","lighting")) and ok
+    shop.call("_rotate_renovation_preview")
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_catalog_comfort_rotated_1920x1080",Vector2i(1920,1080))) and ok
+    shop.call("_close_renovation_catalog")
+    ok=ok and catalog_save==shop.call("_build_save_payload") and shop.get("renovation_preview_viewport")==null
+    shop.call("_resume_pause")
+    root.size=Vector2i(1280,720)
+    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

@@ -1,0 +1,114 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "c787b6ff497c0fe770989c836924aabdbed2ab36",
+    "linux_run": 49501598982,
+    "windows_visual_run": 49501598976,
+    "artifact": 16860347369,
+    "archive_bytes": 60756361,
+    "archive_sha256": "882c4f2744c6fabca733a377015f61ffeccbdc9cda7da9d963ec3117d5f9b972",
+    "pngs": 334
+  },
+  "independent_validation": {
+    "natural": 0,
+    "bounded_lifecycle": 0,
+    "accessibility_event": 0
+  },
+  "natural": {
+    "visits": 18,
+    "sales": 9,
+    "out_of_stock": 8,
+    "over_budget": 1,
+    "release_flags": 45,
+    "unique_instance_ids": 45,
+    "checkpoints": 9,
+    "frame_intervals": 45,
+    "simulation_ticks": 5321,
+    "elapsed_us": 13719932,
+    "phase_ticks": {
+      "browse": 216,
+      "checkout": 832,
+      "decline": 54,
+      "enter": 1559,
+      "exit": 1127,
+      "face_checkout": 18,
+      "face_shelf": 32,
+      "needs_help": 800,
+      "paid_reaction": 72,
+      "pay": 63,
+      "pickup": 63,
+      "place_basket": 36
+    },
+    "frame_intervals_us": {
+      "median": 52877,
+      "p95_nearest_rank": 56140,
+      "max": 57468,
+      "min": 11371
+    }
+  },
+  "reset_series": {
+    "memory_static_bytes": [
+      100553693,
+      100760025,
+      100832517
+    ],
+    "objects": [
+      8059,
+      8098,
+      8107
+    ],
+    "resources": [
+      273,
+      273,
+      273
+    ],
+    "nodes": [
+      2552,
+      2552,
+      2552
+    ],
+    "orphans": [
+      0,
+      0,
+      0
+    ],
+    "draw_calls": [
+      331,
+      331,
+      331
+    ]
+  },
+  "scenarios": {
+    "empty": {
+      "sales": 0,
+      "refusals": 6,
+      "releases": 6,
+      "restocks": 0,
+      "cash": 80
+    },
+    "affordable": {
+      "sales": 5,
+      "refusals": 1,
+      "releases": 21,
+      "restocks": 7,
+      "cash": 69
+    },
+    "ordinary": {
+      "sales": 4,
+      "refusals": 2,
+      "releases": 18,
+      "restocks": 7,
+      "cash": 102
+    }
+  },
+  "decision": "No demonstrated defect in tracked lifecycle. Retain production source; investigate small retained object/memory growth with matched real-time sessions. No negotiation branch exercised in these seeds; not universal coverage or a leak-free certification.",
+  "realtime_preflight": {
+    "commit": "ce3869e69645aba9456d7bb5ad6802115ccc7258",
+    "linux_run": 49502852010,
+    "windows_realtime_run": 49502852095,
+    "failed_step": "Validate files and provenance",
+    "error": "missing explicit resources: documentation/runtime145_realtime",
+    "fix": "Track output directory with a scoped gitignore; retain strict preflight and unchanged runtime script. Windows creates directory before running; original run still valid for its own commit, pending evidence."
+  },
+  "release": "HOLD"
+}

@@ -1,0 +1,3 @@
+# Developer runtime evidence is archived by GitHub Actions, not committed.
+/*.log
+/runtime145_realtime.json

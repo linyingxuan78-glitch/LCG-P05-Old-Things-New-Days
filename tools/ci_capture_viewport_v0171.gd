@@ -539,6 +539,13 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     var names: Array[String]=["original","botanical","heritage","coastal"]
     var preview_panel: Panel=shop.get("decoration_preview_panel")
     var preview_details: Label=shop.get("decoration_preview_details")
+    var camera: Camera3D=shop.get("camera")
+    var world: Node3D=shop.get("world")
+    var poster: Node3D=world.get_node_or_null("ShopPersonality/ShopPoster1") as Node3D
+    var style_board: StaticBody3D=shop.get("interior_style_board")
+    if camera==null or poster==null or style_board==null:
+        push_error("DEV146 decoration close-up fixtures missing")
+        return false
     var old_compact: bool=shop.get("compact_hud")
     shop.set("compact_hud",false)
     for style in range(4):
@@ -551,6 +558,15 @@ func _capture_interior_styles(shop: Node3D) -> bool:
             root.size=dims
             await create_timer(0.75).timeout
             ok=(await _capture("tr18_%s_%dx%d" % [names[style],dims.x,dims.y],dims)) and ok
+        # Inspect actual existing paper, frame, text and corner motifs up close.
+        # QA-only camera transform; no changes to the player route or geometry.
+        var wide_view: Transform3D=camera.global_transform
+        root.size=Vector2i(1280,720)
+        camera.global_position=poster.global_position+Vector3(0,0,1.7)
+        camera.look_at(poster.global_position,Vector3.UP)
+        await create_timer(0.45).timeout
+        ok=(await _capture("dev146_poster_%s_1280x720" % names[style],Vector2i(1280,720))) and ok
+        camera.global_transform=wide_view
         ok=ok and committed==shop.call("_build_save_payload")
     shop.set("high_contrast",true)
     shop.set("large_text",true)
@@ -559,10 +575,13 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     root.size=Vector2i(1280,720)
     await create_timer(0.75).timeout
     ok=(await _capture("tr18_coastal_comfort_1280x720",Vector2i(1280,720))) and ok
+    var full_height: float=preview_panel.size.y
     shop.set("compact_hud",true)
     shop.call("_refresh_ui")
     await create_timer(0.40).timeout
-    ok=ok and preview_panel.visible and not preview_details.visible and preview_panel.size==Vector2(344,96)
+    ok=ok and preview_panel.visible and not preview_details.visible and preview_panel.size.y<full_height
+    var compact_footer: Label=shop.get("decoration_preview_footer")
+    ok=ok and compact_footer.position.y+compact_footer.size.y<=preview_panel.size.y-4.0
     ok=(await _capture("dev146_decor_compact_comfort_1280x720",Vector2i(1280,720))) and ok
     shop.call("_toggle_desk")
     await create_timer(0.40).timeout
@@ -572,12 +591,20 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     shop.set("compact_hud",old_compact)
     shop.call("_refresh_ui")
     ok=ok and preview_panel.visible
+    # Close-up of all existing wall-mounted controls in the active draft.
+    var overview: Transform3D=camera.global_transform
+    var board_centre: Vector3=style_board.global_position+Vector3(0,-0.375,1.20)
+    camera.global_position=board_centre+Vector3(-2.65,0,0)
+    camera.look_at(board_centre,Vector3.UP)
+    await create_timer(0.45).timeout
+    ok=(await _capture("dev146_decor_boards_comfort_1280x720",Vector2i(1280,720))) and ok
+    camera.global_transform=overview
     ok=bool(shop.call("_cancel_decoration_preview")) and ok
     ok=ok and not preview_panel.visible
     ok=ok and committed==shop.call("_build_save_payload")
     await create_timer(0.40).timeout
     ok=(await _capture("tr18_cancel_restored_1280x720",Vector2i(1280,720))) and ok
-    print("TR-18 VISUAL CAPTURE: twelve theme/comfort/cancel/compact/desk frames; human visual review still required; pass=",ok)
+    print("TR-18 VISUAL CAPTURE: seventeen theme/comfort/cancel/compact/desk/poster/board frames; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

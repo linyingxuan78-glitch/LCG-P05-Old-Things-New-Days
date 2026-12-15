@@ -4182,6 +4182,18 @@ func _check_decoration_preview(shop: Node, problems: Array[String]) -> void:
     print("TR-18 DECORATION PREVIEW QA: three independent drafts, autosave isolation, cancel, failed apply, retry and reload")
 
 # Coordinated styles use the same draft and transaction as independent controls.
+# Measure actual minimum sizes and pairwise vertical bounds, not a
+# fixed nominal height that is too small for the accessibility font.
+func _check_decoration_preview_geometry(panel: Panel, rows: Array[Label], tag: String, problems: Array[String]) -> void:
+    if absf(panel.position.x+panel.size.x-1264.0)>0.5 or panel.position.x<450.0 or panel.position.y!=16.0 or panel.position.y+panel.size.y>330.0:
+        problems.append("Decoration HUD outside top-right safe area: "+tag)
+    var previous_bottom: float=0.0
+    for label in rows:
+        var minimum: Vector2=label.get_combined_minimum_size()
+        if not label.visible or label.size.x+0.5<minimum.x or label.size.y+0.5<minimum.y or label.position.x<0.0 or label.position.x+label.size.x>panel.size.x+0.5 or label.position.y<previous_bottom+3.5 or label.position.y+label.size.y>panel.size.y-4.0:
+            problems.append("Decoration HUD measured text overflow/overlap: %s %s min=%s size=%s at=%s panel=%s" % [tag,label.text.split("\n")[0],minimum,label.size,label.position,panel.size])
+        previous_bottom=label.position.y+label.size.y
+
 func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active",false)
@@ -4250,20 +4262,34 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     var old_compact: bool=shop.get("compact_hud")
     var old_large: bool=shop.get("large_text")
     var old_contrast: bool=shop.get("high_contrast")
-    shop.set("compact_hud",true)
-    shop.set("large_text",true)
-    shop.set("high_contrast",true)
+    var old_font: int=int(shop.get("font_mode"))
+    # All font/size/contrast combinations, both compact and detailed layout.
+    for font_choice in [0,1]:
+        shop.set("font_mode",font_choice)
+        for enlarged in [false,true]:
+            shop.set("large_text",enlarged)
+            for contrast in [false,true]:
+                shop.set("high_contrast",contrast)
+                shop.set("compact_hud",false)
+                shop.call("_apply_accessibility")
+                shop.call("_refresh_ui")
+                var tag: String="font=%d large=%s contrast=%s" % [font_choice,enlarged,contrast]
+                if not preview_panel.visible or not preview_details.visible or (contrast and preview_title.get_theme_color("font_color")!=Color.WHITE):
+                    problems.append("Detailed decoration HUD visibility/contrast mismatch: "+tag)
+                var full_height: float=preview_panel.size.y
+                var full_rows: Array[Label]=[preview_title,preview_style,preview_details,preview_footer]
+                _check_decoration_preview_geometry(preview_panel,full_rows,tag+" full",problems)
+                shop.set("compact_hud",true)
+                shop.call("_refresh_ui")
+                if not preview_panel.visible or preview_details.visible or preview_panel.size.y>=full_height:
+                    problems.append("Compact decoration HUD did not reduce visible area: "+tag)
+                var compact_rows: Array[Label]=[preview_title,preview_style,preview_footer]
+                _check_decoration_preview_geometry(preview_panel,compact_rows,tag+" compact",problems)
+                print("DEV146 DECOR HUD LAYOUT: ",tag," full_height=",full_height," compact_height=",preview_panel.size.y)
+    shop.set("font_mode",old_font)
+    shop.set("compact_hud",false)
     shop.call("_apply_accessibility")
     shop.call("_refresh_ui")
-    if not preview_panel.visible or preview_details.visible or preview_panel.size!=Vector2(344,96) or preview_footer.position.y!=64.0 or preview_title.get_theme_color("font_color")!=Color.WHITE:
-        problems.append("Compact/large/contrast decoration preview HUD mismatch")
-    shop.set("compact_hud",false)
-    shop.call("_refresh_ui")
-    if not preview_details.visible or preview_panel.size!=Vector2(344,200) or preview_footer.position.y!=168.0:
-        problems.append("Full decoration HUD did not restore after compact mode")
-    for label in [preview_title,preview_style,preview_details,preview_footer]:
-        if label.get_combined_minimum_size().x>label.size.x+0.5 or label.get_combined_minimum_size().y>label.size.y+0.5 or label.position.y+label.size.y>preview_panel.size.y+0.5:
-            problems.append("Large text decoration HUD clips or exceeds panel")
     shop.call("_toggle_desk")
     if preview_panel.visible or not bool(shop.get("decoration_preview_active")):
         problems.append("Desk should hide only the preview HUD, not discard draft")

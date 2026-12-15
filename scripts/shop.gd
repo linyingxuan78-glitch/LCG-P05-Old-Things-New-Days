@@ -7404,6 +7404,7 @@ func _create_decoration_preview_hud(parent: Node) -> void:
     for label in [decoration_preview_title, decoration_preview_style_text, decoration_preview_details, decoration_preview_footer]:
         label.autowrap_mode = TextServer.AUTOWRAP_OFF
     decoration_preview_footer.text = "Apply / cancel at decor boards"
+    _layout_decoration_preview_hud()
     decoration_preview_panel.visible = false
 
 # Only called by the existing finish synchronization path. No per-frame
@@ -7420,6 +7421,37 @@ func _refresh_decoration_preview_summary() -> void:
     decoration_preview_title.text = "PREVIEW · %d/4 CHANGED" % changed
     decoration_preview_style_text.text = "%s · %s" % [style_name, "NOT SAVED" if changed > 0 else "NO CHANGES"]
     decoration_preview_details.text = "WALL: %s\nFLOOR: %s\nWOOD: %s\nACCENTS: %s" % [INTERIOR_WALL_NAMES[decoration_draft_wall], INTERIOR_FLOOR_NAMES[decoration_draft_floor], RETAIL_FINISH_NAMES[decoration_draft_wood], ACCESSORY_NAMES[decoration_draft_accessory]]
+    _layout_decoration_preview_hud()
+
+# DEV146: reflow after actual text/font/mode changes, never shrink fonts to
+# fit an arbitrary rectangle. Keep the right safe-canvas margin fixed.
+func _layout_decoration_preview_hud() -> void:
+    if decoration_preview_panel == null:
+        return
+    var full_detail: bool = not compact_hud
+    decoration_preview_details.visible = full_detail
+    var rows: Array[Label] = [decoration_preview_title, decoration_preview_style_text]
+    if full_detail:
+        rows.append(decoration_preview_details)
+    rows.append(decoration_preview_footer)
+    var content_width: float = 316.0
+    for label in rows:
+        content_width = maxf(content_width, ceilf(label.get_combined_minimum_size().x))
+    var y: float = 8.0
+    for label in rows:
+        var minimum_height: float = 24.0
+        if label == decoration_preview_title:
+            minimum_height = 28.0
+        elif label == decoration_preview_details:
+            minimum_height = 92.0
+        var row_height: float = maxf(minimum_height, ceilf(label.get_combined_minimum_size().y))
+        label.position = Vector2(14, y)
+        label.size = Vector2(content_width, row_height)
+        y += label.size.y + 4.0
+    var target_size := Vector2(content_width + 28.0, maxf(200.0 if full_detail else 96.0, y + 4.0))
+    decoration_preview_panel.custom_minimum_size = target_size
+    decoration_preview_panel.size = target_size
+    decoration_preview_panel.position = Vector2(1264.0 - target_size.x, 16.0)
 
 func _sync_decoration_preview_hud() -> void:
     if decoration_preview_panel == null:
@@ -7429,16 +7461,8 @@ func _sync_decoration_preview_hud() -> void:
         decoration_preview_panel.visible = show_draft
     if not show_draft:
         return
-    var full_detail: bool = not compact_hud
-    if decoration_preview_details.visible != full_detail:
-        decoration_preview_details.visible = full_detail
-    var target_size: Vector2 = Vector2(344, 200 if full_detail else 96)
-    if decoration_preview_panel.size != target_size:
-        decoration_preview_panel.custom_minimum_size = target_size
-        decoration_preview_panel.size = target_size
-    var footer_home: Vector2 = Vector2(14, 168 if full_detail else 64)
-    if decoration_preview_footer.position != footer_home:
-        decoration_preview_footer.position = footer_home
+    if decoration_preview_details.visible != (not compact_hud):
+        _layout_decoration_preview_hud()
 
 # Short first-sale feedback, delivered through shape, text and existing SFX.
 # No flashing or looping animation, and never prevents moving or pausing.
@@ -11003,6 +11027,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    _layout_decoration_preview_hud()
     if ledger_trend_chart != null:
         ledger_trend_chart.call("set_contrast", high_contrast)
     if ledger_stock_chart != null:

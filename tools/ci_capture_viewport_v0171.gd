@@ -1799,19 +1799,19 @@ func _capture_palette_dedup_profile(shop: Node3D) -> bool:
 # Candidate is QA-only, and all other accessibility controls must retain
 # their original complete visual-comfort path.
 func _event144_toggle(shop: Node3D, event: String, candidate: bool) -> void:
-    # Mode 1 calls the same defaults used by the actual player buttons.
-    # Mode 0 retains the old full-refresh path only as a QA reference.
+    # DEV 144: mixed production repeat timings did not satisfy the gate.
+    # Mode 0 is the restored actual player default; mode 1 is QA only.
     if event=="font":
         if candidate:
-            shop.call("_toggle_ui_font")
+            shop.call("_toggle_ui_font",true)
         else:
-            shop.call("_toggle_ui_font",false)
+            shop.call("_toggle_ui_font")
     else:
         var which: int={"large_text":0,"contrast":1,"motion":2,"pictures":3,"compact_hud":4,"camera":5,"soft":6}[event]
         if candidate:
-            shop.call("_toggle_accessibility",which)
+            shop.call("_toggle_accessibility",which,true)
         else:
-            shop.call("_toggle_accessibility",which,false)
+            shop.call("_toggle_accessibility",which)
 
 func _event144_prefs(shop: Node3D) -> Array:
     var prefs: Array=[]
@@ -1943,8 +1943,8 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
                 rows.append("%s,%d,%d,%d,1,%d" % [fixture,mode,window+1,sample+1,elapsed])
                 ok=ok and elapsed>0
             ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
-    # Exercise every noncandidate switch through its production default.
-    # Every switch must still perform one full world refresh in both directions.
+    # Exercise noncandidate switches through the actual production default
+    # and the QA request. Both directions must still refresh the world.
     _cpu143_prepare(shop,"normal")
     shop.call("_open_settings_menu")
     for event in ["contrast","motion","pictures","camera","soft"]:
@@ -1957,7 +1957,15 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
             shop.set("qa_accessibility_world_calls",-1)
         var restored: bool=initial==_event144_prefs(shop)
         ok=ok and counts==[1,1] and restored
-        controls[event]={"world_refresh_calls":counts,"restored":restored}
+        var default_counts: Array[int]=[]
+        for direction in range(2):
+            shop.set("qa_accessibility_world_calls",0)
+            _event144_toggle(shop,event,false)
+            default_counts.append(int(shop.get("qa_accessibility_world_calls")))
+            shop.set("qa_accessibility_world_calls",-1)
+        var default_restored: bool=initial==_event144_prefs(shop)
+        ok=ok and default_counts==[1,1] and default_restored
+        controls[event]={"world_refresh_calls":counts,"restored":restored,"default_world_refresh_calls":default_counts,"default_restored":default_restored}
     shop.set("qa_accessibility_world_calls",-1)
     shop.call("_new_game")
     root.size=Vector2i(1280,720)
@@ -1966,7 +1974,7 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
     if tf==null or sf==null:
         return false
     tf.store_string("\n".join(rows)+"\n")
-    sf.store_string(JSON.stringify({"schema":1,"scope":"Production-default vs QA reference setting event timing; excludes real preference disk write; not GPU or FPS","calls_per_batch":1,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"noncandidate_controls":controls,"restored_counter":int(shop.get("qa_accessibility_world_calls"))},"  "))
+    sf.store_string(JSON.stringify({"schema":1,"scope":"Restored production-default vs QA-only candidate setting event timing; excludes real preference disk write; not GPU or FPS","calls_per_batch":1,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"noncandidate_controls":controls,"restored_counter":int(shop.get("qa_accessibility_world_calls"))},"  "))
     tf.close()
     sf.close()
     ok=ok and rows.size()==193 and states.size()==24 and controls.size()==5

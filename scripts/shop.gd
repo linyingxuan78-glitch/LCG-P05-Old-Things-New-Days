@@ -9969,12 +9969,10 @@ func _refresh_font_button() -> void:
         font_style_button.text = "TYPEFACE: " + ("CLEAR" if font_mode == 1 else "STANDARD")
         font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. The default font is retained if a font resource is unavailable."
 
-func _toggle_ui_font(use_ui_only: bool = true) -> void:
+func _toggle_ui_font(qa_ui_only: bool = false) -> void:
     font_mode = 1 - font_mode
     _refresh_font_button()
-    # DEV 144: font changes do not invalidate world materials. Only QA
-    # may request the former complete refresh for a matched reference.
-    _apply_accessibility(not qa_mode or use_ui_only)
+    _apply_accessibility(qa_ui_only)
     _save_audio_settings()
 
 func _cycle_narration_rate() -> void:
@@ -10148,7 +10146,7 @@ func _cycle_mouse_speed() -> void:
     _refresh_accessibility_buttons()
     _save_audio_settings()
 
-func _toggle_accessibility(which: int, use_ui_only: bool = true) -> void:
+func _toggle_accessibility(which: int, qa_ui_only: bool = false) -> void:
     if which == 0:
         large_text = not large_text
     elif which == 1:
@@ -10165,9 +10163,8 @@ func _toggle_accessibility(which: int, use_ui_only: bool = true) -> void:
         soft_lighting = not soft_lighting
     else:
         return
-    # DEV 144: only large text and compact HUD are UI-only. The other
-    # five controls and ordinary initialization keep the complete sync.
-    _apply_accessibility((not qa_mode or use_ui_only) and which in [0,4])
+    # Only text size and compact HUD qualify for the DEV 144 QA path.
+    _apply_accessibility(qa_ui_only and which in [0,4])
     _refresh_picture_guides()
     _refresh_accessibility_buttons()
     _refresh_ui()
@@ -10931,10 +10928,10 @@ func _sync_weather_sidewalk(rainy: bool) -> void:
     if weather_sidewalk_mesh.material_override != desired:
         weather_sidewalk_mesh.material_override = desired
 
-func _apply_accessibility(ui_only: bool = false) -> void:
-    # DEV 144: explicitly scoped setting events only; default remains full
-    # refresh. No cross-event cache; retain all UI and motion handling.
-    if not ui_only:
+func _apply_accessibility(qa_ui_only: bool = false) -> void:
+    # Developer comparison only. Preserve all UI layout and motion handling.
+    # No cached scene state and no change to ordinary player entry points.
+    if not (qa_mode and qa_ui_only):
         _apply_visual_comfort()
     elif reduced_motion or high_contrast:
         _stop_restoration_feedback()

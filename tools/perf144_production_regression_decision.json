@@ -1,0 +1,156 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "82e1096ec2fca7794143fedf35febcf5ccb1186a",
+    "linux_run": 49491118942,
+    "windows_native_exe_run": 49491118973,
+    "windows_visual_run": 49491118954,
+    "visual_artifact": 16855309639,
+    "visual_bytes": 60748970,
+    "visual_sha256": "72e147f77734c37043b8b7969e51723bb616ead4959996e854b1cd2f51914ffd",
+    "linux_logs": 16855243561,
+    "windows_logs": 16855328631,
+    "exe_smoke": 16855522706,
+    "internal_exe": 16854978704,
+    "exe_bytes": 109177104,
+    "exe_sha256": "327d6a6aadc7b21acac8a6ec1b63c71b6c2ba94634fd0cdb7601ced1a982e035"
+  },
+  "validation": {
+    "native_linux": 24,
+    "native_windows": 24,
+    "clean_import_and_startup": true,
+    "standalone_exe_smoke": "PASS",
+    "pngs": 334,
+    "event_screenshots": 24,
+    "exact_pairs": 12,
+    "timed_events": 192,
+    "noncandidate_switches": 10,
+    "independent_exit_codes": {
+      "event144": 0,
+      "palette143": 0,
+      "atmosphere143": 0,
+      "desk142": 0,
+      "cost142": 0,
+      "light_repeat142": 0
+    }
+  },
+  "comparisons": [
+    {
+      "fixture": "font_normal",
+      "reference_us": 111514,
+      "production_us": 115039,
+      "reference_p95_us": 116223,
+      "production_p95_us": 124469,
+      "reference_windows_us": [
+        110577.5,
+        112434
+      ],
+      "production_windows_us": [
+        114419.5,
+        115039
+      ],
+      "reduction_pct": -3.161038075936654,
+      "both_production_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "font_comfort",
+      "reference_us": 116917,
+      "production_us": 112167.5,
+      "reference_p95_us": 122857,
+      "production_p95_us": 122049,
+      "reference_windows_us": [
+        117523,
+        114786
+      ],
+      "production_windows_us": [
+        113604.5,
+        110838.5
+      ],
+      "reduction_pct": 4.062283500260869,
+      "both_production_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "large_text_normal",
+      "reference_us": 109933.5,
+      "production_us": 109128.5,
+      "reference_p95_us": 117446,
+      "production_p95_us": 133634,
+      "reference_windows_us": [
+        108389,
+        110386
+      ],
+      "production_windows_us": [
+        108469,
+        110053
+      ],
+      "reduction_pct": 0.7322608667967453,
+      "both_production_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "large_text_comfort",
+      "reference_us": 111079.5,
+      "production_us": 109218,
+      "reference_p95_us": 116020,
+      "production_p95_us": 113194,
+      "reference_windows_us": [
+        110145,
+        112652.5
+      ],
+      "production_windows_us": [
+        107297.5,
+        109745
+      ],
+      "reduction_pct": 1.6758267727168379,
+      "both_production_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "compact_hud_normal",
+      "reference_us": 109100,
+      "production_us": 110581.5,
+      "reference_p95_us": 116070,
+      "production_p95_us": 114245,
+      "reference_windows_us": [
+        106060.5,
+        110761
+      ],
+      "production_windows_us": [
+        110172,
+        110974.5
+      ],
+      "reduction_pct": -1.3579285059578368,
+      "both_production_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "compact_hud_comfort",
+      "reference_us": 108901.5,
+      "production_us": 106436.5,
+      "reference_p95_us": 111853,
+      "production_p95_us": 111483,
+      "reference_windows_us": [
+        108284.5,
+        109461
+      ],
+      "production_windows_us": [
+        104828,
+        106790.5
+      ],
+      "reduction_pct": 2.2635133584018585,
+      "both_production_windows_below_both_reference_windows": true
+    }
+  ],
+  "summary": {
+    "mean_reduction_pct": 0.7024863193803034,
+    "positive": 4,
+    "separated_windows": 3,
+    "p95_not_increased": 4,
+    "prior_candidate_mean_pct": 2.3814541255029944
+  },
+  "decision": {
+    "production": "RESTORE_FULL_REFRESH_DEFAULT",
+    "candidate": "QA_ONLY",
+    "reason": "Production repeat does not reproduce adoption gate: two normal-mode regressions, one other normal mode with overlapping windows and higher max, only three comfort-mode windows separated. Prior fixture comfort combines multiple settings; not sufficient to infer general conditional adoption. Restore shop.gd byte-identical to 6a7cb33; retain stronger reverse toggle and full refresh control checks. No stable performance claim. Await rollback native/EXE/render regression before final closure.",
+    "limitations": "One CI environment per run; wall-clock event time excludes preference disk writes, not input-to-photon or GPU/FPS; human art, physical hardware and long play remain pending.",
+    "next": "DEV 145 after rollback regression: integrated runtime stability, matched lifecycle checkpoints, actual transaction/customer/stock cycles, resource and orphan counts, repeated scene cleanup, bounded runtime tests separated from human playtest.",
+    "release": "HOLD"
+  }
+}

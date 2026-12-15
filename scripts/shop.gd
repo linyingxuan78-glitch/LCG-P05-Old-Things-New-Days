@@ -3190,7 +3190,7 @@ func _create_shop_personality() -> void:
         _create_accessory_poster_motifs(poster)
     _sync_accessory_finish()
 
-# DEV146: original inked inset rule, four thin strips in ONE shared mesh.
+# DEV146/147: original inked inset rule and four inner corner flourishes in ONE shared mesh.
 # It sits on the paper, behind the label plane. No collision/light nodes,
 # no per-style allocations and no changes to the original wall fixtures.
 func _create_accessory_paper_rule(poster: Node3D) -> void:
@@ -3201,7 +3201,16 @@ func _create_accessory_paper_rule(poster: Node3D) -> void:
             Rect2(-0.58, 0.264, 1.16, 0.012),
             Rect2(-0.58, -0.276, 1.16, 0.012),
             Rect2(-0.58, -0.264, 0.012, 0.528),
-            Rect2(0.568, -0.264, 0.012, 0.528)
+            Rect2(0.568, -0.264, 0.012, 0.528),
+            # DEV147: paired corner strokes inside the rule, clear of the central text.
+            Rect2(-0.548, 0.234, 0.074, 0.012),
+            Rect2(-0.548, 0.172, 0.012, 0.062),
+            Rect2(0.474, 0.234, 0.074, 0.012),
+            Rect2(0.536, 0.172, 0.012, 0.062),
+            Rect2(-0.548, -0.246, 0.074, 0.012),
+            Rect2(-0.548, -0.234, 0.012, 0.062),
+            Rect2(0.474, -0.246, 0.074, 0.012),
+            Rect2(0.536, -0.234, 0.012, 0.062)
         ]
         for strip in strips:
             var a := Vector3(strip.position.x, strip.position.y, 0.0)

@@ -20,3 +20,6 @@ Part_02: 84944514 bytes, 9 archives, SHA256 cdc0fa58ffe00ffa6e036c3da56c1ee9279f
 Part_03: 17838626 bytes, 2 archives, SHA256 853c771452499fd1e629798561ea36dca3bb8131c5e92164363b0355a4fb6866.
 Part_04: 14435060 bytes, 11 archives, SHA256 76b97528fb9aefd9ffec4ffa769a41ef46db526df3e324a7ca2f850ce39f0304.
 All nested original bytes checked against local recovery hashes, migration ZIP CRC verified. Extract at project.godot root and run verifier. Next: inspect real palette results, then appropriate licensed assets and categorized renovation ownership/placement design; do not expand commerce without agreed design.
+
+## DEV147 regression update (2026-12-15)
+The 3e034ab baseline has now passed all three actual workflows. See DEV147_ASSET_INTEGRATION_REGRESSION.md for exact log/ZIP checks and limitations. The subsequent corner-flourish candidate and its QA remain unverified until new CI evidence is collected. The earlier pending-test paragraph is historical. Release HOLD.

@@ -6648,9 +6648,13 @@ func _check_environmental_details(shop: Node, problems: Array[String]) -> void:
         rule_ids.append(rule.get_instance_id())
         if rule.mesh!=rule_mesh or rule.material_override!=rule_material or not is_equal_approx(rule.position.z,0.061) or bool(shop.call("_stock_visual_has_collision",rule)) or rule.cast_shadow!=GeometryInstance3D.SHADOW_CASTING_SETTING_OFF:
             problems.append("DEV146 poster rule resource, placement or collision mismatch")
-    if rule_mesh==null or rule_material==null or rule_mesh.get_surface_count()!=1 or rule_mesh.surface_get_array_len(0)!=24:
-        problems.append("DEV146 poster rule must reuse one eight-triangle mesh")
+    if rule_mesh==null or rule_material==null or rule_mesh.get_surface_count()!=1 or rule_mesh.surface_get_array_len(0)!=72:
+        problems.append("DEV147 poster rule and four corner flourishes must reuse one 24-triangle mesh")
         return
+    # All added strokes remain within the existing paper-rule bounds.
+    var rule_bounds: AABB=rule_mesh.get_aabb()
+    if not is_equal_approx(rule_bounds.size.x,1.16) or not is_equal_approx(rule_bounds.size.y,0.552):
+        problems.append("DEV147 poster corner flourishes exceed the established rule bounds")
     var papers: Array[Color]=[Color("f1e4c9"),Color("e4e7d3"),Color("ecd8be"),Color("dce6e3")]
     var inks: Array[Color]=[Color("405746"),Color("405746"),Color("694d3c"),Color("385565")]
     var ids: Array[int]=[]

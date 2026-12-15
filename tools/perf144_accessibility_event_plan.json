@@ -1,0 +1,74 @@
+{
+  "schema": 1,
+  "base_commit": "612e6627c7f1a1fc0887538bccaf253598c6c8a8",
+  "scope": "Developer-only event-level comparison. No global cache or player behavior change.",
+  "dependency_audit": {
+    "font_mode": [
+      "UI font resources",
+      "font button",
+      "layout",
+      "preferences"
+    ],
+    "large_text": [
+      "Label/Button font size",
+      "report font",
+      "layout",
+      "preferences"
+    ],
+    "compact_hud": [
+      "hud_help_panel visibility",
+      "preferences"
+    ],
+    "picture_guides": [
+      "world wayfinder",
+      "context action",
+      "pictograms"
+    ],
+    "high_contrast": [
+      "world material",
+      "contact shadow",
+      "UI styles",
+      "motion"
+    ],
+    "reduced_motion": [
+      "restoration",
+      "stock",
+      "first sale",
+      "ambient",
+      "customer and checkout motion"
+    ],
+    "gentle_camera": [
+      "camera FOV",
+      "look sensitivity"
+    ],
+    "soft_lighting": [
+      "ambient",
+      "lights",
+      "material profiles"
+    ]
+  },
+  "candidate": "Skip _apply_visual_comfort only for QA font, large text and compact HUD events; preserve restoration feedback cancellation and remaining accessibility/UI path. All other controls force full refresh.",
+  "fixtures": [
+    "font_normal",
+    "font_comfort",
+    "large_text_normal",
+    "large_text_comfort",
+    "compact_hud_normal",
+    "compact_hud_comfort"
+  ],
+  "screenshots": 24,
+  "exact_pairs": 12,
+  "events": 192,
+  "windows_per_fixture": 4,
+  "samples_per_window": 8,
+  "mode_order": "ABBA/BAAB",
+  "controls": [
+    "contrast",
+    "motion",
+    "pictures",
+    "camera",
+    "soft"
+  ],
+  "limitations": "Synchronous event handler timing excludes actual settings file writes in QA; not measured user input-to-photon or FPS. World snapshot samples atmosphere state and full-frame pixels, not every resource. Require strict state/PNG/CI and stable measured benefit before adoption.",
+  "release": "HOLD"
+}

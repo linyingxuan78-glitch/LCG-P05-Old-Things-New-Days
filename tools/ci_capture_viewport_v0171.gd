@@ -1795,6 +1795,150 @@ func _capture_palette_dedup_profile(shop: Node3D) -> bool:
     print("DEV 143 PALETTE DEDUP PROFILE: screenshots=",states.size()," batches=",rows.size()-1," calls=",(rows.size()-1)*8," pass=",ok)
     return ok
 
+# DEV 144: measure real settings handlers, not an isolated empty function.
+# Candidate is QA-only, and all other accessibility controls must retain
+# their original complete visual-comfort path.
+func _event144_toggle(shop: Node3D, event: String, candidate: bool) -> void:
+    if event=="font":
+        shop.call("_toggle_ui_font",candidate)
+    else:
+        var which: int={"large_text":0,"contrast":1,"motion":2,"pictures":3,"compact_hud":4,"camera":5,"soft":6}[event]
+        shop.call("_toggle_accessibility",which,candidate)
+
+func _event144_prefs(shop: Node3D) -> Array:
+    var prefs: Array=[]
+    for key in ["font_mode","large_text","high_contrast","reduced_motion","picture_guides","compact_hud","gentle_camera","soft_lighting"]:
+        prefs.append(shop.get(key))
+    return prefs
+
+func _event144_ui_readback(shop: Node3D) -> Array:
+    var state: Array=[]
+    var hud: Control=shop.get("hud_help_panel")
+    var text_label: Label=shop.get("hud_status")
+    var font_button: Button=shop.get("font_style_button")
+    var font: Font=text_label.get_theme_font("font")
+    state.append([hud.visible,text_label.text,text_label.get_theme_font_size("font_size"),font.get_instance_id(),font_button.text])
+    for button in shop.get("accessibility_buttons"):
+        state.append([button.text,button.disabled,button.get_theme_font_size("font_size")])
+    return state
+
+func _capture_accessibility_event_profile(shop: Node3D) -> bool:
+    if not bool(shop.get("qa_mode")):
+        return false
+    var rows: Array[String]=["fixture,mode,window,sample,calls,elapsed_us"]
+    var states: Dictionary={}
+    var controls: Dictionary={}
+    var fixtures: Array[String]=["font_normal","font_comfort","large_text_normal","large_text_comfort","compact_hud_normal","compact_hud_comfort"]
+    var ok: bool=true
+    for fixture in fixtures:
+        var comfort: bool=fixture.ends_with("_comfort")
+        var event: String=fixture.trim_suffix("_comfort") if comfort else fixture.trim_suffix("_normal")
+        _cpu143_prepare(shop,"contrast" if comfort else "normal")
+        shop.set("font_mode",1)
+        shop.set("large_text",false)
+        shop.set("compact_hud",false)
+        shop.set("picture_guides",true)
+        shop.set("gentle_camera",true)
+        # Use a real procurement action for the carried-item HUD fixture.
+        # No player save or preference file is written in QA mode.
+        if event=="compact_hud":
+            shop.call("_buy_product",0)
+            ok=ok and int(shop.get("carrying"))==0
+        else:
+            shop.call("_open_settings_menu")
+        shop.call("_apply_accessibility")
+        shop.call("_refresh_font_button")
+        shop.call("_refresh_accessibility_buttons")
+        shop.call("_refresh_ui")
+        var manager: Node=shop.get("ui_vfx")
+        manager.call("reset_session_feedback")
+        var initial: Array=_event144_prefs(shop)
+        var saved: Dictionary=shop.call("_build_save_payload")
+        var expected: Array=_cpu143_snapshot(shop)
+        var camera: Camera3D=shop.get("camera")
+        var pose: Transform3D=camera.global_transform
+        var fov: float=camera.fov
+        ok=ok and not expected.is_empty()
+        for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
+            root.size=dims
+            var reference: Image
+            var reference_ui: Array=[]
+            var reference_prefs: Array=[]
+            for mode in [0,1]:
+                shop.set("qa_accessibility_world_calls",0)
+                _event144_toggle(shop,event,mode==1)
+                var count: int=int(shop.get("qa_accessibility_world_calls"))
+                shop.set("qa_accessibility_world_calls",-1)
+                await create_timer(0.40).timeout
+                var label: String="event144_%s_m%d_%dx%d" % [fixture,mode,dims.x,dims.y]
+                ok=(await _capture(label,dims)) and ok
+                var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+".png")))
+                var ui: Array=_event144_ui_readback(shop)
+                var prefs: Array=_event144_prefs(shop)
+                var exact: bool=false
+                var ui_match: bool=false
+                if frame!=null and not frame.is_empty():
+                    if mode==0:
+                        reference=frame
+                        reference_ui=ui
+                        reference_prefs=prefs
+                        exact=true
+                        ui_match=true
+                    else:
+                        exact=reference!=null and reference.get_size()==frame.get_size() and reference.get_data()==frame.get_data()
+                        ui_match=reference_ui==ui and reference_prefs==prefs
+                var world_match: bool=expected==_cpu143_snapshot(shop) and camera.global_transform.is_equal_approx(pose) and is_equal_approx(camera.fov,fov)
+                var save_match: bool=saved==shop.call("_build_save_payload")
+                var changed: bool=prefs!=initial
+                var target_ok: bool=(int(shop.get("font_mode"))==0 if event=="font" else (bool(shop.get("large_text")) if event=="large_text" else bool(shop.get("compact_hud")) and not (shop.get("hud_help_panel") as Control).visible))
+                ok=ok and exact and ui_match and world_match and save_match and changed and target_ok and count==1-mode
+                states[label]={"fixture":fixture,"event":event,"mode":mode,"width":dims.x,"height":dims.y,"world_refresh_calls":count,"rgba_exact":exact,"ui_match":ui_match,"world_match":world_match,"save_match":save_match,"target_ok":target_ok,"snapshot_entries":expected.size()}
+                _event144_toggle(shop,event,false)
+                ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
+        root.size=Vector2i(1280,720)
+        var order: Array[int]=[0,1,1,0] if fixtures.find(fixture)%2==0 else [1,0,0,1]
+        for window in range(order.size()):
+            var mode: int=order[window]
+            for warmup in range(2):
+                _event144_toggle(shop,event,mode==1)
+            for sample in range(8):
+                await RenderingServer.frame_post_draw
+                var started: int=Time.get_ticks_usec()
+                _event144_toggle(shop,event,mode==1)
+                var elapsed: int=Time.get_ticks_usec()-started
+                rows.append("%s,%d,%d,%d,1,%d" % [fixture,mode,window+1,sample+1,elapsed])
+                ok=ok and elapsed>0
+            ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
+    # Exercise real noncandidate switches even when QA requests the shortcut.
+    # Every switch must still perform one full world refresh in both directions.
+    _cpu143_prepare(shop,"normal")
+    shop.call("_open_settings_menu")
+    for event in ["contrast","motion","pictures","camera","soft"]:
+        var initial: Array=_event144_prefs(shop)
+        var counts: Array[int]=[]
+        for direction in range(2):
+            shop.set("qa_accessibility_world_calls",0)
+            _event144_toggle(shop,event,true)
+            counts.append(int(shop.get("qa_accessibility_world_calls")))
+            shop.set("qa_accessibility_world_calls",-1)
+        var restored: bool=initial==_event144_prefs(shop)
+        ok=ok and counts==[1,1] and restored
+        controls[event]={"world_refresh_calls":counts,"restored":restored}
+    shop.set("qa_accessibility_world_calls",-1)
+    shop.call("_new_game")
+    root.size=Vector2i(1280,720)
+    var tf: FileAccess=FileAccess.open(OUT_DIR.path_join("event144_batches.csv"),FileAccess.WRITE)
+    var sf: FileAccess=FileAccess.open(OUT_DIR.path_join("event144_states.json"),FileAccess.WRITE)
+    if tf==null or sf==null:
+        return false
+    tf.store_string("\n".join(rows)+"\n")
+    sf.store_string(JSON.stringify({"schema":1,"scope":"QA-only full setting event timing; excludes real preference disk write; not GPU or FPS","calls_per_batch":1,"samples_per_window":8,"windows_per_fixture":4,"fixtures":fixtures,"scenarios":states,"noncandidate_controls":controls,"restored_counter":int(shop.get("qa_accessibility_world_calls"))},"  "))
+    tf.close()
+    sf.close()
+    ok=ok and rows.size()==193 and states.size()==24 and controls.size()==5
+    print("DEV 144 ACCESSIBILITY EVENT PROFILE: screenshots=",states.size()," events=",rows.size()-1," pass=",ok)
+    return ok
+
 func _capture_inventory_integration_regression(shop: Node3D) -> bool:
     var original_enabled: bool=bool(shop.get("reserve_inventory_batching"))
     shop.call("_new_game")
@@ -3143,6 +3287,9 @@ func _run_capture() -> void:
     var retail_range_ok: bool = await _capture_retail_range_candidate(shop)
     var atmosphere_cpu_ok: bool = await _capture_atmosphere_cpu_profile(shop)
     var palette_dedup_ok: bool = await _capture_palette_dedup_profile(shop)
+    var accessibility_event_ok: bool = await _capture_accessibility_event_profile(shop)
+    if not accessibility_event_ok:
+        push_error("VISUAL QA FAILED: accessibility event state or pixel evidence")
     if not palette_dedup_ok:
         push_error("VISUAL QA FAILED: synchronous palette dedup state or pixel evidence")
     if not atmosphere_cpu_ok:
@@ -3177,8 +3324,8 @@ func _run_capture() -> void:
     # Let deferred resource releases settle before the GLES3 renderer shuts down.
     await process_frame
     await process_frame
-    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok and palette_dedup_ok:
-        print("VISUAL QA CAPTURE PASSED: thirty-two palette dedup comparison frames plus twenty-four atmosphere CPU comparison frames plus forty representative retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
+    if menu_ok and settings_ok and settings_large_ok and help_ok and healthy_ok and privacy_ok and shop_720_ok and shop_1080_ok and desk_focus_ok and desk_all_ok and sorting_ok and sorting_result_ok and day_report_ok and storefront_ok and posters_ok and album_ok and album_large_ok and album_stress_top_ok and album_bottom_ok and responsive_ok and credit_ok and credit_large_ok and upgrade_ok and ambient_ok and motion_ok and notice_motion_ok and fade_ok and semantic_ok and settle_ok and report_transition_ok and price_rail_ok and ledger_transition_ok and opening_ok and wood_shader_ok and glass_shader_ok and metal_shader_ok and vintage_shader_ok and environment_shader_ok and particle_pairs_ok and cash_flow_ok and display_stock_ok and market_ok and customer_insight_ok and memory_day_ok and world_events_ok and backroom_ok and interior_styles_ok and restoration_visual_ok and material_lighting_ok and architecture_ok and ceramic_geometry_ok and floor_batch_ok and retail_batch_ok and inset_batch_ok and reserve_batch_ok and packaging_resource_ok and inventory_instance_ok and integration_regression_ok and scene_budget_ok and desk_exposure_ok and render_cost_ok and retail_range_ok and atmosphere_cpu_ok and palette_dedup_ok and accessibility_event_ok:
+        print("VISUAL QA CAPTURE PASSED: twenty-four accessibility event comparison frames plus thirty-two palette dedup comparison frames plus twenty-four atmosphere CPU comparison frames plus forty representative retail range candidate frames plus sixteen render cost isolation frames plus eight paired desk exposure frames plus fourteen scene profile frames plus four integration performance frames plus ten dynamic inventory frames plus four packaging resource frames plus eight reserve structure batching frames plus four environment inset batching frames plus six retail batching frames plus four floor batching frames plus ten ceramic geometry frames plus two architecture frames plus 16 material lighting frames plus 13 restoration frames plus ten TR-18 theme frames plus 81 existing Godot PNG cases plus four MAT-07 comparison frames including five stockroom and reserve catalogue views and four world and event overview views and two shopper memory and two day overview views and three customer insight views and including two market overview views and including two display stock views and including three cash-flow views and including four normal/comfort particle pairs and including rain sidewalk shader/plain, vintage cloth shader/plain, storefront metal shader/plain, storefront glass shader/plain, shelf wood shader/plain, shop opening, ledger bookmark, shelf price rail on/off, report transition, semantic stock feedback, stock start/rest, album fade, notice slide, button press and ambient on/off, paid-sale halo, display upgrade sweep and five responsive cases (visual review still required)")
         quit(0)
     else:
         push_error("VISUAL QA FAILED: one or more captured frames unavailable")

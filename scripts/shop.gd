@@ -215,6 +215,7 @@ var paused: bool = false
 var qa_mode: bool = false # QA scripts must never overwrite a real player save.
 var qa_atmosphere_profile_mode: int = 1 # DEV 143: reference=0, shipped guards=1, candidate=2; QA-only.
 var qa_palette_call_count: int = -1 # DEV 143: nonnegative only during untimed QA counting.
+var qa_accessibility_world_calls: int = -1 # DEV 144: untimed QA instrumentation only.
 var qa_force_save_failure: bool = false # Fault injection for Godot QA only.
 var qa_save_fault_stage: String = "" # before_publish or promote; isolated QA only.
 var qa_isolated_save_path: String = "" # Exercise real save code without a player file.
@@ -9968,10 +9969,10 @@ func _refresh_font_button() -> void:
         font_style_button.text = "TYPEFACE: " + ("CLEAR" if font_mode == 1 else "STANDARD")
         font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. The default font is retained if a font resource is unavailable."
 
-func _toggle_ui_font() -> void:
+func _toggle_ui_font(qa_ui_only: bool = false) -> void:
     font_mode = 1 - font_mode
     _refresh_font_button()
-    _apply_accessibility()
+    _apply_accessibility(qa_ui_only)
     _save_audio_settings()
 
 func _cycle_narration_rate() -> void:
@@ -10145,7 +10146,7 @@ func _cycle_mouse_speed() -> void:
     _refresh_accessibility_buttons()
     _save_audio_settings()
 
-func _toggle_accessibility(which: int) -> void:
+func _toggle_accessibility(which: int, qa_ui_only: bool = false) -> void:
     if which == 0:
         large_text = not large_text
     elif which == 1:
@@ -10162,7 +10163,8 @@ func _toggle_accessibility(which: int) -> void:
         soft_lighting = not soft_lighting
     else:
         return
-    _apply_accessibility()
+    # Only text size and compact HUD qualify for the DEV 144 QA path.
+    _apply_accessibility(qa_ui_only and which in [0,4])
     _refresh_picture_guides()
     _refresh_accessibility_buttons()
     _refresh_ui()
@@ -10784,6 +10786,8 @@ func _sync_storefront_metal_material() -> void:
             metal_mesh.material_override = desired
 
 func _apply_visual_comfort(qa_skip_duplicate_palette: bool = false) -> void:
+    if qa_mode and qa_accessibility_world_calls>=0:
+        qa_accessibility_world_calls+=1
     if reduced_motion or high_contrast:
         _stop_restoration_feedback()
     _sync_shelf_wood_material()
@@ -10924,8 +10928,13 @@ func _sync_weather_sidewalk(rainy: bool) -> void:
     if weather_sidewalk_mesh.material_override != desired:
         weather_sidewalk_mesh.material_override = desired
 
-func _apply_accessibility() -> void:
-    _apply_visual_comfort()
+func _apply_accessibility(qa_ui_only: bool = false) -> void:
+    # Developer comparison only. Preserve all UI layout and motion handling.
+    # No cached scene state and no change to ordinary player entry points.
+    if not (qa_mode and qa_ui_only):
+        _apply_visual_comfort()
+    elif reduced_motion or high_contrast:
+        _stop_restoration_feedback()
     _sync_ambient_particles(DisplayServer.window_is_focused())
     if ui_vfx != null:
         ui_vfx.call("set_comfort", reduced_motion or high_contrast)

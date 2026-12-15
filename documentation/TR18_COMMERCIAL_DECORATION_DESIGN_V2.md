@@ -1,0 +1,39 @@
+# TR-18 — Advanced Commercial Decoration System (design supplement V2)
+2026-12-15. LCG-P05 Old Things, New Days. Based on the owner's supplied design text. Extends DEV147_FULL_SOURCE_ASSET_RECOVERY.md; no runtime implementation, currency change, version bump, purchase, main merge or release. Maintain the 27 independent sale SKUs, existing four theme IDs, offline operation, accessibility and save protections. Release HOLD.
+
+## Classification
+Retain the shared ten-category engineering taxonomy (interior finishes, storefront, display fixtures, transaction/reception, customer furniture, lighting, decorative furnishings, storage, business equipment, public/safety). Player-facing P05 shop may group as walls, floors, ceilings, lighting, transaction furniture, display furniture, seating, interior decor, storefront, seasonal. Nine decor browsing tags: wall, floor, hanging, lighting, tabletop, greenery, furniture, commercial signs, seasonal. These are overlapping tags, not competing permanent IDs. Separate object function, style, physical placement surface and compatible business/space. Preserve existing public/safety signs and clear access; do not make mandatory operation/safety facilities removable as ordinary decor.
+- Wall: framed art, brand signage, mirrors, wallpaper/panels, reliefs, trim, tapestry, promotional/history displays.
+- Ground/free-standing: rugs, planters, floor vases, sculpture, screens, partitions, clocks, decorative landscape pieces.
+- Ceiling/lighting: beams, decorative pendants, wall/table lamps, spotlights, lanterns and hanging ornaments; appearance separate from actual light budget.
+- Functional furniture: checkout, display cabinets, shelving, islands, trays, reception, seating and tables.
+- Tabletop: ceramics, flowers, clock, frame, sculpture, craft, tray and memorabilia.
+- Commercial identity: business hours/open signs, price and product information, service directions, fictional awards, culturally appropriate decor, seasonal items; safety and essential signs protected.
+- Storefront: sign, facade, door/window trim, awning, window display, outdoor planter, opening notice.
+- Merchandising: window highlights, new arrivals, curated collections, discount display. Avoid changing sale stock semantics without dedicated QA.
+
+## Themes
+Existing Original, Botanical, Heritage, Coastal retain IDs and save compatibility. Future candidates: French Cottage (cream, floral, carved furniture), Peranakan (patterned tiles, carved timber, ceramics), Chinese Classical (display shelves, screens, lanterns), Japanese Minimal (natural wood, warm white, restrained display). Other reference styles including Minimalist, European classic, industrial and elegant luxury remain optional research tags. No promise of new assets or release; verify provenance and cultural accuracy. Use independent style tags; do not lock players into full sets.
+
+## Player loop (proposed)
+Browse category/filter; inspect actual model and preview placement/finish without modifying save or spending; buy one item or optionally a set; persist ownership; place owned item; rotate/move; return to decor inventory; reuse without repurchase. Starting furnishings remain attractive and functional. Bundle 20% discount is a design suggestion only, not an approved P05 price rule; submitted sample dollar/coin prices conflict and are illustrative, not official. Keep current game currency and economy. No real-money payment or required decorative spend. Furniture warehouse separate from sellable merchandise reserve; distinct stable IDs, item counts and instance identity. For fixed finishes use explicit owned/unlocked finish selection rather than pretending a wall is a movable object. Preview/cancel are non-mutating; purchase/placement/return require atomic save or rollback. Retain owned furniture upon theme changes. Preserve controller/keyboard navigation, readable UI, comfort settings, route/door/checkout/stock access, no duplicate nodes and bounded allocations. Initial design recommendation: constrained slots/snap placement before optional broader movement, validated footprint and surface rules; not a final approved restriction.
+
+## Signature proposal: keep a favorite second-hand item as a collectible
+Separate from ordinary decor acquisition and the 27 SKU catalog. Player voluntarily selects an eligible owned item from shop inventory to become a permanent collectible/display object. Preserve its individual identity, appearance and restoration condition. A single item cannot be simultaneously sellable/reserved for a customer and displayed as a permanent collection. Proposed atomic conversion: validate ownership, no basket/reservation lock and valid display eligibility; preview consequences; confirm; move ownership record from sale stock to collection record in one save transaction; rollback on failure; update visuals only after durable success. Prevent duplicate transfers/repeated clicks, inventory inflation and sale revenue from decorative placement. No automatic removal of stock. Return from placement to collection inventory without duplication. Whether conversion is reversible into sellable stock, consignment eligibility, and resale/accounting policy remain explicit design decisions; do not implement until decided. No invented acquisition costs or cash bonuses. Use existing original item models where rights permit.
+
+## Business relation
+Pure decoration (plants, paintings, clocks etc.) has no mandatory numeric boost. Possible functional upgrade paths: shelving/display capacity, curated cabinet display, checkout throughput, stockroom capacity, storefront appeal, ambience or seasonal visitors. Each effect is a separate proposal requiring balance and compatibility design; no automatic bonus from expensive style, no change to existing warehouse tiers or customer demand model now.
+
+## Development sequence
+DEV147: close visual review, legal asset provenance and four-theme furnishing refinements.
+DEV148: categorized shop read-only catalog/preview, ownership and atomic purchase; agree pricing and test old save migration before activation.
+DEV149: placement, move, rotate, return, reuse, occupancy and navigation constraints.
+DEV150: storefront, signs and window presentation; reconcile physical routing.
+DEV151: functional fixture upgrades with existing stock and transaction safeguards.
+DEV152 onward: additional themes, collection conversion and seasonal decorations; ordering subject to dependencies, evidence and user decisions. No new theme IDs until compatibility plan. Future cross-game reuse for retail, cafe/restaurant, service and lodging with per-game eligible asset lists, not forced shared gameplay.
+
+## Acceptance
+Require exact asset license/source/hash, approved exports/credits and no raw restricted assets in public Git; no copied reference-site images/models from the pasted design. Test previews/cancel/insufficient funds/failed save/reload/repeated purchase and placement/stock identity and rollback, old saves, tutorial and accessibility guards, keyboard/controller, route and collision, fixed capacities, 720p/1080p rendered images, resource budgets and human playtest. Distinguish planned tests from actual results. Physical GPU, long-frame attribution, human testing and final rights/store gates remain open.
+
+## Latest observed actual CI before this documentation-only commit
+9c84f9f: Linux 49558978092 success; Windows QA/EXE 49558978269 success; Windows visual 49558978621 success. Visual artifact 16890696552, 62498186 compressed bytes, reported SHA256 8eb763fd8804576c353cc874eb6b69bd85cf982985c7b093de72bc6884db0960; archive not downloaded or independently inspected in this turn. 972818e: Linux 49561414495 success; this documentation-only recovery commit has no separate Windows runs observed. These are workflow results, not full aesthetic certification. No gameplay source changed by this design supplement.

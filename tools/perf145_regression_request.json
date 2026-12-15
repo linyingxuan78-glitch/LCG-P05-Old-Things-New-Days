@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "development": 145,
+  "base": "7a57fd8f022db8ae335a69096869a4de47a90561",
+  "request": "same-revision native Linux, Windows native/standalone internal EXE, 720p/1080p visual regression",
+  "extended_runtime_run": 49509873535,
+  "scope": "test-only trigger; no gameplay source changes, no release or stable package replacement",
+  "baseline": {
+    "source_commit": "21744b8528122eddc06c9dcd921fef055fc602c2",
+    "review": "historical integrated archive review rerun locally: pass, zero issues",
+    "memory_before_bytes": 25422543,
+    "memory_after_bytes": 66544267,
+    "resources_before": 1,
+    "resources_after": 63,
+    "orphans_after": 0,
+    "frame_samples": 540,
+    "median_us": 57449,
+    "p95_us": 102968,
+    "max_us": 710889
+  },
+  "extended_status": "pending original archive; no resource attribution or new runtime acceptance asserted",
+  "release": "HOLD"
+}

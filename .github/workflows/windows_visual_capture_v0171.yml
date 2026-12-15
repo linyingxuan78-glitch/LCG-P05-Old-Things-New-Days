@@ -4,6 +4,7 @@ name: W3 Windows visual capture 720p and 1080p (internal)
 on:
   push:
     paths:
+      - "tools/perf145_regression_request.json"
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
       - "tools/ci_performance_baseline.gd"

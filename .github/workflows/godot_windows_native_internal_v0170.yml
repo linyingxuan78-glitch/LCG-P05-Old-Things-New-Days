@@ -5,6 +5,7 @@ name: LCG P05 Windows 4.4.1 verification and gated internal EXE
 on:
   push:
     paths:
+      - "tools/perf145_regression_request.json"
       - ".github/workflows/godot_windows_native_internal_v0170.yml"
       - "scripts/**"
       - "tests/**"

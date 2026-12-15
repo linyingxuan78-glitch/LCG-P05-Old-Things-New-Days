@@ -1,0 +1,256 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "d99220df68161dfe0d8559209c15a556abacb369",
+    "windows_visual_run": 49307794223,
+    "linux_native_run": 49307794238,
+    "artifact_id": 16763920333,
+    "archive_bytes": 42671771,
+    "engine": "Godot 4.4.1",
+    "renderer": "ANGLE Microsoft Basic Render Driver, Compatibility",
+    "validator": "dev142_evidence_review_v4.py --suite light_repeat",
+    "validator_exit": 0,
+    "scenarios": 40,
+    "screenshots": 40,
+    "frame_interval_samples": 480,
+    "samples_per_window": 12,
+    "archive_pngs": 254,
+    "errors": 0,
+    "max_orphan_nodes": 0
+  },
+  "method": "A-B-A-B-A, local adjacent baseline medians; descriptive wall-clock timing, not GPU timing, independent hardware trials or statistical significance. Visual metrics rounded to four decimals.",
+  "comparison": [
+    {
+      "fixture": "normal_floor",
+      "resolution": "1280x720",
+      "baseline_median_ms": [
+        70.759,
+        70.539,
+        71.254
+      ],
+      "candidate_median_ms": [
+        69.624,
+        69.6645
+      ],
+      "reduction_pct": [
+        1.4508344067148944,
+        1.7377444584711506
+      ],
+      "changed_pixel_pct": 39.9817,
+      "mae": 0.1882,
+      "rmse": 0.4342,
+      "psnr_db": 55.3773,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 59,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "normal_floor",
+      "resolution": "1920x1080",
+      "baseline_median_ms": [
+        142.2545,
+        142.4505,
+        142.1345
+      ],
+      "candidate_median_ms": [
+        141.5215,
+        140.912
+      ],
+      "reduction_pct": [
+        0.5837621397587096,
+        0.9701846548482962
+      ],
+      "changed_pixel_pct": 39.9988,
+      "mae": 0.1881,
+      "rmse": 0.4341,
+      "psnr_db": 55.3791,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 64,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "comfort_floor",
+      "resolution": "1280x720",
+      "baseline_median_ms": [
+        71.351,
+        71.23,
+        70.9325
+      ],
+      "candidate_median_ms": [
+        71.0225,
+        70.299
+      ],
+      "reduction_pct": [
+        0.37592666624587406,
+        1.1005011870219006
+      ],
+      "changed_pixel_pct": 35.1539,
+      "mae": 0.1616,
+      "rmse": 0.4023,
+      "psnr_db": 56.0392,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 59,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "comfort_floor",
+      "resolution": "1920x1080",
+      "baseline_median_ms": [
+        144.699,
+        145.2795,
+        145.252
+      ],
+      "candidate_median_ms": [
+        143.5175,
+        143.6875
+      ],
+      "reduction_pct": [
+        1.0150752555793026,
+        1.086457062315119
+      ],
+      "changed_pixel_pct": 35.1218,
+      "mae": 0.1614,
+      "rmse": 0.4021,
+      "psnr_db": 56.0446,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 65,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "normal_diagonal",
+      "resolution": "1280x720",
+      "baseline_median_ms": [
+        69.374,
+        69.6785,
+        70.1665
+      ],
+      "candidate_median_ms": [
+        68.482,
+        69.2965
+      ],
+      "reduction_pct": [
+        1.5019507020729654,
+        0.8952769137259177
+      ],
+      "changed_pixel_pct": 60.8387,
+      "mae": 0.3231,
+      "rmse": 0.5735,
+      "psnr_db": 52.9601,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 62,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "normal_diagonal",
+      "resolution": "1920x1080",
+      "baseline_median_ms": [
+        140.262,
+        141.1595,
+        139.263
+      ],
+      "candidate_median_ms": [
+        137.293,
+        137.7765
+      ],
+      "reduction_pct": [
+        2.428918899231233,
+        1.7364869081475331
+      ],
+      "changed_pixel_pct": 60.8459,
+      "mae": 0.323,
+      "rmse": 0.5735,
+      "psnr_db": 52.9605,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 60,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "comfort_diagonal",
+      "resolution": "1280x720",
+      "baseline_median_ms": [
+        70.4735,
+        69.9715,
+        70.771
+      ],
+      "candidate_median_ms": [
+        68.758,
+        69.1155
+      ],
+      "reduction_pct": [
+        2.0855139022393123,
+        1.784464536298568
+      ],
+      "changed_pixel_pct": 54.6404,
+      "mae": 0.2784,
+      "rmse": 0.5284,
+      "psnr_db": 53.6723,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 55,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    },
+    {
+      "fixture": "comfort_diagonal",
+      "resolution": "1920x1080",
+      "baseline_median_ms": [
+        142.1305,
+        140.9785,
+        141.937
+      ],
+      "candidate_median_ms": [
+        137.8775,
+        138.874
+      ],
+      "reduction_pct": [
+        2.5975860887502837,
+        1.8265171049306306
+      ],
+      "changed_pixel_pct": 54.6668,
+      "mae": 0.2784,
+      "rmse": 0.5284,
+      "psnr_db": 53.6717,
+      "max_channel_delta": 2,
+      "baseline_quantized_colors": 54,
+      "baseline_restoration_changed_pixels": 0,
+      "candidate_repeat_changed_pixels": 0,
+      "draw_call_delta": 0
+    }
+  ],
+  "summary": {
+    "positive_comparisons": 16,
+    "comparisons_faster_than_both_adjacent_baselines": 16,
+    "mean_reduction_pct": 1.4485750553969807,
+    "min_reduction_pct": 0.37592666624587406,
+    "max_reduction_pct": 2.5975860887502837,
+    "scene_guard_passes": 40,
+    "quantized_color_range": [
+      54,
+      67
+    ],
+    "max_dominant_fraction": 0.35,
+    "min_edge_fraction": 0.3314332247557003,
+    "baseline_restoration_groups": 8,
+    "candidate_repeat_groups": 8
+  },
+  "review": {
+    "scene": "Repaired diagonal view shows retail shelves, floor and fixtures. All forty scene guards pass. Still a static pre-opening fixture, not active gameplay or full camera coverage.",
+    "decision": "RETAIN_DEFAULT_10_4; candidate 9.8 retained as developer-only, not approved for production.",
+    "reason": "Repeated small benefit (mean about 1.45%), exact restoration and small but real color changes. Prior representative results were mixed; no physical GPU validation or independent human art signoff. Not enough evidence to change default.",
+    "state_update_guard": "Preserve already validated guard, no separately quantified speedup.",
+    "next": "Close radius experiment as bounded non-adoption for now; measure CPU-side redundant-state update cost or investigate a different quality-preserving path. Do not repeatedly tune radius without new evidence.",
+    "release": "HOLD"
+  }
+}

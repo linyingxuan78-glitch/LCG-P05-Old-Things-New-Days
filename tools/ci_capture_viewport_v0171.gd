@@ -1861,6 +1861,14 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
         ok=ok and not expected.is_empty()
         for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
             root.size=dims
+            # A resized settings window may put the OS cursor over a button.
+            # Park it away from controls in the static settings fixture only.
+            # Do not warp the captured first-person cursor in the HUD fixture.
+            await process_frame
+            if event!="compact_hud":
+                root.warp_mouse(Vector2(4,4))
+                await process_frame
+                await create_timer(0.40).timeout
             var reference: Image
             var reference_ui: Array=[]
             var reference_prefs: Array=[]
@@ -1869,7 +1877,15 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
                 _event144_toggle(shop,event,mode==1)
                 var count: int=int(shop.get("qa_accessibility_world_calls"))
                 shop.set("qa_accessibility_world_calls",-1)
+                if event!="compact_hud":
+                    root.warp_mouse(Vector2(4,4))
+                    await process_frame
                 await create_timer(0.40).timeout
+                if event!="compact_hud":
+                    var hovered: Control=root.gui_get_hovered_control()
+                    if is_instance_valid(hovered) and not hovered.tooltip_text.is_empty():
+                        push_error("VISUAL QA FAILED: accessibility fixture has a hovered tooltip control")
+                        ok=false
                 var label: String="event144_%s_m%d_%dx%d" % [fixture,mode,dims.x,dims.y]
                 ok=(await _capture(label,dims)) and ok
                 var frame: Image=Image.load_from_file(ProjectSettings.globalize_path(OUT_DIR.path_join(label+".png")))
@@ -1896,7 +1912,13 @@ func _capture_accessibility_event_profile(shop: Node3D) -> bool:
                 _event144_toggle(shop,event,false)
                 ok=ok and initial==_event144_prefs(shop) and expected==_cpu143_snapshot(shop) and saved==shop.call("_build_save_payload")
         root.size=Vector2i(1280,720)
-        var order: Array[int]=[0,1,1,0] if fixtures.find(fixture)%2==0 else [1,0,0,1]
+        await process_frame
+        if event!="compact_hud":
+            root.warp_mouse(Vector2(4,4))
+            await process_frame
+        var order: Array[int]=[0,1,1,0]
+        if fixtures.find(fixture)%2!=0:
+            order.assign([1,0,0,1])
         for window in range(order.size()):
             var mode: int=order[window]
             for warmup in range(2):

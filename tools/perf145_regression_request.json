@@ -1,8 +1,8 @@
 {
   "schema": 1,
   "development": 145,
-  "base": "7a57fd8f022db8ae335a69096869a4de47a90561",
-  "request": "same-revision native Linux, Windows native/standalone internal EXE, 720p/1080p visual regression",
+  "base": "624545059503971fdffe39be2c13b54078f60b80",
+  "request": "retest full native Linux, Windows native/standalone internal EXE and visual regression after restoring missing generated-output directory",
   "extended_runtime_run": 49509873535,
   "scope": "test-only trigger; no gameplay source changes, no release or stable package replacement",
   "baseline": {
@@ -18,6 +18,12 @@
     "p95_us": 102968,
     "max_us": 710889
   },
-  "extended_status": "pending original archive; no resource attribution or new runtime acceptance asserted",
-  "release": "HOLD"
+  "extended_status": "PASS: run 49509873535, artifact 16865729304, independent review locally exit 0; attribution remains bounded",
+  "release": "HOLD",
+  "previous_failed_runs": [
+    49513935370,
+    49513935642
+  ],
+  "failure": "static_preflight.py: missing explicit resources: documentation/runtime145_extended; Godot native suites and EXE steps skipped",
+  "fix": "Track output directory via .gitignore, preserving existing preflight and all native/runtime gates."
 }

@@ -1,0 +1,104 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "bb68244f1fe4dc7d98e864d6bebd0fc209f6a865",
+    "linux_run": 49495776480,
+    "windows_visual_run": 49495776475,
+    "artifact": 16859565462,
+    "archive_bytes": 60591471,
+    "archive_sha256": "ca37091617290b7948a8fa4c1db421e7eab6de7e7d645140cb04c7d31449a983",
+    "pngs": 334,
+    "validator": "dev145_lifecycle_review.py",
+    "validator_exit": 0,
+    "prior_dev144_validator_exit": 0
+  },
+  "validation": {
+    "days": 12,
+    "trades": 24,
+    "release_flags": 108,
+    "checkpoints": 14,
+    "frame_intervals": 70,
+    "duplicate_settlement": 24,
+    "orphans_peak": 0,
+    "elapsed_us": 17596579
+  },
+  "economy": {
+    "initial_cash": 80,
+    "final_cash": 354,
+    "revenue": 432,
+    "wholesale": 168,
+    "goal_bonuses": 10,
+    "sales": 24,
+    "visitors": 24,
+    "ledger_days": 12
+  },
+  "resources": {
+    "memory_static_bytes": [
+      98436061,
+      101112669,
+      100892149
+    ],
+    "objects": [
+      8083,
+      8132,
+      8132
+    ],
+    "resources": [
+      278,
+      273,
+      273
+    ],
+    "nodes": [
+      2535,
+      2556,
+      2556
+    ],
+    "orphans": [
+      0,
+      0,
+      0
+    ],
+    "draw_calls": [
+      331,
+      329,
+      331
+    ],
+    "day6_to_day12_memory_delta": 162132
+  },
+  "resource_order": [
+    "baseline",
+    "day12",
+    "reset"
+  ],
+  "frame_intervals_us": {
+    "n": 70,
+    "median": 64331.5,
+    "p95_nearest_rank": 71606,
+    "max": 73409,
+    "min": 19594
+  },
+  "trade_elapsed_us": {
+    "n": 24,
+    "median": 419344,
+    "p95_nearest_rank": 501461,
+    "max": 522210,
+    "min": 338543
+  },
+  "decision": "No demonstrated lifecycle defect within bounded fixture; retain production source. Track retained reset delta and repeated matched sessions. Static allocation not RSS, no physical GPU or leak certification.",
+  "next": {
+    "scenarios": [
+      "empty",
+      "affordable",
+      "ordinary"
+    ],
+    "visits_each": 6,
+    "total_visits": 18,
+    "checkpoints": 9,
+    "frame_intervals": 45,
+    "fixed_simulation_delta": 0.1,
+    "max_ticks_per_visit": 1200,
+    "scope": "real visitor state machine with natural target and budget, legal stock/price actions and decline modal policy; no manual movement, phase, sale or target injection; not continuous real-time or input test",
+    "gate": "natural sale and refusal coverage, exact accounting, recorded instance IDs released, no new orphans, matched reset samples"
+  },
+  "release": "HOLD"
+}

@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "base_commit": "c787b6ff497c0fe770989c836924aabdbed2ab36",
+  "scope": "New independent rendered real-time experiment; existing natural customer workflow remains tied to prior commit. No production changes.",
+  "sessions": 3,
+  "wall_seconds_each": 180,
+  "total_wall_seconds": 540,
+  "checkpoints_live_each": 13,
+  "sampled_frame_intervals_each": 180,
+  "matched_start_reset_each": 2,
+  "engine_time_scale": 1,
+  "process_and_physics": true,
+  "stock_policy": "legal procurement/replenishment of first three SKUs; reserve/refill for SKU1; affordable price through actual price handler; actual report/decline modal responses",
+  "gates": "accounting, stock conservation, tracked customer/basket/preview/parcel release and orphan count; separate focus, actual visits/sales/day completion and sample coverage",
+  "limitations": "QA mode silent/nonpersistent, automated actions, one renderer process; no live hardware or human certification. Recorded static memory includes diagnostic harness. Natural accelerated archive still unavailable at commit time.",
+  "release": "HOLD"
+}

@@ -78,7 +78,7 @@ PROJECT-AUTHORED / SOURCE-DERIVED MEDIA
 Derived previews retain their underlying creator and license in the register.
 
 DETAILED RECORD
-156 media files listed in licenses/USED_ASSET_PROVENANCE.csv with SHA-256.
+157 media files listed in licenses/USED_ASSET_PROVENANCE.csv with SHA-256.
 Licenses and originals are retained in the project as documented; no claim that every source is copyright-exclusive.
 
 GAME ENGINE

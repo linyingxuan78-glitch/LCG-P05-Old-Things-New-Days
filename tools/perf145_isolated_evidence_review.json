@@ -1,0 +1,63 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "88af0e93d28bcf8d1192cffc8892ad9b965f494d",
+    "run": 49519059481,
+    "artifact": 16866494978,
+    "sha256": "1fbe1b1968cc7d84f79e6c5a504a7371bc1284b8fed1ffe9d58ffe742cb6228f",
+    "linux_run": 49519059392,
+    "linux_artifact": 16867378805,
+    "linux_sha256": "1a0562a3dfb5fd3683f71e0e8b5a268b386c96b1d0dac0b9bfb4e995e740bcfe"
+  },
+  "verification": {
+    "independent_recheck": "PASS; raw JSONL rows independently validated; recomputed CI statistics match",
+    "cycles": 24,
+    "memory_checkpoints": 126,
+    "timing_slots": 144,
+    "actual_actions": 48,
+    "actual_scene_teardowns": 16,
+    "measured_cycles": 18,
+    "measured_slots": 108,
+    "linux_native_suites": "24/24 Xvfb; generic RESULT.txt remains BLOCKED_ENGINE_NOT_INSTALLED, not the diagnostic result"
+  },
+  "groups": {
+    "no_scene": {
+      "baseline": 25403727,
+      "final": 25409835,
+      "retained": 6108,
+      "quiet_growth": 0,
+      "objects": 1347,
+      "resources": 1,
+      "median_sync_us": 2,
+      "median_next_draw_us": 15982,
+      "p95_next_draw_us": 16439,
+      "max_next_draw_us": 16473
+    },
+    "empty_shop": {
+      "baseline": 25403095,
+      "final": 62756623,
+      "retained": 37353528,
+      "quiet_growth": 0,
+      "objects": 1487,
+      "resources": 63,
+      "median_sync_us": 3,
+      "median_next_draw_us": 68020.5,
+      "p95_next_draw_us": 72283,
+      "max_next_draw_us": 72502
+    },
+    "restock": {
+      "baseline": 25402999,
+      "final": 63252075,
+      "retained": 37849076,
+      "quiet_growth": 0,
+      "objects": 1495,
+      "resources": 63,
+      "median_sync_us": 5133.5,
+      "max_sync_us": 11118,
+      "median_next_draw_us": 215107.5,
+      "p95_next_draw_us": 220323,
+      "max_next_draw_us": 222161
+    }
+  },
+  "decision": "Bounded isolated lifecycle gate passes. Both shop modes retain stable resources and no post-warmup static memory growth across six cycles; no demonstrated production leak. Empty shop retains most of restock group's final static delta; residual retention not uniquely attributed. Restock next-draw difference motivates matched same-scene pre/post windows; no causal renderer claim. No production changes. Release HOLD; physical GPU and human play unverified."
+}

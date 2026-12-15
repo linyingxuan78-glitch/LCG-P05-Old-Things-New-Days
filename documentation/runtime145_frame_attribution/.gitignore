@@ -1,0 +1,4 @@
+# Generated diagnostic records remain in CI artifacts.
+/*.jsonl
+/*.log
+/independent_review.json

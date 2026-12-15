@@ -1,0 +1,72 @@
+# DEV 145 independent real-time runtime experiment; never publishes a build.
+name: DEV 145 Windows matched frame attribution (internal)
+on:
+  push:
+    paths:
+      - ".github/workflows/dev145_runtime_frame_attribution.yml"
+      - "tools/ci_runtime145_frame_attribution.gd"
+      - "tools/dev145_frame_attribution_review.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  attribution:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - name: Check out original game source
+        uses: actions/checkout@v4
+      - name: Get official Godot 4.4.1 plus console companion
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: "4.4.1"
+          use-dotnet: false
+          include-templates: false
+      - name: Verify engine and import textures on native Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $console = Join-Path $env:USERPROFILE 'godot\Godot_v4.4.1-stable_win64_console.exe'
+          if (-not (Test-Path -LiteralPath $console)) {
+            $archive = Join-Path $env:RUNNER_TEMP 'Godot_v4.4.1-stable_win64.exe.zip'
+            Invoke-WebRequest -Uri 'https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip' -OutFile $archive -TimeoutSec 180
+            Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:USERPROFILE 'godot') -Force
+          }
+          if (-not (Test-Path -LiteralPath $console)) { throw 'Godot 4.4.1 Windows console missing' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Path 'documentation/runtime145_frame_attribution' -Force | Out-Null
+          & $console --version
+          if ($LASTEXITCODE -ne 0) { throw 'Godot Windows console version failed' }
+          & $console --path . --editor --import --quit --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/runtime145_frame_attribution/import.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Windows editor import returned nonzero' }
+          $log = Get-Content -LiteralPath 'documentation/runtime145_frame_attribution/import.log' -Raw
+          if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Editor import emitted Godot error lines' }
+      - name: Run three independent rendered control processes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $failed = $false
+          foreach ($mode in @('no_scene','empty_shop','restock')) {
+            $path = "documentation/runtime145_frame_attribution/$mode.log"
+            & $env:GODOT_CONSOLE --path . --script res://tools/ci_runtime145_frame_attribution.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 -- $mode *>&1 | Out-File -FilePath $path -Encoding utf8
+            if ($LASTEXITCODE -ne 0) { $failed = $true }
+            $log = Get-Content -LiteralPath $path -Raw
+            if ($log -notmatch "DEV 145 FRAME ATTRIBUTION PROFILE: mode=$mode cycles=8 pass=true") { $failed = $true }
+            if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { $failed = $true }
+          }
+          if ($failed) { throw 'One or more isolated control processes failed; preserve evidence' }
+      - name: Independent isolated evidence audit
+        if: always()
+        shell: pwsh
+        run: |
+          python tools/dev145_frame_attribution_review.py documentation/runtime145_frame_attribution --out documentation/runtime145_frame_attribution/independent_review.json
+          if ($LASTEXITCODE -ne 0) { throw 'Independent isolated evidence gate failed' }
+      - name: Archive actual runtime evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCG-P05_DEV145_FRAME_ATTRIBUTION_INTERNAL
+          path: documentation/runtime145_frame_attribution/
+          if-no-files-found: error
+          retention-days: 14

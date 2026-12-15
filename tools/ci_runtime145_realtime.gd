@@ -81,6 +81,17 @@ func _run_session(shop: Node3D, session: int) -> Dictionary:
         shop.call("_change_price",sku,int(shop.call("_supplier_cost",sku))+3-old_price)
     var purchases: int=_restock(shop)
     ok=ok and purchases>=0
+    # The initial procurement removes old held/reserve models from the tree
+    # and queues deletion. Measure this interval instead of interpreting a
+    # synchronous pre-deletion sample as a settled running checkpoint.
+    # Keep the independent zero-growth gate; archive all five observations.
+    var startup_orphans: Array[int]=[int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))]
+    for settle_frame in range(4):
+        await process_frame
+        await RenderingServer.frame_post_draw
+        startup_orphans.append(int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT)))
+    ok=ok and startup_orphans.back()<=int(initial["orphans"])
+    print("DEV 145 STARTUP ORPHAN TRACE: session=",session," counts=",startup_orphans)
     var points: Array[Dictionary]=[]
     var frame_samples: Array[int]=[]
     var ids: Dictionary={}
@@ -104,6 +115,7 @@ func _run_session(shop: Node3D, session: int) -> Dictionary:
     shop.set_process(true)
     shop.set_physics_process(true)
     points.append(_point(shop,"live_start",0,purchases))
+    ok=ok and bool(points[0]["account_ok"]) and int(points[0]["orphans"])<=int(initial["orphans"])
     while Time.get_ticks_usec()-started<DURATION_US:
         await RenderingServer.frame_post_draw
         var now: int=Time.get_ticks_usec()
@@ -181,12 +193,12 @@ func _run_session(shop: Node3D, session: int) -> Dictionary:
     manager.call("reset_session_feedback")
     await _settle()
     var reset: Dictionary=_point(shop,"matched_reset",duration,0)
-    ok=ok and bool(end["account_ok"]) and bool(reset["account_ok"]) and int(reset["day"])==1 and int(reset["stock"])==0 and int(reset["visitors"])==0 and int(reset["orphans"])<=int(initial["orphans"])
+    ok=ok and int(end["orphans"])<=int(initial["orphans"]) and bool(end["account_ok"]) and bool(reset["account_ok"]) and int(reset["day"])==1 and int(reset["stock"])==0 and int(reset["visitors"])==0 and int(reset["orphans"])<=int(initial["orphans"])
     # Coverage gates are distinct from proof of a gameplay defect: focus or
     # insufficient simulated progress may instead indicate CI limitations.
     var coverage: bool=duration>=DURATION_US and focused_us>=int(float(DURATION_US)*0.90) and points.size()==13 and frame_samples.size()==180 and int(end["visitors"])>=2 and int(end["sales"])>=1 and closed_reports>=1
     print("DEV 145 REALTIME SESSION: session=",session," duration_us=",duration," samples=",points.size()," sales=",end["sales"]," coverage=",coverage," invariants=",ok)
-    return {"session":session,"duration_us":duration,"focused_us":focused_us,"rendered_frames":rendered_frames,"sampled_frame_intervals_us":frame_samples,"worst_frame_interval_us":worst_interval,"initial":initial,"points":points,"end":end,"reset":reset,"releases":releases,"phase_frames":phase_frames,"natural_departures":natural_departures,"forced_cleanup":forced_cleanup,"bargains_declined":bargaining,"reports_closed":closed_reports,"invariants_pass":ok,"coverage_pass":coverage}
+    return {"session":session,"startup_orphan_trace":startup_orphans,"duration_us":duration,"focused_us":focused_us,"rendered_frames":rendered_frames,"sampled_frame_intervals_us":frame_samples,"worst_frame_interval_us":worst_interval,"initial":initial,"points":points,"end":end,"reset":reset,"releases":releases,"phase_frames":phase_frames,"natural_departures":natural_departures,"forced_cleanup":forced_cleanup,"bargains_declined":bargaining,"reports_closed":closed_reports,"invariants_pass":ok,"coverage_pass":coverage}
 func _run() -> void:
     if DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(OUT_DIR))!=OK:
         quit(1)

@@ -1,0 +1,112 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "ce3869e69645aba9456d7bb5ad6802115ccc7258",
+    "run": 49502852095,
+    "artifact": 16860074702,
+    "archive_bytes": 7420,
+    "archive_sha256": "2611f187702f8d20ff975845f7ab294a461e434f3b77a384de34344086efcad4",
+    "linux_recovery_commit": "0d60aa32dfee72042761d5bd635d751e6fcad3ab",
+    "linux_run": 49503991309,
+    "linux_artifact": 16861892195
+  },
+  "validation": {
+    "workflow": "success",
+    "independent_validator": "dev145_realtime_review.py",
+    "validator_exit": 2,
+    "strict_gate_pass": false,
+    "issues": [
+      "session 1: live orphan growth",
+      "session 2: live orphan growth",
+      "session 3: live orphan growth"
+    ],
+    "duration_us": [
+      180031219,
+      180030635,
+      180012910
+    ],
+    "focused_us": [
+      180030899,
+      180030271,
+      180012557
+    ],
+    "visitors": 24,
+    "sales": 12,
+    "release_flags": 60,
+    "sampled_frames": 540,
+    "reports_closed": 3,
+    "initial_orphans": [
+      0,
+      0,
+      0
+    ],
+    "live_start_orphans": [
+      9,
+      9,
+      9
+    ],
+    "periodic_orphan_samples_zero": 36,
+    "reset_orphans": [
+      0,
+      0,
+      0
+    ],
+    "post_scene_orphans": 0
+  },
+  "session_economy": {
+    "cash": 81,
+    "initial": 80,
+    "wholesale": 51,
+    "revenue": 42,
+    "bonus": 10
+  },
+  "frame_intervals_us": {
+    "median": 56879.5,
+    "p95_nearest_rank": 101776,
+    "max": 1457535,
+    "per_session_medians": [
+      57362.5,
+      57083.5,
+      56085.5
+    ]
+  },
+  "reset_series": {
+    "memory_static_bytes": [
+      94716519,
+      94781639,
+      94845855
+    ],
+    "objects": [
+      7845,
+      7846,
+      7846
+    ],
+    "resources": [
+      255,
+      255,
+      255
+    ],
+    "nodes": [
+      2535,
+      2535,
+      2535
+    ]
+  },
+  "before_scene": {
+    "memory_static_bytes": 25421871,
+    "objects": 1340,
+    "nodes": 1,
+    "resources": 1,
+    "orphans": 0
+  },
+  "after_scene": {
+    "memory_static_bytes": 66542963,
+    "objects": 1508,
+    "nodes": 1,
+    "resources": 63,
+    "orphans": 0
+  },
+  "diagnosis": "Independent gate includes the immediate post-procurement live_start sample which the engine did not check. Source uses remove_child followed by queue_free for held and shelf models. Deferred deletion is a plausible explanation, not proven identities or time to release by original archive; all later 15-second samples and resets zero.",
+  "decision": "Retain production script; record immediate and four frame orphan counts after initial restock while process/physics are stopped, then start unchanged 180-second live timer. Fail if settled count exceeds baseline, additionally enforce live_start/end orphan and accounting gates inside engine. Retain previous failed archive. Independent validator unchanged for live sample gate; new diagnostic check required. No claim of leak-free certification.",
+  "release": "HOLD"
+}

@@ -1,0 +1,185 @@
+{
+  "schema": 1,
+  "source": {
+    "commit": "b594d424bed2321a27c3946900ba701dde05bad7",
+    "linux_run": 49458347437,
+    "windows_native_exe_run": 49458347468,
+    "windows_visual_run": 49458347513,
+    "visual_artifact": 16840798805,
+    "archive_sha256": "9b9579fc73a9c35da2bcc600623dcc875cac07db6ba9f5b90d095dac5e3fe4c1",
+    "archive_pngs": 310,
+    "standalone_exe_smoke_artifact": 16841052114,
+    "internal_exe_artifact": 16841027206,
+    "validator": "dev143_palette_review.py",
+    "validator_exit": 0
+  },
+  "validation": {
+    "linux_native_suites": 24,
+    "windows_native_suites": 24,
+    "standalone_exe_smoke": "success",
+    "full_visual_workflow": "success",
+    "screenshots": 32,
+    "exact_rgba_pairs": 16,
+    "timed_batches": 256,
+    "refresh_calls": 2048,
+    "calls_per_batch": 8,
+    "samples_per_window": 8,
+    "windows_per_fixture": 4,
+    "palette_call_counts": [
+      2,
+      1
+    ],
+    "snapshot_entries": {
+      "annex_expanded": 104,
+      "other_fixtures": 103
+    },
+    "stock_changed_total": 13,
+    "expanded_reserve": {
+      "capacity": 36,
+      "total": 18,
+      "visible": 18
+    },
+    "restored_reserve": {
+      "capacity": 24,
+      "total": 0,
+      "visible": 0
+    }
+  },
+  "method": "Synchronous whole visual-comfort path, per-batch elapsed microseconds / 8 calls; pooled median of 16 batch means per mode per fixture; 2 windows each, ABBA/BAAB. Not GPU time, FPS or independent hardware runs. Call counts recorded outside timed batches.",
+  "comparisons": [
+    {
+      "fixture": "normal",
+      "original_us": 1359.1875,
+      "candidate_us": 1329.375,
+      "reference_windows_us": [
+        1400.25,
+        1356.25
+      ],
+      "candidate_windows_us": [
+        1337.875,
+        1314.4375
+      ],
+      "reduction_pct": 2.193405987032694,
+      "both_candidate_windows_below_both_reference_windows": true
+    },
+    {
+      "fixture": "rain",
+      "original_us": 1309.625,
+      "candidate_us": 1336.9375,
+      "reference_windows_us": [
+        1320.1875,
+        1301.9375
+      ],
+      "candidate_windows_us": [
+        1399.875,
+        1318.8125
+      ],
+      "reduction_pct": -2.085520664312303,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "comfort",
+      "original_us": 1382.1875,
+      "candidate_us": 1377.5625,
+      "reference_windows_us": [
+        1376.0625,
+        1385.4375
+      ],
+      "candidate_windows_us": [
+        1339.75,
+        1402.9375
+      ],
+      "reduction_pct": 0.3346145150350441,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "decor_preview",
+      "original_us": 1349.9375,
+      "candidate_us": 1343.5,
+      "reference_windows_us": [
+        1356.6875,
+        1340.8125
+      ],
+      "candidate_windows_us": [
+        1325.0625,
+        1345.75
+      ],
+      "reduction_pct": 0.47687392934858097,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "decor_cancelled",
+      "original_us": 1359.0625,
+      "candidate_us": 1308,
+      "reference_windows_us": [
+        1291.6875,
+        1376.3125
+      ],
+      "candidate_windows_us": [
+        1310.5,
+        1308
+      ],
+      "reduction_pct": 3.7571855598988275,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "inventory_changed",
+      "original_us": 1380.1875,
+      "candidate_us": 1326.875,
+      "reference_windows_us": [
+        1293.3125,
+        1425.5
+      ],
+      "candidate_windows_us": [
+        1270.375,
+        1399.5
+      ],
+      "reduction_pct": 3.8626998143368203,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "annex_expanded",
+      "original_us": 1840.1875,
+      "candidate_us": 1769.625,
+      "reference_windows_us": [
+        1931.9375,
+        1807.8125
+      ],
+      "candidate_windows_us": [
+        1912.4375,
+        1766.5
+      ],
+      "reduction_pct": 3.8345277315490947,
+      "both_candidate_windows_below_both_reference_windows": false
+    },
+    {
+      "fixture": "annex_removed",
+      "original_us": 1367.9375,
+      "candidate_us": 1347.75,
+      "reference_windows_us": [
+        1341.875,
+        1458.125
+      ],
+      "candidate_windows_us": [
+        1347.125,
+        1359.0625
+      ],
+      "reduction_pct": 1.4757618677753919,
+      "both_candidate_windows_below_both_reference_windows": false
+    }
+  ],
+  "summary": {
+    "positive_fixtures": 7,
+    "negative_fixtures": 1,
+    "all_candidate_windows_faster_fixtures": 1,
+    "mean_fixture_reduction_pct": 1.7311935925830186
+  },
+  "decision": {
+    "production": "RETAIN_CURRENT_PATH",
+    "candidate": "QA_ONLY_NOT_ADOPTED",
+    "reason": "Exact visual and fixture state evidence supports correctness within tested fixtures, but small mixed performance gains and only one fixture with separated window medians. Existing path is event-driven, not per-frame. No stable speedup established; retain candidate and evidence without spending further repeated experiments absent a new reason.",
+    "limitations": "Fixture readbacks do not prove all gameplay transitions. Timing is one runner and not physical GPU data. Human art, device QA and long play remain pending.",
+    "next": "Investigate event-level visual comfort versus UI-only accessibility refresh cost; map dependency and resource invalidation before any proposed skip; avoid global caches or unmeasured changes.",
+    "release": "HOLD"
+  }
+}

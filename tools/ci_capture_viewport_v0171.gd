@@ -637,7 +637,35 @@ func _capture_interior_styles(shop: Node3D) -> bool:
         await create_timer(0.45).timeout
         ok=(await _capture("dev147_counter_theme_restored_1280x720",Vector2i(1280,720))) and ok
         camera.global_transform=original_view
-    print("TR-18 VISUAL CAPTURE: eighteen theme/comfort/cancel/compact/desk/poster/board frames; plus DEV147 counter botanical closeup; human visual review still required; pass=",ok)
+    # Capture the new surface-dressing group in both normal and comfort settings.
+    var furnishing: Node3D=world.get_node_or_null("LicensedFurnishingAccents") as Node3D
+    if furnishing==null or furnishing.get_child_count()!=4:
+        push_error("DEV147 licensed furnishings missing in real render")
+        ok=false
+    else:
+        var furnish_view: Transform3D=camera.global_transform
+        for setting in [false,true]:
+            shop.set("high_contrast",setting)
+            shop.set("large_text",setting)
+            shop.set("soft_lighting",setting)
+            shop.call("_apply_accessibility")
+            var resolution: Vector2i=Vector2i(1280,720) if setting else Vector2i(1920,1080)
+            root.size=resolution
+            for name in ["DeskLamp","EntryPlantStand"]:
+                var prop: Node3D=furnishing.get_node(name) as Node3D
+                var fitted: AABB=shop.call("_preview_mesh_bounds",prop,prop.transform)
+                var focus: Vector3=fitted.get_center()+Vector3(0,0.02,0)
+                var offset: Vector3=Vector3(1.48,0.58,0.90) if name=="DeskLamp" else Vector3(-1.15,0.52,-0.80)
+                camera.global_position=focus+offset
+                camera.look_at(focus,Vector3.UP)
+                await create_timer(0.55).timeout
+                var suffix: String="comfort_1280x720" if setting else "normal_1920x1080"
+                var label: String="desk" if name=="DeskLamp" else "entry"
+                ok=(await _capture("dev147_furnishing_%s_%s" % [label,suffix],resolution)) and ok
+        camera.global_transform=furnish_view
+        root.size=Vector2i(1280,720)
+        ok=ok and committed==shop.call("_build_save_payload")
+    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 licensed furnishing normal/comfort closeups; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

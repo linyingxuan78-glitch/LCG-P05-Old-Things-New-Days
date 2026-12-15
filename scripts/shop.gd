@@ -3048,8 +3048,9 @@ func _create_world() -> void:
     # Visual-only dressings are kept near walls, away from the central customer aisle.
     _model(world, "bookcaseOpen", Vector3(-7.95, 0.0, -8.03), 1.9)
     _model(world, "cardboardBoxClosed", Vector3(7.55, 0.0, -7.85), 3.0)
-    _model(world, "desk", Vector3(-7.90, 0.0, 6.05), 1.7)
-    _model(world, "plantSmall1", Vector3(7.85, 0.0, 7.10), 4.2)
+    var decor_desk: Node3D = _model(world, "desk", Vector3(-7.90, 0.0, 6.05), 1.7)
+    var original_entry_plant: Node3D = _model(world, "plantSmall1", Vector3(7.85, 0.0, 7.10), 4.2)
+    _create_licensed_furnishing_accents(decor_desk, original_entry_plant)
     # v0.14.5: imported CC0 FBX visual props; non-colliding and guarded against import failure.
     _third_party_decoration(world, "res://assets/third_party/homely_house/bench_A.fbx", Vector3(-5.8, 0.0, 11.3), 1.3) # 商店外长椅
     _third_party_decoration(world, "res://assets/third_party/homely_house/doormat.fbx", Vector3(0.0, 0.05, 9.1), 1.4) # 商店门垫
@@ -3098,6 +3099,66 @@ func _create_world() -> void:
     _create_community_note_board()
     _create_shop_personality()
     _update_display_decor()
+
+# DEV147: reuse the already registered CC0 GLBs, independent from stock.
+# Fit actual imported bounds, preserve source transforms, and keep every
+# floor-standing addition within the previous entrance plant's envelope.
+func _fit_licensed_furnishing(parent: Node3D, decor_id: String, category: String, scene: PackedScene, centre: Vector3, limits: Vector3) -> Node3D:
+    var anchor := Node3D.new()
+    anchor.name = decor_id
+    var visual: Node3D = scene.instantiate() as Node3D
+    if visual == null:
+        anchor.free()
+        return null
+    anchor.add_child(visual)
+    var bounds: AABB = _preview_mesh_bounds(visual, visual.transform)
+    if bounds.size.x <= 0.001 or bounds.size.y <= 0.001 or bounds.size.z <= 0.001 or _stock_visual_has_collision(anchor) or not anchor.find_children("*", "Light3D", true, false).is_empty():
+        anchor.free()
+        return null
+    var factor: float = minf(limits.x / bounds.size.x, minf(limits.y / bounds.size.y, limits.z / bounds.size.z))
+    if factor <= 0.0:
+        anchor.free()
+        return null
+    var model_centre: Vector3 = bounds.get_center()
+    anchor.scale = Vector3.ONE * factor
+    anchor.position = centre - Vector3(model_centre.x, bounds.position.y, model_centre.z) * factor
+    anchor.set_meta("decor_id", decor_id)
+    anchor.set_meta("decor_category", category)
+    anchor.set_meta("decor_source", scene.resource_path)
+    anchor.set_meta("decor_envelope", AABB(centre - Vector3(limits.x * 0.5, 0, limits.z * 0.5), limits))
+    parent.add_child(anchor)
+    return anchor
+
+func _create_licensed_furnishing_accents(desk: Node3D, original_plant: Node3D) -> void:
+    if world.has_node("LicensedFurnishingAccents"):
+        return
+    var desk_bounds: AABB = _preview_mesh_bounds(desk, desk.transform)
+    var original_bounds: AABB = _preview_mesh_bounds(original_plant, original_plant.transform)
+    if desk_bounds.size.x < 0.2 or desk_bounds.size.z < 0.2 or original_bounds.size.x < 0.1 or original_bounds.size.z < 0.1 or original_bounds.size.y < 0.2:
+        return
+    var group := Node3D.new()
+    group.name = "LicensedFurnishingAccents"
+    world.add_child(group)
+    var desk_centre: Vector3 = desk_bounds.get_center()
+    var desk_top: float = desk_bounds.end.y + 0.003
+    var lamp: Node3D = _fit_licensed_furnishing(group, "DeskLamp", "lighting", preload("res://assets/expanded_v0153/lampSquareTable.glb"), Vector3(desk_bounds.position.x + desk_bounds.size.x * 0.25, desk_top, desk_centre.z), Vector3(desk_bounds.size.x * 0.25, 0.32, desk_bounds.size.z * 0.60))
+    var books: Node3D = _fit_licensed_furnishing(group, "DeskBooks", "tabletop", preload("res://assets/models/books.glb"), Vector3(desk_bounds.position.x + desk_bounds.size.x * 0.72, desk_top, desk_centre.z), Vector3(desk_bounds.size.x * 0.30, 0.17, desk_bounds.size.z * 0.60))
+    var plant_centre: Vector3 = original_bounds.get_center()
+    var stand: Node3D = _fit_licensed_furnishing(group, "EntryPlantStand", "furniture", preload("res://assets/expanded_v0153/sideTable.glb"), Vector3(plant_centre.x, original_bounds.position.y, plant_centre.z), Vector3(original_bounds.size.x * 0.96, original_bounds.size.y * 0.60, original_bounds.size.z * 0.96))
+    if lamp == null or books == null or stand == null:
+        group.free()
+        return
+    var stand_bounds: AABB = _preview_mesh_bounds(stand, stand.transform)
+    var remaining_height: float = original_bounds.end.y - stand_bounds.end.y - 0.003
+    var plant: Node3D = _fit_licensed_furnishing(group, "EntryPlant", "greenery", preload("res://assets/expanded_v0153/plantSmall2.glb"), Vector3(plant_centre.x, stand_bounds.end.y + 0.003, plant_centre.z), Vector3(stand_bounds.size.x * 0.72, remaining_height, stand_bounds.size.z * 0.72))
+    if plant == null:
+        group.free()
+        return
+    group.set_meta("entry_original_envelope", original_bounds)
+    group.set_meta("desk_original_envelope", desk_bounds)
+    # Only remove the previous decorative instance after the bounded
+    # replacement is fully constructed. No stock, cash or save writes.
+    original_plant.free()
 
 # Small permanent architectural details, independent of saleable stock and
 # earned upgrades. All geometry stays on existing walls/window planes.

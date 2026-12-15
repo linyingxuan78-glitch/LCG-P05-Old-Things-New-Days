@@ -6572,6 +6572,60 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
     shop.call("_new_game")
     print("RETAIL ENVIRONMENT BALANCE QA: matte ceiling, shared collision-free trim, existing light budget and comfort")
 
+func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("customer_timer", 1000000.0)
+    var world: Node3D = shop.get("world")
+    var group: Node3D = world.get_node_or_null("LicensedFurnishingAccents") as Node3D
+    if group == null or group.get_child_count() != 4:
+        problems.append("DEV147 licensed furnishing composition missing or duplicated")
+        return
+    var ids: Array[int] = []
+    var expected: Dictionary = {"DeskLamp":"lighting", "DeskBooks":"tabletop", "EntryPlantStand":"furniture", "EntryPlant":"greenery"}
+    var entry_bounds: AABB = group.get_meta("entry_original_envelope")
+    var desk_bounds: AABB = group.get_meta("desk_original_envelope")
+    var actual: Dictionary = {}
+    for child in group.get_children():
+        var anchor: Node3D = child as Node3D
+        if anchor == null or not expected.has(String(anchor.name)):
+            problems.append("DEV147 unknown furnishing instance")
+            continue
+        ids.append(anchor.get_instance_id())
+        if anchor.get_meta("decor_category") != expected[String(anchor.name)] or not ResourceLoader.exists(str(anchor.get_meta("decor_source"))):
+            problems.append("DEV147 furnishing category or source missing")
+        if bool(shop.call("_stock_visual_has_collision", anchor)) or not anchor.find_children("*", "Light3D", true, false).is_empty():
+            problems.append("DEV147 furnishing introduced collision or light")
+        var bounds: AABB = shop.call("_preview_mesh_bounds", anchor, anchor.transform)
+        var envelope: AABB = anchor.get_meta("decor_envelope")
+        if bounds.size.length_squared() <= 0.000001 or not envelope.grow(0.002).encloses(bounds):
+            problems.append("DEV147 furnishing exceeded fit envelope: " + str(anchor.name))
+        actual[String(anchor.name)] = bounds
+        if String(anchor.name).begins_with("Entry") and not entry_bounds.grow(0.003).encloses(bounds):
+            problems.append("DEV147 entrance furnishing exceeded previous plant envelope")
+        if String(anchor.name).begins_with("Desk") and (bounds.position.x < desk_bounds.position.x or bounds.end.x > desk_bounds.end.x or bounds.position.z < desk_bounds.position.z or bounds.end.z > desk_bounds.end.z or absf(bounds.position.y - desk_bounds.end.y - 0.003) > 0.002):
+            problems.append("DEV147 desk accent not supported by original furniture")
+    if actual.size() != 4:
+        return
+    var lamp_bounds: AABB = actual["DeskLamp"]
+    var book_bounds: AABB = actual["DeskBooks"]
+    var stand_bounds: AABB = actual["EntryPlantStand"]
+    var plant_bounds: AABB = actual["EntryPlant"]
+    if lamp_bounds.intersects(book_bounds) or absf(plant_bounds.position.y - stand_bounds.end.y - 0.003) > 0.002:
+        problems.append("DEV147 furnishing support or separation failure")
+    var before: Dictionary = shop.call("_build_save_payload")
+    for style in [1, 2, 3, 0]:
+        if not bool(shop.call("_preview_decoration_style")) or int(shop.call("_decoration_style_index")) != style:
+            problems.append("DEV147 furnishing theme preview failed")
+    if not bool(shop.call("_preview_decoration_style")) or not bool(shop.call("_cancel_decoration_preview")):
+        problems.append("DEV147 furnishing theme cancellation failed")
+    var after_ids: Array[int] = []
+    for child in group.get_children():
+        after_ids.append(child.get_instance_id())
+    if ids != after_ids or before != shop.call("_build_save_payload") or (shop.get("stock") as Array).size() != 27:
+        problems.append("DEV147 furnishing preview changed identity or commerce")
+    print("DEV147 LICENSED FURNISHING QA: four reused CC0 instances, supported bounds, no collision/light, stable identity, save isolation")
+
 func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     # Assert the real tutorial guard, then use the existing normal-play QA fixture.
@@ -11738,6 +11792,7 @@ func _run() -> void:
     await _check_accessory_presets(shop, problems)
     _check_environmental_details(shop, problems)
     _check_counter_botanical_accent(shop, problems)
+    _check_licensed_furnishing_accents(shop, problems)
     _check_retail_environment_balance(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
     _check_material_highlight_profiles(shop, problems)

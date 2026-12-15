@@ -1,0 +1,73 @@
+# DEV 145 independent real-time runtime experiment; never publishes a build.
+name: DEV 146 Windows floor art A-B-A (internal)
+on:
+  push:
+    paths:
+      - ".github/workflows/dev146_floor_art.yml"
+      - "tools/ci_dev146_floor_art.gd"
+      - "tools/dev146_floor_palette_review.py"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  art_ab:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - name: Check out original game source
+        uses: actions/checkout@v4
+      - name: Get official Godot 4.4.1 plus console companion
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: "4.4.1"
+          use-dotnet: false
+          include-templates: false
+      - name: Verify engine and import textures on native Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $console = Join-Path $env:USERPROFILE 'godot\Godot_v4.4.1-stable_win64_console.exe'
+          if (-not (Test-Path -LiteralPath $console)) {
+            $archive = Join-Path $env:RUNNER_TEMP 'Godot_v4.4.1-stable_win64.exe.zip'
+            Invoke-WebRequest -Uri 'https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip' -OutFile $archive -TimeoutSec 180
+            Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:USERPROFILE 'godot') -Force
+          }
+          if (-not (Test-Path -LiteralPath $console)) { throw 'Godot 4.4.1 Windows console missing' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Path 'documentation/dev146_floor_art' -Force | Out-Null
+          & $console --version
+          if ($LASTEXITCODE -ne 0) { throw 'Godot Windows console version failed' }
+          & $console --path . --editor --import --quit --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/dev146_floor_art/import.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Windows editor import returned nonzero' }
+          $log = Get-Content -LiteralPath 'documentation/dev146_floor_art/import.log' -Raw
+          if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Editor import emitted Godot error lines' }
+      - name: Install analysis-only Python dependency
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install image decoder for independent pixel audit
+        shell: pwsh
+        run: python -m pip install --disable-pip-version-check Pillow==11.3.0
+      - name: Render matched floor palettes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:GODOT_CONSOLE --path . --script res://tools/ci_dev146_floor_art.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 | Out-File -FilePath 'documentation/dev146_floor_art/render.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Floor A/B/A engine gate failed' }
+          $log = Get-Content -LiteralPath 'documentation/dev146_floor_art/render.log' -Raw
+          if ($log -notmatch 'DEV146 FLOOR AB: pass=true' -or $log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Floor A/B/A log gate failed' }
+      - name: Independently review PNGs and paired data
+        if: always()
+        shell: pwsh
+        run: |
+          python tools/dev146_floor_palette_review.py documentation/dev146_floor_art --out documentation/dev146_floor_art/independent_review.json
+          if ($LASTEXITCODE -ne 0) { throw 'Floor A/B/A evidence invalid' }
+      - name: Archive actual runtime evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCG-P05_DEV146_FLOOR_ART_INTERNAL
+          path: documentation/dev146_floor_art/
+          if-no-files-found: error
+          retention-days: 14

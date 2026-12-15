@@ -58,7 +58,11 @@ if missing:errors.append('missing explicit resources: '+','.join(missing))
 models=sorted((BASE/'assets/models').glob('*.glb'))
 for model in models:
     if model.read_bytes()[:4]!=b'glTF':errors.append(f'invalid GLB header {model.name}')
-if len(models)!=21:errors.append('expected 21 3D GLB assets, found '+str(len(models)))
+# DEV147: one explicitly registered CC0 counter decoration; no SKU change.
+if len(models)!=22:errors.append('expected 22 3D GLB assets, found '+str(len(models)))
+counter_plant=BASE/'assets/models/plantSmall3.glb'
+if not counter_plant.is_file() or hashlib.sha256(counter_plant.read_bytes()).hexdigest()!='1aa38b1b22bd19fa4f9f3abd8c4cbf50da2d6fa721cf1f9aa4d80bb89b1bef94':
+    errors.append('DEV147 counter decoration missing or source hash mismatch')
 if not (BASE/'assets/models/cardboardBoxOpen.glb').is_file():errors.append('missing receiving open carton')
 audio=sorted((BASE/'assets/audio').glob('*.ogg'))
 for sound in audio:

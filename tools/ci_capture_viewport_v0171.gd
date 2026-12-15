@@ -537,10 +537,16 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=bool(shop.call("_cycle_showroom_layout")) and ok
     var committed: Dictionary=shop.call("_build_save_payload")
     var names: Array[String]=["original","botanical","heritage","coastal"]
+    var preview_panel: Panel=shop.get("decoration_preview_panel")
+    var preview_details: Label=shop.get("decoration_preview_details")
+    var old_compact: bool=shop.get("compact_hud")
+    shop.set("compact_hud",false)
     for style in range(4):
         if style>0:
             ok=bool(shop.call("_preview_decoration_style")) and ok
         ok=ok and int(shop.call("_decoration_style_index"))==style
+        shop.call("_refresh_ui")
+        ok=ok and preview_panel!=null and preview_panel.visible==(style>0)
         for dims in [Vector2i(1280,720),Vector2i(1920,1080)]:
             root.size=dims
             await create_timer(0.75).timeout
@@ -553,11 +559,25 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     root.size=Vector2i(1280,720)
     await create_timer(0.75).timeout
     ok=(await _capture("tr18_coastal_comfort_1280x720",Vector2i(1280,720))) and ok
+    shop.set("compact_hud",true)
+    shop.call("_refresh_ui")
+    await create_timer(0.40).timeout
+    ok=ok and preview_panel.visible and not preview_details.visible and preview_panel.size==Vector2(344,96)
+    ok=(await _capture("dev146_decor_compact_comfort_1280x720",Vector2i(1280,720))) and ok
+    shop.call("_toggle_desk")
+    await create_timer(0.40).timeout
+    ok=ok and not preview_panel.visible and bool(shop.get("decoration_preview_active"))
+    ok=(await _capture("dev146_decor_desk_hidden_1280x720",Vector2i(1280,720))) and ok
+    shop.call("_toggle_desk")
+    shop.set("compact_hud",old_compact)
+    shop.call("_refresh_ui")
+    ok=ok and preview_panel.visible
     ok=bool(shop.call("_cancel_decoration_preview")) and ok
+    ok=ok and not preview_panel.visible
     ok=ok and committed==shop.call("_build_save_payload")
     await create_timer(0.40).timeout
     ok=(await _capture("tr18_cancel_restored_1280x720",Vector2i(1280,720))) and ok
-    print("TR-18 VISUAL CAPTURE: ten fixed-camera theme/comfort/cancel frames; human visual review still required; pass=",ok)
+    print("TR-18 VISUAL CAPTURE: twelve theme/comfort/cancel/compact/desk frames; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

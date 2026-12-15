@@ -772,6 +772,12 @@ var context_action_key: Label
 var context_action_text: Label
 var hud_hint: Label
 var hud_message: Label
+# DEV146: read-only theme draft status, separate from business notices.
+var decoration_preview_panel: Panel
+var decoration_preview_title: Label
+var decoration_preview_style_text: Label
+var decoration_preview_details: Label
+var decoration_preview_footer: Label
 var first_sale_panel: Panel
 var first_sale_home: Vector2
 var first_sale_intro: Tween
@@ -7349,6 +7355,7 @@ func _create_ui() -> void:
     hud_message = _text(bottom, Vector2(13, 6), Vector2(636, 38), 16, COZY_PALETTE[13])
     ui_vfx.call("configure_accent", bottom, "dust", Vector2(1, 5), Vector2(10, 40))
     ui_vfx.call("configure_accent", bottom, "notice_slide", Vector2(649, 9), Vector2(10, 32))
+    _create_decoration_preview_hud(hud_ui)
     _create_first_sale_feedback(hud_ui)
     _create_memory_card(hud_ui)
     hud_crosshair = _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
@@ -7383,6 +7390,55 @@ func _create_ui() -> void:
     secondhand_events.set("entry_button", story_entry_button)
     secondhand_events.call("refresh_entry")
     hud_ui.visible = false
+
+# A persistent, non-interactive reminder while examining unsaved decor.
+# Same 1280x720 safe canvas, existing font/contrast pipeline, no animation.
+func _create_decoration_preview_hud(parent: Node) -> void:
+    decoration_preview_panel = _panel(parent, Vector2(920, 16), Vector2(344, 200), Color(0.12, 0.095, 0.064, 0.92))
+    decoration_preview_panel.name = "DecorationPreviewStatus"
+    decoration_preview_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    decoration_preview_title = _text(decoration_preview_panel, Vector2(14, 8), Vector2(316, 28), 19, Color("fff1ce"))
+    decoration_preview_style_text = _text(decoration_preview_panel, Vector2(14, 38), Vector2(316, 24), 16, COZY_PALETTE[13])
+    decoration_preview_details = _text(decoration_preview_panel, Vector2(14, 68), Vector2(316, 92), 16, COZY_PALETTE[0])
+    decoration_preview_footer = _text(decoration_preview_panel, Vector2(14, 168), Vector2(316, 24), 15, COZY_PALETTE[0])
+    for label in [decoration_preview_title, decoration_preview_style_text, decoration_preview_details, decoration_preview_footer]:
+        label.autowrap_mode = TextServer.AUTOWRAP_OFF
+    decoration_preview_footer.text = "Apply / cancel at decor boards"
+    decoration_preview_panel.visible = false
+
+# Only called by the existing finish synchronization path. No per-frame
+# string rebuild, new save field, price, or independent input route.
+func _refresh_decoration_preview_summary() -> void:
+    if decoration_preview_panel == null:
+        return
+    if not decoration_preview_active:
+        decoration_preview_panel.visible = false
+        return
+    var style: int = _decoration_style_index()
+    var style_name: String = DECORATION_STYLE_NAMES[style] if style >= 0 else "CUSTOM"
+    var changed: int = _decoration_change_count()
+    decoration_preview_title.text = "PREVIEW · %d/4 CHANGED" % changed
+    decoration_preview_style_text.text = "%s · %s" % [style_name, "NOT SAVED" if changed > 0 else "NO CHANGES"]
+    decoration_preview_details.text = "WALL: %s\nFLOOR: %s\nWOOD: %s\nACCENTS: %s" % [INTERIOR_WALL_NAMES[decoration_draft_wall], INTERIOR_FLOOR_NAMES[decoration_draft_floor], RETAIL_FINISH_NAMES[decoration_draft_wood], ACCESSORY_NAMES[decoration_draft_accessory]]
+
+func _sync_decoration_preview_hud() -> void:
+    if decoration_preview_panel == null:
+        return
+    var show_draft: bool = decoration_preview_active and not tutorial_active and control_practice_stage == 0 and _world_guides_available()
+    if decoration_preview_panel.visible != show_draft:
+        decoration_preview_panel.visible = show_draft
+    if not show_draft:
+        return
+    var full_detail: bool = not compact_hud
+    if decoration_preview_details.visible != full_detail:
+        decoration_preview_details.visible = full_detail
+    var target_size: Vector2 = Vector2(344, 200 if full_detail else 96)
+    if decoration_preview_panel.size != target_size:
+        decoration_preview_panel.custom_minimum_size = target_size
+        decoration_preview_panel.size = target_size
+    var footer_home: Vector2 = Vector2(14, 168 if full_detail else 64)
+    if decoration_preview_footer.position != footer_home:
+        decoration_preview_footer.position = footer_home
 
 # Short first-sale feedback, delivered through shape, text and existing SFX.
 # No flashing or looping animation, and never prevents moving or pausing.
@@ -7507,7 +7563,7 @@ func _world_guides_available() -> bool:
     return playing and desk_ui != null and not desk_ui.visible and not _world_ui_blocks_gameplay()
 
 func _hide_world_guides(keep_tutorial: bool = false) -> void:
-    for guide in [stock_wayfinder, context_action_panel, tutorial_panel, tutorial_world_arrow, pictogram_panel, hud_help_panel]:
+    for guide in [stock_wayfinder, context_action_panel, tutorial_panel, tutorial_world_arrow, pictogram_panel, hud_help_panel, decoration_preview_panel]:
         if guide != null and not (keep_tutorial and guide == tutorial_panel):
             guide.visible = false
 
@@ -10415,6 +10471,7 @@ func _sync_interior_finish() -> void:
     if interior_cancel_sign!=null:
         interior_cancel_sign.text="CANCEL DECOR\nE / A · REVERT" if decoration_preview_active else "CANCEL DECOR\nNO DRAFT"
     _sync_accessory_finish()
+    _refresh_decoration_preview_summary()
 
 func _start_decoration_preview() -> void:
     if decoration_preview_active:
@@ -11662,6 +11719,7 @@ func _sync_desk_hud() -> void:
             hud_crosshair.visible=aim_visible
     if hud_ui.visible != world_visible:
         hud_ui.visible = world_visible
+    _sync_decoration_preview_hud()
     if ui_vfx != null and (bool(ui_vfx.get("active")) or bool(ui_vfx.get("milestone_active"))) and (not world_visible or world_blocked):
         ui_vfx.call("cancel")
         ui_vfx.call("cancel_milestone")
@@ -12888,6 +12946,7 @@ func _refresh_catalogue_recommendation() -> void:
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
+    _sync_decoration_preview_hud()
     # The desk freezes the shop simulation. Explicit transactions, settings,
     # catalogue actions and input-mode changes already refresh their UI.
     # A frame-only refresh must not recalculate hidden world raycasts,

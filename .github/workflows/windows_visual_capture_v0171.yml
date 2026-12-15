@@ -100,6 +100,8 @@ jobs:
               ("privacy_safety_1280x720.png",(1280,720)),
               ("shop_1280x720.png",(1280,720)),
               ("shop_1920x1080.png",(1920,1080)),
+              ("dev146_decor_compact_comfort_1280x720.png",(1280,720)),
+              ("dev146_decor_desk_hidden_1280x720.png",(1280,720)),
               ("button_press_motion_1280x720.png",(1280,720)),
               ("notice_slide_1280x720.png",(1280,720)),
               ("album_fade_1280x720.png",(1280,720)),

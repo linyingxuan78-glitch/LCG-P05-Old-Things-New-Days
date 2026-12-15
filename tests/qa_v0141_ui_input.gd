@@ -4195,6 +4195,19 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     if board==null or sign==null or apply_sign==null or wood==null or mat==null:
         problems.append("Coordinated style fixtures missing")
         return
+    var preview_panel: Panel=shop.get("decoration_preview_panel")
+    var preview_title: Label=shop.get("decoration_preview_title")
+    var preview_style: Label=shop.get("decoration_preview_style_text")
+    var preview_details: Label=shop.get("decoration_preview_details")
+    var preview_footer: Label=shop.get("decoration_preview_footer")
+    if preview_panel==null or preview_title==null or preview_style==null or preview_details==null or preview_footer==null:
+        problems.append("Decoration preview status HUD missing")
+        return
+    if preview_panel.visible or preview_panel.mouse_filter!=Control.MOUSE_FILTER_IGNORE:
+        problems.append("Decoration preview HUD must start hidden and not intercept input")
+    for label in [preview_title,preview_style,preview_details,preview_footer]:
+        if label.mouse_filter!=Control.MOUSE_FILTER_IGNORE:
+            problems.append("Decoration preview label intercepts input")
     var original_mat: Color=mat.albedo_color
     var names: Array[String]=["ORIGINAL","BOTANICAL","HERITAGE","COASTAL"]
     var palettes: Array=[[0,0,0,0],[1,1,0,1],[2,3,1,2],[3,2,2,3]]
@@ -4222,18 +4235,56 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
             problems.append("Style preview did not synchronize four materials")
         if saved!=shop.call("_build_save_payload"):
             problems.append("Style preview leaked into committed save")
+        if not preview_panel.visible or not preview_title.text.contains("%d/4 CHANGED" % count) or not preview_style.text.contains(names[preset]) or not preview_style.text.contains("NOT SAVED" if count>0 else "NO CHANGES"):
+            problems.append("Decoration HUD did not reflect active draft "+names[preset])
     # Returning to the saved palette must not write even if the writer is unavailable.
     shop.set("qa_force_save_failure",true)
     var no_op: bool=shop.call("_apply_decoration_preview")
     shop.set("qa_force_save_failure",false)
-    if not no_op or bool(shop.get("decoration_preview_active")) or saved!=shop.call("_build_save_payload"):
-        problems.append("Unchanged style did not close without a save")
+    if not no_op or bool(shop.get("decoration_preview_active")) or saved!=shop.call("_build_save_payload") or preview_panel.visible:
+        problems.append("Unchanged style did not close without a save or left HUD visible")
     shop.call("_preview_decoration_style")
     shop.call("_preview_decoration_finish","wood")
+    if not preview_style.text.contains("CUSTOM") or not preview_details.text.contains("WALL: SOFT SAGE") or not preview_details.text.contains("FLOOR: NATURAL OAK") or not preview_details.text.contains("WOOD: WARM WALNUT") or not preview_details.text.contains("ACCENTS: BOTANICAL"):
+        problems.append("Custom draft HUD fields do not match actual finishes")
+    var old_compact: bool=shop.get("compact_hud")
+    var old_large: bool=shop.get("large_text")
+    var old_contrast: bool=shop.get("high_contrast")
+    shop.set("compact_hud",true)
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
+    if not preview_panel.visible or preview_details.visible or preview_panel.size!=Vector2(344,96) or preview_footer.position.y!=64.0 or preview_title.get_theme_color("font_color")!=Color.WHITE:
+        problems.append("Compact/large/contrast decoration preview HUD mismatch")
+    shop.set("compact_hud",false)
+    shop.call("_refresh_ui")
+    if not preview_details.visible or preview_panel.size!=Vector2(344,200) or preview_footer.position.y!=168.0:
+        problems.append("Full decoration HUD did not restore after compact mode")
+    for label in [preview_title,preview_style,preview_details,preview_footer]:
+        if label.get_combined_minimum_size().x>label.size.x+0.5 or label.get_combined_minimum_size().y>label.size.y+0.5 or label.position.y+label.size.y>preview_panel.size.y+0.5:
+            problems.append("Large text decoration HUD clips or exceeds panel")
+    shop.call("_toggle_desk")
+    if preview_panel.visible or not bool(shop.get("decoration_preview_active")):
+        problems.append("Desk should hide only the preview HUD, not discard draft")
+    shop.call("_toggle_desk")
+    if not preview_panel.visible or not preview_style.text.contains("CUSTOM"):
+        problems.append("Closing desk did not restore draft HUD")
+    shop.call("_hide_world_guides")
+    if preview_panel.visible:
+        problems.append("Blocked world should hide preview HUD")
+    shop.call("_refresh_ui")
+    if not preview_panel.visible:
+        problems.append("World refresh did not restore preview HUD")
+    shop.set("compact_hud",old_compact)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
     if int(shop.call("_decoration_style_index"))!=-1 or not sign.text.contains("CUSTOM") or int(shop.call("_decoration_change_count"))!=4:
         problems.append("Individual override did not produce custom style")
-    if not bool(shop.call("_cancel_decoration_preview")) or saved!=shop.call("_build_save_payload") or not sign.text.contains("ORIGINAL") or mat.albedo_color!=original_mat:
-        problems.append("Custom style cancellation failed")
+    if not bool(shop.call("_cancel_decoration_preview")) or saved!=shop.call("_build_save_payload") or not sign.text.contains("ORIGINAL") or mat.albedo_color!=original_mat or preview_panel.visible:
+        problems.append("Custom style cancellation or preview HUD close failed")
     shop.call("_preview_decoration_style")
     shop.call("_preview_decoration_style")
     shop.set("qa_force_save_failure",true)
@@ -4243,12 +4294,12 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
     var before_failure: Dictionary=saved.duplicate(true)
     after_failure.erase("notice_history")
     before_failure.erase("notice_history")
-    if failed_apply or after_failure!=before_failure or not bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2:
-        problems.append("Failed coordinated style save lost draft or altered committed data")
+    if failed_apply or after_failure!=before_failure or not bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2 or not preview_panel.visible or not preview_style.text.contains("NOT SAVED"):
+        problems.append("Failed coordinated style save lost draft, HUD or committed data")
     if not bool(shop.call("_apply_decoration_preview")):
         problems.append("Coordinated style retry failed")
     var committed: Dictionary=shop.call("_build_save_payload")
-    if bool(shop.get("decoration_preview_active")) or [committed.get("interior_wall_index"),committed.get("interior_floor_index"),committed.get("retail_finish_index"),committed.get("interior_accessory_index")]!=palettes[2]:
+    if bool(shop.get("decoration_preview_active")) or preview_panel.visible or [committed.get("interior_wall_index"),committed.get("interior_floor_index"),committed.get("retail_finish_index"),committed.get("interior_accessory_index")]!=palettes[2]:
         problems.append("Coordinated style not committed atomically")
     var normalized: Dictionary=committed.duplicate(true)
     for key in ["interior_wall_index","interior_floor_index","retail_finish_index","interior_accessory_index","notice_history"]:
@@ -4261,10 +4312,11 @@ func _check_decoration_style_sets(shop: Node, problems: Array[String]) -> void:
         problems.append("Coordinated style save rejected on reload")
     else:
         shop.call("_recreate_shelf_views")
-        if bool(shop.get("decoration_preview_active")) or int(shop.call("_decoration_style_index"))!=2 or not sign.text.contains("HERITAGE"):
-            problems.append("Reload did not restore committed coordinated style")
+        if bool(shop.get("decoration_preview_active")) or preview_panel.visible or int(shop.call("_decoration_style_index"))!=2 or not sign.text.contains("HERITAGE"):
+            problems.append("Reload did not restore committed coordinated style and hide draft HUD")
     shop.call("_new_game")
     print("TR-18 STYLE SET QA: four palettes, custom edits, live materials, no-op, cancel, failure retry and reload")
+    print("DEV146 DECOR HUD QA: draft fields, noninteractive, compact, high contrast, large text, desk and world visibility, no-op, cancel, failed save, retry and reload")
 
 func _check_item_cleaning(shop: Node, problems: Array[String]) -> void:
     for grade in range(3):

@@ -23,3 +23,6 @@ All nested original bytes checked against local recovery hashes, migration ZIP C
 
 ## DEV147 regression update (2026-12-15)
 The 3e034ab baseline has now passed all three actual workflows. See DEV147_ASSET_INTEGRATION_REGRESSION.md for exact log/ZIP checks and limitations. The subsequent corner-flourish candidate and its QA remain unverified until new CI evidence is collected. The earlier pending-test paragraph is historical. Release HOLD.
+
+## DEV147 — full source archive recovery (2026-12-15)
+Owner supplied complete 503429603-byte ZIP, 87/87 outer member hashes and all 79 nested ZIP CRC checks pass; earlier 31 hashes match. 56 missing entries recovered. See DEV147_FULL_SOURCE_ASSET_RECOVERY.md and LCG_FULL_SOURCE_ASSET_CATALOG.tsv. Full archive retained separately; do not commit raw restricted/unverified assets. New tools/verify_full_source_asset_archive.py passed 87/87 on uploaded archive. Earlier 31-entry migration docs remain historical. Use complete ZIP in ignored owner-local source_asset_vault/ and keep a second permitted verified backup. No owner-PC installation or final rights clearance. 9c84f9f Linux and Windows/gated EXE workflows success; visual still in progress at check. Continue visual review before new runtime integration. Release HOLD.

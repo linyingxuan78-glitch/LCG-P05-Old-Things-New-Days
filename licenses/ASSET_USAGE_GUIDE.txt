@@ -1,0 +1,2 @@
+ASSET USE AND RIGHTS
+The Credits list covers media included in the game. Original game contributions and third-party works have separate rights. Each third-party asset's own licence remains applicable; this game does not grant permission to extract, redistribute or resell third-party media. The source project retains creator, source, licence and SHA-256 records. Unused original archive packs and private development notes are excluded from the player build. Godot and its components have separate notices. Internal testing only; not approval for public release.

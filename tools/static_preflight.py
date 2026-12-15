@@ -55,6 +55,12 @@ for ref in refs:
                'documentation/windows_visual_previews/performance_baseline.json'):continue
     if not (BASE/ref).exists():missing.append(ref)
 if missing:errors.append('missing explicit resources: '+','.join(missing))
+# DEV147: keep original source archives separate from imported and exported media.
+vault=BASE/'source_asset_vault'
+if not (vault/'.gdignore').is_file():errors.append('missing source vault .gdignore')
+if '/source_asset_vault/*' not in (BASE/'.gitignore').read_text(encoding='utf-8') or 'source_asset_vault/*' not in (BASE/'export_presets.cfg').read_text(encoding='utf-8'):errors.append('missing source vault Git/export isolation')
+if not (BASE/'documentation/LCG_SOURCE_ASSET_CATALOG.tsv').is_file():errors.append('missing source asset catalog')
+if not (BASE/'licenses/ASSET_USAGE_GUIDE.txt').is_file():errors.append('missing embedded asset usage guide')
 models=sorted((BASE/'assets/models').glob('*.glb'))
 for model in models:
     if model.read_bytes()[:4]!=b'glTF':errors.append(f'invalid GLB header {model.name}')

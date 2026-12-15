@@ -9886,6 +9886,9 @@ func _create_credits_ui(parent: Node) -> void:
         godot_license = "Godot Engine MIT terms: https://godotengine.org/license/"
     var ai_note: String = FileAccess.get_file_as_string("res://licenses/AI_ASSISTED_PRODUCTION_NOTICE.txt")
     credits_default_text = notice_text + "\n\n" + godot_license
+    var asset_usage_guide: String = FileAccess.get_file_as_string("res://licenses/ASSET_USAGE_GUIDE.txt")
+    if not asset_usage_guide.is_empty():
+        credits_default_text += "\n\n" + asset_usage_guide
     var media_source_path: String = _sidecar_root()
     if not media_source_path.is_empty():
         var external_credits: String = FileAccess.get_file_as_string(media_source_path.path_join("AUDIO_CREDITS.txt"))

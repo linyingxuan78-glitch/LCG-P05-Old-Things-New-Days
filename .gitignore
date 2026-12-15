@@ -1,2 +1,7 @@
 .godot/
 *.tmp
+
+# Local raw source asset vault; not public Git or game export.
+/source_asset_vault/*
+!/source_asset_vault/.gdignore
+!/source_asset_vault/README.md

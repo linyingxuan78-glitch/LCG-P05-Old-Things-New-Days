@@ -6574,6 +6574,11 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
 
 func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
+    # Assert the real tutorial guard, then use the existing normal-play QA fixture.
+    if not bool(shop.get("tutorial_active")) or bool(shop.call("_preview_decoration_style")) or bool(shop.get("decoration_preview_active")):
+        problems.append("DEV147 counter theme tutorial guard failed")
+    shop.set("tutorial_active",false)
+    shop.set("customer_timer",1000000.0)
     var world: Node3D=shop.get("world")
     var anchor: Node3D=world.get_node_or_null("CounterBotanicalAccent") as Node3D
     if anchor==null or not ResourceLoader.exists("res://assets/models/plantSmall3.glb"):
@@ -6603,13 +6608,16 @@ func _check_counter_botanical_accent(shop: Node, problems: Array[String]) -> voi
     var pots: Array[Color]=[original[0],Color("a68b68"),Color("9b6b57"),Color("b6a995")]
     var leaves: Array[Color]=[original[1],Color("668f67"),Color("637c5b"),Color("749997")]
     for style in [1,2,3,0]:
-        shop.call("_preview_decoration_style")
+        if not bool(shop.call("_preview_decoration_style")):
+            problems.append("DEV147 counter theme preview rejected "+str(style))
         if int(shop.call("_decoration_style_index"))!=style or mats[0].albedo_color!=pots[style] or mats[1].albedo_color!=leaves[style]:
             problems.append("DEV147 counter theme palette mismatch "+str(style))
         if mat_ids!=[mats[0].get_instance_id(),mats[1].get_instance_id()] or before!=shop.call("_build_save_payload"):
             problems.append("DEV147 counter material replaced or preview changed save")
-    shop.call("_preview_decoration_style")
-    shop.call("_cancel_decoration_preview")
+    if not bool(shop.call("_preview_decoration_style")):
+        problems.append("DEV147 counter cancellation fixture rejected")
+    if not bool(shop.call("_cancel_decoration_preview")):
+        problems.append("DEV147 counter theme cancel rejected")
     if not is_instance_valid(anchor) or anchor.get_instance_id()!=id or before!=shop.call("_build_save_payload") or (shop.get("stock") as Array).size()!=27 or mats[0].albedo_color!=original[0] or mats[1].albedo_color!=original[1]:
         problems.append("DEV147 plant changed commerce state, was recreated or failed palette restore")
     print("DEV147 COUNTER THEME QA: four accessory palettes, stable material IDs, save isolation, cancellation restore")

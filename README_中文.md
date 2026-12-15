@@ -1,3 +1,5 @@
+> **当前工程入口（2026-12-15）：** 以 Godot 工程与 GitHub 同一研发分支为主档案，旧 Drive 链接仅属历史。先读[工程交接](documentation/DEVELOPMENT_HANDOFF_CURRENT.md)、[素材目录](documentation/LCG_SOURCE_ASSET_CATALOG.tsv)及[本地素材库说明](source_asset_vault/README.md)。原始素材未全部恢复，受限素材不得上传公开仓库。最新基线 5f774fb 双平台23/24，测试准备已修正，等待回归；发行 HOLD。
+
 > **当前发行验收事实（2026-11-23，最新）：** Windows Godot 4.4.1 原生导入、原定 **23/23** 套游戏测试、内部 EXE 导出和独立启动在 [最新版严格 Windows 流程](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/45153165346) 均成功；旧的 10 张 Windows 真实截图和纹理退出清理在 [视觉流程](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/45132214612) 通过。**游戏还不能对外发售，仍需要真人设备操作／听觉／显卡性能／图示理解，以及名称与商店账户审查。**
 >
 > **新增发行实际测试：** [独立进程真实保存与重新打开、四分辨率虚拟云端渲染、音频载入及英文系统语音能力](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/45152027895) 已执行。保存恢复 PASS；八首 OGG 全部可载入；Windows runner 有两个英文系统语音。但**云端 Microsoft Basic Render Driver 1080p 软件渲染约 7.4 FPS，并不能当成用户实际显卡结果；实际音频也未被真人试听**。

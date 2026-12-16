@@ -1,6 +1,8 @@
 extends SceneTree
 ## Godot 4 native-only isolated save test. NEVER reads/writes the real game save.
 const TEMP_PATH: String = "user://lcg_p05_qa_v0163_isolated_save.json"
+const Ownership = preload("res://scripts/renovation_ownership.gd")
+const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -340,6 +342,138 @@ func _player_warehouse_purchase_roundtrip(shop: Node, problems: Array[String]) -
     _clean()
     print("PLAYER WAREHOUSE QA: sales and funds, confirmed upgrades, isolated disk and reload")
 
+# DEV148: isolated ownership transaction fixture, never loaded into the
+# actual shop. Use the original writer/recovery contract, not fake IO.
+func _clean_ownership_fixture() -> void:
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        var path: String = OWNERSHIP_PATH + suffix
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _publish_ownership_fixture(staged: Dictionary, shop: Node) -> bool:
+    if not bool(shop.get("qa_mode")) or shop.get("qa_isolated_save_path") != OWNERSHIP_PATH or bool(shop.get("qa_force_save_failure")):
+        return false
+    if not staged.has(Ownership.QA_KEY) or not bool(Ownership.decode_payload(staged).get("ok", false)) or not bool(shop.call("_valid_save_core", staged)):
+        return false
+    # Never let the core-only reader promote a malformed ownership fixture.
+    if FileAccess.file_exists(OWNERSHIP_PATH + ".pending"):
+        var pending: Dictionary = shop.call("_read_save_data", OWNERSHIP_PATH + ".pending")
+        if not bool(Ownership.decode_payload(pending).get("ok", false)):
+            return false
+    return bool(shop.call("_write_save_safely", OWNERSHIP_PATH, staged))
+
+func _ownership_core_fields(payload: Dictionary) -> Dictionary:
+    var copy: Dictionary = payload.duplicate(true)
+    copy.erase("cash")
+    copy.erase(Ownership.QA_KEY)
+    return copy
+
+func _ownership_fixture(shop: Node, problems: Array[String]) -> void:
+    _clean_ownership_fixture()
+    var previous_path: String = str(shop.get("qa_isolated_save_path"))
+    var previous_fault: String = str(shop.get("qa_save_fault_stage"))
+    var previous_recovered: bool = bool(shop.get("recovered_save"))
+    var live: Dictionary = shop.call("_build_save_payload")
+    var legacy: Dictionary = live.duplicate(true)
+    legacy["cash"] = 100 # QA-only fixture budget; not a gameplay price/balance rule.
+    var baseline: Dictionary = legacy.duplicate(true)
+    var decoded: Dictionary = Ownership.decode_payload(legacy)
+    _expect(bool(decoded.get("ok", false)) and bool(decoded.get("legacy", false)) and decoded.get("state") == Ownership.empty_state(), "DEV148 legacy v21 must decode empty ownership", problems)
+    _expect(legacy == baseline and not legacy.has(Ownership.QA_KEY), "DEV148 legacy decoder mutated save", problems)
+    var independent: Dictionary = Ownership.empty_state()
+    independent["records"].append({"fixture": true})
+    _expect((Ownership.empty_state()["records"] as Array).is_empty(), "DEV148 empty states alias", problems)
+    var disabled = Ownership.new()
+    _expect(not bool(disabled.begin_qa_quote(legacy, "DeskLamp", 15).get("ok", false)), "DEV148 default purchase gate open", problems)
+    var txn = Ownership.new(true)
+    for invalid_cost in [0, -1, 2.5, true, "5", 101]:
+        _expect(not bool(txn.begin_qa_quote(legacy, "DeskLamp", invalid_cost).get("ok", false)), "DEV148 invalid or unaffordable fixture price accepted", problems)
+    _expect(not bool(txn.begin_qa_quote(legacy, "UnknownId", 15).get("ok", false)), "DEV148 unknown catalog quote accepted", problems)
+    shop.set("qa_isolated_save_path", OWNERSHIP_PATH)
+    shop.set("qa_save_fault_stage", "")
+    var publisher: Callable = Callable(self, "_publish_ownership_fixture").bind(shop)
+    _expect(bool(shop.call("_write_save_safely", OWNERSHIP_PATH, legacy)), "DEV148 legacy fixture disk baseline failed", problems)
+    var first_bytes: String = FileAccess.get_file_as_string(OWNERSHIP_PATH)
+    var quote: Dictionary = txn.begin_qa_quote(legacy, "DeskLamp", 15)
+    var token: int = int(quote.get("token", -1))
+    _expect(bool(quote.get("ok", false)) and quote.get("balance_after") == 85, "DEV148 fixture quote incorrect", problems)
+    _expect(txn.cancel_qa_quote(token) and not bool(txn.confirm_qa_quote(legacy, token, publisher).get("ok", false)), "DEV148 canceled quote committed", problems)
+    quote = txn.begin_qa_quote(legacy, "DeskLamp", 15)
+    var stale: Dictionary = legacy.duplicate(true)
+    stale["cash"] = 99
+    _expect(not bool(txn.confirm_qa_quote(stale, int(quote.get("token", -1)), publisher).get("ok", false)), "DEV148 stale snapshot committed", problems)
+    _expect(FileAccess.get_file_as_string(OWNERSHIP_PATH) == first_bytes and not FileAccess.file_exists(OWNERSHIP_PATH + ".pending"), "DEV148 canceled/stale quote changed disk", problems)
+    shop.set("qa_save_fault_stage", "before_publish")
+    quote = txn.begin_qa_quote(legacy, "DeskLamp", 15)
+    _expect(not bool(txn.confirm_qa_quote(legacy, int(quote.get("token", -1)), publisher).get("ok", false)), "DEV148 unpublished transaction reported success", problems)
+    _expect(legacy == baseline and FileAccess.file_exists(OWNERSHIP_PATH + ".draft") and not FileAccess.file_exists(OWNERSHIP_PATH + ".pending"), "DEV148 prepublication rollback failed", problems)
+    var recovered: Dictionary = shop.call("_select_valid_save_data", OWNERSHIP_PATH)
+    _expect(int(recovered.get("cash", -1)) == 100 and bool(Ownership.decode_payload(recovered).get("legacy", false)), "DEV148 recovered unpublished ownership", problems)
+    shop.set("qa_save_fault_stage", "promote")
+    quote = txn.begin_qa_quote(legacy, "DeskLamp", 15)
+    token = int(quote.get("token", -1))
+    quote["fixture_cost"] = 1 # Returned copy must not change the stored quote.
+    var committed: Dictionary = txn.confirm_qa_quote(legacy, token, publisher)
+    _expect(bool(committed.get("ok", false)) and int(committed.get("instance_id", -1)) == 1, "DEV148 published pending purchase not successful", problems)
+    var first: Dictionary = committed.get("payload", {})
+    var first_state: Dictionary = Ownership.decode_payload(first).get("state", {})
+    _expect(int(first.get("cash", -1)) == 85 and Ownership.count_owned(first_state, "DeskLamp") == 1 and int(first_state.get("next_id", -1)) == 2, "DEV148 committed funds/identity mismatch", problems)
+    _expect(legacy == baseline and _ownership_core_fields(first) == _ownership_core_fields(legacy), "DEV148 staging changed original or business counters", problems)
+    var pending_bytes: String = FileAccess.get_file_as_string(OWNERSHIP_PATH + ".pending")
+    recovered = shop.call("_select_valid_save_data", OWNERSHIP_PATH)
+    _expect(FileAccess.file_exists(OWNERSHIP_PATH + ".pending") and int(recovered.get("cash", -1)) == 85 and Ownership.decode_payload(recovered).get("state") == first_state, "DEV148 committed pending ownership not recoverable", problems)
+    _expect(not bool(txn.confirm_qa_quote(legacy, token, publisher).get("ok", false)), "DEV148 repeated token committed", problems)
+    quote = txn.begin_qa_quote(first, "DeskLamp", 20)
+    _expect(not bool(txn.confirm_qa_quote(first, int(quote.get("token", -1)), publisher).get("ok", false)), "DEV148 blocked pending promotion accepted second purchase", problems)
+    _expect(FileAccess.get_file_as_string(OWNERSHIP_PATH + ".pending") == pending_bytes and int(first.get("cash", -1)) == 85, "DEV148 prior published pending was lost", problems)
+    shop.set("qa_save_fault_stage", "")
+    quote = txn.begin_qa_quote(first, "DeskLamp", 20)
+    committed = txn.confirm_qa_quote(first, int(quote.get("token", -1)), publisher)
+    _expect(bool(committed.get("ok", false)) and int(committed.get("instance_id", -1)) == 2, "DEV148 retry or second distinct instance failed", problems)
+    var second: Dictionary = committed.get("payload", {})
+    var second_state: Dictionary = Ownership.decode_payload(second).get("state", {})
+    _expect(int(second.get("cash", -1)) == 65 and Ownership.count_owned(second_state, "DeskLamp") == 2 and int(second_state.get("next_id", -1)) == 3, "DEV148 second funds/ownership mismatch", problems)
+    _expect(_ownership_core_fields(second) == _ownership_core_fields(legacy) and _ownership_core_fields(first) == _ownership_core_fields(legacy), "DEV148 decoration purchase touched existing business keys", problems)
+    recovered = shop.call("_select_valid_save_data", OWNERSHIP_PATH)
+    _expect(int(recovered.get("cash", -1)) == 65 and Ownership.decode_payload(recovered).get("state") == second_state and not FileAccess.file_exists(OWNERSHIP_PATH + ".pending"), "DEV148 promoted save did not roundtrip", problems)
+    var restarted = Ownership.new(true)
+    var restart_quote: Dictionary = restarted.begin_qa_quote(recovered, "DeskBooks", 10)
+    _expect(bool(restart_quote.get("ok", false)) and restart_quote.get("balance_after") == 55, "DEV148 new coordinator cannot read recovered ownership", problems)
+    restarted.cancel_qa_quote(int(restart_quote.get("token", -1)))
+    var saved_bytes: String = FileAccess.get_file_as_string(OWNERSHIP_PATH)
+    if not second_state.is_empty() and (second_state.get("records", []) as Array).size() == 2:
+        var invalid_cases: Array[Dictionary] = []
+        var malformed: Dictionary = second.duplicate(true)
+        malformed[Ownership.QA_KEY] = null
+        invalid_cases.append(malformed)
+        malformed = second.duplicate(true)
+        malformed["version"] = 22
+        invalid_cases.append(malformed)
+        for field in ["schema", "next_id"]:
+            malformed = second.duplicate(true)
+            malformed[Ownership.QA_KEY][field] = 2 if field == "schema" else 1
+            invalid_cases.append(malformed)
+        for pair in [["catalog_id", "Unknown"], ["instance_id", 2], ["instance_id", 1.5], ["cost", -1], ["cost", true], ["acquired_day", int(legacy["day"]) + 1], ["state", "placed"]]:
+            malformed = second.duplicate(true)
+            malformed[Ownership.QA_KEY]["records"][0][pair[0]] = pair[1]
+            invalid_cases.append(malformed)
+        malformed = second.duplicate(true)
+        malformed[Ownership.QA_KEY]["records"][0]["unexpected"] = 1
+        invalid_cases.append(malformed)
+        for invalid in invalid_cases:
+            _expect(not bool(Ownership.decode_payload(invalid).get("ok", false)) and not _publish_ownership_fixture(invalid, shop), "DEV148 malformed ownership accepted/published", problems)
+    else:
+        problems.append("DEV148 invalid fixture test unavailable because prior transactions failed")
+    _expect(FileAccess.get_file_as_string(OWNERSHIP_PATH) == saved_bytes, "DEV148 rejected payload changed persisted state", problems)
+    _expect(live == shop.call("_build_save_payload") and (shop.get("stock") as Array).size() == 27 and not (shop.call("_build_save_payload") as Dictionary).has(Ownership.QA_KEY), "DEV148 QA fixture leaked into live shop", problems)
+    shop.set("qa_save_fault_stage", previous_fault)
+    shop.set("qa_isolated_save_path", previous_path)
+    shop.set("recovered_save", previous_recovered)
+    _clean_ownership_fixture()
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        _expect(not FileAccess.file_exists(OWNERSHIP_PATH + suffix), "DEV148 ownership test file left behind", problems)
+    print("DEV148 OWNERSHIP FOUNDATION QA: legacy empty state, strict validation, QA-only quote, cancel/stale/replay, prepublication failure, committed pending, blocked promotion and retry, unique instances, original shop isolation")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -446,6 +580,7 @@ func _run() -> void:
     _expect(bool(shop.call("_has_any_saved_file", TEMP_PATH)), "pending-only save not protected", problems)
     _clean()
     _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending") and not FileAccess.file_exists(TEMP_PATH + ".draft"), "test files left behind", problems)
+    _ownership_fixture(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

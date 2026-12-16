@@ -42,3 +42,6 @@ See DEV148_READ_ONLY_RENOVATION_CATALOG.md for e924fc1 full native/EXE/351-PNG a
 
 ## DEV148 lifecycle acceptance and expansion candidate (2026-12-16)
 9b0fe41 accepted for bounded read-only catalog: Linux/Windows 24/24, six prior material errors absent, source-free EXE smoke PASS, independently verified all 358 PNGs and seven catalog captures. See DEV148_CATALOG_ACCEPTANCE_EXPANSION.md. Eight-entry paged read-only candidate with six extra captures awaits native/EXE/visual verification; DEV148_OWNERSHIP_TRANSACTION_DESIGN.md is design only. No new price, purchases, permanent save fields, main merge or release. HOLD.
+
+## DEV148 expanded catalog acceptance and ownership foundation candidate (2026-12-16)
+23cce91 accepted for bounded expanded read-only catalog: both native 24/24, independently checked source-free EXE binary and 364 PNGs/392 ZIP entries; six new visuals reviewed with art/name/placement limitations. See DEV148_OWNERSHIP_FOUNDATION.md. New standalone QA ownership decoder and staged transaction coordinator plus actual isolated disk fault/recovery test foundation; not loaded by shop.gd, no production pricing, purchase, placement or migration activation. Verify candidate-specific native/EXE gates before further development. Release HOLD.

@@ -3,6 +3,7 @@ extends Node3D
 const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 const RenovationCatalog = preload("res://scripts/renovation_catalog.gd")
 const RenovationOwnership = preload("res://scripts/renovation_ownership.gd")
+const RenovationPurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -706,6 +707,12 @@ var pause_ui: Panel
 ## Preserve a validated optional ownership section; no grant or purchase path.
 var renovation_ownership_state: Dictionary = RenovationOwnership.empty_state()
 var renovation_ownership_present: bool = false
+# Explicit developer-only bridge; never set by UI, preferences or saves.
+var qa_enable_renovation_purchase: bool = false
+var _renovation_quote_token: int = 1
+var _renovation_quote: Dictionary = {}
+var _renovation_quote_disk: String = ""
+var _renovation_commit_busy: bool = false
 var renovation_catalog_ui: Panel
 var renovation_heading: Label
 var renovation_owned_button: Button
@@ -8966,6 +8973,7 @@ func _open_renovation_catalog() -> bool:
     return true
 
 func _hide_renovation_catalog() -> void:
+    _discard_renovation_qa_quote()
     _clear_renovation_preview()
     renovation_visible_entries.clear()
     renovation_filtered_entries.clear()
@@ -8986,6 +8994,105 @@ func _close_renovation_catalog() -> void:
     _refresh_tutorial_ui()
     _request_ui_cue("panel_close")
 
+# DEV148: only callable by isolated Godot QA. There is no UI binding.
+func _renovation_player_eligibility(catalog_id: String) -> Dictionary:
+    return RenovationPurchaseGuard.player_eligibility(catalog_id)
+
+func _discard_renovation_qa_quote() -> void:
+    _renovation_quote.clear()
+    _renovation_quote_disk = ""
+
+func _renovation_qa_purchase_block(catalog_id: String) -> String:
+    if not qa_mode or not qa_enable_renovation_purchase or qa_isolated_save_path != RenovationPurchaseGuard.QA_PATH:
+        return "qa_disabled_or_wrong_path"
+    if _renovation_commit_busy:
+        return "busy"
+    if not playing or not paused or renovation_catalog_ui == null or not renovation_catalog_ui.visible or _active_controller_menu() != renovation_catalog_ui or renovation_owned_mode:
+        return "unsafe_modal"
+    if tutorial_active or decoration_preview_active or control_practice_stage > 0 or carrying >= 0 or report_save_pending or report_next_day_pending or not keyboard_pending.is_empty():
+        return "protected_game_state"
+    if renovation_selected_id != catalog_id or RenovationCatalog.lookup(catalog_id).is_empty():
+        return "selection_changed"
+    return ""
+
+# Read only the newest committed primary/pending. A draft or backup is
+# never permission to start a transaction; require a matching current save.
+# Exact serialized bytes deliberately fail closed on external edits, even
+# harmless formatting changes. Single-process synchronous QA, not an OS lock.
+func _renovation_qa_committed_bytes() -> String:
+    if not qa_mode or not qa_enable_renovation_purchase or qa_isolated_save_path != RenovationPurchaseGuard.QA_PATH:
+        return ""
+    var path: String = RenovationPurchaseGuard.QA_PATH
+    var pending: String = path + SAVE_PENDING_SUFFIX
+    if _has_blocking_ownership_file(path) or _has_blocking_ownership_file(pending):
+        return ""
+    var newest: String = pending if FileAccess.file_exists(pending) else path
+    var data: Dictionary = _read_save_data(newest)
+    if data.is_empty() or not bool(RenovationOwnership.decode_live_payload(data).get("ok", false)):
+        return ""
+    return FileAccess.get_file_as_string(newest)
+
+func _qa_begin_renovation_purchase_quote(catalog_id: String, fixture_cost: Variant) -> Dictionary:
+    if _renovation_commit_busy:
+        return RenovationPurchaseGuard.fail("busy")
+    _discard_renovation_qa_quote()
+    var block: String = _renovation_qa_purchase_block(catalog_id)
+    if not block.is_empty():
+        return RenovationPurchaseGuard.fail(block)
+    var before: Dictionary = _build_save_payload()
+    var committed: String = _renovation_qa_committed_bytes()
+    if committed.is_empty() or committed != JSON.stringify(before):
+        return RenovationPurchaseGuard.fail("stale_or_missing_committed_save")
+    var staged: Dictionary = RenovationPurchaseGuard.prepare_qa(before, catalog_id, fixture_cost)
+    if not bool(staged.get("ok", false)):
+        return staged
+    if _renovation_quote_token >= RenovationOwnership.MAX_EXACT_INT:
+        return RenovationPurchaseGuard.fail("quote_token_exhausted")
+    _renovation_quote = {"ok": true, "token": _renovation_quote_token, "catalog_id": catalog_id, "fixture_cost": int(fixture_cost), "balance_after": staged["balance_after"]}
+    _renovation_quote_token += 1
+    _renovation_quote_disk = committed
+    return _renovation_quote.duplicate(true)
+
+func _qa_cancel_renovation_purchase_quote(token: int) -> bool:
+    if _renovation_commit_busy or not qa_mode or _renovation_quote.is_empty() or token != int(_renovation_quote["token"]):
+        return false
+    _discard_renovation_qa_quote()
+    return true
+
+func _qa_confirm_renovation_purchase_quote(token: int) -> Dictionary:
+    if _renovation_commit_busy or _renovation_quote.is_empty() or token != int(_renovation_quote["token"]):
+        return RenovationPurchaseGuard.fail("busy_or_stale_quote")
+    var quote: Dictionary = _renovation_quote.duplicate(true)
+    var expected: String = _renovation_quote_disk
+    # Consume before checking/publishing. A failed attempt requires a new
+    # quote; a second press can never reuse this token.
+    _discard_renovation_qa_quote()
+    var block: String = _renovation_qa_purchase_block(str(quote["catalog_id"]))
+    if not block.is_empty():
+        return RenovationPurchaseGuard.fail(block)
+    var before: Dictionary = _build_save_payload()
+    if expected.is_empty() or expected != JSON.stringify(before) or expected != _renovation_qa_committed_bytes():
+        return RenovationPurchaseGuard.fail("stale_snapshot")
+    var staged: Dictionary = RenovationPurchaseGuard.prepare_qa(before, str(quote["catalog_id"]), quote["fixture_cost"])
+    if not bool(staged.get("ok", false)):
+        return staged
+    var payload: Dictionary = staged["payload"]
+    var ownership: Dictionary = RenovationOwnership.decode_live_payload(payload)
+    if not _valid_save_core(payload) or not bool(ownership.get("ok", false)) or qa_force_save_failure:
+        return RenovationPurchaseGuard.fail("save_validation_or_fault")
+    _renovation_commit_busy = true
+    var published: bool = _write_save_safely(RenovationPurchaseGuard.QA_PATH, payload)
+    if published:
+        # Publication of verified pending is the commit point. No mutation
+        # until then; a failed promotion is a committed transaction.
+        cash = int(payload["cash"])
+        renovation_ownership_state = ownership["state"]
+        renovation_ownership_present = true
+    _renovation_commit_busy = false
+    if not published:
+        return RenovationPurchaseGuard.fail("not_published")
+    return {"ok": true, "instance_id": staged["instance_id"], "balance_after": cash}
+
 # Same guarded modal, same input routing, independent list identity.
 # This toggle cannot grant, transfer, place, price or sell a decoration.
 func _sync_renovation_mode() -> void:
@@ -8995,6 +9102,7 @@ func _sync_renovation_mode() -> void:
 func _toggle_renovation_owned_mode() -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not paused or not playing or tutorial_active or _active_controller_menu() != renovation_catalog_ui:
         return false
+    _discard_renovation_qa_quote()
     renovation_owned_mode = not renovation_owned_mode
     _clear_renovation_preview()
     renovation_selected_id = ""
@@ -9045,6 +9153,7 @@ func _renovation_entry_label(entry: Dictionary) -> String:
 func _filter_renovation_catalog(category: String) -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
         return false
+    _discard_renovation_qa_quote()
     renovation_category = category
     renovation_page = 0
     renovation_filtered_entries = _owned_renovation_entries(category) if renovation_owned_mode else RenovationCatalog.entries(category)
@@ -9069,6 +9178,7 @@ func _change_renovation_catalog_page(delta: int) -> bool:
     var next_page: int = renovation_page + delta
     if next_page < 0 or next_page >= _renovation_page_count():
         return false
+    _discard_renovation_qa_quote()
     renovation_page = next_page
     _refresh_renovation_catalog_page()
     if not renovation_visible_entries.is_empty():
@@ -9123,6 +9233,7 @@ func _select_renovation_index(index: int) -> bool:
     var key: String = _renovation_entry_key(entry)
     if renovation_selected_id == key and is_instance_valid(renovation_preview_viewport):
         return true
+    _discard_renovation_qa_quote()
     renovation_selected_id = key
     var ok: bool = _build_renovation_preview(entry)
     if entry.has("owned_instance_id"):
@@ -16043,6 +16154,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
         # Build the validated incoming layout before replacing any business data.
         if not _set_backroom_layout_level(incoming_level,true):
             return false
+    _discard_renovation_qa_quote()
     backroom_persisted_level=incoming_level
     renovation_ownership_state = ownership["state"]
     renovation_ownership_present = not bool(ownership["legacy"])

@@ -6607,6 +6607,7 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
         shop.call("_resume_pause")
         return
     var previous_id: int = 0
+    var cached_ids: Dictionary = {}
     for category in ["lighting","tabletop","furniture","greenery"]:
         if not bool(shop.call("_filter_renovation_catalog", category)) or (shop.get("renovation_visible_entries") as Array).size() != 1:
             problems.append("DEV148 category filter failed")
@@ -6624,8 +6625,65 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
             problems.append("DEV148 repeated selection recreated preview")
         var prior: Basis = pivot.transform.basis
         shop.call("_rotate_renovation_preview")
-        if pivot.transform.basis.is_equal_approx(prior):
+        if pivot.transform.basis.is_equal_approx(prior) or int(shop.get("renovation_turns")) != 1:
             problems.append("DEV148 preview rotation did not apply")
+        var angle: Label = shop.get("renovation_angle_label")
+        if angle.text != "View: 90°":
+            problems.append("DEV148 rotation angle label incorrect")
+        shop.call("_reset_renovation_preview")
+        if not pivot.transform.basis.is_equal_approx(prior) or angle.text != "View: 0°":
+            problems.append("DEV148 reset view failed")
+        var filters: Array = shop.get("renovation_category_buttons")
+        var selected_count: int = 0
+        for filter in filters:
+            if filter.button_pressed and filter.text.begins_with("✓ "):
+                selected_count += 1
+        if selected_count != 1 or not (shop.get("renovation_item_buttons") as Array)[0].text.begins_with("✓ "):
+            problems.append("DEV148 selected category/item text marker missing")
+        var entry: Dictionary = catalog.entries(category)[0]
+        if not (entry["palette"] as Array).is_empty():
+            var cache: Dictionary = shop.get("renovation_preview_mesh_cache")
+            var cached: ArrayMesh = cache.get(entry["id"]) as ArrayMesh
+            var preview_meshes := pivot.find_children("*", "MeshInstance3D", true, false)
+            if cached == null or preview_meshes.size() != 1 or (preview_meshes[0] as MeshInstance3D).mesh != cached:
+                problems.append("DEV148 retained preview mesh missing")
+            else:
+                cached_ids[entry["id"]] = cached.get_instance_id()
+                var original: Node3D = (load(str(entry["asset"])) as PackedScene).instantiate() as Node3D
+                var original_meshes := original.find_children("*", "MeshInstance3D", true, false)
+                if original is MeshInstance3D:
+                    original_meshes.push_front(original)
+                if original_meshes.size() != 1:
+                    problems.append("DEV148 original source mesh missing")
+                else:
+                    var source: Mesh = (original_meshes[0] as MeshInstance3D).mesh
+                    if source == cached:
+                        problems.append("DEV148 preview mesh aliases source")
+                    for surface in range(2):
+                        var local: StandardMaterial3D = cached.surface_get_material(surface) as StandardMaterial3D
+                        if local == null or local == source.surface_get_material(surface) or not local.albedo_color.is_equal_approx(Color(str(entry["palette"][surface]))):
+                            problems.append("DEV148 cached palette is not isolated")
+                        if (preview_meshes[0] as MeshInstance3D).get_surface_override_material(surface) != null:
+                            problems.append("DEV148 short-lived surface override reintroduced")
+                original.free()
+    if (shop.get("renovation_preview_mesh_cache") as Dictionary).size() != 3 or cached_ids.size() != 3:
+        problems.append("DEV148 bounded preview mesh cache failure")
+    # Controller navigation uses the actual shared handler, not synthetic
+    # direct callback success as a substitute for input routing.
+    var rotate: Button = shop.get("renovation_rotate_button")
+    rotate.grab_focus()
+    var a_press := InputEventJoypadButton.new()
+    a_press.button_index = JOY_BUTTON_A
+    a_press.pressed = true
+    if not bool(shop.call("_handle_joypad_button", a_press)) or int(shop.get("renovation_turns")) != 1:
+        problems.append("DEV148 mapped controller rotate failed")
+    var down := InputEventJoypadButton.new()
+    down.button_index = JOY_BUTTON_DPAD_DOWN
+    down.pressed = true
+    if not bool(shop.call("_handle_joypad_button", down)) or shop.get_viewport().gui_get_focus_owner() != shop.get("renovation_reset_button"):
+        problems.append("DEV148 mapped controller focus failed")
+    if not bool(shop.call("_handle_joypad_button", a_press)) or int(shop.get("renovation_turns")) != 0:
+        problems.append("DEV148 mapped controller reset failed")
     if bool(shop.call("_select_renovation_index", -1)) or bool(shop.call("_filter_renovation_catalog", "invalid")):
         problems.append("DEV148 invalid UI selection accepted")
     var old_large: bool = shop.get("large_text")
@@ -6647,15 +6705,32 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
     shop.call("_resume_pause")
     if not bool(shop.get("paused")) or not panel.visible or day_before != float(shop.get("day_clock")) or timer_before != float(shop.get("customer_timer")) or snapshot != shop.call("_build_save_payload"):
         problems.append("DEV148 catalog mutated world or business state")
-    if not bool(shop.call("_alternate_menu_back")) or panel.visible or shop.get("renovation_preview_viewport") != null or (previous_id != 0 and is_instance_id_valid(previous_id)):
+    var back := InputEventJoypadButton.new()
+    back.button_index = JOY_BUTTON_B
+    back.pressed = true
+    if not bool(shop.call("_handle_joypad_button", back)) or panel.visible or shop.get("renovation_preview_viewport") != null or (previous_id != 0 and is_instance_id_valid(previous_id)):
         problems.append("DEV148 back/preview cleanup failed")
     if shop.get_viewport().gui_get_focus_owner() != shop.get("renovation_entry_button"):
         problems.append("DEV148 pause entry focus not restored")
+    if not bool(shop.call("_open_renovation_catalog")):
+        problems.append("DEV148 reopen failed")
+    else:
+        var cache_after: Dictionary = shop.get("renovation_preview_mesh_cache")
+        for id in cached_ids:
+            var cached: ArrayMesh = cache_after.get(id) as ArrayMesh
+            if cached == null or cached.get_instance_id() != cached_ids[id]:
+                problems.append("DEV148 cache regenerated after reopening")
+        var escape := InputEventKey.new()
+        escape.keycode = KEY_ESCAPE
+        escape.pressed = true
+        shop.call("_unhandled_input", escape)
+        if panel.visible or shop.get("renovation_preview_viewport") != null or shop.get_viewport().gui_get_focus_owner() != shop.get("renovation_entry_button"):
+            problems.append("DEV148 keyboard Escape or return focus failed")
     if snapshot != shop.call("_build_save_payload") or (shop.get("stock") as Array).size() != 27:
         problems.append("DEV148 catalog altered save or SKU count")
     shop.call("_resume_pause")
     shop.call("_new_game")
-    print("DEV148 RENOVATION CATALOG QA: four licensed entries, filtering, separate viewport, rotation, modal guards, accessibility, cleanup and immutable save")
+    print("DEV148 RENOVATION CATALOG QA: four licensed entries, selection marks, bounded isolated meshes, rotation/reset, mapped input, viewport cleanup and immutable save")
 
 func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

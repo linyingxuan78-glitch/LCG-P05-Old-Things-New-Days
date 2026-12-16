@@ -36,3 +36,6 @@ Next gate: refine lamp readability and check real captures, resolve provenance w
 
 ## DEV148 candidate and prior DEV147 regression
 See DEV148_READ_ONLY_RENOVATION_CATALOG.md for e924fc1 full native/EXE/351-PNG audit, retained art and rights limitations, and the new read-only catalog candidate. Existing current handoff sections are historical; no commerce activation, no extra raw asset import, no release. Verify candidate-specific CI and five new screenshots before claiming DEV148 runtime acceptance.
+
+## DEV148 native failure and repair candidate (2026-12-16)
+5a78af6 both native runs failed 23/24 on six dummy renderer material errors despite UI assertions passing; no new EXE. Visual run success, independently verified 356 PNGs and inspected five catalog frames. See DEV148_CATALOG_INTERACTION_POLISH.md for exact evidence, bounded preview mesh lifetime candidate, selection/focus/reset polish and new QA. Do not certify the repair until real candidate-specific Linux/Windows/EXE and visuals pass. Release HOLD.

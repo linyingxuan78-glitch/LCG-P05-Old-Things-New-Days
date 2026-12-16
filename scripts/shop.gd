@@ -713,6 +713,12 @@ var renovation_preview_image: TextureRect
 var renovation_preview_caption: Label
 var renovation_catalog_status: Label
 var renovation_rotate_button: Button
+var renovation_reset_button: Button
+var renovation_angle_label: Label
+var renovation_turns: int = 0
+# Three immutable preview-only ArrayMeshes, at most six copied materials.
+# Keep their RIDs alive across rapid preview destruction and renderer flushes.
+var renovation_preview_mesh_cache: Dictionary = {}
 var renovation_preview_viewport: SubViewport
 var renovation_preview_pivot: Node3D
 var ledger_ui: Panel
@@ -8888,15 +8894,18 @@ func _create_renovation_catalog_ui(parent: Node) -> void:
     _center_panel(renovation_catalog_ui)
     var heading := _text(renovation_catalog_ui, Vector2(24, 18), Vector2(730, 46), 28, Color("f4eee1"))
     heading.text = "RENOVATION CATALOG"
-    _button(renovation_catalog_ui, "BACK / ESC", Vector2(788, 17), Vector2(148, 46), _close_renovation_catalog, "navigation")
+    var back := _button(renovation_catalog_ui, "BACK / ESC", Vector2(788, 17), Vector2(148, 46), _close_renovation_catalog, "navigation")
+    back.tooltip_text = ""
     var titles: Array[String] = ["ALL","LIGHTING","FURNITURE","TABLETOP","GREENERY"]
     for index in range(RenovationCatalog.CATEGORIES.size()):
         var category: String = RenovationCatalog.CATEGORIES[index]
         var filter := _button(renovation_catalog_ui, titles[index], Vector2(24 + index * 184, 72), Vector2(174, 46), _filter_renovation_catalog.bind(category), "navigation")
         filter.toggle_mode = true
+        filter.tooltip_text = ""
         renovation_category_buttons.append(filter)
     for index in range(4):
         var item := _button(renovation_catalog_ui, "", Vector2(24, 140 + index * 63), Vector2(304, 53), _select_renovation_index.bind(index))
+        item.tooltip_text = ""
         renovation_item_buttons.append(item)
     renovation_catalog_status = _text(renovation_catalog_ui, Vector2(24, 410), Vector2(304, 178), 19, Color("eedab5"))
     renovation_preview_image = TextureRect.new()
@@ -8907,7 +8916,13 @@ func _create_renovation_catalog_ui(parent: Node) -> void:
     renovation_preview_image.mouse_filter = Control.MOUSE_FILTER_IGNORE
     renovation_catalog_ui.add_child(renovation_preview_image)
     renovation_preview_caption = _text(renovation_catalog_ui, Vector2(348, 474), Vector2(588, 82), 19, Color("f4eee1"))
-    renovation_rotate_button = _button(renovation_catalog_ui, "ROTATE 90°", Vector2(348, 563), Vector2(260, 43), _rotate_renovation_preview, "navigation")
+    renovation_rotate_button = _button(renovation_catalog_ui, "ROTATE 90°", Vector2(348, 563), Vector2(198, 43), _rotate_renovation_preview, "navigation")
+    renovation_rotate_button.tooltip_text = ""
+    renovation_reset_button = _button(renovation_catalog_ui, "RESET VIEW", Vector2(558, 563), Vector2(198, 43), _reset_renovation_preview, "navigation")
+    renovation_reset_button.tooltip_text = ""
+    renovation_angle_label = _text(renovation_catalog_ui, Vector2(768, 563), Vector2(168, 43), 19, Color("eedab5"))
+    renovation_angle_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    renovation_angle_label.text = "View: 0°"
     renovation_catalog_ui.visible = false
 
 func _open_renovation_catalog() -> bool:
@@ -8920,7 +8935,8 @@ func _open_renovation_catalog() -> bool:
     _filter_renovation_catalog("all")
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-    _focus_menu_controls(renovation_catalog_ui, "ALL")
+    _focus_menu_controls(renovation_catalog_ui, "", true)
+    renovation_category_buttons[0].grab_focus()
     _request_ui_cue("panel_open")
     return true
 
@@ -8948,7 +8964,11 @@ func _filter_renovation_catalog(category: String) -> bool:
     renovation_category = category
     renovation_visible_entries = RenovationCatalog.entries(category)
     for index in range(renovation_category_buttons.size()):
-        renovation_category_buttons[index].set_pressed_no_signal(RenovationCatalog.CATEGORIES[index] == category)
+        var selected: bool = RenovationCatalog.CATEGORIES[index] == category
+        var filter: Button = renovation_category_buttons[index]
+        filter.set_pressed_no_signal(selected)
+        # Mark selection in text, not only with focus or colour.
+        filter.text = ("✓ " if selected else "") + str(RenovationCatalog.CATEGORIES[index]).to_upper()
     var keep_id: bool = false
     for index in range(renovation_item_buttons.size()):
         var item: Button = renovation_item_buttons[index]
@@ -8957,16 +8977,24 @@ func _filter_renovation_catalog(category: String) -> bool:
         if item.visible:
             var entry: Dictionary = renovation_visible_entries[index]
             item.text = str(entry["title"])
-            item.tooltip_text = str(entry["category"]).capitalize() + " · " + str(entry["surface"])
+            item.tooltip_text = ""
             if entry["id"] == renovation_selected_id:
                 keep_id = true
-    renovation_catalog_status.text = "%d items · %s\n\nBrowse and inspect only.\nNo purchases, ownership or placement. No change to your shop." % [renovation_visible_entries.size(), category.capitalize()]
+    var count: int = renovation_visible_entries.size()
+    renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, ownership or placement. No change to your shop." % [count, "item" if count == 1 else "items", category.capitalize()]
     if not keep_id:
         renovation_selected_id = ""
         if not renovation_visible_entries.is_empty():
             _select_renovation_index(0)
+    _sync_renovation_selection()
     _focus_menu_controls(renovation_catalog_ui, "", true)
+    renovation_category_buttons[RenovationCatalog.CATEGORIES.find(category)].grab_focus()
     return true
+
+func _sync_renovation_selection() -> void:
+    for index in range(renovation_visible_entries.size()):
+        var entry: Dictionary = renovation_visible_entries[index]
+        renovation_item_buttons[index].text = ("✓ " if entry["id"] == renovation_selected_id else "") + str(entry["title"])
 
 func _select_renovation_index(index: int) -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or index < 0 or index >= renovation_visible_entries.size():
@@ -8978,6 +9006,9 @@ func _select_renovation_index(index: int) -> bool:
     var ok: bool = _build_renovation_preview(entry)
     renovation_preview_caption.text = "%s\n%s · %s\nKenney · CC0 1.0 · %s" % [entry["title"], str(entry["category"]).capitalize(), entry["surface"], "Preview only" if ok else "Preview unavailable"]
     renovation_rotate_button.disabled = not ok
+    renovation_reset_button.disabled = not ok
+    _sync_renovation_selection()
+    _focus_menu_controls(renovation_catalog_ui, "", true)
     if spoken_ui:
         _speak_short(renovation_preview_caption.text, false)
     return ok
@@ -8988,9 +9019,49 @@ func _clear_renovation_preview() -> void:
     if renovation_preview_image != null:
         renovation_preview_image.texture = null
     if is_instance_valid(renovation_preview_viewport):
+        renovation_preview_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
         renovation_preview_viewport.free()
     renovation_preview_viewport = null
     renovation_preview_pivot = null
+    renovation_turns = 0
+    if renovation_angle_label != null:
+        renovation_angle_label.text = "View: 0°"
+
+# Use material-bearing, preview-only mesh resources rather than short-lived
+# per-instance surface overrides. The registered GLBs and world furnishings
+# are untouched. Cache keys are limited to the three colored catalogue IDs.
+# Holding the meshes also holds their material RIDs while old instances exit.
+func _apply_renovation_preview_palette(anchor: Node3D, entry: Dictionary) -> bool:
+    var palette: Array = entry["palette"]
+    if palette.is_empty():
+        return true
+    var id: String = str(entry["id"])
+    if not id in ["DeskLamp", "EntryPlantStand", "EntryPlant"]:
+        return false
+    var meshes := anchor.find_children("*", "MeshInstance3D", true, false)
+    if meshes.size() != 1 or palette.size() != 2:
+        return false
+    var visual: MeshInstance3D = meshes[0] as MeshInstance3D
+    var source_mesh: ArrayMesh = visual.mesh as ArrayMesh
+    if source_mesh == null or source_mesh.get_surface_count() != palette.size():
+        return false
+    var preview_mesh: ArrayMesh = renovation_preview_mesh_cache.get(id) as ArrayMesh
+    if preview_mesh == null:
+        preview_mesh = source_mesh.duplicate() as ArrayMesh
+        if preview_mesh == null or preview_mesh == source_mesh:
+            return false
+        for surface in range(palette.size()):
+            var source: StandardMaterial3D = source_mesh.surface_get_material(surface) as StandardMaterial3D
+            if source == null:
+                return false
+            var local: StandardMaterial3D = source.duplicate() as StandardMaterial3D
+            local.albedo_color = Color(str(palette[surface]))
+            local.roughness = 0.94
+            local.emission_enabled = false
+            preview_mesh.surface_set_material(surface, local)
+        renovation_preview_mesh_cache[id] = preview_mesh
+    visual.mesh = preview_mesh
+    return true
 
 func _build_renovation_preview(entry: Dictionary) -> bool:
     _clear_renovation_preview()
@@ -9008,10 +9079,7 @@ func _build_renovation_preview(entry: Dictionary) -> bool:
     if extent <= 0.001 or _stock_visual_has_collision(anchor) or not anchor.find_children("*", "Light3D", true, false).is_empty():
         anchor.free()
         return false
-    var palette: Array[Color] = []
-    for swatch in entry["palette"]:
-        palette.append(Color(str(swatch)))
-    if not palette.is_empty() and not _polish_licensed_furnishing(anchor, palette):
+    if not _apply_renovation_preview_palette(anchor, entry):
         anchor.free()
         return false
     var factor: float = 1.75 / extent
@@ -9028,7 +9096,7 @@ func _build_renovation_preview(entry: Dictionary) -> bool:
     var environment := WorldEnvironment.new()
     var ambient := Environment.new()
     ambient.background_mode = Environment.BG_COLOR
-    ambient.background_color = Color("b7ac96")
+    ambient.background_color = Color("d5cbbc")
     ambient.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
     ambient.ambient_light_color = Color("fff4e0")
     ambient.ambient_light_energy = 0.65
@@ -9041,7 +9109,7 @@ func _build_renovation_preview(entry: Dictionary) -> bool:
     viewport.add_child(key)
     var camera_preview := Camera3D.new()
     camera_preview.projection = Camera3D.PROJECTION_ORTHOGONAL
-    camera_preview.size = 3.2
+    camera_preview.size = 2.8
     camera_preview.position = Vector3(3.0, 2.0, 3.0)
     viewport.add_child(camera_preview)
     camera_preview.look_at(Vector3.ZERO, Vector3.UP)
@@ -9057,7 +9125,18 @@ func _build_renovation_preview(entry: Dictionary) -> bool:
 func _rotate_renovation_preview() -> void:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
         return
-    renovation_preview_pivot.rotate_y(PI / 2.0)
+    renovation_turns = (renovation_turns + 1) % 4
+    _sync_renovation_rotation()
+
+func _reset_renovation_preview() -> void:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
+        return
+    renovation_turns = 0
+    _sync_renovation_rotation()
+
+func _sync_renovation_rotation() -> void:
+    renovation_preview_pivot.rotation.y = float(renovation_turns) * PI / 2.0
+    renovation_angle_label.text = "View: %d°" % (renovation_turns * 90)
     renovation_preview_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 
 func _update_relaxed_button() -> void:

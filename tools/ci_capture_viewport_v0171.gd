@@ -673,6 +673,8 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=bool(shop.call("_open_renovation_catalog")) and ok
     var catalog_save: Dictionary=shop.call("_build_save_payload")
     root.size=Vector2i(1280,720)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_catalog_all_1280x720",Vector2i(1280,720))) and ok
     for category in ["lighting","tabletop","furniture","greenery"]:
         ok=bool(shop.call("_filter_renovation_catalog",category)) and ok
         await create_timer(0.65).timeout
@@ -685,6 +687,9 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     shop.call("_rotate_renovation_preview")
     await create_timer(0.65).timeout
     ok=(await _capture("dev148_catalog_comfort_rotated_1920x1080",Vector2i(1920,1080))) and ok
+    shop.call("_reset_renovation_preview")
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_catalog_comfort_reset_1920x1080",Vector2i(1920,1080))) and ok
     shop.call("_close_renovation_catalog")
     ok=ok and catalog_save==shop.call("_build_save_payload") and shop.get("renovation_preview_viewport")==null
     shop.call("_resume_pause")

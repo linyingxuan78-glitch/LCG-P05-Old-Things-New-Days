@@ -57,3 +57,6 @@ b66155c bounded acceptance: prior 48/48 native/EXE, this turn 369 PNGs/397 archi
 
 ## DEV148 purchase guard partial acceptance checkpoint (2026-12-16)
 Runtime ae6fbd5: Linux and Windows 24/24, exact raw logs include PURCHASE GUARD BRIDGE QA, independent standalone EXE/smoke CRC and SHA checks complete. W3 run 49747533234 still rendering, artifact absent. Documentation-only checkpoint; no runtime code change. See DEV148_CONFIRMATION_UI_GATE.md for verified evidence and source-reviewed modal/focus/cancel design. Do not advance runtime confirmation UI until source-specific visual gate completed. Public price/purchase/placement closed; release HOLD.
+
+## DEV148 quote lifecycle regression (2026-12-16)
+Runtime unchanged from ae6fbd5. Original W3 49747533234 has completed screenshot/dimension steps; performance still executing, no archive yet. Added test-only negative cases in qa_v0163_save_recovery (replacement, wrong token, close/reopen, gate/path revocation, newer pending precedence, forced-save rejection). See DEV148_QUOTE_LIFECYCLE_QA.md. New native evidence and original visual gate required before runtime confirmation UI. Release HOLD.

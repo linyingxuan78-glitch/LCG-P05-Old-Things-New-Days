@@ -1,4 +1,4 @@
-> **当前工程入口（2026-12-15）：** 以 Godot 工程与 GitHub 同一研发分支为主档案，旧 Drive 链接仅属历史。先读[工程交接](documentation/DEVELOPMENT_HANDOFF_CURRENT.md)、[素材目录](documentation/LCG_SOURCE_ASSET_CATALOG.tsv)及[本地素材库说明](source_asset_vault/README.md)。原始素材未全部恢复，受限素材不得上传公开仓库。最新基线 5f774fb 双平台23/24，测试准备已修正，等待回归；发行 HOLD。
+> **当前工程入口（2026-12-16）：** Godot 工程与 GitHub 同一研发分支为主档案。先读[TR & MAT 研发主线与验收标准](documentation/TR_MAT_MASTER_PLAN_AND_ACCEPTANCE.md)、[工程交接](documentation/DEVELOPMENT_HANDOFF_CURRENT.md)、[原始综合路线图](documentation/LCG_P05_INTEGRATED_DEVELOPMENT_ROADMAP.md)、[素材目录](documentation/LCG_SOURCE_ASSET_CATALOG.tsv)及[本地素材库说明](source_asset_vault/README.md)。运行断点 794ca05，双平台 QA 与 EXE 已验收，W3 工作流成功但新增校准画面仍待独立审查。DEV149 仅为 TR-18 局部工作，原有商品材质、商业扩展、顾客行为、修复和整合试玩任务仍须保留。发行 HOLD；以下旧 Drive 链接及旧验收记录均属历史。
 
 > **当前发行验收事实（2026-11-23，最新）：** Windows Godot 4.4.1 原生导入、原定 **23/23** 套游戏测试、内部 EXE 导出和独立启动在 [最新版严格 Windows 流程](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/45153165346) 均成功；旧的 10 张 Windows 真实截图和纹理退出清理在 [视觉流程](https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/45132214612) 通过。**游戏还不能对外发售，仍需要真人设备操作／听觉／显卡性能／图示理解，以及名称与商店账户审查。**
 >

@@ -1,5 +1,7 @@
 # LCG-P05 integrated development roadmap
 
+> **2026-12-16 continuity rule:** Read [TR & MAT master plan and acceptance](TR_MAT_MASTER_PLAN_AND_ACCEPTANCE.md) before choosing the next DEV task. The four original commitments below remain active; also retain [TR-20/MAT](../docs/tr20_merchandise_diversity_roadmap.md) and [TR-21](../docs/tr21_asset_library_roadmap.md) as cross-cutting workstreams. DEV149 is a bounded TR-18 step, not completion of the game or MAT. The new master index records the live checkpoint, proposed acceptance gates, pending evidence and priorities without replacing original requirements. Historical statuses below remain historical.
+
 User-confirmed scope: Development 52 onward. The four original commitments remain active; assortment coverage is not project completion.
 
 | Original commitment | Work packages | Acceptance scope |

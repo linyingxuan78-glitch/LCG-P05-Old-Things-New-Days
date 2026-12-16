@@ -1,5 +1,7 @@
 # TR-20 / MAT — Secondhand merchandise diversity acceptance roadmap
 
+> **2026-12-16 continuity update:** This original TR-20/MAT roadmap remains active. See [current TR & MAT master plan, evidence index and MAT-01..10 acceptance gates](../documentation/TR_MAT_MASTER_PLAN_AND_ACCEPTANCE.md). The table and DEV37 checkpoint below are preserved historical scope/source records, not current completion claims. Current source contains category-specific shaders and variant paths, but all 27 merchandise SKUs and 8 decoration assets still require a systematic material/visual audit. Do not treat DEV149 layout physics or automatic QA as final material sign-off. No speculative asset replacement, new economic SKU or approved prices.
+
 Owner requirements retained from development handoff. Preserve the existing 27 economic SKUs, inventory, prices and save compatibility until separately approved. Geometry and material variants are cosmetic, not new economic SKUs. No paid assets, main merge, stable package replacement or release without approval.
 
 | Category | Required differences | Current source implementation / remaining work |

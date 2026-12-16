@@ -1,4 +1,6 @@
-# Development handoff / 工程开发交接 — Development 147
+# Development handoff / 工程开发交接 — Development 149
+
+> **当前主线 / mandatory resume index (2026-12-16):** 先读 [TR & MAT 研发主线、技术美术验收与恢复断点](TR_MAT_MASTER_PLAN_AND_ACCEPTANCE.md) 和 [原始综合路线图](LCG_P05_INTEGRATED_DEVELOPMENT_ROADMAP.md)。DEV149 属于 TR-18 的局部工程，不能代替 TR-20/MAT、TR-15/16/17、TR-21、商品修复及完整试玩。保留 27 个独立经济 SKU、8 款装修目录资产、原有存档及无障碍；所有正式购买、摆放与发行门槛仍关闭。运行代码断点 794ca05；W3 49801099287 已报告成功并生成 17002651800，但本次未独立审查新三张画面。先完成该视觉验收，再依主线推进。以下为按时间保留的原始工程记录，历史状态不代表当前状态。
 2026-12-15. Godot 4.4.1 / LCG-P05 / ui-vfx/stock-dust. The owner's instruction supersedes Drive as the canonical store. Keep all project engineering notes, designs, source, approved media, evidence reports and failure history in the GitHub-backed Godot project. Keep the game at the existing version, 27 independent SKUs, single-player offline model, all accessibility and save safeguards, RM0 extra asset purchases, no main merge, release HOLD.
 
 ## Source-of-truth map
@@ -121,3 +123,7 @@ dbc6e4b actual native Linux/Windows 24/24, exact same 115 geometry lines; 107/22
 
 ## DEV149 physics preview accepted / calibrated multi-layout candidate (2026-12-16)
 a69af08 native and EXE previously accepted; W3 49797491563 artifact 16998918087 independently verified 409 CRC entries, 381 PNGs, 605 clean capture lines, actual three preview frames manually opened and accepted. New QA-only eight uniform scale targets, actual top-face nine-point contact on staged side table, 3D sibling separation and real physics queries, all-or-none transient layout and cleanup. See DEV149_CALIBRATED_LAYOUT.md. New candidate requires fresh native/EXE/visual review; sizing and structural support remain provisional. No production placement, purchase, finance, SKU or save changes. Release HOLD.
+
+
+## 2026-12-16 — TR & MAT master-plan continuity record (documentation only)
+Owner explicitly requests that original development goals not be forgotten as engineering increments accumulate. Added TR_MAT_MASTER_PLAN_AND_ACCEPTANCE.md with cross-workstream obligations, original TR-20/MAT categories, actual source inspection, professional references, MAT-01..10 proposed acceptance matrix, current runtime/evidence checkpoint, unresolved DEV145 performance findings and sequence/dependency guardrails. Linked from current handoff, integrated roadmap, historical TR-20/MAT roadmap and both root READMEs. TR abbreviation expansion remains unverified. All original historical entries and requirements retained. 794ca05 W3 run 49801099287 now completed success, artifact 17002651800 reported; independent archive and calibrated tabletop/rotated/cancelled visual review still pending. No runtime, asset, save, version, stable package or release change. This documentation-only commit is not a new playable build. No owner-local checkout accessed. Release HOLD.

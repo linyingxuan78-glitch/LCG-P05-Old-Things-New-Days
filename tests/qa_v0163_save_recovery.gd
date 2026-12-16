@@ -3,6 +3,7 @@ extends SceneTree
 const TEMP_PATH: String = "user://lcg_p05_qa_v0163_isolated_save.json"
 const Ownership = preload("res://scripts/renovation_ownership.gd")
 const PurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
+const Accounting = preload("res://scripts/renovation_accounting.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -923,6 +924,100 @@ func _purchase_confirmation_ui(shop: Node, problems: Array[String]) -> void:
         _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + suffix), "DEV148 confirmation fixture left behind", problems)
     print("DEV148 CONFIRMATION UI QA: player eligibility, lazy isolated controls, cancel focus, keyboard Escape, mapped controller A/B and focus, blocked navigation, comfort bounds, revoked permission, prepublish rejection, committed pending result, replay, ownership reload and business isolation")
 
+# Accounting foundation: use explicit test policy and actual isolated writer.
+# No UI/policy wiring or player purchase enablement in this candidate.
+func _decoration_accounting(shop: Node, problems: Array[String]) -> void:
+    _clean_purchase_bridge()
+    var prior_path: String = str(shop.get("qa_isolated_save_path"))
+    var prior_fault: String = str(shop.get("qa_save_fault_stage"))
+    var prior_force: bool = bool(shop.get("qa_force_save_failure"))
+    shop.set("qa_isolated_save_path", "")
+    shop.set("qa_save_fault_stage", "")
+    shop.set("qa_force_save_failure", false)
+    shop.call("_new_game")
+    shop.set("cash", 100)
+    var baseline: Dictionary = shop.call("_build_save_payload")
+    var policy: Dictionary = {"daily_cap": 35, "cash_floor": 65}
+    var zero: Dictionary = Accounting.summarize(baseline)
+    _expect(bool(zero.get("ok", false)) and zero.get("daily_outflow") == 0 and zero.get("lifetime_outflow") == 0 and not baseline.has(Ownership.LIVE_KEY), "DEV148 accounting legacy zero/no grant", problems)
+    _expect(not bool(Accounting.evaluate_qa(baseline, 15, policy, false).get("ok", false)), "DEV148 accounting disabled QA accepted", problems)
+    for invalid in [{}, {"daily_cap": 35}, {"daily_cap": 35, "cash_floor": 65, "extra": 1}, {"daily_cap": -1, "cash_floor": 0}, {"daily_cap": 35.5, "cash_floor": 0}, {"daily_cap": 35, "cash_floor": true}, {"daily_cap": Ownership.MAX_EXACT_INT + 1, "cash_floor": 0}]:
+        _expect(not bool(Accounting.evaluate_qa(baseline, 15, invalid, true).get("ok", false)), "DEV148 invalid accounting policy accepted", problems)
+    for invalid in [0, -1, 1.5, true, "15", null, INF, NAN, Ownership.MAX_EXACT_INT + 1]:
+        _expect(not bool(Accounting.evaluate_qa(baseline, invalid, policy, true).get("ok", false)), "DEV148 invalid accounting cost accepted", problems)
+    _expect(Accounting.evaluate_qa(baseline, 101, {"daily_cap": 101, "cash_floor": 0}, true).get("reason") == "insufficient_funds", "DEV148 accounting insufficient funds", problems)
+    _expect(Accounting.evaluate_qa(baseline, 36, {"daily_cap": 36, "cash_floor": 65}, true).get("reason") == "operating_cash_floor", "DEV148 accounting floor one unit over", problems)
+    _expect(Accounting.evaluate_qa(baseline, 36, {"daily_cap": 35, "cash_floor": 0}, true).get("reason") == "daily_cap_exceeded", "DEV148 accounting cap one unit over", problems)
+    _expect(not bool(Accounting.evaluate_qa(baseline, 1, {"daily_cap": 0, "cash_floor": 0}, true).get("ok", false)) and bool(Accounting.evaluate_qa(baseline, 100, {"daily_cap": 100, "cash_floor": 0}, true).get("ok", false)), "DEV148 accounting zero cap/floor", problems)
+    var edge: Dictionary = Accounting.evaluate_qa(baseline, 35, policy, true)
+    _expect(bool(edge.get("ok", false)) and edge.get("balance_after") == 65 and edge.get("daily_budget_remaining") == 0, "DEV148 accounting exact equality rejected", problems)
+    var first: Dictionary = Accounting.stage_qa(baseline, "DeskLamp", 15, policy, true)
+    _expect(bool(first.get("ok", false)) and first.get("balance_after") == 85 and first.get("instance_id") == 1, "DEV148 accounting first stage", problems)
+    var first_payload: Dictionary = first.get("payload", {})
+    var second: Dictionary = Accounting.stage_qa(first_payload, "DeskLamp", 20, policy, true)
+    _expect(bool(second.get("ok", false)) and second.get("balance_after") == 65 and second.get("instance_id") == 2, "DEV148 accounting second stage", problems)
+    var second_payload: Dictionary = second.get("payload", {})
+    var totals: Dictionary = Accounting.summarize(second_payload)
+    _expect(bool(totals.get("ok", false)) and totals.get("daily_outflow") == 35 and totals.get("lifetime_outflow") == 35 and Ownership.count_owned(Ownership.decode_live_payload(second_payload).get("state", {}), "DeskLamp") == 2, "DEV148 accounting duplicate catalog instances", problems)
+    var preserved: Dictionary = second_payload.duplicate(true)
+    preserved.erase(Ownership.LIVE_KEY)
+    preserved["cash"] = baseline["cash"]
+    _expect(preserved == baseline and baseline == shop.call("_build_save_payload"), "DEV148 accounting changed stock, wholesale, revenue, operating costs or live state", problems)
+    _expect(not bool(Accounting.stage_qa(second_payload, "DeskLamp", 1, policy, true).get("ok", false)), "DEV148 accounting exhausted policy accepted", problems)
+    _expect(not bool(Accounting.stage_qa(first_payload, "DeskLamp", 20, {"daily_cap": 34, "cash_floor": 0}, true).get("ok", false)), "DEV148 accounting changed confirmation policy ignored", problems)
+    var next_day: Dictionary = second_payload.duplicate(true)
+    next_day["day"] = int(baseline["day"]) + 1
+    totals = Accounting.summarize(next_day)
+    _expect(bool(totals.get("ok", false)) and totals.get("daily_outflow") == 0 and totals.get("lifetime_outflow") == 35 and totals.get("by_day", {}).get(int(baseline["day"])) == 35, "DEV148 accounting day rollover", problems)
+    var third: Dictionary = Accounting.stage_qa(next_day, "DeskLamp", 10, {"daily_cap": 10, "cash_floor": 55}, true)
+    _expect(bool(third.get("ok", false)) and third.get("accounting", {}).get("daily_outflow") == 10 and third.get("accounting", {}).get("lifetime_outflow") == 45, "DEV148 accounting new day budget", problems)
+    var overflow: Dictionary = baseline.duplicate(true)
+    overflow[Ownership.LIVE_KEY] = {"schema": 1, "next_id": 3, "records": [{"instance_id": 1, "catalog_id": "DeskLamp", "acquired_day": int(baseline["day"]), "cost": Ownership.MAX_EXACT_INT, "state": "inventory"}, {"instance_id": 2, "catalog_id": "DeskLamp", "acquired_day": int(baseline["day"]), "cost": 1, "state": "inventory"}]}
+    _expect(Accounting.summarize(overflow).get("reason") == "acquisition_total_overflow", "DEV148 accounting aggregate overflow", problems)
+    overflow[Ownership.LIVE_KEY]["records"].pop_back()
+    _expect(Accounting.evaluate_qa(overflow, 1, {"daily_cap": Ownership.MAX_EXACT_INT, "cash_floor": 0}, true).get("reason") == "daily_cap_exceeded", "DEV148 accounting cap addition overflow", problems)
+    overflow["day"] = int(baseline["day"]) + 1
+    _expect(Accounting.evaluate_qa(overflow, 1, {"daily_cap": 1, "cash_floor": 0}, true).get("reason") == "acquisition_total_overflow", "DEV148 accounting lifetime addition overflow", problems)
+    overflow[Ownership.LIVE_KEY]["records"][0]["cost"] = -1
+    _expect(not bool(Accounting.summarize(overflow).get("ok", false)), "DEV148 accounting invalid ownership accepted", problems)
+    # Exercise actual durable writer: rejected unpublished draft, published
+    # pending recovery, blocked second publication, promotion and reload.
+    if not first_payload.is_empty() and not second_payload.is_empty():
+        shop.set("qa_isolated_save_path", PurchaseGuard.QA_PATH)
+        _expect(bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, baseline)), "DEV148 accounting baseline disk write", problems)
+        var original_bytes: String = FileAccess.get_file_as_string(PurchaseGuard.QA_PATH)
+        shop.set("qa_save_fault_stage", "before_publish")
+        _expect(not bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, first_payload)) and not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending") and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == original_bytes, "DEV148 accounting failed publication changed committed bytes", problems)
+        var recovered: Dictionary = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
+        _expect(Accounting.summarize(recovered).get("lifetime_outflow") == 0, "DEV148 accounting unpublished draft counted", problems)
+        shop.set("qa_save_fault_stage", "promote")
+        _expect(bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, first_payload)), "DEV148 accounting pending publication failed", problems)
+        var pending_bytes: String = FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".pending")
+        recovered = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
+        _expect(not pending_bytes.is_empty() and int(recovered.get("cash", -1)) == 85 and Accounting.summarize(recovered).get("lifetime_outflow") == 15, "DEV148 accounting committed pending not counted exactly once", problems)
+        _expect(not bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, second_payload)) and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".pending") == pending_bytes and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == original_bytes, "DEV148 accounting blocked second publication changed committed data", problems)
+        shop.set("qa_save_fault_stage", "")
+        # Re-stage from recovered current payload, not stale original.
+        var retry: Dictionary = Accounting.stage_qa(recovered, "DeskLamp", 20, policy, true)
+        _expect(bool(retry.get("ok", false)) and retry.get("payload") == second_payload, "DEV148 accounting retry revalidation", problems)
+        _expect(bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, second_payload)), "DEV148 accounting retry publication", problems)
+        recovered = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
+        _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending") and int(recovered.get("cash", -1)) == 65 and Accounting.summarize(recovered).get("lifetime_outflow") == 35, "DEV148 accounting retry/reload cash conservation", problems)
+        _expect(bool(shop.call("_apply_save_payload", recovered)), "DEV148 accounting real loader rejected acquisition fixture", problems)
+        var roundtrip: Dictionary = shop.call("_build_save_payload")
+        _expect(Accounting.summarize(roundtrip).get("lifetime_outflow") == 35 and int(roundtrip.get("cash", -1)) == 65, "DEV148 accounting live serialization lost totals", problems)
+    shop.set("qa_isolated_save_path", "")
+    shop.set("qa_save_fault_stage", "")
+    shop.call("_new_game")
+    shop.set("qa_isolated_save_path", prior_path)
+    shop.set("qa_save_fault_stage", prior_fault)
+    shop.set("qa_force_save_failure", prior_force)
+    _clean_purchase_bridge()
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + suffix), "DEV148 accounting fixture left behind", problems)
+    _expect(not PurchaseGuard.PLAYER_PURCHASES_ENABLED, "DEV148 accounting player gate opened", problems)
+    print("DEV148 DECORATION ACCOUNTING QA: derived daily/lifetime, exact boundaries, overflow, rollover, repeated instances, isolated publication failure/pending/retry/reload, original business fields")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1033,6 +1128,7 @@ func _run() -> void:
     _live_ownership_compat(shop, problems)
     _purchase_bridge(shop, problems)
     _purchase_confirmation_ui(shop, problems)
+    _decoration_accounting(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

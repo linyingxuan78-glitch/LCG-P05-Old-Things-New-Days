@@ -926,6 +926,37 @@ func _purchase_confirmation_ui(shop: Node, problems: Array[String]) -> void:
 
 # Accounting foundation: use explicit test policy and actual isolated writer.
 # No UI/policy wiring or player purchase enablement in this candidate.
+# Diagnostic only: report JSON boundary type/key/value differences without
+# printing save contents. Strict invariants below use the committed disk state.
+func _accounting_boundary_diff(before: Variant, after: Variant, at: String, notes: Array[String]) -> void:
+    if notes.size() >= 64:
+        return
+    if typeof(before) != typeof(after):
+        notes.append(at + ": " + type_string(typeof(before)) + " -> " + type_string(typeof(after)))
+        return
+    if before is Dictionary:
+        for key in before:
+            if notes.size() >= 64:
+                return
+            if not after.has(key):
+                notes.append(at + "." + str(key) + ": missing typed key (" + type_string(typeof(key)) + ")")
+            else:
+                _accounting_boundary_diff(before[key], after[key], at + "." + str(key), notes)
+        for key in after:
+            if notes.size() >= 64:
+                return
+            if not before.has(key):
+                notes.append(at + "." + str(key) + ": added typed key (" + type_string(typeof(key)) + ")")
+    elif before is Array:
+        if before.size() != after.size():
+            notes.append(at + ": array length differs")
+        for i in range(mini(before.size(), after.size())):
+            if notes.size() >= 64:
+                return
+            _accounting_boundary_diff(before[i], after[i], at + "[" + str(i) + "]", notes)
+    elif before != after:
+        notes.append(at + ": value differs")
+
 func _decoration_accounting(shop: Node, problems: Array[String]) -> void:
     _clean_purchase_bridge()
     var prior_path: String = str(shop.get("qa_isolated_save_path"))
@@ -997,15 +1028,51 @@ func _decoration_accounting(shop: Node, problems: Array[String]) -> void:
         _expect(not pending_bytes.is_empty() and int(recovered.get("cash", -1)) == 85 and Accounting.summarize(recovered).get("lifetime_outflow") == 15, "DEV148 accounting committed pending not counted exactly once", problems)
         _expect(not bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, second_payload)) and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".pending") == pending_bytes and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == original_bytes, "DEV148 accounting blocked second publication changed committed data", problems)
         shop.set("qa_save_fault_stage", "")
+        # Establish the exact disk boundary before any new transaction.
+        # JSON may change Variant types/key representations; compare unrelated
+        # business fields against the committed recovered dictionary, not a
+        # pre-serialization in-memory fixture. Keep raw bytes checks separate.
+        var parser: JSON = JSON.new()
+        var parsed_ok: bool = parser.parse(pending_bytes) == OK
+        var recovered_matches_disk: bool = parsed_ok and parser.data is Dictionary and parser.data == recovered
+        _expect(pending_bytes == JSON.stringify(first_payload) and recovered_matches_disk, "DEV148 accounting recovered snapshot not exact published JSON", problems)
+        var boundary_notes: Array[String] = []
+        _accounting_boundary_diff(first_payload, recovered, "first", boundary_notes)
+        print("DEV148 ACCOUNTING JSON BOUNDARY: differences (up to 64) ", JSON.stringify(boundary_notes))
+        # Negative control: diagnostic reports a type and a value difference.
+        var control_notes: Array[String] = []
+        _accounting_boundary_diff({"a": 1, "b": 2}, {"a": 1.0, "b": 3}, "control", control_notes)
+        _expect(control_notes.size() == 2, "DEV148 accounting boundary diagnostic missed type or value", problems)
         # Re-stage from recovered current payload, not stale original.
         var retry: Dictionary = Accounting.stage_qa(recovered, "DeskLamp", 20, policy, true)
-        _expect(bool(retry.get("ok", false)) and retry.get("payload") == second_payload, "DEV148 accounting retry revalidation", problems)
-        _expect(bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, second_payload)), "DEV148 accounting retry publication", problems)
-        recovered = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
-        _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending") and int(recovered.get("cash", -1)) == 65 and Accounting.summarize(recovered).get("lifetime_outflow") == 35, "DEV148 accounting retry/reload cash conservation", problems)
-        _expect(bool(shop.call("_apply_save_payload", recovered)), "DEV148 accounting real loader rejected acquisition fixture", problems)
-        var roundtrip: Dictionary = shop.call("_build_save_payload")
-        _expect(Accounting.summarize(roundtrip).get("lifetime_outflow") == 35 and int(roundtrip.get("cash", -1)) == 65, "DEV148 accounting live serialization lost totals", problems)
+        var retry_payload: Dictionary = retry.get("payload", {})
+        var expected_ownership: Dictionary = Ownership.decode_live_payload(second_payload)
+        var actual_ownership: Dictionary = Ownership.decode_live_payload(retry_payload)
+        var expected_retry: Dictionary = recovered.duplicate(true)
+        expected_retry["cash"] = 65
+        expected_retry[Ownership.LIVE_KEY] = expected_ownership.get("state", {})
+        var retry_totals: Dictionary = Accounting.summarize(retry_payload)
+        var retry_notes: Array[String] = []
+        _accounting_boundary_diff(second_payload, retry_payload, "retry_vs_memory", retry_notes)
+        print("DEV148 ACCOUNTING RETRY BOUNDARY: differences (up to 64) ", JSON.stringify(retry_notes))
+        var retry_valid: bool = recovered_matches_disk and pending_bytes == JSON.stringify(first_payload) and bool(retry.get("ok", false)) and retry.get("instance_id") == 2 and retry.get("balance_after") == 65 and bool(expected_ownership.get("ok", false)) and bool(actual_ownership.get("ok", false)) and actual_ownership.get("state") == expected_ownership.get("state") and retry_payload == expected_retry and bool(retry_totals.get("ok", false)) and retry_totals.get("daily_outflow") == 35 and retry_totals.get("lifetime_outflow") == 35 and int(recovered.get("cash", -1)) - int(retry_payload.get("cash", -1)) == 20
+        _expect(retry_valid, "DEV148 accounting retry revalidation: full recovered fields, identity, ownership, cash and totals", problems)
+        # Never publish the stale pre-recovery fixture or an invalid retry.
+        if retry_valid:
+            var retry_bytes: String = JSON.stringify(retry_payload)
+            var retry_published: bool = bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, retry_payload))
+            _expect(retry_published, "DEV148 accounting retry publication", problems)
+            if retry_published:
+                _expect(FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == retry_bytes and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".bak") == pending_bytes, "DEV148 accounting retry primary/previous committed backup bytes", problems)
+                recovered = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
+                var retry_parser: JSON = JSON.new()
+                _expect(retry_parser.parse(retry_bytes) == OK and retry_parser.data is Dictionary and retry_parser.data == recovered, "DEV148 accounting retry reloaded full payload differs", problems)
+                _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending") and int(recovered.get("cash", -1)) == 65 and Accounting.summarize(recovered).get("lifetime_outflow") == 35, "DEV148 accounting retry/reload cash conservation", problems)
+                _expect(bool(shop.call("_apply_save_payload", recovered)), "DEV148 accounting real loader rejected acquisition fixture", problems)
+                var roundtrip: Dictionary = shop.call("_build_save_payload")
+                _expect(Accounting.summarize(roundtrip).get("lifetime_outflow") == 35 and int(roundtrip.get("cash", -1)) == 65 and Ownership.decode_live_payload(roundtrip).get("state") == expected_ownership.get("state"), "DEV148 accounting live serialization lost totals or identities", problems)
+        else:
+            _expect(FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == original_bytes and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".pending") == pending_bytes, "DEV148 invalid accounting retry modified committed bytes", problems)
     shop.set("qa_isolated_save_path", "")
     shop.set("qa_save_fault_stage", "")
     shop.call("_new_game")

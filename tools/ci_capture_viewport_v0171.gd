@@ -758,7 +758,66 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=bool(shop.call("_apply_save_payload",catalog_save)) and ok
     ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership")
     root.size=Vector2i(1280,720)
-    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview and owned inventory; human visual review still required; pass=",ok)
+    # DEV148 confirmation evidence from the actual authorized UI and writer.
+    # Fixture amount is supplied only by this QA capture, never by the catalog.
+    if not bool(shop.get("qa_mode")) or not str(shop.get("qa_isolated_save_path")).is_empty():
+        return false
+    var guard = preload("res://scripts/renovation_purchase_guard.gd")
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        var path: String = guard.QA_PATH + suffix
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+    shop.set("cash",100)
+    shop.set("customer_timer",1000000.0)
+    shop.call("_open_pause")
+    ok=bool(shop.call("_open_renovation_catalog")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_purchase_closed_1280x720",Vector2i(1280,720))) and ok
+    var confirmation_before: Dictionary=shop.call("_build_save_payload")
+    shop.set("qa_enable_renovation_purchase",true)
+    shop.set("qa_isolated_save_path",guard.QA_PATH)
+    ok=bool(shop.call("_write_save_safely",guard.QA_PATH,confirmation_before)) and ok
+    ok=bool(shop.call("_qa_open_renovation_confirmation","DeskLamp",15)) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_confirmation_normal_1280x720",Vector2i(1280,720))) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_confirmation_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    ok=bool(shop.call("_qa_cancel_renovation_confirmation")) and ok
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
+    ok=ok and confirmation_before==shop.call("_build_save_payload")
+    shop.set("qa_save_fault_stage","before_publish")
+    ok=bool(shop.call("_qa_open_renovation_confirmation","DeskLamp",15)) and ok
+    ok=not bool(shop.call("_qa_confirm_renovation_confirmation")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_confirmation_rejected_1280x720",Vector2i(1280,720))) and ok
+    ok=ok and confirmation_before==shop.call("_build_save_payload")
+    shop.set("qa_save_fault_stage","promote")
+    ok=bool(shop.call("_qa_open_renovation_confirmation","DeskLamp",15)) and ok
+    ok=bool(shop.call("_qa_confirm_renovation_confirmation")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_confirmation_committed_pending_1280x720",Vector2i(1280,720))) and ok
+    ok=ok and int(shop.get("cash"))==85 and FileAccess.file_exists(guard.QA_PATH + ".pending")
+    shop.call("_hide_renovation_catalog")
+    shop.set("qa_save_fault_stage","")
+    shop.set("qa_enable_renovation_purchase",false)
+    shop.set("qa_isolated_save_path","")
+    shop.call("_resume_pause")
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        var path: String = guard.QA_PATH + suffix
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+        ok=ok and not FileAccess.file_exists(path)
+    ok=bool(shop.call("_apply_save_payload",catalog_save)) and ok
+    ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership") and not bool(shop.get("renovation_confirmation_active"))
+    root.size=Vector2i(1280,720)
+    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview, owned inventory and isolated confirmation; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

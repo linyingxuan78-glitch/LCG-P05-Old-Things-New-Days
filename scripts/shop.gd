@@ -713,6 +713,16 @@ var _renovation_quote_token: int = 1
 var _renovation_quote: Dictionary = {}
 var _renovation_quote_disk: String = ""
 var _renovation_commit_busy: bool = false
+# Lazily created only after an explicitly isolated QA quote succeeds.
+var renovation_confirmation_active: bool = false
+var renovation_confirmation_token: int = 0
+var renovation_confirmation_controls: Array[Control] = []
+var _renovation_browse_visibility: Dictionary = {}
+var renovation_confirmation_item: Label
+var renovation_confirmation_amounts: Label
+var renovation_confirmation_note: Label
+var renovation_confirmation_cancel: Button
+var renovation_confirmation_confirm: Button
 var renovation_catalog_ui: Panel
 var renovation_heading: Label
 var renovation_owned_button: Button
@@ -8986,6 +8996,9 @@ func _hide_renovation_catalog() -> void:
 func _close_renovation_catalog() -> void:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible:
         return
+    if renovation_confirmation_active:
+        _qa_cancel_renovation_confirmation()
+        return
     _hide_renovation_catalog()
     if playing and paused:
         pause_ui.visible = true
@@ -8994,13 +9007,14 @@ func _close_renovation_catalog() -> void:
     _refresh_tutorial_ui()
     _request_ui_cue("panel_close")
 
-# DEV148: only callable by isolated Godot QA. There is no UI binding.
+# DEV148: no production purchase action or production price table.
 func _renovation_player_eligibility(catalog_id: String) -> Dictionary:
     return RenovationPurchaseGuard.player_eligibility(catalog_id)
 
 func _discard_renovation_qa_quote() -> void:
     _renovation_quote.clear()
     _renovation_quote_disk = ""
+    _restore_renovation_confirmation_controls()
 
 func _renovation_qa_purchase_block(catalog_id: String) -> String:
     if not qa_mode or not qa_enable_renovation_purchase or qa_isolated_save_path != RenovationPurchaseGuard.QA_PATH:
@@ -9033,6 +9047,8 @@ func _renovation_qa_committed_bytes() -> String:
     return FileAccess.get_file_as_string(newest)
 
 func _qa_begin_renovation_purchase_quote(catalog_id: String, fixture_cost: Variant) -> Dictionary:
+    if renovation_confirmation_active:
+        return RenovationPurchaseGuard.fail("confirmation_already_open")
     if _renovation_commit_busy:
         return RenovationPurchaseGuard.fail("busy")
     _discard_renovation_qa_quote()
@@ -9093,6 +9109,119 @@ func _qa_confirm_renovation_purchase_quote(token: int) -> Dictionary:
         return RenovationPurchaseGuard.fail("not_published")
     return {"ok": true, "instance_id": staged["instance_id"], "balance_after": cash}
 
+# The same catalog panel owns both substates. Hidden browse controls cannot
+# receive focus or pointer input; no separate modal can bypass the guard.
+# Controls are created once in a successfully authorized QA session only.
+func _create_renovation_confirmation_controls() -> void:
+    if not renovation_confirmation_controls.is_empty():
+        return
+    var heading := _text(renovation_catalog_ui, Vector2(36, 24), Vector2(888, 52), 29, Color("f4eee1"))
+    heading.text = "QA PURCHASE CONFIRMATION"
+    var notice := _text(renovation_catalog_ui, Vector2(72, 90), Vector2(816, 36), 19, Color("eedab5"))
+    notice.text = "ISOLATED TEST ONLY · Player purchases are closed"
+    renovation_confirmation_item = _text(renovation_catalog_ui, Vector2(72, 145), Vector2(816, 60), 28, Color("f4eee1"))
+    renovation_confirmation_amounts = _text(renovation_catalog_ui, Vector2(72, 220), Vector2(816, 145), 25, Color("f4eee1"))
+    renovation_confirmation_note = _text(renovation_catalog_ui, Vector2(72, 385), Vector2(816, 96), 20, Color("eedab5"))
+    renovation_confirmation_note.text = "Fixture amounts are not player prices.\nCancel changes nothing. Confirm writes only the isolated QA save."
+    renovation_confirmation_cancel = _button(renovation_catalog_ui, "CANCEL", Vector2(72, 510), Vector2(392, 66), _qa_cancel_renovation_confirmation, "navigation")
+    renovation_confirmation_confirm = _button(renovation_catalog_ui, "CONFIRM TEST", Vector2(496, 510), Vector2(392, 66), _qa_confirm_renovation_confirmation, "primary")
+    renovation_confirmation_cancel.tooltip_text = ""
+    renovation_confirmation_confirm.tooltip_text = ""
+    renovation_confirmation_controls.assign([heading, notice, renovation_confirmation_item, renovation_confirmation_amounts, renovation_confirmation_note, renovation_confirmation_cancel, renovation_confirmation_confirm])
+    for control in renovation_confirmation_controls:
+        control.visible = false
+        _apply_accessibility_node(control)
+    renovation_confirmation_cancel.disabled = true
+    renovation_confirmation_confirm.disabled = true
+
+# No ordinary player button calls this entry. The native QA harness must
+# supply the fixture amount and the existing exact isolated path/flag gate.
+func _qa_open_renovation_confirmation(catalog_id: String, fixture_cost: Variant) -> bool:
+    if renovation_confirmation_active:
+        return false
+    var quote: Dictionary = _qa_begin_renovation_purchase_quote(catalog_id, fixture_cost)
+    if not bool(quote.get("ok", false)):
+        return false
+    _create_renovation_confirmation_controls()
+    _renovation_browse_visibility.clear()
+    for child in renovation_catalog_ui.get_children():
+        if child is Control and not child in renovation_confirmation_controls:
+            var browse: Control = child as Control
+            _renovation_browse_visibility[browse] = browse.visible
+            browse.visible = false
+    renovation_confirmation_active = true
+    renovation_confirmation_token = int(quote["token"])
+    var entry: Dictionary = RenovationCatalog.lookup(catalog_id)
+    renovation_confirmation_item.text = str(entry["title"])
+    renovation_confirmation_amounts.text = "Current balance: $%d\nQA test amount: $%d\nBalance after test: $%d" % [cash, int(quote["fixture_cost"]), int(quote["balance_after"])]
+    for control in renovation_confirmation_controls:
+        control.visible = true
+    renovation_confirmation_cancel.disabled = false
+    renovation_confirmation_confirm.disabled = false
+    _focus_menu_controls(renovation_catalog_ui, "CANCEL")
+    _request_ui_cue("panel_open")
+    return true
+
+# Also used by the existing quote-discard path on hide, reset, successful
+# load, cancel and confirm. No new save or price change occurs here.
+func _restore_renovation_confirmation_controls() -> void:
+    if not renovation_confirmation_active:
+        return
+    renovation_confirmation_active = false
+    renovation_confirmation_token = 0
+    renovation_confirmation_cancel.disabled = true
+    renovation_confirmation_confirm.disabled = true
+    for control in renovation_confirmation_controls:
+        control.visible = false
+    renovation_confirmation_item.text = ""
+    renovation_confirmation_amounts.text = ""
+    for key in _renovation_browse_visibility:
+        if is_instance_valid(key):
+            var browse: Control = key as Control
+            browse.visible = bool(_renovation_browse_visibility[key])
+    _renovation_browse_visibility.clear()
+    if renovation_catalog_ui != null and renovation_catalog_ui.is_visible_in_tree():
+        _focus_menu_controls(renovation_catalog_ui, "", true)
+        for index in range(renovation_visible_entries.size()):
+            if _renovation_entry_key(renovation_visible_entries[index]) == renovation_selected_id:
+                renovation_item_buttons[index].grab_focus()
+                break
+
+func _qa_cancel_renovation_confirmation() -> bool:
+    if not renovation_confirmation_active:
+        return false
+    var token: int = renovation_confirmation_token
+    if not _qa_cancel_renovation_purchase_quote(token):
+        _discard_renovation_qa_quote()
+    renovation_catalog_status.text = "QA TEST CANCELED\nNo new charge or item.\nPlayer purchases closed."
+    _request_ui_cue("panel_close")
+    return true
+
+func _qa_confirm_renovation_confirmation() -> bool:
+    if not renovation_confirmation_active:
+        return false
+    var token: int = renovation_confirmation_token
+    var result: Dictionary = _qa_confirm_renovation_purchase_quote(token)
+    # Defensive cleanup even if an invalid token was supplied by a test.
+    if renovation_confirmation_active:
+        _discard_renovation_qa_quote()
+    if not bool(result.get("ok", false)):
+        renovation_catalog_status.text = "QA TEST NOT COMMITTED\nNo new charge or item.\nNew quote required."
+        _request_ui_cue("error")
+        return false
+    var pending_retained: bool = FileAccess.file_exists(RenovationPurchaseGuard.QA_PATH + SAVE_PENDING_SUFFIX)
+    renovation_catalog_status.text = "QA TEST COMMITTED\nInstance #%d · Balance $%d\n%s" % [int(result["instance_id"]), int(result["balance_after"]), "Pending recovery retained." if pending_retained else "Player purchases closed."]
+    _request_ui_cue("confirm")
+    return true
+
+func _sync_renovation_purchase_status() -> void:
+    if renovation_owned_mode or renovation_confirmation_active:
+        return
+    var eligibility: Dictionary = _renovation_player_eligibility(renovation_selected_id)
+    var availability: String = "Purchases not open." if eligibility.get("reason") == "player_purchases_disabled" else "Browse only."
+    var count: int = renovation_filtered_entries.size()
+    renovation_catalog_status.text = "%d %s · %s\n\n%s\nPreview only. No placement." % [count, "item" if count == 1 else "items", renovation_category.capitalize(), availability]
+
 # Same guarded modal, same input routing, independent list identity.
 # This toggle cannot grant, transfer, place, price or sell a decoration.
 func _sync_renovation_mode() -> void:
@@ -9100,7 +9229,7 @@ func _sync_renovation_mode() -> void:
     renovation_owned_button.text = "BROWSE CATALOG" if renovation_owned_mode else "OWNED ITEMS"
 
 func _toggle_renovation_owned_mode() -> bool:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not paused or not playing or tutorial_active or _active_controller_menu() != renovation_catalog_ui:
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or not paused or not playing or tutorial_active or _active_controller_menu() != renovation_catalog_ui:
         return false
     _discard_renovation_qa_quote()
     renovation_owned_mode = not renovation_owned_mode
@@ -9151,7 +9280,7 @@ func _renovation_entry_label(entry: Dictionary) -> String:
     return "%s · %s" % [identity, name]
 
 func _filter_renovation_catalog(category: String) -> bool:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
         return false
     _discard_renovation_qa_quote()
     renovation_category = category
@@ -9173,7 +9302,7 @@ func _renovation_page_count() -> int:
     return maxi(1, ceili(float(renovation_filtered_entries.size()) / float(RenovationCatalog.PAGE_SIZE)))
 
 func _change_renovation_catalog_page(delta: int) -> bool:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not delta in [-1, 1]:
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or not delta in [-1, 1]:
         return false
     var next_page: int = renovation_page + delta
     if next_page < 0 or next_page >= _renovation_page_count():
@@ -9186,6 +9315,8 @@ func _change_renovation_catalog_page(delta: int) -> bool:
     return true
 
 func _refresh_renovation_catalog_page() -> void:
+    if renovation_confirmation_active:
+        return
     renovation_visible_entries.clear()
     var start: int = renovation_page * RenovationCatalog.PAGE_SIZE
     for index in range(start, mini(start + RenovationCatalog.PAGE_SIZE, renovation_filtered_entries.size())):
@@ -9207,8 +9338,6 @@ func _refresh_renovation_catalog_page() -> void:
     var count: int = renovation_filtered_entries.size()
     if renovation_owned_mode:
         renovation_catalog_status.text = "%d owned · %s\n\nInspect your own items.\nNo buying, selling or placement." % [count, renovation_category.capitalize()]
-    else:
-        renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, placement or save changes." % [count, "item" if count == 1 else "items", renovation_category.capitalize()]
     if not keep_id:
         renovation_selected_id = ""
         if not renovation_visible_entries.is_empty():
@@ -9218,6 +9347,7 @@ func _refresh_renovation_catalog_page() -> void:
             renovation_preview_caption.text = "No owned decorations yet." if renovation_owned_mode and renovation_category == "all" else ("No owned items in this category." if renovation_owned_mode else "No items in this category.")
             renovation_rotate_button.disabled = true
             renovation_reset_button.disabled = true
+    _sync_renovation_purchase_status()
     _sync_renovation_selection()
     _focus_menu_controls(renovation_catalog_ui, "", true)
 
@@ -9227,7 +9357,7 @@ func _sync_renovation_selection() -> void:
         renovation_item_buttons[index].text = ("✓ " if _renovation_entry_key(entry) == renovation_selected_id else "") + _renovation_entry_label(entry)
 
 func _select_renovation_index(index: int) -> bool:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or index < 0 or index >= renovation_visible_entries.size():
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or index < 0 or index >= renovation_visible_entries.size():
         return false
     var entry: Dictionary = renovation_visible_entries[index]
     var key: String = _renovation_entry_key(entry)
@@ -9242,6 +9372,7 @@ func _select_renovation_index(index: int) -> bool:
         renovation_preview_caption.text = "%s\n%s · %s\nKenney · CC0 1.0 · %s" % [entry["title"], str(entry["category"]).capitalize(), entry["surface"], "Preview only" if ok else "Preview unavailable"]
     renovation_rotate_button.disabled = not ok
     renovation_reset_button.disabled = not ok
+    _sync_renovation_purchase_status()
     _sync_renovation_selection()
     _focus_menu_controls(renovation_catalog_ui, "", true)
     if spoken_ui:
@@ -9358,13 +9489,13 @@ func _build_renovation_preview(entry: Dictionary) -> bool:
     return true
 
 func _rotate_renovation_preview() -> void:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
         return
     renovation_turns = (renovation_turns + 1) % 4
     _sync_renovation_rotation()
 
 func _reset_renovation_preview() -> void:
-    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
+    if renovation_confirmation_active or renovation_catalog_ui == null or not renovation_catalog_ui.visible or not is_instance_valid(renovation_preview_pivot) or not is_instance_valid(renovation_preview_viewport):
         return
     renovation_turns = 0
     _sync_renovation_rotation()
@@ -10860,7 +10991,10 @@ func _read_focused_control() -> void:
     if focused is Button:
         var context: String = ""
         if renovation_catalog_ui != null and renovation_catalog_ui.visible:
-            context = renovation_catalog_status.text + ". " + renovation_preview_caption.text + ". "
+            if renovation_confirmation_active:
+                context = renovation_confirmation_item.text + ". " + renovation_confirmation_amounts.text + ". " + renovation_confirmation_note.text + ". "
+            else:
+                context = renovation_catalog_status.text + ". " + renovation_preview_caption.text + ". "
         elif customer_bargain_ui.visible:
             context = customer_bargain_description.text + ". "
         elif resident_offer_ui.visible:

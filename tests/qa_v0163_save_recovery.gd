@@ -758,6 +758,135 @@ func _purchase_bridge(shop: Node, problems: Array[String]) -> void:
         _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + suffix), "DEV148 purchase bridge test file left behind", problems)
     print("DEV148 PURCHASE GUARD BRIDGE QA: player gate closed, exact QA path, modal/tutorial/draft guards, quote cancel/selection, stale memory and disk, unpublished rollback, pending commit, replay, retry, unique live records, business isolation and reload")
 
+# Actual catalog substate and input handlers, with a dedicated QA-only
+# fixture. Preserve all original bridge and quote-lifecycle tests.
+func _purchase_confirmation_ui(shop: Node, problems: Array[String]) -> void:
+    _clean_purchase_bridge()
+    var prior_path: String = str(shop.get("qa_isolated_save_path"))
+    var prior_fault: String = str(shop.get("qa_save_fault_stage"))
+    var prior_force: bool = bool(shop.get("qa_force_save_failure"))
+    var prior_enabled: bool = bool(shop.get("qa_enable_renovation_purchase"))
+    shop.set("qa_isolated_save_path", "")
+    shop.set("qa_save_fault_stage", "")
+    shop.set("qa_force_save_failure", false)
+    shop.set("qa_enable_renovation_purchase", false)
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("customer_timer", 1000000.0)
+    shop.set("cash", 100)
+    shop.call("_open_pause")
+    _expect(bool(shop.call("_open_renovation_catalog")), "DEV148 confirmation catalog unavailable", problems)
+    var panel: Panel = shop.get("renovation_catalog_ui")
+    var status: Label = shop.get("renovation_catalog_status")
+    var before: Dictionary = shop.call("_build_save_payload")
+    _expect(status.text.contains("Purchases not open") and not bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)) and not bool(shop.get("renovation_confirmation_active")), "DEV148 public eligibility or QA gate failed", problems)
+    _expect((shop.get("renovation_confirmation_controls") as Array).is_empty(), "DEV148 ordinary catalog created QA controls", problems)
+    shop.set("qa_enable_renovation_purchase", true)
+    shop.set("qa_isolated_save_path", PurchaseGuard.QA_PATH)
+    _expect(bool(shop.call("_write_save_safely", PurchaseGuard.QA_PATH, before)), "DEV148 confirmation baseline write failed", problems)
+    var original_bytes: String = FileAccess.get_file_as_string(PurchaseGuard.QA_PATH)
+    var opened: bool = bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15))
+    _expect(opened, "DEV148 QA dialog failed to open", problems)
+    if opened:
+        var cancel: Button = shop.get("renovation_confirmation_cancel")
+        var confirm: Button = shop.get("renovation_confirmation_confirm")
+        var amounts: Label = shop.get("renovation_confirmation_amounts")
+        var item: Label = shop.get("renovation_confirmation_item")
+        var saved_token: int = int(shop.get("renovation_confirmation_token"))
+        var browse_items: Array = shop.get("renovation_item_buttons")
+        var active_buttons: int = 0
+        for child in panel.get_children():
+            if child is Button and child.visible and not child.disabled:
+                active_buttons += 1
+        _expect(active_buttons == 2 and cancel.has_focus() and cancel.find_next_valid_focus() == confirm and confirm.find_next_valid_focus() == cancel, "DEV148 confirmation focus containment/default failed", problems)
+        _expect(amounts.text.contains("$100") and amounts.text.contains("$15") and amounts.text.contains("$85") and not item.text.is_empty() and not browse_items[0].visible, "DEV148 quote display or browse isolation failed", problems)
+        _expect(not bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 20)) and not bool(shop.call("_select_renovation_index", 1)) and not bool(shop.call("_filter_renovation_catalog", "lighting")) and not bool(shop.call("_change_renovation_catalog_page", 1)) and not bool(shop.call("_toggle_renovation_owned_mode")), "DEV148 active confirmation allowed navigation or replacement", problems)
+        var turns: int = int(shop.get("renovation_turns"))
+        shop.call("_rotate_renovation_preview")
+        _expect(int(shop.get("renovation_turns")) == turns and bool(shop.get("paused")) and bool(shop.call("_world_ui_blocks_gameplay")), "DEV148 confirmation rotated preview or unpaused world", problems)
+        var old_large: bool = bool(shop.get("large_text"))
+        var old_contrast: bool = bool(shop.get("high_contrast"))
+        shop.set("large_text", true)
+        shop.set("high_contrast", true)
+        shop.call("_apply_accessibility")
+        for child in panel.get_children():
+            if child is Control and child.visible:
+                var control: Control = child as Control
+                _expect(Rect2(Vector2.ZERO, panel.size).encloses(Rect2(control.position, control.size)), "DEV148 confirmation comfort control outside panel", problems)
+        shop.set("large_text", old_large)
+        shop.set("high_contrast", old_contrast)
+        shop.call("_apply_accessibility")
+        var escape := InputEventKey.new()
+        escape.keycode = KEY_ESCAPE
+        escape.pressed = true
+        shop.call("_unhandled_input", escape)
+        _expect(panel.visible and not bool(shop.get("renovation_confirmation_active")) and browse_items[0].has_focus() and not confirm.visible and confirm.disabled and status.text.contains("CANCELED"), "DEV148 Escape did not cancel/restore browse focus", problems)
+        _expect(not bool(shop.call("_qa_confirm_renovation_purchase_quote", saved_token).get("ok", false)), "DEV148 canceled UI token replayed", problems)
+        var a_press := InputEventJoypadButton.new()
+        a_press.button_index = JOY_BUTTON_A
+        a_press.pressed = true
+        var b_press := InputEventJoypadButton.new()
+        b_press.button_index = JOY_BUTTON_B
+        b_press.pressed = true
+        var next_press := InputEventJoypadButton.new()
+        next_press.button_index = JOY_BUTTON_DPAD_RIGHT
+        next_press.pressed = true
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for default cancel failed", problems)
+        _expect(bool(shop.call("_handle_joypad_button", a_press)) and not bool(shop.get("renovation_confirmation_active")) and panel.visible, "DEV148 default controller A was not cancel", problems)
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for controller back failed", problems)
+        _expect(bool(shop.call("_handle_joypad_button", b_press)) and not bool(shop.get("renovation_confirmation_active")) and panel.visible, "DEV148 controller B did not cancel", problems)
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for close cleanup failed", problems)
+        saved_token = int(shop.get("renovation_confirmation_token"))
+        shop.call("_hide_renovation_catalog")
+        _expect(not bool(shop.get("renovation_confirmation_active")) and not panel.visible and not bool(shop.call("_qa_confirm_renovation_purchase_quote", saved_token).get("ok", false)), "DEV148 forced hide retained quote", problems)
+        # Re-enter the paused catalog after forced cleanup.
+        var pause: Panel = shop.get("pause_ui")
+        pause.visible = true
+        _expect(bool(shop.call("_open_renovation_catalog")), "DEV148 catalog reopen after forced hide failed", problems)
+        _expect(before == shop.call("_build_save_payload") and original_bytes == FileAccess.get_file_as_string(PurchaseGuard.QA_PATH), "DEV148 cancel/close changed save", problems)
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for revoked permission failed", problems)
+        shop.set("qa_enable_renovation_purchase", false)
+        confirm.pressed.emit()
+        shop.set("qa_enable_renovation_purchase", true)
+        _expect(not bool(shop.get("renovation_confirmation_active")) and status.text.contains("NOT COMMITTED") and before == shop.call("_build_save_payload"), "DEV148 dialog permission revocation did not reject", problems)
+        shop.set("qa_save_fault_stage", "before_publish")
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for prepublish fault failed", problems)
+        confirm.pressed.emit()
+        _expect(not bool(shop.get("renovation_confirmation_active")) and status.text.contains("NOT COMMITTED") and before == shop.call("_build_save_payload") and original_bytes == FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) and not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending"), "DEV148 UI prepublish failure did not preserve state", problems)
+        shop.set("qa_save_fault_stage", "promote")
+        _expect(bool(shop.call("_qa_open_renovation_confirmation", "DeskLamp", 15)), "DEV148 reopen for pending commit failed", problems)
+        saved_token = int(shop.get("renovation_confirmation_token"))
+        _expect(bool(shop.call("_handle_joypad_button", next_press)) and confirm.has_focus(), "DEV148 controller focus did not move to confirm", problems)
+        _expect(bool(shop.call("_handle_joypad_button", a_press)) and not bool(shop.get("renovation_confirmation_active")) and status.text.contains("QA TEST COMMITTED") and status.text.contains("Pending recovery retained"), "DEV148 UI misreported committed pending", problems)
+        var after: Dictionary = shop.call("_build_save_payload")
+        var decoded: Dictionary = Ownership.decode_live_payload(after)
+        _expect(int(after.get("cash", -1)) == 85 and Ownership.count_owned(decoded.get("state", {}), "DeskLamp") == 1 and FileAccess.file_exists(PurchaseGuard.QA_PATH + ".pending"), "DEV148 UI durable acquisition missing", problems)
+        confirm.pressed.emit()
+        _expect(after == shop.call("_build_save_payload") and not bool(shop.call("_qa_confirm_renovation_purchase_quote", saved_token).get("ok", false)), "DEV148 UI repeated activation acquired duplicate", problems)
+        var business: Dictionary = after.duplicate(true)
+        business.erase(Ownership.LIVE_KEY)
+        business["cash"] = before["cash"]
+        _expect(business == before and (shop.get("stock") as Array).size() == 27, "DEV148 UI transaction changed unrelated business state", problems)
+        _expect(bool(shop.call("_toggle_renovation_owned_mode")) and (shop.get("renovation_visible_entries") as Array).size() == 1, "DEV148 UI committed item not shown in owned list", problems)
+        shop.call("_close_renovation_catalog")
+        shop.call("_resume_pause")
+        shop.set("qa_save_fault_stage", "")
+        var restored: Dictionary = shop.call("_select_valid_save_data", PurchaseGuard.QA_PATH)
+        _expect(bool(shop.call("_reset_model")) and bool(shop.call("_apply_save_payload", restored)) and int(shop.get("cash")) == 85 and (shop.call("_build_save_payload") as Dictionary).get(Ownership.LIVE_KEY) == decoded.get("state"), "DEV148 UI pending restore lost acquisition", problems)
+    shop.call("_hide_renovation_catalog")
+    shop.set("qa_enable_renovation_purchase", false)
+    shop.set("qa_save_fault_stage", "")
+    shop.set("qa_isolated_save_path", "")
+    shop.call("_new_game")
+    shop.set("qa_isolated_save_path", prior_path)
+    shop.set("qa_save_fault_stage", prior_fault)
+    shop.set("qa_force_save_failure", prior_force)
+    shop.set("qa_enable_renovation_purchase", prior_enabled)
+    _clean_purchase_bridge()
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH + suffix), "DEV148 confirmation fixture left behind", problems)
+    print("DEV148 CONFIRMATION UI QA: player eligibility, lazy isolated controls, cancel focus, keyboard Escape, mapped controller A/B and focus, blocked navigation, comfort bounds, revoked permission, prepublish rejection, committed pending result, replay, ownership reload and business isolation")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -867,6 +996,7 @@ func _run() -> void:
     _ownership_fixture(shop, problems)
     _live_ownership_compat(shop, problems)
     _purchase_bridge(shop, problems)
+    _purchase_confirmation_ui(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

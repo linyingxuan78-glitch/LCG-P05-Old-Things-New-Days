@@ -60,3 +60,6 @@ Runtime ae6fbd5: Linux and Windows 24/24, exact raw logs include PURCHASE GUARD 
 
 ## DEV148 quote lifecycle regression (2026-12-16)
 Runtime unchanged from ae6fbd5. Original W3 49747533234 has completed screenshot/dimension steps; performance still executing, no archive yet. Added test-only negative cases in qa_v0163_save_recovery (replacement, wrong token, close/reopen, gate/path revocation, newer pending precedence, forced-save rejection). See DEV148_QUOTE_LIFECYCLE_QA.md. New native evidence and original visual gate required before runtime confirmation UI. Release HOLD.
+
+## DEV148 quote lifecycle acceptance and confirmation UI candidate (2026-12-16)
+ae6fbd5 visual 369/369 PNG, 59eeef6 native 24/24 each and exact standalone EXE/smoke independently verified, QUOTE LIFECYCLE QA in both raw logs. Candidate adds lazily created exact-path QA confirmation substate, cancel default, ESC/B, guarded buttons, public closed status, real result and five additional capture cases. See DEV148_CONFIRMATION_UI.md. Candidate-specific 24+24 native/EXE/374 visual pending. Formal purchase/price/placement remain disabled; release HOLD.

@@ -9038,7 +9038,7 @@ func _renovation_qa_committed_bytes() -> String:
         return ""
     var path: String = RenovationPurchaseGuard.QA_PATH
     var pending: String = path + SAVE_PENDING_SUFFIX
-    if _has_blocking_ownership_file(path) or _has_blocking_ownership_file(pending):
+    if _has_blocking_ownership_file(path) or _has_blocking_ownership_file(pending) or _has_blocking_ownership_file(path + ".bak"):
         return ""
     var newest: String = pending if FileAccess.file_exists(pending) else path
     var data: Dictionary = _read_save_data(newest)
@@ -16104,7 +16104,9 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
     if _has_blocking_ownership_file(pending_path) or _has_blocking_ownership_file(path):
         push_warning("Shop save: incompatible ownership file retained")
         return false
-    if _read_save_data(pending_path).is_empty() and _read_save_data(path).is_empty() and _has_blocking_ownership_file(path + ".bak"):
+    # Even when the newest primary/pending is readable, rotation must
+    # never destroy a recognizable incompatible ownership backup.
+    if _has_blocking_ownership_file(path + ".bak"):
         push_warning("Shop save: incompatible ownership backup retained")
         return false
     var draft: FileAccess = FileAccess.open(draft_path,FileAccess.WRITE)
@@ -16140,9 +16142,14 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
     return true
 
 func _promote_pending_save(path: String) -> bool:
-    if qa_mode and qa_save_fault_stage=="promote":
+    if qa_mode and (path == SAVE_PATH or qa_save_fault_stage=="promote"):
         return false
     var pending_path: String = path + SAVE_PENDING_SUFFIX
+    # Promotion may be called independently of the writer. Recheck all
+    # recognized ownership files before replacing either primary or backup.
+    if _has_blocking_ownership_file(path) or _has_blocking_ownership_file(pending_path) or _has_blocking_ownership_file(path + ".bak"):
+        push_warning("Shop save: incompatible ownership file retained during promotion")
+        return false
     if _read_save_data(pending_path).is_empty():
         return false
     # Preserve a complete older primary before replacing it.

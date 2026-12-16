@@ -63,3 +63,6 @@ Runtime unchanged from ae6fbd5. Original W3 49747533234 has completed screenshot
 
 ## DEV148 quote lifecycle acceptance and confirmation UI candidate (2026-12-16)
 ae6fbd5 visual 369/369 PNG, 59eeef6 native 24/24 each and exact standalone EXE/smoke independently verified, QUOTE LIFECYCLE QA in both raw logs. Candidate adds lazily created exact-path QA confirmation substate, cancel default, ESC/B, guarded buttons, public closed status, real result and five additional capture cases. See DEV148_CONFIRMATION_UI.md. Candidate-specific 24+24 native/EXE/374 visual pending. Formal purchase/price/placement remain disabled; release HOLD.
+
+## DEV148 confirmation native acceptance and backup guard candidate (2026-12-16)
+54e240c native 24/24 each, independent EXE/smoke and raw CONFIRMATION UI QA verified; W3 49751180157 screenshot/dimension steps done, performance/archival pending. Candidate fixes source-confirmed incompatible backup rotation/direct promotion gap, extends QA0163 byte-preservation/quote guard tests; see DEV148_BACKUP_GUARD_ACCOUNTING_DESIGN.md. Decoration outflow and explicit QA budget policy design only; no accounting runtime before visual/repair gates. Release HOLD.

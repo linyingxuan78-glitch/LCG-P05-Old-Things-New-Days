@@ -40,6 +40,7 @@ func _merchandise(shop: Node3D) -> bool:
     if products.size()!=27:
         return false
     var baseline: Dictionary=shop.call("_build_save_payload")
+    var original_last_notice: String=str(shop.get("last_status_message"))
     var total_variants: int=0
     var actions: Array[String]=["_inspect_held_condition","_clean_held_condition","_repair_held_condition"]
     var states: Array[String]=["unchecked","inspected","cleaned","restored"]
@@ -81,12 +82,29 @@ func _merchandise(shop: Node3D) -> bool:
             shop.call("_hide_world_guides")
             var expected: Dictionary=fixture.duplicate(true)
             expected["held_condition"]=records[i]
+            # The actual care actions also publish their normal status notices.
+            # Predict the exact bounded history; do not ignore unrelated payload changes.
+            var history: Array=expected["notice_history"]
+            for step in range(1,i+1):
+                var verb: String=["","Inspected","Cleaned","Restored"][step]
+                var notice: String="%s: %s · %s." % [verb,products[sku]["name"],shop.call("_condition_label",records[step])]
+                if step==3:
+                    notice+=" Cost $%d." % repair_cost
+                if history.is_empty() or history.back()!=notice:
+                    history.append(notice)
+                    if history.size()>50:
+                        history.pop_front()
             if i==3:
                 expected["cash"]=1000-repair_cost
                 expected["day_cost"]=repair_cost
             await create_timer(0.35).timeout
             if int(shop.get("held_condition"))!=records[i] or int(model.get_meta("condition_record",-1))!=records[i] or model.get_instance_id()!=identity or not model.global_transform.is_equal_approx(pose) or not camera.global_transform.is_equal_approx(view) or expected!=shop.call("_build_save_payload"):
-                push_error("MAT-R01 state/identity guard failed SKU "+str(sku+1)+" "+states[i])
+                var actual: Dictionary=shop.call("_build_save_payload")
+                var differing: Array[String]=[]
+                for key in expected:
+                    if expected[key]!=actual.get(key):
+                        differing.append(str(key))
+                push_error("MAT-R01 state/identity guard failed SKU "+str(sku+1)+" "+states[i]+" payload keys="+str(differing))
                 return false
             var label: String=prefix+"_"+states[i]+"_near"
             if not await _frame(label):
@@ -98,6 +116,9 @@ func _merchandise(shop: Node3D) -> bool:
     for key in ["carrying","held_textile_variant","held_condition","held_acquired_day","cash","day_cost"]:
         shop.set(key,baseline[key])
     shop.call("_set_carried_model",int(baseline["carrying"]))
+    var notices: Array=shop.get("notice_history")
+    notices.assign(baseline["notice_history"])
+    shop.set("last_status_message",original_last_notice)
     print("MAT-E01 MERCHANDISE COVERAGE: 27 SKUs; configured variants=",total_variants,"; 135 actual frames planned and captured")
     return total_variants==182 and baseline==shop.call("_build_save_payload")
 

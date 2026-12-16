@@ -23,6 +23,10 @@ const PRIVACY_SAFETY_SCRIPT: Script = preload("res://scripts/privacy_safety.gd")
 const SECONDHAND_EVENTS_SCRIPT: Script = preload("res://scripts/secondhand_events.gd")
 const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
+# TR-16 opening stock: inherited, already-owned display merchandise.
+# Keep free display space for the existing buy/stock tutorial and later expansion.
+# Keys are existing zero-based SKU IDs, never new economic products.
+const OPENING_STOCK = {0:2,1:2,2:2,3:2,4:2,5:2,6:2,8:2,22:1,25:3}
 const BackroomCapacity = preload("res://scripts/backroom_capacity.gd")
 const BackroomRack = preload("res://scripts/backroom_rack.gd")
 const BackroomAnnex = preload("res://scripts/backroom_annex.gd")
@@ -218,6 +222,9 @@ var daily_history: Array[Dictionary] = []
 var consignment_stock: Array[int] = []
 var paused: bool = false
 var qa_mode: bool = false # QA scripts must never overwrite a real player save.
+# Older deterministic accounting/placement suites use the original empty fixture.
+# Dedicated opening QA and visual tests explicitly exercise the real stocked path.
+var qa_stocked_opening: bool = false
 var qa_atmosphere_profile_mode: int = 1 # DEV 143: reference=0, shipped guards=1, candidate=2; QA-only.
 var qa_palette_call_count: int = -1 # DEV 143: nonnegative only during untimed QA counting.
 var qa_accessibility_world_calls: int = -1 # DEV 144: untimed QA instrumentation only.
@@ -12932,6 +12939,21 @@ func _show_title() -> void:
         audio_customer_voice.stop()
     _focus_menu_controls(title_ui, "NEW GAME")
 
+# Seed only a newly reset business, never Continue or day rollover.
+# Stock is an opening endowment; no supplier debit, artificial sale or extra cash.
+func _seed_opening_stock() -> void:
+    for sku in OPENING_STOCK:
+        var amount: int = int(OPENING_STOCK[sku])
+        stock[sku] = amount
+        var styles: Array = []
+        var conditions: Array = []
+        for unit in range(amount):
+            styles.append(posmod(sku+unit,_appearance_variant_count(sku)))
+            conditions.append(_baseline_condition(sku)+3)
+        textile_stock_variants[str(sku)] = styles
+        condition_shelf[str(sku)] = conditions
+        _acquired_arrival(acquired_shelf,sku,amount,amount,day)
+
 func _new_game() -> void:
     new_game_confirm_ui.visible = false
     if not _reset_model():
@@ -12939,6 +12961,8 @@ func _new_game() -> void:
         title_status.text = "WAREHOUSE RESET FAILED — ORIGINAL SAVE KEPT"
         _focus_menu_controls(title_ui,"NEW GAME")
         return
+    if not qa_mode or qa_stocked_opening:
+        _seed_opening_stock()
     tutorial_active = true
     tutorial_step = 0
     _recreate_shelf_views()
@@ -13297,7 +13321,7 @@ func _catalogue_card_status(index: int, block: String) -> String:
     if carrying == index:
         return "SHELF FULL" if _shelf_inventory_count(_product_shelf(index)) >= SHELF_CAPACITY else "PLACE ITEM"
     match block:
-        "locked": return "LOCKED"
+        "locked": return "RESTOCK LOCKED" if stock[index] > 0 else "LOCKED"
         "supply": return "SUPPLY OUT"
         "full": return "SHELF FULL"
         "carrying": return "STOCK FIRST"
@@ -13557,7 +13581,7 @@ func _tutorial_product_can_act(index: int, action: String = "") -> bool:
     match selected:
         "stock": return index == carrying and _shelf_inventory_count(_product_shelf(index)) < SHELF_CAPACITY
         "buy": return _tutorial_can_buy(index)
-        "price": return stock[index] > 0 and total_sales >= int(PRODUCTS[index]["unlock"])
+        "price": return stock[index] > 0
     return false
 
 func _tutorial_next_desk_action() -> String:
@@ -14060,8 +14084,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         (row["stock"] as Button).disabled = carrying != i or shared_count >= SHELF_CAPACITY
         # DEV 141: resolve final visibility once, after page/mode eligibility.
         # Hidden focus-mode cards must not briefly become visible on refresh.
-        (row["minus"] as Button).disabled = not available
-        (row["plus"] as Button).disabled = not available
+        (row["minus"] as Button).disabled = not (available or stock[i] > 0)
+        (row["plus"] as Button).disabled = not (available or stock[i] > 0)
         var can_bulk: bool = available and in_supplier_stock and supplier_remaining[i] >= 3 and total_sales >= 3 and _delivery_space(i) >= 3 and cash >= _bulk_price(i)
         (row["bulk"] as Button).disabled = not can_bulk
         (row["bulk"] as Button).tooltip_text = "%s. Buy three items for %d dollars, placed directly on the shared display. %d free places after reserving carried goods." % [spoken_item, _bulk_price(i), _delivery_space(i)]
@@ -15134,7 +15158,8 @@ func _spawn_customer() -> void:
     var available: Array[int] = []
     var stocked: Array[int] = []
     for i in range(PRODUCTS.size()):
-        if total_sales >= int(PRODUCTS[i]["unlock"]):
+        # Supplier unlock controls procurement, not the sale of stock already owned.
+        if stock[i] > 0 or total_sales >= int(PRODUCTS[i]["unlock"]):
             available.append(i)
             if stock[i] > 0:
                 stocked.append(i)

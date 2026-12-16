@@ -3403,13 +3403,43 @@ func _run_capture() -> void:
     shop.set("high_contrast", false)
     shop.call("_apply_accessibility")
 
-    # Enter the game through the same method used in native smoke tests.
+    # Actual production opening path, not the historical zero-stock QA fixture.
+    shop.set("qa_stocked_opening",true)
     shop.call("_new_game")
     await create_timer(2.0).timeout
     var shop_720_ok: bool = await _capture("shop_1280x720", Vector2i(1280, 720))
     root.size = Vector2i(1920, 1080)
     await create_timer(0.75).timeout
     var shop_1080_ok: bool = await _capture("shop_1920x1080", Vector2i(1920, 1080))
+    # Matched real shop/rack views before and after a single paid clothing sale.
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    var opening_camera: Camera3D=shop.get("camera")
+    var rack_label: Label3D=shop.get("clothing_rack_label")
+    var rack_parent: Node3D=rack_label.get_parent() as Node3D
+    var opening_view: Transform3D=opening_camera.global_transform
+    var focus: Vector3=rack_label.global_position+Vector3(0,0.45,0)
+    opening_camera.global_position=focus+rack_parent.global_basis.z.normalized()*2.7+Vector3(0,0.35,0)
+    opening_camera.look_at(focus,Vector3.UP)
+    root.size=Vector2i(1280,720)
+    await create_timer(0.5).timeout
+    shop_720_ok=(await _capture("tr16_opening_rack_before_1280x720",Vector2i(1280,720))) and shop_720_ok
+    shop.set("customer_target",25)
+    shop.set("customer_budget",1000)
+    shop.set("customer_agreed_price",-1)
+    var sale_ok: bool=bool(shop.call("_complete_sale"))
+    var rack_count: int=0
+    for sample in shop.get("clothing_rack_samples"):
+        if sample.visible:
+            rack_count+=1
+    await create_timer(0.5).timeout
+    shop_720_ok=(await _capture("tr16_opening_rack_after_one_sale_1280x720",Vector2i(1280,720))) and shop_720_ok and sale_ok and rack_count==2 and int((shop.get("stock") as Array)[25])==2
+    opening_camera.global_transform=opening_view
+    shop.set("qa_stocked_opening",false)
+    shop.call("_new_game")
+    shop.set_process(true)
+    shop.set_physics_process(true)
+    await create_timer(2.0).timeout
 
     # Inspect the new calm three-card shop desk AND the complete catalogue.
     # Automated screenshots do not replace eyes-on visual review.

@@ -1802,6 +1802,84 @@ func _calibrated_layout(shop: Node,problems: Array[String]) -> void:
     _expect(tabletop_count==5 and before==shop.call("_build_save_payload") and world.get_child_count()==world_children and shop.get_child_count()==shop_children and (shop.get("rng") as RandomNumberGenerator).state==rng,"DEV149 calibrated layout isolation and five supported models",problems)
     print("DEV149 CALIBRATED LAYOUT QA: models=",calibrated," supported=",tabletop_count," combined=",combined_count," tabletop_physics_rejected=",physical_rejected)
 
+# Production opening path with isolated QA saves; retain existing empty-fixture
+# campaigns without quietly changing their accounting assumptions.
+func _stocked_opening(shop: Node, problems: Array[String]) -> void:
+    shop.set("qa_stocked_opening",true)
+    shop.set("qa_force_save_failure",false)
+    shop.set("qa_save_fault_stage","")
+    shop.call("_new_game")
+    var expected: Dictionary=shop.get_script().get_script_constant_map()["OPENING_STOCK"]
+    var counts: Array=shop.get("stock")
+    var holders: Array=shop.get("product_visuals")
+    var total: int=0
+    for sku in range(counts.size()):
+        var amount: int=int(expected.get(sku,0))
+        _expect(int(counts[sku])==amount,"TR16 opening exact SKU "+str(sku),problems)
+        total+=int(counts[sku])
+        if amount>0:
+            _expect((shop.get("condition_shelf") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("textile_stock_variants") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("acquired_shelf") as Dictionary).get(str(sku),[]).size()==amount,"TR16 opening metadata "+str(sku),problems)
+    _expect(total==20 and holders.size()==9 and int(shop.get("cash"))==80 and int(shop.get("total_sales"))==0 and int(shop.get("day_cost"))==0 and int(shop.get("total_wholesale"))==0,"TR16 opening endowment/accounting",problems)
+    for slot in range(holders.size()):
+        var holder: Node3D=holders[slot]
+        var n: int=int(shop.call("_shelf_inventory_count",slot))
+        _expect(n>=2 and n<6 and holder.get_child_count()==n,"TR16 stocked visible shelf "+str(slot),problems)
+        for visual in holder.get_children():
+            _expect(visual.is_visible_in_tree() and int(visual.get_meta("stock_sku",-1))>=0,"TR16 real visible unit",problems)
+    var rack: Array=shop.get("clothing_rack_samples")
+    _expect(rack.size()==3,"TR16 existing hanging samples",problems)
+    for sample in rack:
+        _expect(sample.visible,"TR16 opening sample visible",problems)
+    _expect(shop.call("_catalogue_buy_block",25)=="locked","TR16 opening stock not supplier unlock",problems)
+    var start: Dictionary=shop.call("_build_save_payload")
+    _expect(bool(shop.call("_write_save_safely",TEMP_PATH,start)),"TR16 opening durable write",problems)
+    _expect(bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 opening reload",problems)
+    shop.call("_recreate_shelf_views")
+    _expect((shop.get("stock") as Array)==start["stock"],"TR16 opening reload no duplication",problems)
+    var holder: Node3D=holders[int(shop.call("_product_shelf",25))]
+    var survivor_ids: Array[int]=[]
+    for visual in holder.get_children():
+        if int(visual.get_meta("stock_sku",-1))==25 and int(visual.get_meta("textile_display_ordinal",-1))<2:
+            survivor_ids.append(visual.get_instance_id())
+    shop.set("customer_target",25)
+    shop.set("customer_budget",1000)
+    shop.set("customer_agreed_price",-1)
+    shop.set("qa_force_save_failure",true)
+    var cash_before: int=int(shop.get("cash"))
+    _expect(not bool(shop.call("_complete_sale")),"TR16 failed sale rejected",problems)
+    _expect(int((shop.get("stock") as Array)[25])==3 and holder.get_child_count()==3 and int(shop.get("cash"))==cash_before,"TR16 failed sale keeps merchandise",problems)
+    shop.set("qa_force_save_failure",false)
+    _expect(bool(shop.call("_complete_sale")),"TR16 owned clothing sale before supplier unlock",problems)
+    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==2,"TR16 exactly one unit removed",problems)
+    var remaining_ids: Array[int]=[]
+    for visual in holder.get_children():
+        remaining_ids.append(visual.get_instance_id())
+    _expect(survivor_ids.size()==2 and remaining_ids.has(survivor_ids[0]) and remaining_ids.has(survivor_ids[1]),"TR16 surviving model identities",problems)
+    var shown: int=0
+    for sample in rack:
+        if sample.visible:
+            shown+=1
+    _expect(shown==2,"TR16 rack follows one sale",problems)
+    var sold: Dictionary=shop.call("_build_save_payload")
+    _expect(bool(shop.call("_write_save_safely",TEMP_PATH,sold)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 sold state durable reload",problems)
+    shop.call("_recreate_shelf_views")
+    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==2,"TR16 no reseed on restore",problems)
+    # Sell the remaining two units, then explicitly restore the depleted save.
+    for i in range(2):
+        shop.set("customer_target",25)
+        shop.set("customer_budget",1000)
+        shop.set("customer_agreed_price",-1)
+        _expect(bool(shop.call("_complete_sale")),"TR16 remaining unit sale",problems)
+    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==0,"TR16 sold out only after last unit",problems)
+    for sample in rack:
+        _expect(not sample.visible,"TR16 sold-out rack empty",problems)
+    var depleted: Dictionary=shop.call("_build_save_payload")
+    _expect(bool(shop.call("_apply_save_payload",depleted)),"TR16 depleted restore",problems)
+    shop.call("_recreate_shelf_views")
+    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==0,"TR16 depleted save stays empty",problems)
+    shop.set("qa_stocked_opening",false)
+    print("TR16 STOCKED OPENING QA: 20 owned units, 9 shelves, 3 hanging samples; failed sale, one sale, survivor identity, last sale, reload")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1920,6 +1998,7 @@ func _run() -> void:
     _mat_decor_profiles(shop, problems)
     await _calibrated_layout(shop, problems)
     await _continuous_campaign(shop, problems)
+    _stocked_opening(shop, problems)
     _clean()
     if problems.is_empty():
         print("QA 0163 PASSED: staged writes, backup recovery, pending recovery, isolated test cleanup")

@@ -7,6 +7,7 @@ const Accounting = preload("res://scripts/renovation_accounting.gd")
 const Placement = preload("res://scripts/renovation_placement.gd")
 const Geometry = preload("res://scripts/renovation_geometry.gd")
 const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
+const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1617,6 +1618,100 @@ func _placement_preview(shop: Node, problems: Array[String]) -> void:
     _expect(before==shop.call("_build_save_payload") and world.get_child_count()==children and shop.get_child_count()==shop_children and (shop.get("rng") as RandomNumberGenerator).state==random_state, "DEV149 actual preview live state/cleanup", problems)
     print("DEV149 PHYSICS PREVIEW QA: both-turn clear=",clear_count," / 225, fixture_hits=",overlap_count,", transient model/rotation/cancel/revocation/cleanup")
 
+func _layout_pose(key: String,id: String,centre: Vector2,turn: int=0,support: String="") -> Dictionary:
+    return {"key":key,"id":id,"centre":centre,"turn":turn,"support":support}
+
+func _calibrated_layout(shop: Node,problems: Array[String]) -> void:
+    var before: Dictionary=shop.call("_build_save_payload")
+    var world: Node3D=shop.get("world")
+    var world_children: int=world.get_child_count()
+    var shop_children: int=shop.get_child_count()
+    var rng: int=(shop.get("rng") as RandomNumberGenerator).state
+    var old_process: bool=shop.is_processing()
+    var old_physics: bool=shop.is_physics_processing()
+    var old_paused: bool=bool(shop.get("paused"))
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("paused",true)
+    var controller=CalibratedLayout.new()
+    shop.add_child(controller)
+    await physics_frame
+    await physics_frame
+    var snapshot: Dictionary=Geometry.survey(shop)
+    var calibration: Dictionary=CalibratedLayout.calibration(snapshot)
+    var calibrated: int=0
+    var tabletop_count: int=0
+    var combined_count: int=0
+    var physical_rejected: bool=false
+    _expect(bool(calibration.get("ok",false)), "DEV149 calibrated eight model survey",problems)
+    if bool(calibration.get("ok",false)):
+        var items: Dictionary=calibration["items"]
+        for id in items:
+            var dims: Vector3=items[id]["size"]
+            var original: AABB=snapshot["models"][id]["bounds"]
+            var factor: float=items[id]["factor"]
+            _expect(dims.is_equal_approx(original.size*factor) and is_equal_approx(dims.y,float(CalibratedLayout.TARGET_HEIGHT[id])), "DEV149 uniform calibrated size "+id,problems)
+            print("DEV149 CALIBRATED MODEL: ",id," size=",dims," scale=",factor)
+            calibrated+=1
+        _expect(calibrated==8,"DEV149 exact calibration count",problems)
+        var stand_result: Dictionary=controller.find_floor(shop,"EntryPlantStand",Vector2(-5,-5),true)
+        var chair_result: Dictionary=controller.find_floor(shop,"ReadingChair",Vector2(5,5),true)
+        var lamp_result: Dictionary=controller.find_floor(shop,"ReadingFloorLamp",Vector2(5,-5),true)
+        _expect(bool(stand_result.get("ok",false)) and bool(chair_result.get("ok",false)) and bool(lamp_result.get("ok",false)), "DEV149 three calibrated floor categories",problems)
+        if bool(stand_result.get("ok",false)) and bool(chair_result.get("ok",false)) and bool(lamp_result.get("ok",false)):
+            var centre: Vector2=stand_result["centre"]
+            var stand: Dictionary=_layout_pose("stand","EntryPlantStand",centre)
+            for id in ["DeskLamp","DeskBooks","EntryPlant","KeepsakeBearDecor","BotanicalTablePlant"]:
+                var result: Dictionary=controller.show_layout(shop,[stand,_layout_pose("top",id,centre,0,"stand")],true)
+                _expect(bool(result.get("ok",false)), "DEV149 actual mesh tabletop "+id+" "+str(result.get("reason","")),problems)
+                if bool(result.get("ok",false)):
+                    var a: AABB=result["records"]["stand"]["bounds"]
+                    var b: AABB=result["records"]["top"]["bounds"]
+                    _expect(is_equal_approx(a.end.y,b.position.y),"DEV149 tabletop physical contact height "+id,problems)
+                    tabletop_count+=1
+            var pair: Array=[stand,_layout_pose("plant","EntryPlant",centre+Vector2(-0.22,0),0,"stand"),_layout_pose("books","DeskBooks",centre+Vector2(0.22,0),0,"stand")]
+            var combined: Array=pair.duplicate(true)
+            combined.append(_layout_pose("chair","ReadingChair",chair_result["centre"]))
+            combined.append(_layout_pose("lamp","ReadingFloorLamp",lamp_result["centre"],1))
+            var result: Dictionary=controller.show_layout(shop,combined,true)
+            combined_count=int(result.get("count",0))
+            _expect(bool(result.get("ok",false)) and combined_count==5 and controller.get_child_count()==1 and not bool(shop.call("_stock_visual_has_collision",controller)), "DEV149 combined five independent models "+str(result.get("reason","")),problems)
+            var overlapping: Array=[stand,_layout_pose("plant","EntryPlant",centre,0,"stand"),_layout_pose("books","DeskBooks",centre,0,"stand")]
+            _expect(controller.show_layout(shop,overlapping,true).get("reason")=="layout_overlap" and controller.get_child_count()==0,"DEV149 tabletop sibling collision and atomic clear",problems)
+            _expect(controller.show_layout(shop,[stand,_layout_pose("chair","ReadingChair",centre)],true).get("reason")=="layout_overlap","DEV149 floor sibling collision",problems)
+            _expect(controller.show_layout(shop,[_layout_pose("plant","EntryPlant",centre,0,"missing")],true).get("reason")=="missing_table_support","DEV149 unsupported parent",problems)
+            _expect(controller.show_layout(shop,[stand,_layout_pose("plant","EntryPlant",centre+Vector2(0.7,0),0,"stand")],true).get("reason")=="unsupported_table_footprint","DEV149 reject tabletop overhang",problems)
+            _expect(controller.show_layout(shop,[stand,_layout_pose("plant","EntryPlant",centre+Vector2(0,0.22),0,"stand")],true).get("reason")=="unsupported_table_footprint","DEV149 reject narrow edge overhang",problems)
+            _expect(controller.show_layout(shop,[stand,stand],true).get("reason")=="invalid_layout_pose","DEV149 unique transient keys",problems)
+            var rotated: Dictionary=controller.show_layout(shop,[_layout_pose("stand","EntryPlantStand",centre,1),_layout_pose("plant","EntryPlant",centre+Vector2(0,0.22),1,"stand")],true)
+            _expect(bool(rotated.get("ok",false)), "DEV149 rotated support and object "+str(rotated.get("reason","")),problems)
+            var fixture:=StaticBody3D.new()
+            fixture.collision_layer=1 << 30
+            fixture.collision_mask=0
+            var collision:=CollisionShape3D.new()
+            var shape:=BoxShape3D.new()
+            shape.size=Vector3(0.12,0.12,0.12)
+            collision.shape=shape
+            fixture.add_child(collision)
+            shop.add_child(fixture)
+            fixture.global_position=Vector3(centre.x,float(snapshot["floor_y"])+0.65+0.10,centre.y)
+            await physics_frame
+            await physics_frame
+            physical_rejected=controller.show_layout(shop,[stand,_layout_pose("plant","EntryPlant",centre,0,"stand")],true).get("reason")=="physics_overlap"
+            _expect(physical_rejected and controller.get_child_count()==0,"DEV149 actual tabletop physics obstruction",problems)
+            fixture.free()
+            await physics_frame
+            await physics_frame
+            _expect(bool(controller.show_layout(shop,pair,true).get("ok",false)),"DEV149 layout recovery after physics removal",problems)
+            _expect(controller.show_layout(shop,pair,false).get("reason")=="qa_disabled_or_unsafe" and controller.get_child_count()==0,"DEV149 explicit layout revoke",problems)
+    controller.clear_layout()
+    controller.free()
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    _expect(tabletop_count==5 and before==shop.call("_build_save_payload") and world.get_child_count()==world_children and shop.get_child_count()==shop_children and (shop.get("rng") as RandomNumberGenerator).state==rng,"DEV149 calibrated layout isolation and five supported models",problems)
+    print("DEV149 CALIBRATED LAYOUT QA: models=",calibrated," supported=",tabletop_count," combined=",combined_count," tabletop_physics_rejected=",physical_rejected)
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1732,6 +1827,7 @@ func _run() -> void:
     _placement_foundation(shop, problems)
     _actual_geometry(shop, problems)
     await _placement_preview(shop, problems)
+    await _calibrated_layout(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

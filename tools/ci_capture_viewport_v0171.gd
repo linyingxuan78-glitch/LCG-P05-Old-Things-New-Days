@@ -5,6 +5,7 @@ extends SceneTree
 
 const OUT_DIR: String = "res://documentation/windows_visual_previews"
 const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
+const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -869,6 +870,7 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership") and not bool(shop.get("renovation_confirmation_active"))
     root.size=Vector2i(1280,720)
     ok=(await _capture_dev149_preview(shop)) and ok
+    ok=(await _capture_dev149_calibrated(shop)) and ok
     print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview, owned inventory and isolated confirmation; human visual review still required; pass=",ok)
     return ok
 
@@ -934,6 +936,76 @@ func _capture_dev149_preview(shop: Node3D) -> bool:
     shop.set_physics_process(old_physics)
     ok=ok and world.get_child_count()==children and before==shop.call("_build_save_payload")
     print("DEV149 PHYSICS PREVIEW VISUAL QA: samples=",found.get("clear_count",0)," pass=",ok)
+    return ok
+
+func _capture_dev149_calibrated(shop: Node3D) -> bool:
+    var before: Dictionary=shop.call("_build_save_payload")
+    var world: Node3D=shop.get("world")
+    var children: int=world.get_child_count()
+    var old_process: bool=shop.is_processing()
+    var old_physics: bool=shop.is_physics_processing()
+    var old_paused: bool=bool(shop.get("paused"))
+    var ui: CanvasLayer=shop.get("ui_layer")
+    var old_ui: bool=ui.visible
+    var previous_camera: Camera3D=root.get_camera_3d()
+    var old_size: Vector2i=root.size
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("paused",true)
+    var controller=CalibratedLayout.new()
+    shop.add_child(controller)
+    await physics_frame
+    await physics_frame
+    var found: Dictionary=controller.find_floor(shop,"EntryPlantStand",Vector2(-3,-2),true)
+    var ok: bool=bool(found.get("ok",false)) and previous_camera!=null
+    var camera:=Camera3D.new()
+    shop.add_child(camera)
+    if ok:
+        var centre: Vector2=found["centre"]
+        var pair: Array=[
+            {"key":"stand","id":"EntryPlantStand","centre":centre,"turn":0,"support":""},
+            {"key":"plant","id":"EntryPlant","centre":centre+Vector2(-0.22,0),"turn":0,"support":"stand"},
+            {"key":"books","id":"DeskBooks","centre":centre+Vector2(0.22,0),"turn":0,"support":"stand"}]
+        var result: Dictionary=controller.show_layout(shop,pair,true)
+        ok=bool(result.get("ok",false)) and int(result.get("count",0))==3
+        if ok:
+            var stand_box: AABB=result["records"]["stand"]["bounds"]
+            var target: Vector3=stand_box.get_center()+Vector3(0,0.15,0)
+            camera.fov=50.0
+            camera.near=0.05
+            camera.global_position=target+Vector3(1.15,0.95,1.35)
+            camera.look_at(target,Vector3.UP)
+            camera.make_current()
+            ui.visible=false
+            root.size=Vector2i(1280,720)
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_calibrated_tabletop_1280x720",Vector2i(1280,720))) and ok
+            var rotated: Array=pair.duplicate(true)
+            rotated[0]["turn"]=1
+            rotated[1]["turn"]=1
+            rotated[1]["centre"]=centre+Vector2(0,0.22)
+            rotated[2]["turn"]=1
+            rotated[2]["centre"]=centre+Vector2(0,-0.22)
+            var rotated_result: Dictionary=controller.show_layout(shop,rotated,true)
+            ok=bool(rotated_result.get("ok",false)) and int(rotated_result.get("count",0))==3 and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_calibrated_rotated_1280x720",Vector2i(1280,720))) and ok
+            controller.clear_layout()
+            ok=controller.get_child_count()==0 and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_calibrated_cancelled_1280x720",Vector2i(1280,720))) and ok
+    controller.clear_layout()
+    controller.free()
+    if is_instance_valid(previous_camera):
+        previous_camera.make_current()
+    camera.free()
+    ui.visible=old_ui
+    root.size=old_size
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    ok=ok and world.get_child_count()==children and before==shop.call("_build_save_payload")
+    print("DEV149 CALIBRATED LAYOUT VISUAL QA: clear_samples=",found.get("clear_count",0)," pass=",ok)
     return ok
 
 func _financial_report_rects_ok(shop: Node) -> bool:

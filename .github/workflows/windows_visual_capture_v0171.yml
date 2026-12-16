@@ -12,6 +12,7 @@ on:
       - "scripts/shop.gd"
       - "scripts/renovation_geometry.gd"
       - "scripts/renovation_placement_preview.gd"
+      - "scripts/renovation_calibrated_layout.gd"
       - "scripts/ledger_cash_flow.gd"
       - "scripts/ledger_display_stock.gd"
       - "scripts/ledger_market.gd"
@@ -149,6 +150,9 @@ jobs:
               ("dev149_preview_floor_1280x720.png",(1280,720)),
               ("dev149_preview_rotated_1280x720.png",(1280,720)),
               ("dev149_preview_cancelled_1280x720.png",(1280,720)),
+              ("dev149_calibrated_tabletop_1280x720.png",(1280,720)),
+              ("dev149_calibrated_rotated_1280x720.png",(1280,720)),
+              ("dev149_calibrated_cancelled_1280x720.png",(1280,720)),
               ("button_press_motion_1280x720.png",(1280,720)),
               ("notice_slide_1280x720.png",(1280,720)),
               ("album_fade_1280x720.png",(1280,720)),

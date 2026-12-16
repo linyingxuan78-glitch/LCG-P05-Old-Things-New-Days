@@ -54,3 +54,6 @@ a2d191d passed 24/24 on both platforms; independently verified original ownershi
 
 ## DEV148 owned inventory acceptance and purchase guard candidate (2026-12-16)
 b66155c bounded acceptance: prior 48/48 native/EXE, this turn 369 PNGs/397 archive entries independently checked, five actual owned screens reviewed. See DEV148_PURCHASE_GUARD_BRIDGE.md. Candidate has hard-closed player gate and exact QA-path only live-schema staged quote/commit bridge with latest committed byte check; no public pricing, purchase or placement. New native/EXE/visual evidence required. Release HOLD.
+
+## DEV148 purchase guard partial acceptance checkpoint (2026-12-16)
+Runtime ae6fbd5: Linux and Windows 24/24, exact raw logs include PURCHASE GUARD BRIDGE QA, independent standalone EXE/smoke CRC and SHA checks complete. W3 run 49747533234 still rendering, artifact absent. Documentation-only checkpoint; no runtime code change. See DEV148_CONFIRMATION_UI_GATE.md for verified evidence and source-reviewed modal/focus/cancel design. Do not advance runtime confirmation UI until source-specific visual gate completed. Public price/purchase/placement closed; release HOLD.

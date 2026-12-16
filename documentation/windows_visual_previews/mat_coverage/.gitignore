@@ -1,0 +1,4 @@
+# Required tracked output directory for the static resource preflight.
+# Actual captured images and reports belong in CI artifacts, not Git.
+*
+!.gitignore

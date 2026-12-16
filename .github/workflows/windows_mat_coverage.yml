@@ -5,6 +5,12 @@ on:
     paths:
       - "tools/ci_capture_mat_coverage.gd"
       - "tools/verify_mat_coverage.py"
+      - "scripts/shop.gd"
+      - "scripts/renovation_catalog.gd"
+      - "scripts/renovation_calibrated_layout.gd"
+      - "scripts/renovation_placement_preview.gd"
+      - "scripts/*.gdshader"
+      - "documentation/windows_visual_previews/mat_coverage/.gitignore"
       - ".github/workflows/windows_mat_coverage.yml"
   workflow_dispatch:
 
@@ -45,8 +51,15 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Godot Windows console version failed' }
           & $console --path . --editor --import --quit --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
             Out-File -FilePath 'documentation/windows_visual_previews/mat_import.log' -Encoding utf8
-          if ($LASTEXITCODE -ne 0) { throw 'Windows editor import returned nonzero' }
-          $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/import.log' -Raw
+          $importExit = $LASTEXITCODE
+          Write-Host "MAT editor import exit code: $importExit"
+          $logPath = 'documentation/windows_visual_previews/mat_import.log'
+          if (-not (Test-Path -LiteralPath $logPath -PathType Leaf)) { throw 'MAT import log missing' }
+          if ($importExit -ne 0) {
+            Get-Content -LiteralPath $logPath -Tail 40
+            throw "Windows editor import returned $importExit"
+          }
+          $log = Get-Content -LiteralPath $logPath -Raw
           if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Editor import emitted Godot error lines' }
       - name: Render real held care states and calibrated decor coverage
         shell: pwsh

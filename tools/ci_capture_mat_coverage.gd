@@ -14,8 +14,13 @@ func _frame(label: String) -> bool:
     await RenderingServer.frame_post_draw
     var image: Image=root.get_texture().get_image()
     if image==null or image.is_empty() or image.get_size()!=Vector2i(1280,720):
+        push_error("MAT frame missing or wrong dimensions: "+label)
         return false
-    return image.save_png(ProjectSettings.globalize_path(OUT.path_join(label+".png")))==OK
+    var status: Error=image.save_png(ProjectSettings.globalize_path(OUT.path_join(label+".png")))
+    if status!=OK:
+        push_error("MAT PNG write failed: "+label+" code="+str(status))
+        return false
+    return true
 
 func _merchandise(shop: Node3D) -> bool:
     var camera: Camera3D=shop.get("camera")
@@ -71,6 +76,7 @@ func _merchandise(shop: Node3D) -> bool:
         var image_paths: Array[String]=[prefix+"_unchecked_normal.png"]
         for i in range(states.size()):
             if i>0 and not bool(shop.call(actions[i-1])):
+                push_error("MAT care action rejected SKU "+str(sku+1)+" "+actions[i-1])
                 return false
             shop.call("_hide_world_guides")
             var expected: Dictionary=fixture.duplicate(true)
@@ -118,6 +124,7 @@ func _decor(shop: Node3D) -> bool:
         var floor_id: String="EntryPlantStand" if tabletop else id
         var found: Dictionary=controller.find_floor(shop,floor_id,Vector2(-3,-2),true)
         if not bool(found.get("ok",false)):
+            push_error("MAT decor floor search rejected "+id+" "+str(found.get("reason","")))
             ok=false
             break
         var centre: Vector2=found["centre"]
@@ -126,6 +133,7 @@ func _decor(shop: Node3D) -> bool:
             requests.append({"key":"item","id":id,"centre":centre,"turn":0,"support":"base"})
         var result: Dictionary=controller.show_layout(shop,requests,true)
         if not bool(result.get("ok",false)):
+            push_error("MAT decor layout rejected "+id+" "+str(result.get("reason","")))
             ok=false
             break
         var record: Dictionary=result["records"]["item" if tabletop else "base"]

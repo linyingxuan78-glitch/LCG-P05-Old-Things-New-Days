@@ -28,6 +28,19 @@ static func _route_region(regions: Array[Dictionary], id: String, a: Vector3, b:
     # Conservative rectangular envelope, including diagonal end segments.
     _add_region(regions, id, "route", Rect2(start, finish-start).grow(ROUTE_HALF_WIDTH))
 
+# These two source-reviewed containers group physically separate objects.
+# Preserve each direct object envelope, not the empty span between objects.
+# Other fixtures retain their conservative whole-group bounds.
+static func _record_fixture(shop: Node, node: Node3D, world: Node3D, floor_y: float, room: Rect2, key: String, fixed: Dictionary, regions: Array[Dictionary]) -> void:
+    var box: AABB = measured_bounds(shop,node,world)
+    if not valid_bounds(box) or box.end.y <= floor_y+0.12 or box.position.y >= floor_y+2.4:
+        return
+    var rect: Rect2 = xz(box)
+    if not room.intersects(rect):
+        return
+    fixed[key] = box
+    _add_region(regions,key,"fixture",rect)
+
 static func survey(shop: Node) -> Dictionary:
     if not is_instance_valid(shop) or not bool(shop.get("qa_mode")):
         return fail("qa_disabled")
@@ -67,22 +80,24 @@ static func survey(shop: Node) -> Dictionary:
         return fail("invalid_room")
     var regions: Array[Dictionary] = []
     var fixed: Dictionary = {}
-    # Include all direct world-root mesh groups crossing the walkable height
-    # band. Conservative group AABBs can overblock; do not treat this survey
-    # as a navigable floor map or approve tabletop placement from it.
+    # Conservative object AABBs are not a physics or navigation certificate.
+    # Keep independent wall posters/window frames and desk/entry accents
+    # separate: their container-wide AABBs span unrelated empty floor.
     for child in world.get_children():
         if not child is Node3D or child == shop.get("customer") or child == shop.get("player") or child.is_queued_for_deletion():
             continue
         var node: Node3D = child as Node3D
-        var box: AABB = measured_bounds(shop,node,world)
-        if not valid_bounds(box) or box.end.y <= floor.end.y+0.12 or box.position.y >= floor.end.y+2.4:
-            continue
-        var rect: Rect2 = xz(box)
-        if not room.intersects(rect):
-            continue
         var key: String = str(node.name)
-        fixed[key] = box
-        _add_region(regions,key,"fixture",rect)
+        if key in ["ShopPersonality","LicensedFurnishingAccents"]:
+            if node is MeshInstance3D or node.get_child_count() == 0:
+                return fail("unexpected_fixture_group:" + key)
+            for member in node.get_children():
+                if not member is Node3D or member.is_queued_for_deletion():
+                    return fail("unexpected_fixture_member:" + key)
+                var object: Node3D = member as Node3D
+                _record_fixture(shop,object,world,floor.end.y,room,key+"/"+str(object.name),fixed,regions)
+        else:
+            _record_fixture(shop,node,world,floor.end.y,room,key,fixed,regions)
     var shelves: Array = shop.get("shelves")
     if shelves.size() != 9:
         return fail("missing_shelves")

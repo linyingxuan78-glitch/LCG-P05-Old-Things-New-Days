@@ -1448,6 +1448,24 @@ func _actual_geometry(shop: Node, problems: Array[String]) -> void:
     var fixtures_only: Dictionary = survey.duplicate(true)
     fixtures_only["regions"]=solids
     _expect(routes.size()>=40 and not solids.is_empty(), "DEV149 protected region coverage", problems)
+    # Source-reviewed independent objects must retain individual bounds,
+    # without reintroducing a room-spanning empty container envelope.
+    for group_name in ["ShopPersonality","LicensedFurnishingAccents"]:
+        var group: Node3D = world.get_node_or_null(group_name) as Node3D
+        _expect(group != null and not survey["fixed"].has(group_name), "DEV149 split fixture group " + group_name, problems)
+        if group == null:
+            continue
+        for member in group.get_children():
+            if not member is Node3D:
+                continue
+            var box: AABB = Geometry.measured_bounds(shop,member,world)
+            var key: String = group_name + "/" + str(member.name)
+            if Geometry.valid_bounds(box) and box.end.y > floor.end.y+0.12 and box.position.y < floor.end.y+2.4 and room.intersects(Geometry.xz(box)):
+                _expect(survey["fixed"].has(key) and survey["fixed"].get(key)==box, "DEV149 individual fixture protection " + key, problems)
+                var point: Vector2 = Geometry.xz(box).get_center()
+                if room.has_point(point):
+                    var hit: Dictionary = Geometry.floor_candidate(fixtures_only,"ReadingChair",point,0,0.1)
+                    _expect(hit.get("reason")=="protected_space" or hit.get("reason")=="outside_room", "DEV149 individual obstacle rejects placement " + key, problems)
     for region in routes:
         print("DEV149 GEOMETRY ROUTE: ",region["id"]," rect=",region["rect"])
     for region in solids:
@@ -1477,8 +1495,16 @@ func _actual_geometry(shop: Node, problems: Array[String]) -> void:
         var n: Rect2 = normal["rect"]
         var t: Rect2 = rotated["rect"]
         _expect(is_equal_approx(n.size.x,t.size.y) and is_equal_approx(n.size.y,t.size.x) and n.get_center().is_equal_approx(t.get_center()), "DEV149 measured footprint rotation", problems)
-    # Report actual free candidates without inventing a usable slot. A fully
-    # conservative survey may block every point: that is a design blocker.
+    # Non-square measured model verifies a real footprint dimension swap.
+    # The math-only copy is not used to approve an actual position.
+    var stand_normal: Dictionary = Geometry.floor_candidate(math_only,"EntryPlantStand",room.get_center(),0,1.0)
+    var stand_rotated: Dictionary = Geometry.floor_candidate(math_only,"EntryPlantStand",room.get_center(),1,1.0)
+    _expect(bool(stand_normal.get("ok",false)) and bool(stand_rotated.get("ok",false)), "DEV149 non-square rotation candidates", problems)
+    if bool(stand_normal.get("ok",false)) and bool(stand_rotated.get("ok",false)):
+        var sn: Rect2 = stand_normal["rect"]
+        var sr: Rect2 = stand_rotated["rect"]
+        _expect(not is_equal_approx(sn.size.x,sn.size.y) and is_equal_approx(sn.size.x,sr.size.y) and is_equal_approx(sn.size.y,sr.size.x), "DEV149 non-square rotation dimension swap", problems)
+    # Count actual unobstructed diagnostic samples; no predetermined slot.
     var samples: int = 0
     var allowed: int = 0
     var first_allowed: Vector2 = Vector2.ZERO
@@ -1490,7 +1516,9 @@ func _actual_geometry(shop: Node, problems: Array[String]) -> void:
                 if allowed==0:
                     first_allowed=point
                 allowed+=1
+    _expect(samples==225 and allowed>0, "DEV149 no clear diagnostic samples after fixture split", problems)
     print("DEV149 GEOMETRY SAMPLE: room=",room," fixed=",solids.size()," routes=",routes.size()," samples=",samples," clear=",allowed," first_clear=",first_allowed," explicit_test_scale=",factor)
+    print("DEV149 GEOMETRY GROUP SPLIT QA: per-object protection, non-square rotation, positive diagnostic sample gate")
     _expect(before==shop.call("_build_save_payload") and world.get_child_count()==children and (shop.get("rng") as RandomNumberGenerator).state==random_state, "DEV149 geometry survey changed live game", problems)
     shop.set("qa_mode",false)
     var denied: Dictionary = Geometry.survey(shop)

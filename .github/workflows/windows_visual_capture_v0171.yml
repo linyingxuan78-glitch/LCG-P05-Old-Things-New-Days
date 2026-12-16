@@ -10,6 +10,7 @@ on:
       - "tools/ci_performance_baseline.gd"
       - "tools/summarize_performance.py"
       - "scripts/shop.gd"
+      - "scripts/renovation_geometry.gd"
       - "scripts/ledger_cash_flow.gd"
       - "scripts/ledger_display_stock.gd"
       - "scripts/ledger_market.gd"

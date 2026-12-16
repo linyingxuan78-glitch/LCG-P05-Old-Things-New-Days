@@ -485,7 +485,9 @@ func _clean_live_compat() -> void:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
 
 func _put_raw_compat(path: String, payload: Dictionary) -> bool:
-    if not path in [LIVE_COMPAT_PATH, LIVE_COMPAT_PATH + ".pending", LIVE_COMPAT_PATH + ".bak"]:
+    # Only these explicit isolated fixture files may be written. The purchase
+    # bridge uses a separate QA save, so allow its backup only.
+    if not path in [LIVE_COMPAT_PATH, LIVE_COMPAT_PATH + ".pending", LIVE_COMPAT_PATH + ".bak", PurchaseGuard.QA_PATH + ".bak"]:
         return false
     var handle: FileAccess = FileAccess.open(path, FileAccess.WRITE)
     if handle == null:
@@ -646,9 +648,12 @@ func _purchase_bridge(shop: Node, problems: Array[String]) -> void:
     blocked_backup[Ownership.LIVE_KEY] = Ownership.empty_state()
     _expect(_put_raw_compat(PurchaseGuard.QA_PATH + ".bak", blocked_backup), "DEV148 bridge incompatible backup fixture failed", problems)
     var backup_bytes: String = FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".bak")
-    _expect(not bool(shop.call("_qa_begin_renovation_purchase_quote", "DeskLamp", 15).get("ok", false)), "DEV148 bridge quoted despite protected backup", problems)
+    _expect(FileAccess.file_exists(PurchaseGuard.QA_PATH + ".bak") and backup_bytes == JSON.stringify(blocked_backup), "DEV148 bridge protected backup bytes missing or wrong", problems)
+    _expect(bool(shop.call("_has_blocking_ownership_file", PurchaseGuard.QA_PATH + ".bak")), "DEV148 bridge backup not recognized as incompatible", problems)
+    var blocked_quote: Dictionary = shop.call("_qa_begin_renovation_purchase_quote", "DeskLamp", 15)
+    _expect(not bool(blocked_quote.get("ok", false)), "DEV148 bridge quoted despite protected backup", problems)
     _expect(FileAccess.get_file_as_string(PurchaseGuard.QA_PATH) == initial_bytes and FileAccess.get_file_as_string(PurchaseGuard.QA_PATH + ".bak") == backup_bytes and before == shop.call("_build_save_payload"), "DEV148 protected backup quote changed state", problems)
-    DirAccess.remove_absolute(ProjectSettings.globalize_path(PurchaseGuard.QA_PATH + ".bak"))
+    _expect(DirAccess.remove_absolute(ProjectSettings.globalize_path(PurchaseGuard.QA_PATH + ".bak")) == OK and not FileAccess.file_exists(PurchaseGuard.QA_PATH + ".bak"), "DEV148 bridge protected backup fixture cleanup failed", problems)
     for bad in [0, -1, 1.5, true, "15", 101]:
         _expect(not bool(shop.call("_qa_begin_renovation_purchase_quote", "DeskLamp", bad).get("ok", false)), "DEV148 invalid bridge amount accepted", problems)
     _expect(not bool(shop.call("_qa_begin_renovation_purchase_quote", "DeskBooks", 15).get("ok", false)), "DEV148 unselected item quoted", problems)

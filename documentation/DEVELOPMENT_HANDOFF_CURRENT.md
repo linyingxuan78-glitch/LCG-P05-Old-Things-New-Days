@@ -48,3 +48,6 @@ See DEV148_READ_ONLY_RENOVATION_CATALOG.md for e924fc1 full native/EXE/351-PNG a
 
 ## DEV148 ownership durability and live save compatibility candidate (2026-12-16)
 a2d191d passed 24/24 on both platforms; independently verified original ownership QA and exact EXE binary/smoke. See DEV148_OWNERSHIP_SAVE_COMPAT.md. Candidate adds optional live v21 ownership read/preserve and incompatible-file safeguards, isolated regression; no grant, pricing, purchase or placement. Prior executables cannot preserve new ownership section on downgrade. Candidate native/EXE/visual evidence required; release HOLD.
+
+## DEV148 live ownership acceptance and owned inventory candidate (2026-12-16)
+0efef07 accepted for bounded live save compatibility: both native 24/24, actual EXE and 364 PNGs independently verified, all 13 catalogue frames reviewed; see DEV148_OWNED_INVENTORY.md. Candidate reuses guarded catalogue modal for read-only owned instances and five new real captures, no acquisition/price/placement/commerce, no save schema change. Verify candidate-specific native/EXE/369-PNG gates before acceptance. Release HOLD.

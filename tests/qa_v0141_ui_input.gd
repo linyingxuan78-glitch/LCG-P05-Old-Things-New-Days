@@ -6767,6 +6767,123 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     print("DEV148 RENOVATION CATALOG QA: eight licensed entries, four-item pages, selection marks, bounded isolated meshes, rotation/reset, mapped input, viewport cleanup and immutable save")
 
+# DEV148 owned list is a view of existing valid saved records only.
+# Test fixture has two identical catalog types and an exact long instance ID.
+func _check_owned_renovation_inventory(shop: Node, problems: Array[String]) -> void:
+    var ownership = preload("res://scripts/renovation_ownership.gd")
+    shop.call("_new_game")
+    shop.set("tutorial_active", false)
+    shop.set("customer_timer", 1000000.0)
+    var legacy: Dictionary = shop.call("_build_save_payload")
+    shop.call("_open_pause")
+    if not bool(shop.call("_open_renovation_catalog")):
+        problems.append("DEV148 owned inventory initial modal unavailable")
+        shop.call("_resume_pause")
+        return
+    var toggle: Button = shop.get("renovation_owned_button")
+    var a_press := InputEventJoypadButton.new()
+    a_press.button_index = JOY_BUTTON_A
+    a_press.pressed = true
+    toggle.grab_focus()
+    var old_view: SubViewport = shop.get("renovation_preview_viewport")
+    var old_view_id: int = old_view.get_instance_id() if old_view != null else 0
+    if not bool(shop.call("_handle_joypad_button", a_press)) or not bool(shop.get("renovation_owned_mode")):
+        problems.append("DEV148 controller owned toggle failed")
+    var caption: Label = shop.get("renovation_preview_caption")
+    var page: Label = shop.get("renovation_page_label")
+    var prev: Button = shop.get("renovation_prev_button")
+    var next: Button = shop.get("renovation_next_button")
+    var rotate: Button = shop.get("renovation_rotate_button")
+    var reset: Button = shop.get("renovation_reset_button")
+    if not (shop.get("renovation_visible_entries") as Array).is_empty() or shop.get("renovation_preview_viewport") != null or not caption.text.contains("No owned decorations") or page.text != "1 / 1" or not prev.disabled or not next.disabled or not rotate.disabled or not reset.disabled:
+        problems.append("DEV148 empty owned view created item or retained controls")
+    if old_view_id != 0 and is_instance_id_valid(old_view_id):
+        problems.append("DEV148 empty owned view retained catalog preview")
+    if shop.get_viewport().gui_get_focus_owner() != toggle:
+        problems.append("DEV148 empty mode lost focus")
+    shop.call("_close_renovation_catalog")
+    shop.call("_resume_pause")
+    if legacy != shop.call("_build_save_payload"):
+        problems.append("DEV148 empty view changed legacy save")
+    var fixture: Dictionary = legacy.duplicate(true)
+    fixture[ownership.LIVE_KEY] = {"schema": 1, "next_id": 9007199254740991, "records": [
+        {"instance_id": 3, "catalog_id": "DeskBooks", "acquired_day": 1, "cost": 10, "state": "inventory"},
+        {"instance_id": 2, "catalog_id": "DeskLamp", "acquired_day": 1, "cost": 20, "state": "inventory"},
+        {"instance_id": 1, "catalog_id": "DeskLamp", "acquired_day": 1, "cost": 15, "state": "inventory"},
+        {"instance_id": 4, "catalog_id": "ReadingChair", "acquired_day": 1, "cost": 30, "state": "inventory"},
+        {"instance_id": 9007199254740990, "catalog_id": "ReadingChair", "acquired_day": 1, "cost": 30, "state": "inventory"}
+    ]}
+    if not bool(shop.call("_apply_save_payload", fixture)):
+        problems.append("DEV148 owned inventory fixture load failed")
+        shop.call("_new_game")
+        return
+    shop.set("customer_timer", 1000000.0)
+    shop.call("_open_pause")
+    var snapshot: Dictionary = shop.call("_build_save_payload")
+    if not bool(shop.call("_open_renovation_catalog")) or not bool(shop.call("_toggle_renovation_owned_mode")):
+        problems.append("DEV148 populated owned view unavailable")
+        shop.call("_close_renovation_catalog")
+        shop.call("_resume_pause")
+        shop.call("_new_game")
+        return
+    var panel: Panel = shop.get("renovation_catalog_ui")
+    var visible: Array = shop.get("renovation_visible_entries")
+    if visible.size() != 4 or page.text != "1 / 2" or str(shop.get("renovation_selected_id")) != "owned:1" or not caption.text.contains("Instance #1"):
+        problems.append("DEV148 owned list order, identity or page incorrect")
+    old_view = shop.get("renovation_preview_viewport")
+    old_view_id = old_view.get_instance_id() if old_view != null else 0
+    if not bool(shop.call("_select_renovation_index", 1)) or str(shop.get("renovation_selected_id")) != "owned:2" or not caption.text.contains("Instance #2"):
+        problems.append("DEV148 identical type collapsed distinct instances")
+    if old_view_id != 0 and is_instance_id_valid(old_view_id):
+        problems.append("DEV148 instance selection retained old viewport")
+    old_view = shop.get("renovation_preview_viewport")
+    old_view_id = old_view.get_instance_id() if old_view != null else 0
+    if not bool(shop.call("_select_renovation_index", 1)) or not is_instance_id_valid(old_view_id):
+        problems.append("DEV148 repeated owned selection recreated viewport")
+    next.grab_focus()
+    if not bool(shop.call("_handle_joypad_button", a_press)) or page.text != "2 / 2" or not next.disabled or prev.disabled or str(shop.get("renovation_selected_id")) != "owned:9007199254740990" or not caption.text.contains("#9007199254740990"):
+        problems.append("DEV148 owned controller paging or full long identity failed")
+    if not (shop.get("renovation_item_buttons") as Array)[0].text.contains("#9007199254740990"):
+        problems.append("DEV148 long instance ID truncated in list")
+    var old_large: bool = shop.get("large_text")
+    var old_contrast: bool = shop.get("high_contrast")
+    shop.set("large_text", true)
+    shop.set("high_contrast", true)
+    shop.call("_apply_accessibility")
+    for child in panel.get_children():
+        if child is Button and child.visible:
+            var control: Button = child as Button
+            if not Rect2(Vector2.ZERO, panel.size).encloses(Rect2(control.position, control.size)):
+                problems.append("DEV148 owned comfort control outside panel")
+    shop.set("large_text", old_large)
+    shop.set("high_contrast", old_contrast)
+    shop.call("_apply_accessibility")
+    if not bool(shop.call("_filter_renovation_catalog", "lighting")) or (shop.get("renovation_visible_entries") as Array).size() != 2 or page.text != "1 / 1":
+        problems.append("DEV148 owned category filter failed")
+    if not bool(shop.call("_filter_renovation_catalog", "greenery")) or not (shop.get("renovation_visible_entries") as Array).is_empty() or shop.get("renovation_preview_viewport") != null or not rotate.disabled or not caption.text.contains("No owned items"):
+        problems.append("DEV148 empty filtered ownership state failed")
+    if not bool(shop.call("_toggle_renovation_owned_mode")) or bool(shop.get("renovation_owned_mode")) or (shop.get("renovation_filtered_entries") as Array).size() != 8 or str(shop.get("renovation_selected_id")) != "DeskLamp":
+        problems.append("DEV148 return to catalog failed")
+    if not bool(shop.call("_toggle_renovation_owned_mode")):
+        problems.append("DEV148 second owned open failed")
+    shop.call("_process", 0.25)
+    shop.call("_physics_process", 0.25)
+    if snapshot != shop.call("_build_save_payload") or not bool(shop.get("paused")) or not bool(shop.call("_world_ui_blocks_gameplay")):
+        problems.append("DEV148 read-only owned view changed save or unpaused world")
+    var escape := InputEventKey.new()
+    escape.keycode = KEY_ESCAPE
+    escape.pressed = true
+    shop.call("_unhandled_input", escape)
+    if panel.visible or shop.get("renovation_preview_viewport") != null or bool(shop.get("renovation_owned_mode")) or shop.get_viewport().gui_get_focus_owner() != shop.get("renovation_entry_button"):
+        problems.append("DEV148 owned Escape cleanup or focus failed")
+    if snapshot != shop.call("_build_save_payload") or (shop.get("stock") as Array).size() != 27 or (shop.get("renovation_preview_mesh_cache") as Dictionary).size() != 3:
+        problems.append("DEV148 owned inventory altered commerce or cache bound")
+    shop.call("_resume_pause")
+    shop.call("_new_game")
+    if (shop.call("_build_save_payload") as Dictionary).has(ownership.LIVE_KEY):
+        problems.append("DEV148 owned test fixture survived reset")
+    print("DEV148 OWNED INVENTORY QA: empty view, distinct identity, long ID, sorted paging, filter, mapped controller, Escape, comfort bounds, preview cleanup and immutable save")
+
 func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active", false)
@@ -12029,6 +12146,7 @@ func _run() -> void:
     _check_counter_botanical_accent(shop, problems)
     _check_licensed_furnishing_accents(shop, problems)
     _check_renovation_catalog(shop, problems)
+    _check_owned_renovation_inventory(shop, problems)
     _check_retail_environment_balance(shop, problems)
     _check_interior_lamp_palettes(shop, problems)
     _check_material_highlight_profiles(shop, problems)

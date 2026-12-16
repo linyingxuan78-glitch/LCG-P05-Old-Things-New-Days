@@ -703,11 +703,62 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     shop.call("_reset_renovation_preview")
     await create_timer(0.65).timeout
     ok=(await _capture("dev148_catalog_comfort_reset_1920x1080",Vector2i(1920,1080))) and ok
+    # Actual empty inventory from the normal read-only catalogue.
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
+    ok=bool(shop.call("_toggle_renovation_owned_mode")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_owned_empty_1280x720",Vector2i(1280,720))) and ok
     shop.call("_close_renovation_catalog")
     ok=ok and catalog_save==shop.call("_build_save_payload") and shop.get("renovation_preview_viewport")==null
     shop.call("_resume_pause")
+    # QA-only data injected through the actual live decoder; no purchase,
+    # no real save write, and the original payload is restored afterward.
+    if not bool(shop.get("qa_mode")):
+        return false
+    var owned_fixture: Dictionary=catalog_save.duplicate(true)
+    owned_fixture["renovation_ownership"]={"schema":1,"next_id":6,"records":[
+        {"instance_id":1,"catalog_id":"DeskLamp","acquired_day":1,"cost":15,"state":"inventory"},
+        {"instance_id":2,"catalog_id":"DeskLamp","acquired_day":1,"cost":20,"state":"inventory"},
+        {"instance_id":3,"catalog_id":"DeskBooks","acquired_day":1,"cost":10,"state":"inventory"},
+        {"instance_id":4,"catalog_id":"ReadingChair","acquired_day":1,"cost":30,"state":"inventory"},
+        {"instance_id":5,"catalog_id":"ReadingChair","acquired_day":1,"cost":30,"state":"inventory"}
+    ]}
+    if not bool(shop.call("_apply_save_payload",owned_fixture)):
+        return false
+    shop.set("customer_timer",1000000.0)
+    shop.call("_open_pause")
+    var owned_before: Dictionary=shop.call("_build_save_payload")
+    ok=bool(shop.call("_open_renovation_catalog")) and ok
+    ok=bool(shop.call("_toggle_renovation_owned_mode")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_owned_populated_1280x720",Vector2i(1280,720))) and ok
+    ok=bool(shop.call("_select_renovation_index",1)) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_owned_second_instance_1280x720",Vector2i(1280,720))) and ok
+    ok=bool(shop.call("_change_renovation_catalog_page",1)) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_owned_page2_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
     root.size=Vector2i(1280,720)
-    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview; human visual review still required; pass=",ok)
+    ok=bool(shop.call("_filter_renovation_catalog","greenery")) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_owned_filter_empty_1280x720",Vector2i(1280,720))) and ok
+    shop.call("_close_renovation_catalog")
+    ok=ok and owned_before==shop.call("_build_save_payload") and shop.get("renovation_preview_viewport")==null
+    shop.call("_resume_pause")
+    ok=bool(shop.call("_apply_save_payload",catalog_save)) and ok
+    ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership")
+    root.size=Vector2i(1280,720)
+    print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview and owned inventory; human visual review still required; pass=",ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

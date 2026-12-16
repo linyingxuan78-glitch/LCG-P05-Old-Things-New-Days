@@ -707,6 +707,9 @@ var pause_ui: Panel
 var renovation_ownership_state: Dictionary = RenovationOwnership.empty_state()
 var renovation_ownership_present: bool = false
 var renovation_catalog_ui: Panel
+var renovation_heading: Label
+var renovation_owned_button: Button
+var renovation_owned_mode: bool = false
 var renovation_entry_button: Button
 var renovation_category_buttons: Array[Button] = []
 var renovation_item_buttons: Array[Button] = []
@@ -8903,8 +8906,10 @@ func _create_pause_ui(parent: Node) -> void:
 func _create_renovation_catalog_ui(parent: Node) -> void:
     renovation_catalog_ui = _panel(parent, Vector2(160, 50), Vector2(960, 620), Color(0.055, 0.12, 0.11, 0.98))
     _center_panel(renovation_catalog_ui)
-    var heading := _text(renovation_catalog_ui, Vector2(24, 18), Vector2(730, 46), 28, Color("f4eee1"))
-    heading.text = "RENOVATION CATALOG"
+    renovation_heading = _text(renovation_catalog_ui, Vector2(24, 18), Vector2(510, 46), 28, Color("f4eee1"))
+    renovation_heading.text = "RENOVATION CATALOG"
+    renovation_owned_button = _button(renovation_catalog_ui, "OWNED ITEMS", Vector2(550, 17), Vector2(222, 46), _toggle_renovation_owned_mode, "navigation")
+    renovation_owned_button.tooltip_text = ""
     var back := _button(renovation_catalog_ui, "BACK / ESC", Vector2(788, 17), Vector2(148, 46), _close_renovation_catalog, "navigation")
     back.tooltip_text = ""
     var titles: Array[String] = ["ALL","LIGHTING","FURNITURE","TABLETOP","GREENERY"]
@@ -8948,6 +8953,8 @@ func _open_renovation_catalog() -> bool:
         return false
     pause_ui.visible = false
     renovation_catalog_ui.visible = true
+    renovation_owned_mode = false
+    _sync_renovation_mode()
     renovation_category = "all"
     renovation_selected_id = ""
     _filter_renovation_catalog("all")
@@ -8964,6 +8971,7 @@ func _hide_renovation_catalog() -> void:
     renovation_filtered_entries.clear()
     renovation_page = 0
     renovation_selected_id = ""
+    renovation_owned_mode = false
     if renovation_catalog_ui != null:
         renovation_catalog_ui.visible = false
 
@@ -8978,12 +8986,68 @@ func _close_renovation_catalog() -> void:
     _refresh_tutorial_ui()
     _request_ui_cue("panel_close")
 
+# Same guarded modal, same input routing, independent list identity.
+# This toggle cannot grant, transfer, place, price or sell a decoration.
+func _sync_renovation_mode() -> void:
+    renovation_heading.text = "OWNED DECORATIONS" if renovation_owned_mode else "RENOVATION CATALOG"
+    renovation_owned_button.text = "BROWSE CATALOG" if renovation_owned_mode else "OWNED ITEMS"
+
+func _toggle_renovation_owned_mode() -> bool:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not paused or not playing or tutorial_active or _active_controller_menu() != renovation_catalog_ui:
+        return false
+    renovation_owned_mode = not renovation_owned_mode
+    _clear_renovation_preview()
+    renovation_selected_id = ""
+    _sync_renovation_mode()
+    _filter_renovation_catalog("all")
+    renovation_owned_button.grab_focus()
+    return true
+
+# Read only a validated snapshot. Catalog lookup returns independent copies.
+# Instance identity remains separate from the model/cache's catalog ID.
+func _owned_renovation_entries(category: String) -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    if not category in RenovationCatalog.CATEGORIES:
+        return result
+    var decoded: Dictionary = RenovationOwnership.decode_live_payload(_build_save_payload())
+    if not bool(decoded.get("ok", false)):
+        return result
+    for record in decoded["state"]["records"]:
+        var entry: Dictionary = RenovationCatalog.lookup(str(record["catalog_id"]))
+        if entry.is_empty() or (category != "all" and entry["category"] != category):
+            continue
+        entry["owned_instance_id"] = int(record["instance_id"])
+        entry["owned_acquired_day"] = int(record["acquired_day"])
+        result.append(entry)
+    result.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["owned_instance_id"]) < int(b["owned_instance_id"]))
+    return result
+
+func _renovation_entry_key(entry: Dictionary) -> String:
+    if entry.has("owned_instance_id"):
+        return "owned:%d" % int(entry["owned_instance_id"])
+    return str(entry["id"])
+
+func _renovation_entry_label(entry: Dictionary) -> String:
+    if not entry.has("owned_instance_id"):
+        return str(entry["title"])
+    var identity: String = "#%d" % int(entry["owned_instance_id"])
+    # Long IDs get their own line of readable text; the full name remains
+    # visible in the selection caption. Never truncate the identity itself.
+    if identity.length() > 7:
+        return identity
+    # Keep one line and enough space for the large-text setting. The
+    # caption always carries the full title, including long catalog names.
+    var name: String = str(entry["title"])
+    if name.length() > 18:
+        name = name.left(16) + "…"
+    return "%s · %s" % [identity, name]
+
 func _filter_renovation_catalog(category: String) -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
         return false
     renovation_category = category
     renovation_page = 0
-    renovation_filtered_entries = RenovationCatalog.entries(category)
+    renovation_filtered_entries = _owned_renovation_entries(category) if renovation_owned_mode else RenovationCatalog.entries(category)
     for index in range(renovation_category_buttons.size()):
         var selected: bool = RenovationCatalog.CATEGORIES[index] == category
         var filter: Button = renovation_category_buttons[index]
@@ -9026,19 +9090,22 @@ func _refresh_renovation_catalog_page() -> void:
         item.disabled = not item.visible
         if item.visible:
             var entry: Dictionary = renovation_visible_entries[index]
-            item.text = str(entry["title"])
+            item.text = _renovation_entry_label(entry)
             item.tooltip_text = ""
-            if entry["id"] == renovation_selected_id:
+            if _renovation_entry_key(entry) == renovation_selected_id:
                 keep_id = true
     var count: int = renovation_filtered_entries.size()
-    renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, placement or save changes." % [count, "item" if count == 1 else "items", renovation_category.capitalize()]
+    if renovation_owned_mode:
+        renovation_catalog_status.text = "%d owned · %s\n\nInspect your own items.\nNo buying, selling or placement." % [count, renovation_category.capitalize()]
+    else:
+        renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, placement or save changes." % [count, "item" if count == 1 else "items", renovation_category.capitalize()]
     if not keep_id:
         renovation_selected_id = ""
         if not renovation_visible_entries.is_empty():
             _select_renovation_index(0)
         else:
             _clear_renovation_preview()
-            renovation_preview_caption.text = "No items in this category."
+            renovation_preview_caption.text = "No owned decorations yet." if renovation_owned_mode and renovation_category == "all" else ("No owned items in this category." if renovation_owned_mode else "No items in this category.")
             renovation_rotate_button.disabled = true
             renovation_reset_button.disabled = true
     _sync_renovation_selection()
@@ -9047,17 +9114,21 @@ func _refresh_renovation_catalog_page() -> void:
 func _sync_renovation_selection() -> void:
     for index in range(renovation_visible_entries.size()):
         var entry: Dictionary = renovation_visible_entries[index]
-        renovation_item_buttons[index].text = ("✓ " if entry["id"] == renovation_selected_id else "") + str(entry["title"])
+        renovation_item_buttons[index].text = ("✓ " if _renovation_entry_key(entry) == renovation_selected_id else "") + _renovation_entry_label(entry)
 
 func _select_renovation_index(index: int) -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or index < 0 or index >= renovation_visible_entries.size():
         return false
     var entry: Dictionary = renovation_visible_entries[index]
-    if renovation_selected_id == entry["id"] and is_instance_valid(renovation_preview_viewport):
+    var key: String = _renovation_entry_key(entry)
+    if renovation_selected_id == key and is_instance_valid(renovation_preview_viewport):
         return true
-    renovation_selected_id = str(entry["id"])
+    renovation_selected_id = key
     var ok: bool = _build_renovation_preview(entry)
-    renovation_preview_caption.text = "%s\n%s · %s\nKenney · CC0 1.0 · %s" % [entry["title"], str(entry["category"]).capitalize(), entry["surface"], "Preview only" if ok else "Preview unavailable"]
+    if entry.has("owned_instance_id"):
+        renovation_preview_caption.text = "%s\nInstance #%d\nOwned · In storage · %s" % [entry["title"], int(entry["owned_instance_id"]), "Preview only" if ok else "Preview unavailable"]
+    else:
+        renovation_preview_caption.text = "%s\n%s · %s\nKenney · CC0 1.0 · %s" % [entry["title"], str(entry["category"]).capitalize(), entry["surface"], "Preview only" if ok else "Preview unavailable"]
     renovation_rotate_button.disabled = not ok
     renovation_reset_button.disabled = not ok
     _sync_renovation_selection()

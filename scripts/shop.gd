@@ -10540,7 +10540,11 @@ func _refresh_ledger() -> void:
         ledger_text.text = str(ledger_stock_chart.call("readable_summary"))
         return
     if ledger_trend_mode and ledger_trend_chart != null:
-        ledger_trend_chart.call("set_history", daily_history, high_contrast)
+        if renovation_ownership_present:
+            var projected: Array[Dictionary] = RenovationAccounting.project_history(_build_save_payload(), daily_history)
+            ledger_trend_chart.call("set_history", projected, high_contrast, true)
+        else:
+            ledger_trend_chart.call("set_history", daily_history, high_contrast)
         ledger_text.text = str(ledger_trend_chart.call("readable_summary"))
         return
     var goods_value := 0
@@ -10552,6 +10556,14 @@ func _refresh_ledger() -> void:
     summary += "Substitute suggestions: %d | Assisted sales: %d\n" % [total_assisted_shoppers, total_helped_sales]
     summary += "Supplier-funded items are not counted as owned inventory.\n"
     summary += _demand_message() + "\n\n"
+    var financial_payload: Dictionary = {}
+    if renovation_ownership_present:
+        financial_payload = _build_save_payload()
+        var totals: Dictionary = RenovationAccounting.summarize(financial_payload)
+        if bool(totals.get("ok", false)):
+            summary += "Decor: today $%d | lifetime $%d\n" % [int(totals["daily_outflow"]), int(totals["lifetime_outflow"])]
+        else:
+            summary += "Decor costs unavailable\n"
     # One optional coaching line, preferring observed demand over age alone.
     var coaching: String=""
     if not daily_history.is_empty():
@@ -10570,14 +10582,21 @@ func _refresh_ledger() -> void:
         coaching=_stock_age_tip()
     if not coaching.is_empty():
         summary += coaching + "\n"
-    summary += "RECENT CLOSED DAYS   (cash movement, not accounting profit)\n"
+    summary += ("RECENT DAYS · operating / decor / total cash (not profit)\n" if renovation_ownership_present else "RECENT CLOSED DAYS   (cash movement, not accounting profit)\n")
     if daily_history.is_empty():
         summary += "No completed days yet. Close a business day to add a report."
     else:
         var start: int = maxi(0, daily_history.size() - 7)
         for i in range(daily_history.size() - 1, start - 1, -1):
             var entry: Dictionary = daily_history[i]
-            summary += "Day %d | %s | %d visitors | %d sales (%d hot) | assisted sales %d | revenue $%d | cash %d\n" % [int(entry.get("day",0)),str(entry.get("trend","—")),int(entry.get("visitors",0)),int(entry.get("sales",0)),int(entry.get("hot_sales",0)),int(entry.get("helped_sales",0)),int(entry.get("revenue",0)),int(entry.get("cash_change",0))]
+            if renovation_ownership_present:
+                var projection: Dictionary = RenovationAccounting.project_day(financial_payload, entry)
+                if bool(projection.get("ok", false)):
+                    summary += "Day %d | %d sales | Op $%+d | Decor $-%d | Total $%+d\n" % [int(projection["day"]), int(entry.get("sales", 0)), int(projection["operating_cash_change"]), int(projection["decoration_outflow"]), int(projection["total_cash_change"])]
+                else:
+                    summary += "Day %s | Financial projection unavailable\n" % str(entry.get("day", "—"))
+            else:
+                summary += "Day %d | %s | %d visitors | %d sales (%d hot) | assisted sales %d | revenue $%d | cash %d\n" % [int(entry.get("day",0)),str(entry.get("trend","—")),int(entry.get("visitors",0)),int(entry.get("sales",0)),int(entry.get("hot_sales",0)),int(entry.get("helped_sales",0)),int(entry.get("revenue",0)),int(entry.get("cash_change",0))]
     ledger_text.text = summary
 
 func _open_pause() -> void:
@@ -15939,7 +15958,15 @@ func _finish_day() -> void:
     report_title.text = "DAY %d  ·  CLOSED" % day
     # Keep the selected large-text scale when a new report is populated.
     report_text.add_theme_font_size_override("font_size", roundi(float(report_text.get_meta("ui_original_font_size", 23)) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
-    report_text.text = "★ %d SOLD     %d VISITS\n\n+$%d INCOME     $%+d NET\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, ("✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING")]
+    if renovation_ownership_present:
+        var projection: Dictionary = RenovationAccounting.project_day(_build_save_payload(), record)
+        var goal_text: String = "✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING"
+        if bool(projection.get("ok", false)):
+            report_text.text = "★ %d SOLD · %d VISITS\n+$%d INCOME · $%+d OPERATING\nDECOR $-%d · TOTAL $%+d\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, int(projection["decoration_outflow"]), int(projection["total_cash_change"]), goal_text]
+        else:
+            report_text.text = "★ %d SOLD · %d VISITS\n+$%d INCOME · $%+d OPERATING\nDECOR / TOTAL UNAVAILABLE\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, goal_text]
+    else:
+        report_text.text = "★ %d SOLD     %d VISITS\n\n+$%d INCOME     $%+d NET\n%s" % [day_sales, day_visitors, day_revenue, day_cash_change, ("✓ DAILY GOAL" if day_sales >= _daily_sales_target() else "THANK YOU FOR OPENING")]
     if report_tomorrow != null:
         var preview: String = _tomorrow_preview(day + 1)
         var tip: String = _day_coaching_tip(day_no_stock, day_over_budget, day_unserved_at_close)

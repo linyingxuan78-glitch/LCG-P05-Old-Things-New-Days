@@ -75,3 +75,41 @@ static func stage_qa(payload: Dictionary, catalog_id: String, fixture_cost: Vari
         return Guard.fail("accounting_mismatch")
     staged["accounting"] = totals
     return staged
+
+# Read-only financial projection; preserve historic cash_change.
+static func _project_record(totals: Dictionary, record: Dictionary) -> Dictionary:
+    if not bool(totals.get("ok", false)):
+        return Guard.fail(str(totals.get("reason", "invalid_accounting")))
+    if not Ownership._integer(record.get("day"), 1, int(totals["day"])):
+        return Guard.fail("invalid_record_day")
+    for field in ["revenue", "outlays", "bonus"]:
+        if not Ownership._integer(record.get(field), 0):
+            return Guard.fail("invalid_operating_record")
+    if not Ownership._integer(record.get("cash_change"), -Ownership.MAX_EXACT_INT):
+        return Guard.fail("invalid_operating_movement")
+    var operating: int = int(record["cash_change"])
+    if int(record["revenue"]) - int(record["outlays"]) + int(record["bonus"]) != operating:
+        return Guard.fail("inconsistent_operating_record")
+    var acquired: int = int(totals["by_day"].get(int(record["day"]), 0))
+    if operating < -Ownership.MAX_EXACT_INT + acquired:
+        return Guard.fail("total_cash_movement_overflow")
+    return {"ok": true, "day": int(record["day"]), "operating_cash_change": operating, "decoration_outflow": acquired, "total_cash_change": operating - acquired}
+
+static func project_day(payload: Dictionary, record: Dictionary) -> Dictionary:
+    return _project_record(summarize(payload), record)
+
+# View copies only, never new saved fields. Invalid data stays unavailable.
+static func project_history(payload: Dictionary, history: Array) -> Array[Dictionary]:
+    var result: Array[Dictionary] = []
+    var totals: Dictionary = summarize(payload)
+    for raw in history:
+        if not raw is Dictionary:
+            continue
+        var record: Dictionary = raw
+        var projected: Dictionary = _project_record(totals, record)
+        var row: Dictionary = {"day": record.get("day") if Ownership._integer(record.get("day"), 1) else null, "revenue": record.get("revenue") if Ownership._integer(record.get("revenue"), 0) else null, "cash_change": record.get("cash_change") if Ownership._integer(record.get("cash_change"), -Ownership.MAX_EXACT_INT) else null, "decoration_outflow": null, "total_cash_change": null}
+        if bool(projected.get("ok", false)):
+            row["decoration_outflow"] = projected["decoration_outflow"]
+            row["total_cash_change"] = projected["total_cash_change"]
+        result.append(row)
+    return result

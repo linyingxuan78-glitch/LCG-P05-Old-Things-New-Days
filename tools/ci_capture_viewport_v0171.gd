@@ -805,7 +805,53 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     await create_timer(0.65).timeout
     ok=(await _capture("dev148_confirmation_committed_pending_1280x720",Vector2i(1280,720))) and ok
     ok=ok and int(shop.get("cash"))==85 and FileAccess.file_exists(guard.QA_PATH + ".pending")
+    # Actual second isolated acquisition, real report and ledger, with
+    # explicitly controlled operating receipt (not a new player price).
+    shop.set("qa_save_fault_stage","")
+    ok=bool(shop.call("_qa_open_renovation_confirmation","DeskLamp",20)) and ok
+    ok=bool(shop.call("_qa_confirm_renovation_confirmation")) and ok
+    ok=ok and int(shop.get("cash"))==65
     shop.call("_hide_renovation_catalog")
+    shop.call("_resume_pause")
+    shop.set("cash",75)
+    shop.set("day_sales",0)
+    shop.set("day_revenue",10)
+    shop.set("day_cost",0)
+    shop.set("total_revenue",int(shop.get("total_revenue"))+10)
+    shop.call("_finish_day")
+    var financial_report: Label=shop.get("report_text")
+    ok=ok and financial_report.text.contains("DECOR $-35") and financial_report.text.contains("TOTAL $-25")
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_financial_report_normal_1280x720",Vector2i(1280,720))) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_financial_report_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
+    shop.call("_close_report")
+    shop.call("_open_ledger")
+    shop.call("_toggle_ledger_trend")
+    var financial_chart: Control=shop.get("ledger_trend_chart")
+    ok=ok and bool(financial_chart.get("includes_decoration")) and str(financial_chart.call("readable_summary")).contains("Total cash -25 dollars")
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_financial_ledger_normal_1280x720",Vector2i(1280,720))) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1920,1080)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_financial_ledger_comfort_1920x1080",Vector2i(1920,1080))) and ok
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    root.size=Vector2i(1280,720)
+    shop.call("_close_ledger")
+    shop.call("_toggle_desk")
     shop.set("qa_save_fault_stage","")
     shop.set("qa_enable_renovation_purchase",false)
     shop.set("qa_renovation_budget_policy",{})

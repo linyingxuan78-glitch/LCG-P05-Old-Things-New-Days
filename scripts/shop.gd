@@ -4,6 +4,7 @@ const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 const RenovationCatalog = preload("res://scripts/renovation_catalog.gd")
 const RenovationOwnership = preload("res://scripts/renovation_ownership.gd")
 const RenovationPurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
+const RenovationAccounting = preload("res://scripts/renovation_accounting.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -709,6 +710,8 @@ var renovation_ownership_state: Dictionary = RenovationOwnership.empty_state()
 var renovation_ownership_present: bool = false
 # Explicit developer-only bridge; never set by UI, preferences or saves.
 var qa_enable_renovation_purchase: bool = false
+# Explicit, transient QA policy only. No default numeric limit or saved policy.
+var qa_renovation_budget_policy: Dictionary = {}
 var _renovation_quote_token: int = 1
 var _renovation_quote: Dictionary = {}
 var _renovation_quote_disk: String = ""
@@ -992,6 +995,7 @@ func _reset_model() -> bool:
     notice_history_index = 0
     renovation_ownership_state = RenovationOwnership.empty_state()
     renovation_ownership_present = false
+    qa_renovation_budget_policy = {}
     cash = 80
     total_sales = 0
     total_revenue = 0
@@ -9059,12 +9063,14 @@ func _qa_begin_renovation_purchase_quote(catalog_id: String, fixture_cost: Varia
     var committed: String = _renovation_qa_committed_bytes()
     if committed.is_empty() or committed != JSON.stringify(before):
         return RenovationPurchaseGuard.fail("stale_or_missing_committed_save")
-    var staged: Dictionary = RenovationPurchaseGuard.prepare_qa(before, catalog_id, fixture_cost)
+    var policy: Dictionary = qa_renovation_budget_policy.duplicate(true)
+    var staged: Dictionary = RenovationAccounting.stage_qa(before, catalog_id, fixture_cost, policy, qa_mode and qa_enable_renovation_purchase)
     if not bool(staged.get("ok", false)):
         return staged
     if _renovation_quote_token >= RenovationOwnership.MAX_EXACT_INT:
         return RenovationPurchaseGuard.fail("quote_token_exhausted")
-    _renovation_quote = {"ok": true, "token": _renovation_quote_token, "catalog_id": catalog_id, "fixture_cost": int(fixture_cost), "balance_after": staged["balance_after"]}
+    var totals: Dictionary = staged["accounting"]
+    _renovation_quote = {"ok": true, "token": _renovation_quote_token, "catalog_id": catalog_id, "fixture_cost": int(fixture_cost), "balance_after": staged["balance_after"], "policy": policy, "daily_outflow_after": totals["daily_outflow"], "lifetime_outflow_after": totals["lifetime_outflow"], "daily_budget_remaining": int(policy["daily_cap"]) - int(totals["daily_outflow"])}
     _renovation_quote_token += 1
     _renovation_quote_disk = committed
     return _renovation_quote.duplicate(true)
@@ -9089,9 +9095,17 @@ func _qa_confirm_renovation_purchase_quote(token: int) -> Dictionary:
     var before: Dictionary = _build_save_payload()
     if expected.is_empty() or expected != JSON.stringify(before) or expected != _renovation_qa_committed_bytes():
         return RenovationPurchaseGuard.fail("stale_snapshot")
-    var staged: Dictionary = RenovationPurchaseGuard.prepare_qa(before, str(quote["catalog_id"]), quote["fixture_cost"])
+    # Recalculate from current cash/ownership and explicit current policy.
+    # A changed policy (even a more permissive one) requires a fresh quote.
+    var policy: Dictionary = qa_renovation_budget_policy.duplicate(true)
+    var staged: Dictionary = RenovationAccounting.stage_qa(before, str(quote["catalog_id"]), quote["fixture_cost"], policy, qa_mode and qa_enable_renovation_purchase)
     if not bool(staged.get("ok", false)):
         return staged
+    if policy != quote["policy"]:
+        return RenovationPurchaseGuard.fail("qa_policy_changed")
+    var totals: Dictionary = staged["accounting"]
+    if staged["balance_after"] != quote["balance_after"] or totals["daily_outflow"] != quote["daily_outflow_after"] or totals["lifetime_outflow"] != quote["lifetime_outflow_after"] or int(policy["daily_cap"]) - int(totals["daily_outflow"]) != int(quote["daily_budget_remaining"]):
+        return RenovationPurchaseGuard.fail("qa_budget_quote_mismatch")
     var payload: Dictionary = staged["payload"]
     var ownership: Dictionary = RenovationOwnership.decode_live_payload(payload)
     if not _valid_save_core(payload) or not bool(ownership.get("ok", false)) or qa_force_save_failure:
@@ -9107,7 +9121,7 @@ func _qa_confirm_renovation_purchase_quote(token: int) -> Dictionary:
     _renovation_commit_busy = false
     if not published:
         return RenovationPurchaseGuard.fail("not_published")
-    return {"ok": true, "instance_id": staged["instance_id"], "balance_after": cash}
+    return {"ok": true, "instance_id": staged["instance_id"], "balance_after": cash, "daily_outflow_after": totals["daily_outflow"], "lifetime_outflow_after": totals["lifetime_outflow"], "daily_budget_remaining": int(policy["daily_cap"]) - int(totals["daily_outflow"])}
 
 # The same catalog panel owns both substates. Hidden browse controls cannot
 # receive focus or pointer input; no separate modal can bypass the guard.
@@ -16296,6 +16310,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
         if not _set_backroom_layout_level(incoming_level,true):
             return false
     _discard_renovation_qa_quote()
+    qa_renovation_budget_policy = {}
     backroom_persisted_level=incoming_level
     renovation_ownership_state = ownership["state"]
     renovation_ownership_present = not bool(ownership["legacy"])

@@ -775,6 +775,7 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=(await _capture("dev148_purchase_closed_1280x720",Vector2i(1280,720))) and ok
     var confirmation_before: Dictionary=shop.call("_build_save_payload")
     shop.set("qa_enable_renovation_purchase",true)
+    shop.set("qa_renovation_budget_policy",{"daily_cap":35,"cash_floor":65})
     shop.set("qa_isolated_save_path",guard.QA_PATH)
     ok=bool(shop.call("_write_save_safely",guard.QA_PATH,confirmation_before)) and ok
     ok=bool(shop.call("_qa_open_renovation_confirmation","DeskLamp",15)) and ok
@@ -807,6 +808,7 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     shop.call("_hide_renovation_catalog")
     shop.set("qa_save_fault_stage","")
     shop.set("qa_enable_renovation_purchase",false)
+    shop.set("qa_renovation_budget_policy",{})
     shop.set("qa_isolated_save_path","")
     shop.call("_resume_pause")
     for suffix in ["", ".bak", ".pending", ".draft"]:

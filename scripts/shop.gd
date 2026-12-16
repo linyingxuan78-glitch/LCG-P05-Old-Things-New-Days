@@ -11928,6 +11928,8 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    if report_ui != null and report_ui.visible:
+        _layout_financial_report()
     _layout_decoration_preview_hud()
     _sync_decoration_board_presentation()
     if ledger_trend_chart != null:
@@ -15925,6 +15927,37 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
             ui_vfx.call("play_accent", "burst")
     return true
 
+# DEV148: reserve measured vertical space for financial reports. The
+# four-line summary expands under large text and alternate fonts. Keep the
+# next-day/save-retry notice, button and reveal accent in disjoint regions.
+# Legacy report geometry remains unchanged.
+func _layout_financial_report() -> void:
+    if report_ui == null or report_text == null or report_tomorrow == null or report_continue == null:
+        return
+    var panel_height: float = 460.0
+    report_text.position = Vector2(35, 142)
+    if renovation_ownership_present:
+        report_text.size = Vector2(585, 168)
+        report_text.size.y = maxf(168.0, report_text.get_combined_minimum_size().y)
+        report_tomorrow.position = Vector2(35, report_text.position.y + report_text.size.y + 12.0)
+        report_tomorrow.size = Vector2(582, 70)
+        report_tomorrow.size.y = maxf(70.0, report_tomorrow.get_combined_minimum_size().y)
+        report_continue.position = Vector2(181, report_tomorrow.position.y + report_tomorrow.size.y + 12.0)
+        panel_height = maxf(460.0, report_continue.position.y + report_continue.size.y + 46.0)
+    else:
+        report_text.size = Vector2(585, 126)
+        report_tomorrow.position = Vector2(35, 277)
+        report_tomorrow.size = Vector2(582, 70)
+        report_continue.position = Vector2(181, 362)
+    var dimensions: Vector2 = Vector2(650, panel_height)
+    report_ui.custom_minimum_size = dimensions
+    report_ui.size = dimensions
+    _center_panel(report_ui)
+    if ui_vfx != null:
+        var reveal: Control = ui_vfx.call("accent_for", "report_reveal") as Control
+        if reveal != null:
+            reveal.position = Vector2(35, panel_height - 23.0)
+
 func _finish_day() -> void:
     if control_practice_stage > 0:
         return
@@ -15975,6 +16008,7 @@ func _finish_day() -> void:
             preview = "TOMORROW  ·  DAY %d\n★ %s  ·  %s" % [day + 1, str(CATEGORY_NAMES[_featured_category(day + 1)]), tip]
         report_tomorrow.text = preview
     # Detailed conversion, trend, feedback and offers remain in the Ledger.
+    _layout_financial_report()
     report_ui.visible = true
     desk_ui.visible = false
     _refresh_tutorial_ui()
@@ -15993,6 +16027,7 @@ func _show_report_save_failure() -> void:
     _request_ui_cue("error")
     report_continue.text = "RETRY SAVE"
     report_tomorrow.text = "SAVE FAILED — CHECK STORAGE\nYour shop is paused. Retry before continuing."
+    _layout_financial_report()
     _focus_menu_controls(report_ui, "RETRY SAVE")
     if spoken_ui:
         _speak_short(report_tomorrow.text)

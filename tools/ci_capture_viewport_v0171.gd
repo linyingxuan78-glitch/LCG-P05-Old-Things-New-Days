@@ -822,12 +822,14 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     var financial_report: Label=shop.get("report_text")
     ok=ok and financial_report.text.contains("DECOR $-35") and financial_report.text.contains("TOTAL $-25")
     await create_timer(0.65).timeout
+    ok=_financial_report_rects_ok(shop) and ok
     ok=(await _capture("dev148_financial_report_normal_1280x720",Vector2i(1280,720))) and ok
     shop.set("high_contrast",true)
     shop.set("large_text",true)
     shop.call("_apply_accessibility")
     root.size=Vector2i(1920,1080)
     await create_timer(0.65).timeout
+    ok=_financial_report_rects_ok(shop) and ok
     ok=(await _capture("dev148_financial_report_comfort_1920x1080",Vector2i(1920,1080))) and ok
     shop.set("high_contrast",false)
     shop.set("large_text",false)
@@ -866,6 +868,19 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership") and not bool(shop.get("renovation_confirmation_active"))
     root.size=Vector2i(1280,720)
     print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview, owned inventory and isolated confirmation; human visual review still required; pass=",ok)
+    return ok
+
+# Geometry gate complements the actual PNG review; it must run after
+# the frame has settled so accessibility font/layout changes are measured.
+func _financial_report_rects_ok(shop: Node) -> bool:
+    var panel: Control = shop.get("report_ui")
+    var summary: Label = shop.get("report_text")
+    var tomorrow: Label = shop.get("report_tomorrow")
+    var proceed: Button = shop.get("report_continue")
+    var reveal: Control = shop.get("ui_vfx").call("accent_for", "report_reveal") as Control
+    var ok: bool = panel.visible and summary.size.y >= summary.get_combined_minimum_size().y and tomorrow.size.y >= tomorrow.get_combined_minimum_size().y and summary.get_rect().end.y + 8.0 <= tomorrow.position.y and tomorrow.get_rect().end.y + 8.0 <= proceed.position.y and proceed.get_rect().end.y + 30.0 <= panel.size.y and panel.size.y <= 680.0
+    ok = ok and reveal != null and proceed.get_rect().end.y + 8.0 <= reveal.position.y and reveal.get_rect().end.y <= panel.size.y
+    print("DEV148 FINANCIAL REPORT LAYOUT QA: large_text=", shop.get("large_text"), " summary=", summary.get_rect(), " tomorrow=", tomorrow.get_rect(), " continue=", proceed.get_rect(), " panel=", panel.size, " pass=", ok)
     return ok
 
 # Actual workbench transactions, seeded purchases and a QA-only fixed camera.

@@ -5,6 +5,7 @@ const RenovationCatalog = preload("res://scripts/renovation_catalog.gd")
 const RenovationOwnership = preload("res://scripts/renovation_ownership.gd")
 const RenovationPurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
 const RenovationAccounting = preload("res://scripts/renovation_accounting.gd")
+const RenovationPlacement = preload("res://scripts/renovation_placement.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -16173,6 +16174,11 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
     # into .pending commits a save. A false result must never publish new data.
     if qa_mode and path == SAVE_PATH:
         return false
+    # DEV149 placement fixtures may only be published to the dedicated QA path.
+    # Reject before even creating a draft; no ordinary save can adopt them.
+    if data.has(RenovationPlacement.KEY) or RenovationPlacement.is_fixture_file(path):
+        if not qa_mode or path != RenovationPlacement.QA_PATH or not data.has(RenovationPlacement.KEY) or not bool(RenovationPlacement.decode(data).get("ok", false)):
+            return false
     var draft_path: String = path + SAVE_DRAFT_SUFFIX
     var pending_path: String = path + SAVE_PENDING_SUFFIX
     # A recognized but unreadable ownership snapshot must not be silently
@@ -16219,6 +16225,8 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
 
 func _promote_pending_save(path: String) -> bool:
     if qa_mode and (path == SAVE_PATH or qa_save_fault_stage=="promote"):
+        return false
+    if RenovationPlacement.is_fixture_file(path) and (not qa_mode or path != RenovationPlacement.QA_PATH):
         return false
     var pending_path: String = path + SAVE_PENDING_SUFFIX
     # Promotion may be called independently of the writer. Recheck all
@@ -16274,6 +16282,8 @@ func _read_save_json(path: String) -> Dictionary:
 # Do not migrate a QA-only namespace into the live save path.
 func _has_blocking_ownership_file(path: String) -> bool:
     var raw: Dictionary = _read_save_json(path)
+    if raw.has(RenovationPlacement.KEY) or (RenovationPlacement.is_fixture_file(path) and not raw.is_empty()):
+        return not qa_mode or not RenovationPlacement.is_fixture_file(path) or not raw.has(RenovationPlacement.KEY) or not _valid_save_core(raw)
     if raw.has(RenovationOwnership.QA_KEY):
         if path.begins_with(SAVE_PATH) or not qa_mode:
             return true
@@ -16285,6 +16295,9 @@ func _read_save_data(path: String) -> Dictionary:
     var data: Dictionary = _read_save_json(path)
     if data.is_empty() or not _valid_save_core(data):
         return {}
+    if data.has(RenovationPlacement.KEY) or RenovationPlacement.is_fixture_file(path):
+        if not qa_mode or not RenovationPlacement.is_fixture_file(path) or not data.has(RenovationPlacement.KEY):
+            return {}
     if data.has(RenovationOwnership.QA_KEY) and (not qa_mode or path.begins_with(SAVE_PATH)):
         return {}
     return data
@@ -16298,6 +16311,8 @@ func _valid_save_number(value: Variant) -> bool:
     return is_finite(float(value)) and absf(float(value)) <= 9007199254740991.0
 
 func _valid_save_core(data: Dictionary) -> bool:
+    if data.has(RenovationPlacement.KEY) and (not qa_mode or not bool(RenovationPlacement.decode(data).get("ok", false))):
+        return false
     if data.has(RenovationOwnership.QA_KEY):
         if not qa_mode or not bool(RenovationOwnership.decode_payload(data).get("ok", false)):
             return false
@@ -16359,7 +16374,9 @@ func _load_game() -> bool:
     return _apply_save_payload(_select_valid_save_data(SAVE_PATH))
 
 func _apply_save_payload(data: Dictionary) -> bool:
-    if not _valid_save_core(data):
+    # DEV149 fixtures are only decoded by the isolated test harness.
+    # Never silently discard placement records when restoring the live shop.
+    if data.has(RenovationPlacement.KEY) or not _valid_save_core(data):
         return false
     var ownership: Dictionary = RenovationOwnership.decode_live_payload(data)
     if not bool(ownership.get("ok", false)):

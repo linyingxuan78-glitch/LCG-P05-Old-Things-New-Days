@@ -4,6 +4,7 @@ const TEMP_PATH: String = "user://lcg_p05_qa_v0163_isolated_save.json"
 const Ownership = preload("res://scripts/renovation_ownership.gd")
 const PurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
 const Accounting = preload("res://scripts/renovation_accounting.gd")
+const Placement = preload("res://scripts/renovation_placement.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1250,6 +1251,156 @@ func _financial_ledger(shop: Node, problems: Array[String]) -> void:
         _expect(not FileAccess.file_exists(PurchaseGuard.QA_PATH+suffix), "DEV148 financial fixture left behind", problems)
     print("DEV148 FINANCIAL LEDGER QA: original operating fields, pure projection, explicit QA purchases, real day close/retry, byte preservation, closed-day recovery, next-day rollover, ledger/chart read-only, legacy and overflow")
 
+# DEV149 isolated placement foundation: use real production save writer,
+# but never apply a fixture payload to the live game or create world nodes.
+func _placement_foundation(shop: Node, problems: Array[String]) -> void:
+    var live_before: Dictionary = shop.call("_build_save_payload")
+    var prior_fault: String = str(shop.get("qa_save_fault_stage"))
+    var prior_recovered: bool = bool(shop.get("recovered_save"))
+    var path: String = Placement.QA_PATH
+    var wrong_path: String = "user://lcg_p05_qa_dev149_wrong_path.json"
+    for target in [path, wrong_path]:
+        for suffix in ["", ".pending", ".bak", ".draft"]:
+            if FileAccess.file_exists(target + suffix):
+                DirAccess.remove_absolute(ProjectSettings.globalize_path(target + suffix))
+    shop.set("qa_save_fault_stage", "")
+    var seed: Dictionary = live_before.duplicate(true)
+    seed.erase(Ownership.LIVE_KEY)
+    seed["cash"] = 100
+    var empty: Dictionary = Placement.decode(seed)
+    _expect(bool(empty.get("ok", false)) and bool(empty.get("legacy", false)) and not seed.has(Placement.KEY), "DEV149 legacy empty placement", problems)
+    _expect(not Placement.PLAYER_PLACEMENT_ENABLED and not bool(Placement.player_eligibility().get("ok", false)), "DEV149 public gate", problems)
+    var fixture: Dictionary = seed
+    for item in ["ReadingChair", "EntryPlantStand", "DeskLamp", "DeskBooks"]:
+        var acquired: Dictionary = PurchaseGuard.prepare_qa(fixture, item, 5)
+        _expect(bool(acquired.get("ok", false)), "DEV149 fixture acquisition " + item, problems)
+        if not bool(acquired.get("ok", false)):
+            shop.set("qa_save_fault_stage", prior_fault)
+            return
+        fixture = acquired["payload"]
+    fixture[Placement.KEY] = Placement.empty_state()
+    var baseline: Dictionary = fixture.duplicate(true)
+    var before_totals: Dictionary = Accounting.summarize(baseline)
+    _expect(bool(before_totals.get("ok", false)) and int(baseline["cash"]) == 80 and int(before_totals.get("lifetime_outflow", -1)) == 20, "DEV149 fixture accounting baseline", problems)
+    _expect(not bool(Placement.stage_pose(baseline, 1, "fixture_floor", 7, 1, 0, false).get("ok", false)), "DEV149 disabled stage", problems)
+    _expect(not bool(Placement.stage_retract(baseline, 1, false).get("ok", false)), "DEV149 disabled retract", problems)
+    for pair in [
+        [1, "fixture_floor", 3, 3, 0, "protected_space"],
+        [1, "fixture_floor", 0, 0, 0, "protected_space"],
+        [1, "fixture_floor", 10, 8, 1, "outside_zone"],
+        [3, "fixture_floor", 7, 1, 0, "incompatible_surface"],
+        [3, "fixture_table", 0, 0, 0, "protected_space"],
+        [1, "missing_zone", 7, 1, 0, "unknown_zone"],
+        [1, "fixture_floor", 7.5, 1, 0, "invalid_pose"],
+        [1, "fixture_floor", 7, 1, 4, "invalid_pose"],
+        [1, "fixture_floor", NAN, 1, 0, "invalid_pose"],
+        [99, "fixture_floor", 7, 1, 0, "unowned_instance"]
+    ]:
+        var invalid: Dictionary = Placement.stage_pose(baseline, pair[0], pair[1], pair[2], pair[3], pair[4], true)
+        _expect(invalid.get("reason") == pair[5], "DEV149 rejection " + str(pair[5]), problems)
+    _expect(bool(Placement.stage_pose(baseline, 1, "fixture_floor", 10, 7, 0, true).get("ok", false)), "DEV149 exact boundary contact", problems)
+    var first: Dictionary = Placement.stage_pose(baseline, 1, "fixture_floor", 7, 1, 0, true)
+    _expect(bool(first.get("ok", false)), "DEV149 first placement", problems)
+    if bool(first.get("ok", false)):
+        var placed: Dictionary = first["payload"]
+        var second: Dictionary = Placement.stage_pose(placed, 2, "fixture_floor", 9, 1, 0, true)
+        _expect(bool(second.get("ok", false)), "DEV149 touching footprints", problems)
+        if bool(second.get("ok", false)):
+            var two: Dictionary = second["payload"]
+            _expect(Placement.stage_pose(two, 1, "fixture_floor", 7, 1, 1, true).get("reason") == "occupied_space", "DEV149 rotated overlap", problems)
+            _expect(Placement.stage_pose(two, 2, "fixture_floor", 8, 1, 0, true).get("reason") == "occupied_space", "DEV149 moving overlap", problems)
+            var moved: Dictionary = Placement.stage_pose(two, 1, "fixture_floor", 7, 5, 1, true)
+            _expect(bool(moved.get("ok", false)), "DEV149 rotate and move", problems)
+            if bool(moved.get("ok", false)):
+                var three: Dictionary = Placement.stage_pose(moved["payload"], 3, "fixture_table", 2, 0, 0, true)
+                _expect(bool(three.get("ok", false)), "DEV149 tabletop support", problems)
+                if bool(three.get("ok", false)):
+                    var four: Dictionary = Placement.stage_pose(three["payload"], 4, "fixture_table", 3, 0, 0, true)
+                    _expect(bool(four.get("ok", false)), "DEV149 independent tabletop footprints", problems)
+                    if bool(four.get("ok", false)):
+                        var retracted: Dictionary = Placement.stage_retract(four["payload"], 1, true)
+                        _expect(bool(retracted.get("ok", false)), "DEV149 retract", problems)
+                        if bool(retracted.get("ok", false)):
+                            var final_state: Dictionary = retracted["payload"]
+                            _expect(Placement.stage_retract(final_state, 1, true).get("reason") == "not_placed", "DEV149 repeat retract", problems)
+                            _expect(bool(Placement.stage_pose(final_state, 1, "fixture_floor", 7, 5, 1, true).get("ok", false)), "DEV149 reuse without repurchase", problems)
+                            var unchanged: Dictionary = final_state.duplicate(true)
+                            unchanged.erase(Placement.KEY)
+                            var original: Dictionary = baseline.duplicate(true)
+                            original.erase(Placement.KEY)
+                            _expect(unchanged == original and Accounting.summarize(final_state) == before_totals and (unchanged["stock"] as Array).size() == 27, "DEV149 immutable acquisition/cash/business", problems)
+            var malformed: Dictionary = two.duplicate(true)
+            malformed[Placement.KEY]["records"].append(malformed[Placement.KEY]["records"][0].duplicate(true))
+            _expect(Placement.decode(malformed).get("reason") == "duplicate_placement", "DEV149 duplicate record", problems)
+            malformed = two.duplicate(true)
+            malformed[Placement.KEY]["records"][0]["x"] = 8
+            _expect(Placement.decode(malformed).get("reason") == "occupied_space", "DEV149 invalid persisted collision", problems)
+            malformed = two.duplicate(true)
+            malformed[Placement.KEY]["schema"] = 2
+            _expect(not bool(Placement.decode(malformed).get("ok", false)), "DEV149 unknown schema", problems)
+            malformed = two.duplicate(true)
+            malformed[Placement.KEY]["records"][0]["extra"] = true
+            _expect(not bool(Placement.decode(malformed).get("ok", false)), "DEV149 unknown record field", problems)
+            # Publish baseline, inject pre-publish and promotion failures;
+            # use actual parsed pending payload for the second transaction.
+            _expect(bool(shop.call("_write_save_safely", path, baseline)), "DEV149 baseline publication", problems)
+            var primary_bytes: String = FileAccess.get_file_as_string(path)
+            shop.set("qa_save_fault_stage", "before_publish")
+            _expect(not bool(shop.call("_write_save_safely", path, placed)), "DEV149 before publish fault", problems)
+            _expect(FileAccess.get_file_as_string(path) == primary_bytes and not FileAccess.file_exists(path + ".pending") and not FileAccess.file_exists(path + ".bak"), "DEV149 failed publish byte protection", problems)
+            var old: Dictionary = shop.call("_select_valid_save_data", path)
+            _expect(old == JSON.parse_string(primary_bytes), "DEV149 unpublished draft ignored", problems)
+            shop.set("qa_save_fault_stage", "promote")
+            _expect(bool(shop.call("_write_save_safely", path, placed)), "DEV149 committed pending", problems)
+            var pending_bytes: String = FileAccess.get_file_as_string(path + ".pending")
+            _expect(pending_bytes == JSON.stringify(placed) and FileAccess.get_file_as_string(path) == primary_bytes, "DEV149 pending/primary bytes", problems)
+            var recovered: Dictionary = shop.call("_select_valid_save_data", path)
+            _expect(recovered == JSON.parse_string(pending_bytes) and bool(Placement.decode(recovered).get("ok", false)), "DEV149 pending JSON recovery", problems)
+            var retry: Dictionary = Placement.stage_pose(recovered, 2, "fixture_floor", 9, 1, 0, true)
+            _expect(bool(retry.get("ok", false)), "DEV149 recovered placement stage", problems)
+            if bool(retry.get("ok", false)):
+                var retry_payload: Dictionary = retry["payload"]
+                _expect(not bool(shop.call("_write_save_safely", path, retry_payload)), "DEV149 protected pending retry", problems)
+                _expect(FileAccess.get_file_as_string(path) == primary_bytes and FileAccess.get_file_as_string(path + ".pending") == pending_bytes and not FileAccess.file_exists(path + ".bak"), "DEV149 pending retry byte protection", problems)
+                shop.set("qa_save_fault_stage", "")
+                _expect(bool(shop.call("_write_save_safely", path, retry_payload)), "DEV149 publish actual recovered retry", problems)
+                var committed_bytes: String = FileAccess.get_file_as_string(path)
+                _expect(committed_bytes == JSON.stringify(retry_payload) and FileAccess.get_file_as_string(path + ".bak") == pending_bytes and not FileAccess.file_exists(path + ".pending"), "DEV149 actual recovered primary/backup bytes", problems)
+                var restored: Dictionary = shop.call("_read_save_data", path)
+                var decoded: Dictionary = Placement.decode(restored)
+                _expect(restored == JSON.parse_string(committed_bytes) and bool(decoded.get("ok", false)) and (decoded.get("state", {}).get("records", []) as Array).size() == 2 and Accounting.summarize(restored) == before_totals, "DEV149 recovered occupancy/accounting", problems)
+                # Recognized incompatible backup must survive rotation.
+                var bad_backup: Dictionary = restored.duplicate(true)
+                bad_backup[Placement.KEY]["schema"] = 99
+                var bad_bytes: String = JSON.stringify(bad_backup)
+                var file: FileAccess = FileAccess.open(path + ".bak", FileAccess.WRITE)
+                if file != null:
+                    file.store_string(bad_bytes)
+                    file.close()
+                _expect(file != null and not bool(shop.call("_write_save_safely", path, retry_payload)) and not bool(shop.call("_promote_pending_save", path)), "DEV149 incompatible backup blocks write/promotion", problems)
+                _expect(FileAccess.get_file_as_string(path) == committed_bytes and FileAccess.get_file_as_string(path + ".bak") == bad_bytes and not FileAccess.file_exists(path + ".pending"), "DEV149 incompatible backup bytes", problems)
+                _expect(not bool(shop.call("_apply_save_payload", restored)) and live_before == shop.call("_build_save_payload"), "DEV149 live apply rejection", problems)
+                _expect(not bool(shop.call("_write_save_safely", wrong_path, restored)) and not FileAccess.file_exists(wrong_path), "DEV149 wrong path denied before draft", problems)
+                var stray: FileAccess = FileAccess.open(wrong_path, FileAccess.WRITE)
+                if stray != null:
+                    stray.store_string(committed_bytes)
+                    stray.close()
+                _expect(stray != null and (shop.call("_read_save_data", wrong_path) as Dictionary).is_empty() and not bool(shop.call("_write_save_safely", wrong_path, live_before)) and FileAccess.get_file_as_string(wrong_path) == committed_bytes, "DEV149 misrouted fixture preserved", problems)
+                shop.set("qa_mode", false)
+                var disabled_write: bool = not bool(shop.call("_write_save_safely", path, restored))
+                var disabled_read: bool = (shop.call("_read_save_data", path) as Dictionary).is_empty()
+                shop.set("qa_mode", true)
+                _expect(disabled_write and disabled_read and FileAccess.get_file_as_string(path) == committed_bytes, "DEV149 production mode isolation", problems)
+    _expect(live_before == shop.call("_build_save_payload") and fixture == baseline, "DEV149 live and input unchanged", problems)
+    shop.set("qa_save_fault_stage", prior_fault)
+    shop.set("recovered_save", prior_recovered)
+    for target in [path, wrong_path]:
+        for suffix in ["", ".pending", ".bak", ".draft"]:
+            if FileAccess.file_exists(target + suffix):
+                DirAccess.remove_absolute(ProjectSettings.globalize_path(target + suffix))
+            _expect(not FileAccess.file_exists(target + suffix), "DEV149 isolated fixture cleanup", problems)
+    print("DEV149 PLACEMENT FOUNDATION QA: fixture footprints/surfaces, protected space, rotation/move/retract/reuse, immutable ownership/cash, pending retry/recovery, incompatible backup and wrong-path isolation")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1362,6 +1513,7 @@ func _run() -> void:
     _purchase_confirmation_ui(shop, problems)
     _decoration_accounting(shop, problems)
     _financial_ledger(shop, problems)
+    _placement_foundation(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

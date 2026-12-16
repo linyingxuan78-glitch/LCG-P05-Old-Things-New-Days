@@ -4,6 +4,7 @@ extends SceneTree
 ## Not a player feature, store screenshot, or evidence of human playability.
 
 const OUT_DIR: String = "res://documentation/windows_visual_previews"
+const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -867,11 +868,74 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     ok=bool(shop.call("_apply_save_payload",catalog_save)) and ok
     ok=ok and not (shop.call("_build_save_payload") as Dictionary).has("renovation_ownership") and not bool(shop.get("renovation_confirmation_active"))
     root.size=Vector2i(1280,720)
+    ok=(await _capture_dev149_preview(shop)) and ok
     print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview, owned inventory and isolated confirmation; human visual review still required; pass=",ok)
     return ok
 
 # Geometry gate complements the actual PNG review; it must run after
 # the frame has settled so accessibility font/layout changes are measured.
+func _capture_dev149_preview(shop: Node3D) -> bool:
+    var before: Dictionary = shop.call("_build_save_payload")
+    var world: Node3D = shop.get("world")
+    var children: int = world.get_child_count()
+    var old_process: bool = shop.is_processing()
+    var old_physics: bool = shop.is_physics_processing()
+    var old_paused: bool = bool(shop.get("paused"))
+    var ui: CanvasLayer = shop.get("ui_layer")
+    var old_ui: bool = ui.visible
+    var previous_camera: Camera3D = root.get_camera_3d()
+    var old_size: Vector2i = root.size
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("paused",true)
+    var controller = PlacementPreview.new()
+    controller.name = "DEV149VisualPreview"
+    shop.add_child(controller)
+    await physics_frame
+    await physics_frame
+    var found: Dictionary = controller.find_clear(shop,"EntryPlantStand",1.0,Vector2(-3,-2),true)
+    var ok: bool = bool(found.get("ok",false)) and previous_camera != null
+    var capture_camera := Camera3D.new()
+    capture_camera.name = "DEV149EvidenceCamera"
+    shop.add_child(capture_camera)
+    if ok:
+        var point: Vector2 = found["centre"]
+        var first: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
+        ok = bool(first.get("ok",false))
+        if ok:
+            var bounds: AABB = first["bounds"]
+            var target: Vector3 = bounds.get_center()
+            capture_camera.fov=50.0
+            capture_camera.near=0.05
+            capture_camera.global_position=target+Vector3(0.65,0.75,0.85)
+            capture_camera.look_at(target,Vector3.UP)
+            capture_camera.make_current()
+            ui.visible=false
+            root.size=Vector2i(1280,720)
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_preview_floor_1280x720",Vector2i(1280,720))) and ok
+            var rotated: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,1,1.0,true)
+            ok=bool(rotated.get("ok",false)) and controller.get_child_count()==1 and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_preview_rotated_1280x720",Vector2i(1280,720))) and ok
+            controller.clear_preview()
+            ok=controller.get_child_count()==0 and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("dev149_preview_cancelled_1280x720",Vector2i(1280,720))) and ok
+    controller.clear_preview()
+    controller.free()
+    if is_instance_valid(previous_camera):
+        previous_camera.make_current()
+    capture_camera.free()
+    ui.visible=old_ui
+    root.size=old_size
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    ok=ok and world.get_child_count()==children and before==shop.call("_build_save_payload")
+    print("DEV149 PHYSICS PREVIEW VISUAL QA: samples=",found.get("clear_count",0)," pass=",ok)
+    return ok
+
 func _financial_report_rects_ok(shop: Node) -> bool:
     var panel: Control = shop.get("report_ui")
     var summary: Label = shop.get("report_text")

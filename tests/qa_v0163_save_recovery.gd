@@ -6,6 +6,7 @@ const PurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
 const Accounting = preload("res://scripts/renovation_accounting.gd")
 const Placement = preload("res://scripts/renovation_placement.gd")
 const Geometry = preload("res://scripts/renovation_geometry.gd")
+const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1526,6 +1527,96 @@ func _actual_geometry(shop: Node, problems: Array[String]) -> void:
     _expect(denied.get("reason")=="qa_disabled", "DEV149 public geometry survey gate", problems)
     print("DEV149 ACTUAL GEOMETRY QA: measured eight imported models, live architecture/shelves/fixtures, source route envelopes, conservative bounds, rotation and read-only isolation")
 
+# Actual physics-space query and transient scene visual. Freeze shop
+# simulation across physics frames; no disk, stock or purchase changes.
+func _placement_preview(shop: Node, problems: Array[String]) -> void:
+    var before: Dictionary = shop.call("_build_save_payload")
+    var world: Node3D = shop.get("world")
+    var children: int = world.get_child_count()
+    var shop_children: int = shop.get_child_count()
+    var random_state: int = (shop.get("rng") as RandomNumberGenerator).state
+    var old_process: bool = shop.is_processing()
+    var old_physics: bool = shop.is_physics_processing()
+    var old_paused: bool = bool(shop.get("paused"))
+    var old_playing: bool = bool(shop.get("playing"))
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("paused",true)
+    var controller = PlacementPreview.new()
+    controller.name = "DEV149QAPreview"
+    shop.add_child(controller)
+    await physics_frame
+    await physics_frame
+    var found: Dictionary = controller.find_clear(shop,"EntryPlantStand",1.0,Vector2(-3,-2),true)
+    _expect(bool(found.get("ok",false)), "DEV149 actual physics clear sample " + str(found.get("reason","")), problems)
+    var clear_count: int = int(found.get("clear_count",0))
+    var overlap_count: int = 0
+    if bool(found.get("ok",false)):
+        var point: Vector2 = found["centre"]
+        var first: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
+        _expect(bool(first.get("ok",false)) and controller.get_child_count()==1, "DEV149 actual first preview " + str(first.get("reason","")), problems)
+        if bool(first.get("ok",false)):
+            var first_id: int = int(first["visual_id"])
+            var first_box: AABB = first["bounds"]
+            var second: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,1,1.0,true)
+            _expect(bool(second.get("ok",false)) and controller.get_child_count()==1 and not is_instance_id_valid(first_id), "DEV149 actual rotate/replacement", problems)
+            if bool(second.get("ok",false)):
+                var second_box: AABB = second["bounds"]
+                _expect(is_equal_approx(first_box.size.x,second_box.size.z) and is_equal_approx(first_box.size.z,second_box.size.x) and is_equal_approx(first_box.position.y,second_box.position.y), "DEV149 preview actual rotated bounds", problems)
+                _expect(not bool(shop.call("_stock_visual_has_collision",controller)), "DEV149 preview adds no physical collider", problems)
+        controller.clear_preview()
+        _expect(controller.get_child_count()==0, "DEV149 explicit cancel cleanup", problems)
+        var survey: Dictionary = Geometry.survey(shop)
+        var entry: Vector3 = survey["entry"]
+        var route: Dictionary = controller.show_pose(shop,"EntryPlantStand",Vector2(entry.x,entry.z),0,1.0,true)
+        _expect(route.get("reason")=="protected_space" and controller.get_child_count()==0, "DEV149 preview protected route", problems)
+        _expect(controller.show_pose(shop,"DeskLamp",point,0,1.0,true).get("reason")=="unsupported_surface", "DEV149 preview tabletop gate", problems)
+        # Actual isolated StaticBody3D with no visual mesh. It is outside
+        # ShopEnvironment, so only real physics (not survey) can catch it.
+        var blocker := StaticBody3D.new()
+        blocker.name = "DEV149PhysicsFixture"
+        blocker.collision_layer = 1 << 30
+        blocker.collision_mask = 0
+        var collision := CollisionShape3D.new()
+        var shape := BoxShape3D.new()
+        shape.size = Vector3(0.25,0.25,0.25)
+        collision.shape = shape
+        blocker.add_child(collision)
+        shop.add_child(blocker)
+        blocker.global_position = Vector3(point.x,float(survey["floor_y"])+0.14,point.y)
+        await physics_frame
+        await physics_frame
+        var blocked: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
+        overlap_count = int(blocked.get("hit_count",0))
+        _expect(blocked.get("reason")=="physics_overlap" and (blocked.get("hit_ids",[]) as Array).has(blocker.get_instance_id()) and controller.get_child_count()==0, "DEV149 actual physics body rejected", problems)
+        blocker.free()
+        await physics_frame
+        await physics_frame
+        var reopened: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
+        _expect(bool(reopened.get("ok",false)), "DEV149 collider removal recovery", problems)
+        var denied: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,false)
+        _expect(denied.get("reason")=="qa_disabled_or_unsafe" and controller.get_child_count()==0, "DEV149 explicit gate clears preview", problems)
+        _expect(bool(controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true).get("ok",false)), "DEV149 reopen before mode revocation", problems)
+        shop.set("playing",true)
+        shop.set("paused",false)
+        await process_frame
+        await process_frame
+        _expect(controller.get_child_count()==0, "DEV149 unsafe mode auto cleanup", problems)
+        shop.set("paused",true)
+        shop.set("playing",old_playing)
+        shop.set("qa_mode",false)
+        var public_denied: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
+        shop.set("qa_mode",true)
+        _expect(public_denied.get("reason")=="qa_disabled_or_unsafe" and controller.get_child_count()==0, "DEV149 production preview gate", problems)
+    controller.clear_preview()
+    controller.free()
+    shop.set("playing",old_playing)
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    _expect(before==shop.call("_build_save_payload") and world.get_child_count()==children and shop.get_child_count()==shop_children and (shop.get("rng") as RandomNumberGenerator).state==random_state, "DEV149 actual preview live state/cleanup", problems)
+    print("DEV149 PHYSICS PREVIEW QA: both-turn clear=",clear_count," / 225, fixture_hits=",overlap_count,", transient model/rotation/cancel/revocation/cleanup")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1640,6 +1731,7 @@ func _run() -> void:
     _financial_ledger(shop, problems)
     _placement_foundation(shop, problems)
     _actual_geometry(shop, problems)
+    await _placement_preview(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

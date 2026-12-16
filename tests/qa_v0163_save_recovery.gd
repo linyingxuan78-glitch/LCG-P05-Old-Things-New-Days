@@ -5,6 +5,7 @@ const Ownership = preload("res://scripts/renovation_ownership.gd")
 const PurchaseGuard = preload("res://scripts/renovation_purchase_guard.gd")
 const Accounting = preload("res://scripts/renovation_accounting.gd")
 const Placement = preload("res://scripts/renovation_placement.gd")
+const Geometry = preload("res://scripts/renovation_geometry.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1401,6 +1402,102 @@ func _placement_foundation(shop: Node, problems: Array[String]) -> void:
             _expect(not FileAccess.file_exists(target + suffix), "DEV149 isolated fixture cleanup", problems)
     print("DEV149 PLACEMENT FOUNDATION QA: fixture footprints/surfaces, protected space, rotation/move/retract/reuse, immutable ownership/cash, pending retry/recovery, incompatible backup and wrong-path isolation")
 
+# Survey actual imported model scenes and live shop geometry without adding
+# nodes, advancing the clock, changing RNG, writing files or approving placement.
+func _actual_geometry(shop: Node, problems: Array[String]) -> void:
+    var world: Node3D = shop.get("world")
+    var before: Dictionary = shop.call("_build_save_payload")
+    var children: int = world.get_child_count()
+    var random_state: int = (shop.get("rng") as RandomNumberGenerator).state
+    var survey: Dictionary = Geometry.survey(shop)
+    _expect(bool(survey.get("ok",false)), "DEV149 actual geometry survey: " + str(survey.get("reason","unknown")), problems)
+    if not bool(survey.get("ok",false)):
+        return
+    var models: Dictionary = survey["models"]
+    var fixtures: Dictionary = survey["architecture"]
+    var room: Rect2 = survey["room"]
+    _expect(models.size()==8 and (survey["shelves"] as Dictionary).size()==9 and (survey["arrivals"] as Array).size()==9, "DEV149 actual model/shelf count", problems)
+    for id in models:
+        var bounds: AABB = models[id]["bounds"]
+        _expect(Geometry.valid_bounds(bounds), "DEV149 actual model bounds " + str(id), problems)
+        print("DEV149 GEOMETRY MODEL: ",id," surface=",models[id]["surface"]," origin=",bounds.position," size=",bounds.size)
+    for id in fixtures:
+        var bounds: AABB = fixtures[id]
+        print("DEV149 GEOMETRY FIXTURE: ",id," origin=",bounds.position," size=",bounds.size)
+    for id in survey["shelves"]:
+        var bounds: AABB = survey["shelves"][id]
+        print("DEV149 GEOMETRY SHELF: ",id," origin=",bounds.position," size=",bounds.size," arrival=",survey["arrivals"][int(id)])
+    var floor: AABB = fixtures["Floor"]
+    var counter: AABB = fixtures["CashRegisterCounter"]
+    var top: AABB = fixtures["CounterTop"]
+    var rear_left: AABB = fixtures["BackWallLeft"]
+    var rear_right: AABB = fixtures["BackWallRight"]
+    _expect(is_equal_approx(floor.size.x,17.6) and is_equal_approx(floor.size.z,17.6) and is_equal_approx(floor.end.y,0.0), "DEV149 floor measured against source", problems)
+    _expect(is_equal_approx(counter.size.x,3.2) and is_equal_approx(counter.size.z,1.25) and is_equal_approx(top.end.y,1.445), "DEV149 checkout measured against source", problems)
+    _expect(is_equal_approx(rear_right.position.x-rear_left.end.x,1.5), "DEV149 measured staff doorway", problems)
+    _expect(room.size.x>16.0 and room.size.y>16.0 and Geometry.xz(floor).encloses(room), "DEV149 interior envelope", problems)
+    var route_only: Dictionary = survey.duplicate(true)
+    var routes: Array[Dictionary] = []
+    var solids: Array[Dictionary] = []
+    for region in survey["regions"]:
+        if region["kind"]=="route":
+            routes.append(region)
+        else:
+            solids.append(region)
+    route_only["regions"]=routes
+    var fixtures_only: Dictionary = survey.duplicate(true)
+    fixtures_only["regions"]=solids
+    _expect(routes.size()>=40 and not solids.is_empty(), "DEV149 protected region coverage", problems)
+    for region in routes:
+        print("DEV149 GEOMETRY ROUTE: ",region["id"]," rect=",region["rect"])
+    for region in solids:
+        print("DEV149 GEOMETRY PROTECTED: ",region["id"]," rect=",region["rect"])
+    var chair: AABB = models["ReadingChair"]["bounds"]
+    var factor: float = minf(20.0,0.35/maxf(chair.size.x,maxf(chair.size.y,chair.size.z)))
+    var entry: Vector3 = survey["entry"]
+    var checkout: Vector3 = survey["checkout"]
+    _expect(Geometry.floor_candidate(route_only,"ReadingChair",Vector2(entry.x,entry.z),0,factor).get("reason")=="protected_space", "DEV149 entrance route protected", problems)
+    _expect(Geometry.floor_candidate(route_only,"ReadingChair",Vector2(checkout.x,checkout.z),1,factor).get("reason")=="protected_space", "DEV149 checkout route protected", problems)
+    _expect(Geometry.floor_candidate(fixtures_only,"ReadingChair",Vector2(counter.get_center().x,counter.get_center().z),0,factor).get("reason")=="protected_space", "DEV149 counter protected", problems)
+    for arrival in survey["arrivals"]:
+        var point: Vector3 = arrival
+        _expect(Geometry.floor_candidate(route_only,"ReadingChair",Vector2(point.x,point.z),0,factor).get("reason")=="protected_space", "DEV149 shelf approach protected", problems)
+    _expect(Geometry.floor_candidate(survey,"ReadingChair",room.end+Vector2.ONE,0,factor).get("reason")=="outside_room", "DEV149 wall limit", problems)
+    _expect(Geometry.floor_candidate(survey,"DeskLamp",room.get_center(),0,1.0).get("reason")=="unsupported_surface", "DEV149 tabletop floor rejection", problems)
+    _expect(Geometry.floor_candidate(survey,"ReadingChair",room.get_center(),4,factor).get("reason")=="invalid_candidate", "DEV149 rotation range", problems)
+    _expect(Geometry.floor_candidate(survey,"ReadingChair",room.get_center(),0,NAN).get("reason")=="invalid_candidate", "DEV149 nonfinite scale", problems)
+    # Rotation math checked independently of obstacles at a measured room point.
+    # Clearing regions here is a diagnostic copy, NOT a valid placement approval.
+    var math_only: Dictionary = survey.duplicate(true)
+    math_only["regions"]=[]
+    var normal: Dictionary = Geometry.floor_candidate(math_only,"ReadingChair",room.get_center(),0,factor)
+    var rotated: Dictionary = Geometry.floor_candidate(math_only,"ReadingChair",room.get_center(),1,factor)
+    _expect(bool(normal.get("ok",false)) and bool(rotated.get("ok",false)), "DEV149 measured rotation math", problems)
+    if bool(normal.get("ok",false)) and bool(rotated.get("ok",false)):
+        var n: Rect2 = normal["rect"]
+        var t: Rect2 = rotated["rect"]
+        _expect(is_equal_approx(n.size.x,t.size.y) and is_equal_approx(n.size.y,t.size.x) and n.get_center().is_equal_approx(t.get_center()), "DEV149 measured footprint rotation", problems)
+    # Report actual free candidates without inventing a usable slot. A fully
+    # conservative survey may block every point: that is a design blocker.
+    var samples: int = 0
+    var allowed: int = 0
+    var first_allowed: Vector2 = Vector2.ZERO
+    for x in range(-7,8):
+        for z in range(-7,8):
+            var point: Vector2 = Vector2(x,z)
+            samples+=1
+            if bool(Geometry.floor_candidate(survey,"ReadingChair",point,0,factor).get("ok",false)):
+                if allowed==0:
+                    first_allowed=point
+                allowed+=1
+    print("DEV149 GEOMETRY SAMPLE: room=",room," fixed=",solids.size()," routes=",routes.size()," samples=",samples," clear=",allowed," first_clear=",first_allowed," explicit_test_scale=",factor)
+    _expect(before==shop.call("_build_save_payload") and world.get_child_count()==children and (shop.get("rng") as RandomNumberGenerator).state==random_state, "DEV149 geometry survey changed live game", problems)
+    shop.set("qa_mode",false)
+    var denied: Dictionary = Geometry.survey(shop)
+    shop.set("qa_mode",true)
+    _expect(denied.get("reason")=="qa_disabled", "DEV149 public geometry survey gate", problems)
+    print("DEV149 ACTUAL GEOMETRY QA: measured eight imported models, live architecture/shelves/fixtures, source route envelopes, conservative bounds, rotation and read-only isolation")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -1514,6 +1611,7 @@ func _run() -> void:
     _decoration_accounting(shop, problems)
     _financial_ledger(shop, problems)
     _placement_foundation(shop, problems)
+    _actual_geometry(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

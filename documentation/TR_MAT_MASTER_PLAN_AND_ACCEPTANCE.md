@@ -1,4 +1,6 @@
 # LCG-P05 — TR & MAT 研发主线、技术美术验收与恢复断点
+
+> **TR-20/MAT actual audit checkpoint, 2026-12-16:** Read [formal technical-art audit](TR20_MAT_TECHNICAL_ART_AUDIT_2026-12-16.md) for the live acceptance matrix, 27 SKU/8 decor/26 GLB/15 shader source crosswalk, actual 794ca05 visual/performance evidence and prioritized findings. W3 artifact 17002651800 independently checked; selected calibrated tabletop/rotated/cancelled frames accepted for isolated engineering only. MAT-D01 (confirmed palette discrepancy) is the first recommended targeted repair, with MAT-E01 evidence coverage alongside it. TR-18 movement/retraction/dependency/durable QA save recovery remains explicitly open at runtime 794ca05. Original TR workstreams preserved; no formal purchase/placement or release. MAT-10 HOLD. This is a documentation checkpoint, not new gameplay certification.
 2026-12-16 | Old Things, New Days | Godot 4.4.1 | ui-vfx/stock-dust
 Owner instruction: retain the original development commitments; do not lose focus as DEV149 is subdivided. This record travels with the Godot project in GitHub. It is a scope-control and evidence index, not new runtime code or a claim of release readiness.
 

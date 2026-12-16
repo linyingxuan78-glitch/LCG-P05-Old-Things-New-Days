@@ -679,11 +679,24 @@ func _capture_interior_styles(shop: Node3D) -> bool:
         ok=bool(shop.call("_filter_renovation_catalog",category)) and ok
         await create_timer(0.65).timeout
         ok=(await _capture("dev148_catalog_%s_1280x720" % category,Vector2i(1280,720))) and ok
+    # Additional registered objects are captured through actual UI selection.
+    for category in ["lighting","tabletop","furniture","greenery"]:
+        ok=bool(shop.call("_filter_renovation_catalog",category)) and ok
+        ok=bool(shop.call("_select_renovation_index",1)) and ok
+        await create_timer(0.65).timeout
+        ok=(await _capture("dev148_catalog_expanded_%s_1280x720" % category,Vector2i(1280,720))) and ok
+    ok=bool(shop.call("_filter_renovation_catalog","all")) and ok
+    ok=bool(shop.call("_change_renovation_catalog_page",1)) and ok
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_catalog_page2_1280x720",Vector2i(1280,720))) and ok
     shop.set("high_contrast",true)
     shop.set("large_text",true)
     shop.call("_apply_accessibility")
     root.size=Vector2i(1920,1080)
+    await create_timer(0.65).timeout
+    ok=(await _capture("dev148_catalog_page2_comfort_1920x1080",Vector2i(1920,1080))) and ok
     ok=bool(shop.call("_filter_renovation_catalog","lighting")) and ok
+    ok=bool(shop.call("_select_renovation_index",0)) and ok
     shop.call("_rotate_renovation_preview")
     await create_timer(0.65).timeout
     ok=(await _capture("dev148_catalog_comfort_rotated_1920x1080",Vector2i(1920,1080))) and ok

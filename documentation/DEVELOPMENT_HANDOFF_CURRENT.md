@@ -39,3 +39,6 @@ See DEV148_READ_ONLY_RENOVATION_CATALOG.md for e924fc1 full native/EXE/351-PNG a
 
 ## DEV148 native failure and repair candidate (2026-12-16)
 5a78af6 both native runs failed 23/24 on six dummy renderer material errors despite UI assertions passing; no new EXE. Visual run success, independently verified 356 PNGs and inspected five catalog frames. See DEV148_CATALOG_INTERACTION_POLISH.md for exact evidence, bounded preview mesh lifetime candidate, selection/focus/reset polish and new QA. Do not certify the repair until real candidate-specific Linux/Windows/EXE and visuals pass. Release HOLD.
+
+## DEV148 lifecycle acceptance and expansion candidate (2026-12-16)
+9b0fe41 accepted for bounded read-only catalog: Linux/Windows 24/24, six prior material errors absent, source-free EXE smoke PASS, independently verified all 358 PNGs and seven catalog captures. See DEV148_CATALOG_ACCEPTANCE_EXPANSION.md. Eight-entry paged read-only candidate with six extra captures awaits native/EXE/visual verification; DEV148_OWNERSHIP_TRANSACTION_DESIGN.md is design only. No new price, purchases, permanent save fields, main merge or release. HOLD.

@@ -707,6 +707,11 @@ var renovation_entry_button: Button
 var renovation_category_buttons: Array[Button] = []
 var renovation_item_buttons: Array[Button] = []
 var renovation_visible_entries: Array[Dictionary] = []
+var renovation_filtered_entries: Array[Dictionary] = []
+var renovation_page: int = 0
+var renovation_prev_button: Button
+var renovation_next_button: Button
+var renovation_page_label: Label
 var renovation_category: String = "all"
 var renovation_selected_id: String = ""
 var renovation_preview_image: TextureRect
@@ -8903,11 +8908,18 @@ func _create_renovation_catalog_ui(parent: Node) -> void:
         filter.toggle_mode = true
         filter.tooltip_text = ""
         renovation_category_buttons.append(filter)
-    for index in range(4):
+    for index in range(RenovationCatalog.PAGE_SIZE):
         var item := _button(renovation_catalog_ui, "", Vector2(24, 140 + index * 63), Vector2(304, 53), _select_renovation_index.bind(index))
         item.tooltip_text = ""
         renovation_item_buttons.append(item)
-    renovation_catalog_status = _text(renovation_catalog_ui, Vector2(24, 410), Vector2(304, 178), 19, Color("eedab5"))
+    renovation_prev_button = _button(renovation_catalog_ui, "PREV", Vector2(24, 396), Vector2(94, 43), _change_renovation_catalog_page.bind(-1), "navigation")
+    renovation_prev_button.tooltip_text = ""
+    renovation_next_button = _button(renovation_catalog_ui, "NEXT", Vector2(234, 396), Vector2(94, 43), _change_renovation_catalog_page.bind(1), "navigation")
+    renovation_next_button.tooltip_text = ""
+    renovation_page_label = _text(renovation_catalog_ui, Vector2(124, 396), Vector2(104, 43), 18, Color("eedab5"))
+    renovation_page_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    renovation_page_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    renovation_catalog_status = _text(renovation_catalog_ui, Vector2(24, 452), Vector2(304, 146), 19, Color("eedab5"))
     renovation_preview_image = TextureRect.new()
     renovation_preview_image.position = Vector2(348, 136)
     renovation_preview_image.size = Vector2(588, 330)
@@ -8943,6 +8955,8 @@ func _open_renovation_catalog() -> bool:
 func _hide_renovation_catalog() -> void:
     _clear_renovation_preview()
     renovation_visible_entries.clear()
+    renovation_filtered_entries.clear()
+    renovation_page = 0
     renovation_selected_id = ""
     if renovation_catalog_ui != null:
         renovation_catalog_ui.visible = false
@@ -8962,13 +8976,43 @@ func _filter_renovation_catalog(category: String) -> bool:
     if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not category in RenovationCatalog.CATEGORIES:
         return false
     renovation_category = category
-    renovation_visible_entries = RenovationCatalog.entries(category)
+    renovation_page = 0
+    renovation_filtered_entries = RenovationCatalog.entries(category)
     for index in range(renovation_category_buttons.size()):
         var selected: bool = RenovationCatalog.CATEGORIES[index] == category
         var filter: Button = renovation_category_buttons[index]
         filter.set_pressed_no_signal(selected)
         # Mark selection in text, not only with focus or colour.
         filter.text = ("✓ " if selected else "") + str(RenovationCatalog.CATEGORIES[index]).to_upper()
+    _refresh_renovation_catalog_page()
+    renovation_category_buttons[RenovationCatalog.CATEGORIES.find(category)].grab_focus()
+    return true
+
+# Four large buttons per page keep the existing large-text and focus spacing.
+# Filtering resets to the first page; page navigation never changes category.
+func _renovation_page_count() -> int:
+    return maxi(1, ceili(float(renovation_filtered_entries.size()) / float(RenovationCatalog.PAGE_SIZE)))
+
+func _change_renovation_catalog_page(delta: int) -> bool:
+    if renovation_catalog_ui == null or not renovation_catalog_ui.visible or not delta in [-1, 1]:
+        return false
+    var next_page: int = renovation_page + delta
+    if next_page < 0 or next_page >= _renovation_page_count():
+        return false
+    renovation_page = next_page
+    _refresh_renovation_catalog_page()
+    if not renovation_visible_entries.is_empty():
+        renovation_item_buttons[0].grab_focus()
+    return true
+
+func _refresh_renovation_catalog_page() -> void:
+    renovation_visible_entries.clear()
+    var start: int = renovation_page * RenovationCatalog.PAGE_SIZE
+    for index in range(start, mini(start + RenovationCatalog.PAGE_SIZE, renovation_filtered_entries.size())):
+        renovation_visible_entries.append(renovation_filtered_entries[index])
+    renovation_prev_button.disabled = renovation_page == 0
+    renovation_next_button.disabled = renovation_page + 1 >= _renovation_page_count()
+    renovation_page_label.text = "%d / %d" % [renovation_page + 1, _renovation_page_count()]
     var keep_id: bool = false
     for index in range(renovation_item_buttons.size()):
         var item: Button = renovation_item_buttons[index]
@@ -8980,16 +9024,19 @@ func _filter_renovation_catalog(category: String) -> bool:
             item.tooltip_text = ""
             if entry["id"] == renovation_selected_id:
                 keep_id = true
-    var count: int = renovation_visible_entries.size()
-    renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, ownership or placement. No change to your shop." % [count, "item" if count == 1 else "items", category.capitalize()]
+    var count: int = renovation_filtered_entries.size()
+    renovation_catalog_status.text = "%d %s · %s\n\nBrowse and inspect only.\nNo purchases, placement or save changes." % [count, "item" if count == 1 else "items", renovation_category.capitalize()]
     if not keep_id:
         renovation_selected_id = ""
         if not renovation_visible_entries.is_empty():
             _select_renovation_index(0)
+        else:
+            _clear_renovation_preview()
+            renovation_preview_caption.text = "No items in this category."
+            renovation_rotate_button.disabled = true
+            renovation_reset_button.disabled = true
     _sync_renovation_selection()
     _focus_menu_controls(renovation_catalog_ui, "", true)
-    renovation_category_buttons[RenovationCatalog.CATEGORIES.find(category)].grab_focus()
-    return true
 
 func _sync_renovation_selection() -> void:
     for index in range(renovation_visible_entries.size()):

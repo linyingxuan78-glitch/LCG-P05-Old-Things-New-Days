@@ -6576,7 +6576,7 @@ func _check_retail_environment_balance(shop: Node, problems: Array[String]) -> v
 func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
     var catalog = preload("res://scripts/renovation_catalog.gd")
     var entries: Array[Dictionary] = catalog.entries()
-    if entries.size() != 4 or not catalog.entries("invalid").is_empty() or not catalog.lookup("invalid").is_empty():
+    if entries.size() != 8 or not catalog.entries("invalid").is_empty() or not catalog.lookup("invalid").is_empty():
         problems.append("DEV148 catalog cardinality/filter failure")
         return
     var ids: Array[String] = []
@@ -6608,8 +6608,43 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
         return
     var previous_id: int = 0
     var cached_ids: Dictionary = {}
+    var page_label: Label = shop.get("renovation_page_label")
+    var prev_button: Button = shop.get("renovation_prev_button")
+    var next_button: Button = shop.get("renovation_next_button")
+    if page_label.text != "1 / 2" or not prev_button.disabled or next_button.disabled or (shop.get("renovation_visible_entries") as Array).size() != 4:
+        problems.append("DEV148 initial pagination state incorrect")
+    if bool(shop.call("_change_renovation_catalog_page", -1)) or bool(shop.call("_change_renovation_catalog_page", 2)):
+        problems.append("DEV148 invalid page navigation accepted")
+    var first_view: SubViewport = shop.get("renovation_preview_viewport")
+    var first_view_id: int = first_view.get_instance_id() if first_view != null else 0
+    next_button.grab_focus()
+    var next_press := InputEventJoypadButton.new()
+    next_press.button_index = JOY_BUTTON_A
+    next_press.pressed = true
+    if not bool(shop.call("_handle_joypad_button", next_press)) or page_label.text != "2 / 2" or prev_button.disabled or not next_button.disabled:
+        problems.append("DEV148 controller page navigation failed")
+    if first_view_id != 0 and is_instance_id_valid(first_view_id):
+        problems.append("DEV148 first-page viewport retained")
+    if shop.get_viewport().gui_get_focus_owner() != (shop.get("renovation_item_buttons") as Array)[0]:
+        problems.append("DEV148 page focus not restored")
+    var extra_ids: Array[String] = ["ReadingFloorLamp","ReadingChair","KeepsakeBearDecor","BotanicalTablePlant"]
+    for index in range(extra_ids.size()):
+        var old_view: SubViewport = shop.get("renovation_preview_viewport")
+        var old_view_id: int = old_view.get_instance_id() if old_view != null else 0
+        if not bool(shop.call("_select_renovation_index", index)) or str(shop.get("renovation_selected_id")) != extra_ids[index]:
+            problems.append("DEV148 expanded item preview unavailable")
+        var new_view: SubViewport = shop.get("renovation_preview_viewport")
+        var new_pivot: Node3D = shop.get("renovation_preview_pivot")
+        if new_view == null or new_pivot == null or new_pivot.get_child_count() != 1 or not new_view.own_world_3d or new_view.find_world_3d() == world.get_world_3d():
+            problems.append("DEV148 expanded item preview not isolated")
+        if index > 0 and old_view_id != 0 and is_instance_id_valid(old_view_id):
+            problems.append("DEV148 expanded item previous viewport retained")
+    if bool(shop.call("_change_renovation_catalog_page", 1)):
+        problems.append("DEV148 next accepted beyond last page")
+    if not bool(shop.call("_change_renovation_catalog_page", -1)) or page_label.text != "1 / 2" or str(shop.get("renovation_selected_id")) != "DeskLamp":
+        problems.append("DEV148 return to first page failed")
     for category in ["lighting","tabletop","furniture","greenery"]:
-        if not bool(shop.call("_filter_renovation_catalog", category)) or (shop.get("renovation_visible_entries") as Array).size() != 1:
+        if not bool(shop.call("_filter_renovation_catalog", category)) or (shop.get("renovation_visible_entries") as Array).size() != 2 or page_label.text != "1 / 1" or not prev_button.disabled or not next_button.disabled:
             problems.append("DEV148 category filter failed")
         var viewport: SubViewport = shop.get("renovation_preview_viewport")
         var pivot: Node3D = shop.get("renovation_preview_pivot")
@@ -6730,7 +6765,7 @@ func _check_renovation_catalog(shop: Node, problems: Array[String]) -> void:
         problems.append("DEV148 catalog altered save or SKU count")
     shop.call("_resume_pause")
     shop.call("_new_game")
-    print("DEV148 RENOVATION CATALOG QA: four licensed entries, selection marks, bounded isolated meshes, rotation/reset, mapped input, viewport cleanup and immutable save")
+    print("DEV148 RENOVATION CATALOG QA: eight licensed entries, four-item pages, selection marks, bounded isolated meshes, rotation/reset, mapped input, viewport cleanup and immutable save")
 
 func _check_licensed_furnishing_accents(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")

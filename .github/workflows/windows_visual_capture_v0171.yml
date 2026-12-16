@@ -153,6 +153,8 @@ jobs:
               ("dev149_calibrated_tabletop_1280x720.png",(1280,720)),
               ("dev149_calibrated_rotated_1280x720.png",(1280,720)),
               ("dev149_calibrated_cancelled_1280x720.png",(1280,720)),
+              ("mat_d01_staged_normal_1280x720.png",(1280,720)),
+              ("mat_d01_staged_comfort_1280x720.png",(1280,720)),
               ("button_press_motion_1280x720.png",(1280,720)),
               ("notice_slide_1280x720.png",(1280,720)),
               ("album_fade_1280x720.png",(1280,720)),

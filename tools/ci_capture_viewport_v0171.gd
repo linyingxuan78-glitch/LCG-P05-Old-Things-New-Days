@@ -994,6 +994,31 @@ func _capture_dev149_calibrated(shop: Node3D) -> bool:
             ok=controller.get_child_count()==0 and ok
             await create_timer(0.45).timeout
             ok=(await _capture("dev149_calibrated_cancelled_1280x720",Vector2i(1280,720))) and ok
+            # MAT-D01: same actual camera and pose for all three named
+            # palettes, compare normal/comfort without changing geometry.
+            var old_contrast: bool=bool(shop.get("high_contrast"))
+            var old_large: bool=bool(shop.get("large_text"))
+            var old_soft: bool=bool(shop.get("soft_lighting"))
+            var mat_pair: Array=pair.duplicate(true)
+            mat_pair[2]["key"]="lamp"
+            mat_pair[2]["id"]="DeskLamp"
+            var mat_result: Dictionary=controller.show_layout(shop,mat_pair,true)
+            ok=bool(mat_result.get("ok",false)) and int(mat_result.get("count",0))==3 and ok
+            if bool(mat_result.get("ok",false)):
+                for comfort in [false,true]:
+                    shop.set("high_contrast",comfort)
+                    shop.set("large_text",comfort)
+                    shop.set("soft_lighting",comfort)
+                    shop.call("_apply_accessibility")
+                    await create_timer(0.55).timeout
+                    var label: String="comfort" if comfort else "normal"
+                    ok=(await _capture("mat_d01_staged_"+label+"_1280x720",Vector2i(1280,720))) and ok
+            controller.clear_layout()
+            shop.set("high_contrast",old_contrast)
+            shop.set("large_text",old_large)
+            shop.set("soft_lighting",old_soft)
+            shop.call("_apply_accessibility")
+            ok=controller.get_child_count()==0 and ok
     controller.clear_layout()
     controller.free()
     if is_instance_valid(previous_camera):

@@ -3187,8 +3187,39 @@ func _fit_licensed_furnishing(parent: Node3D, decor_id: String, category: String
     parent.add_child(anchor)
     return anchor
 
-# DEV147 visual polish: two verified GLB primitives per model. Copy materials
-# only for these fixed decorative instances; saleable copies retain source colours.
+# MAT-D01: one surface profile for fixed, catalogue and staged decor.
+# Keep the original imported material and all unrelated instances untouched.
+func _decor_profile_material(source: StandardMaterial3D, color: Color) -> StandardMaterial3D:
+    if source == null:
+        return null
+    var local: StandardMaterial3D = source.duplicate() as StandardMaterial3D
+    if local == null or local == source:
+        return null
+    local.albedo_color = color
+    local.roughness = 0.94
+    local.emission_enabled = false
+    return local
+
+# Canonical catalogue palette, not a caller-supplied arbitrary color.
+# Empty profiles are deliberately a no-op; decoration is not sale stock.
+func _apply_decor_instance_palette(anchor: Node3D, id: String) -> bool:
+    if not is_instance_valid(anchor):
+        return false
+    var entry: Dictionary = RenovationCatalog.lookup(id)
+    if entry.is_empty():
+        return false
+    var palette: Array = entry["palette"]
+    if palette.is_empty():
+        return true
+    if not id in ["DeskLamp", "EntryPlantStand", "EntryPlant"] or palette.size() != 2:
+        return false
+    var colors: Array[Color] = []
+    for value in palette:
+        colors.append(Color(str(value)))
+    return _polish_licensed_furnishing(anchor, colors)
+
+# DEV147 visual polish: two verified GLB primitives per model. Use local
+# surface overrides for fixed/staged world furnishings, not saleable copies.
 func _polish_licensed_furnishing(anchor: Node3D, colors: Array[Color]) -> bool:
     var meshes := anchor.find_children("*", "MeshInstance3D", true, false)
     if meshes.size() != 1 or colors.size() != 2:
@@ -3201,10 +3232,9 @@ func _polish_licensed_furnishing(anchor: Node3D, colors: Array[Color]) -> bool:
         var source: StandardMaterial3D = visual.get_active_material(surface) as StandardMaterial3D
         if source == null:
             return false
-        var local: StandardMaterial3D = source.duplicate() as StandardMaterial3D
-        local.albedo_color = colors[surface]
-        local.roughness = 0.94
-        local.emission_enabled = false
+        var local: StandardMaterial3D = _decor_profile_material(source, colors[surface])
+        if local == null:
+            return false
         locals.append(local)
     for surface in range(locals.size()):
         visual.set_surface_override_material(surface, locals[surface])
@@ -3240,9 +3270,9 @@ func _create_licensed_furnishing_accents(desk: Node3D, original_plant: Node3D) -
     # lamp shade/metal; stand wood/default; plant pot/foliage.
     # Muted amber, bronze and walnut separate the silhouettes from pale walls
     # and warm flooring, without adding lights, geometry or collision.
-    _polish_licensed_furnishing(lamp, [Color("b88b50"), Color("52473b")])
-    _polish_licensed_furnishing(stand, [Color("76563f"), Color("a18059")])
-    _polish_licensed_furnishing(plant, [Color("9e6650"), Color("50775d")])
+    if not _apply_decor_instance_palette(lamp, "DeskLamp") or not _apply_decor_instance_palette(stand, "EntryPlantStand") or not _apply_decor_instance_palette(plant, "EntryPlant"):
+        group.free()
+        return
     group.set_meta("entry_original_envelope", original_bounds)
     group.set_meta("desk_original_envelope", desk_bounds)
     # Only remove the previous decorative instance after the bounded
@@ -9435,10 +9465,9 @@ func _apply_renovation_preview_palette(anchor: Node3D, entry: Dictionary) -> boo
             var source: StandardMaterial3D = source_mesh.surface_get_material(surface) as StandardMaterial3D
             if source == null:
                 return false
-            var local: StandardMaterial3D = source.duplicate() as StandardMaterial3D
-            local.albedo_color = Color(str(palette[surface]))
-            local.roughness = 0.94
-            local.emission_enabled = false
+            var local: StandardMaterial3D = _decor_profile_material(source, Color(str(palette[surface])))
+            if local == null:
+                return false
             preview_mesh.surface_set_material(surface, local)
         renovation_preview_mesh_cache[id] = preview_mesh
     visual.mesh = preview_mesh

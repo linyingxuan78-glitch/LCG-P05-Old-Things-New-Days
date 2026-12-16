@@ -8,6 +8,7 @@ const Placement = preload("res://scripts/renovation_placement.gd")
 const Geometry = preload("res://scripts/renovation_geometry.gd")
 const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
 const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
+const DecorCatalog = preload("res://scripts/renovation_catalog.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1528,6 +1529,88 @@ func _actual_geometry(shop: Node, problems: Array[String]) -> void:
     _expect(denied.get("reason")=="qa_disabled", "DEV149 public geometry survey gate", problems)
     print("DEV149 ACTUAL GEOMETRY QA: measured eight imported models, live architecture/shelves/fixtures, source route envelopes, conservative bounds, rotation and read-only isolation")
 
+# MAT-D01: inspect real active slots, not just a palette flag or screenshot.
+func _mat_profile_matches(anchor: Node3D,id: String) -> bool:
+    if not is_instance_valid(anchor):
+        return false
+    var entry: Dictionary=DecorCatalog.lookup(id)
+    var palette: Array=entry["palette"]
+    var packed: PackedScene=load(str(entry["asset"])) as PackedScene
+    var raw:=Node3D.new()
+    raw.add_child(packed.instantiate())
+    var source_meshes:=raw.find_children("*","MeshInstance3D",true,false)
+    var actual_meshes:=anchor.find_children("*","MeshInstance3D",true,false)
+    var ok: bool=source_meshes.size()==actual_meshes.size() and not source_meshes.is_empty()
+    if ok:
+        for i in range(source_meshes.size()):
+            var source: MeshInstance3D=source_meshes[i] as MeshInstance3D
+            var actual: MeshInstance3D=actual_meshes[i] as MeshInstance3D
+            if source.mesh.get_surface_count()!=actual.mesh.get_surface_count():
+                ok=false
+                break
+            for surface in range(source.mesh.get_surface_count()):
+                var original: Material=source.get_active_material(surface)
+                var active: Material=actual.get_active_material(surface)
+                if palette.is_empty():
+                    ok=ok and original==active and source.mesh==actual.mesh
+                else:
+                    var mat: StandardMaterial3D=active as StandardMaterial3D
+                    if mat==null or surface>=palette.size():
+                        ok=false
+                        break
+                    ok=ok and active!=original and mat.albedo_color.is_equal_approx(Color(str(palette[surface]))) and is_equal_approx(mat.roughness,0.94) and not mat.emission_enabled
+    raw.free()
+    return ok
+
+func _mat_decor_profiles(shop: Node,problems: Array[String]) -> void:
+    var before: Dictionary=shop.call("_build_save_payload")
+    var group: Node3D=(shop.get("world") as Node3D).get_node_or_null("LicensedFurnishingAccents") as Node3D
+    var checked: int=0
+    for entry in DecorCatalog.entries():
+        var id: String=entry["id"]
+        var packed: PackedScene=load(str(entry["asset"])) as PackedScene
+        var raw:=Node3D.new()
+        var instance:=Node3D.new()
+        var sibling:=Node3D.new()
+        var catalogue:=Node3D.new()
+        for anchor in [raw,instance,sibling,catalogue]:
+            anchor.add_child(packed.instantiate())
+        var original_bounds: AABB=shop.call("_preview_mesh_bounds",raw,Transform3D.IDENTITY)
+        var source_state: Array=[]
+        for node in raw.find_children("*","MeshInstance3D",true,false):
+            var visual: MeshInstance3D=node as MeshInstance3D
+            for surface in range(visual.mesh.get_surface_count()):
+                var material: StandardMaterial3D=visual.get_active_material(surface) as StandardMaterial3D
+                source_state.append([material,material.albedo_color,material.roughness,material.emission_enabled] if material!=null else [null])
+        var applied: bool=bool(shop.call("_apply_decor_instance_palette",instance,id))
+        var applied_sibling: bool=bool(shop.call("_apply_decor_instance_palette",sibling,id))
+        var applied_catalogue: bool=bool(shop.call("_apply_renovation_preview_palette",catalogue,entry))
+        _expect(applied and applied_sibling and applied_catalogue and _mat_profile_matches(instance,id) and _mat_profile_matches(sibling,id) and _mat_profile_matches(catalogue,id),"MAT-D01 profile slots "+id,problems)
+        var after_state: Array=[]
+        for node in raw.find_children("*","MeshInstance3D",true,false):
+            var visual: MeshInstance3D=node as MeshInstance3D
+            for surface in range(visual.mesh.get_surface_count()):
+                var material: StandardMaterial3D=visual.get_active_material(surface) as StandardMaterial3D
+                after_state.append([material,material.albedo_color,material.roughness,material.emission_enabled] if material!=null else [null])
+        _expect(source_state==after_state,"MAT-D01 import material unchanged "+id,problems)
+        for anchor in [instance,sibling,catalogue]:
+            var actual: AABB=shop.call("_preview_mesh_bounds",anchor,Transform3D.IDENTITY)
+            _expect(actual.position.is_equal_approx(original_bounds.position) and actual.size.is_equal_approx(original_bounds.size),"MAT-D01 bounds unchanged "+id,problems)
+        if not (entry["palette"] as Array).is_empty():
+            var a: MeshInstance3D=instance.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+            var b: MeshInstance3D=sibling.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+            var c: MeshInstance3D=catalogue.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+            for surface in range(a.mesh.get_surface_count()):
+                _expect(a.get_active_material(surface)!=b.get_active_material(surface) and a.get_active_material(surface)!=c.get_active_material(surface),"MAT-D01 local resource isolation "+id,problems)
+            _expect(is_instance_valid(group) and _mat_profile_matches(group.get_node_or_null(id) as Node3D,id),"MAT-D01 actual fixed furnishing "+id,problems)
+        raw.free()
+        instance.free()
+        sibling.free()
+        catalogue.free()
+        checked+=1
+    _expect(checked==8 and before==shop.call("_build_save_payload"),"MAT-D01 eight catalogue IDs and business isolation",problems)
+    print("MAT-D01 PROFILE QA: checked=",checked," canonical profiles=3 empty no-op=5; active slots, source ownership, bounds and fixed contexts")
+
 # Actual physics-space query and transient scene visual. Freeze shop
 # simulation across physics frames; no disk, stock or purchase changes.
 func _placement_preview(shop: Node, problems: Array[String]) -> void:
@@ -1557,6 +1640,7 @@ func _placement_preview(shop: Node, problems: Array[String]) -> void:
         var first: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,0,1.0,true)
         _expect(bool(first.get("ok",false)) and controller.get_child_count()==1, "DEV149 actual first preview " + str(first.get("reason","")), problems)
         if bool(first.get("ok",false)):
+            _expect(_mat_profile_matches(controller.get_child(0) as Node3D,"EntryPlantStand"),"MAT-D01 actual physics preview palette",problems)
             var first_id: int = int(first["visual_id"])
             var first_box: AABB = first["bounds"]
             var second: Dictionary = controller.show_pose(shop,"EntryPlantStand",point,1,1.0,true)
@@ -1665,6 +1749,8 @@ func _calibrated_layout(shop: Node,problems: Array[String]) -> void:
                 var result: Dictionary=controller.show_layout(shop,[stand,_layout_pose("top",id,centre,0,"stand")],true)
                 _expect(bool(result.get("ok",false)), "DEV149 actual mesh tabletop "+id+" "+str(result.get("reason","")),problems)
                 if bool(result.get("ok",false)):
+                    var staged: Node=controller.get_child(0)
+                    _expect(_mat_profile_matches(staged.get_child(0) as Node3D,"EntryPlantStand") and _mat_profile_matches(staged.get_child(1) as Node3D,id),"MAT-D01 actual calibrated slots "+id,problems)
                     var a: AABB=result["records"]["stand"]["bounds"]
                     var b: AABB=result["records"]["top"]["bounds"]
                     _expect(is_equal_approx(a.end.y,b.position.y),"DEV149 tabletop physical contact height "+id,problems)
@@ -1827,6 +1913,7 @@ func _run() -> void:
     _placement_foundation(shop, problems)
     _actual_geometry(shop, problems)
     await _placement_preview(shop, problems)
+    _mat_decor_profiles(shop, problems)
     await _calibrated_layout(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()

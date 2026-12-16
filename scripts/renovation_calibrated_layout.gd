@@ -222,6 +222,8 @@ func show_layout(shop: Node,requests: Array,explicit_qa: bool) -> Dictionary:
         anchor.add_child(model)
         if bool(shop.call("_stock_visual_has_collision",anchor)) or not anchor.find_children("*","Light3D",true,false).is_empty():
             return _abort(stage,"unsafe_layout_model")
+        if not bool(shop.call("_apply_decor_instance_palette",anchor,id)):
+            return _abort(stage,"decor_palette_rejected")
         var original: AABB=survey["models"][id]["bounds"]
         var pivot:=Vector3(original.get_center().x,original.position.y,original.get_center().z)
         var basis:=Basis(Vector3.UP,float(turn)*PI*0.5).scaled(Vector3.ONE*factor)

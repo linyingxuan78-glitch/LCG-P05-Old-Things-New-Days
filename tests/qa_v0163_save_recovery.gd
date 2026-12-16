@@ -3,6 +3,7 @@ extends SceneTree
 const TEMP_PATH: String = "user://lcg_p05_qa_v0163_isolated_save.json"
 const Ownership = preload("res://scripts/renovation_ownership.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
+const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
 func _initialize() -> void:
     call_deferred("_run")
@@ -474,6 +475,112 @@ func _ownership_fixture(shop: Node, problems: Array[String]) -> void:
         _expect(not FileAccess.file_exists(OWNERSHIP_PATH + suffix), "DEV148 ownership test file left behind", problems)
     print("DEV148 OWNERSHIP FOUNDATION QA: legacy empty state, strict validation, QA-only quote, cancel/stale/replay, prepublication failure, committed pending, blocked promotion and retry, unique instances, original shop isolation")
 
+# Real loader/serializer compatibility; only synthetic fixture records.
+# Nothing grants these items through the live catalogue.
+func _clean_live_compat() -> void:
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        var path: String = LIVE_COMPAT_PATH + suffix
+        if FileAccess.file_exists(path):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+
+func _put_raw_compat(path: String, payload: Dictionary) -> bool:
+    if not path in [LIVE_COMPAT_PATH, LIVE_COMPAT_PATH + ".pending", LIVE_COMPAT_PATH + ".bak"]:
+        return false
+    var handle: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+    if handle == null:
+        return false
+    handle.store_string(JSON.stringify(payload))
+    handle.flush()
+    var ok: bool = handle.get_error() == OK
+    handle.close()
+    return ok
+
+func _live_ownership_compat(shop: Node, problems: Array[String]) -> void:
+    _clean_live_compat()
+    var previous_path: String = str(shop.get("qa_isolated_save_path"))
+    var previous_fault: String = str(shop.get("qa_save_fault_stage"))
+    shop.set("qa_isolated_save_path", "")
+    shop.set("qa_save_fault_stage", "")
+    shop.call("_new_game")
+    var legacy: Dictionary = shop.call("_build_save_payload")
+    _expect(not legacy.has(Ownership.LIVE_KEY) and not legacy.has(Ownership.QA_KEY), "DEV148 new game unexpectedly grants or serializes ownership", problems)
+    var very_old: Dictionary = legacy.duplicate(true)
+    very_old.erase("version")
+    very_old.erase("day")
+    _expect(bool(shop.call("_valid_save_core", very_old)) and bool(Ownership.decode_live_payload(very_old).get("legacy", false)), "DEV148 pre-version legacy compatibility lost", problems)
+    var fixture: Dictionary = legacy.duplicate(true)
+    fixture[Ownership.LIVE_KEY] = {"schema": 1, "next_id": 3, "records": [{"instance_id": 1, "catalog_id": "DeskLamp", "acquired_day": 1, "cost": 15, "state": "inventory"}, {"instance_id": 2, "catalog_id": "DeskLamp", "acquired_day": 1, "cost": 20, "state": "inventory"}]}
+    var expected_state: Dictionary = Ownership.decode_live_payload(fixture).get("state", {})
+    _expect(not expected_state.is_empty() and bool(shop.call("_apply_save_payload", fixture)), "DEV148 valid live ownership fixture rejected", problems)
+    var live: Dictionary = shop.call("_build_save_payload")
+    _expect(live.get(Ownership.LIVE_KEY) == expected_state and Ownership.count_owned(expected_state, "DeskLamp") == 2, "DEV148 live ownership identity lost", problems)
+    for key in ["cash", "stock", "prices", "backroom_stock", "total_sales", "total_wholesale", "total_revenue", "interior_wall_index", "interior_floor_index", "interior_accessory_index", "tutorial_active"]:
+        _expect(live.get(key) == legacy.get(key), "DEV148 ownership load mutated existing field " + key, problems)
+    var copied: Dictionary = shop.call("_build_save_payload")
+    if copied.has(Ownership.LIVE_KEY):
+        copied[Ownership.LIVE_KEY]["records"].clear()
+    _expect((shop.call("_build_save_payload") as Dictionary).get(Ownership.LIVE_KEY) == expected_state, "DEV148 save output aliases ownership state", problems)
+    fixture[Ownership.LIVE_KEY]["records"].clear()
+    _expect((shop.call("_build_save_payload") as Dictionary).get(Ownership.LIVE_KEY) == expected_state, "DEV148 loaded input aliases ownership state", problems)
+    _expect(bool(shop.call("_write_save_safely", LIVE_COMPAT_PATH, live)), "DEV148 live fixture write failed", problems)
+    var recovered: Dictionary = shop.call("_select_valid_save_data", LIVE_COMPAT_PATH)
+    _expect(bool(shop.call("_reset_model")) and bool(shop.call("_apply_save_payload", recovered)), "DEV148 live fixture reload failed", problems)
+    var loaded: Dictionary = shop.call("_build_save_payload")
+    _expect(loaded.get(Ownership.LIVE_KEY) == expected_state, "DEV148 persisted ownership not recovered", problems)
+    var invalid_cases: Array[Dictionary] = []
+    for pair in [["schema", 2], ["next_id", 2], ["records", null]]:
+        var invalid: Dictionary = live.duplicate(true)
+        invalid[Ownership.LIVE_KEY][pair[0]] = pair[1]
+        invalid_cases.append(invalid)
+    for pair in [["instance_id", 2], ["catalog_id", "Unknown"], ["cost", 1.5], ["acquired_day", 2], ["state", "placed"]]:
+        var invalid: Dictionary = live.duplicate(true)
+        invalid[Ownership.LIVE_KEY]["records"][0][pair[0]] = pair[1]
+        invalid_cases.append(invalid)
+    var future: Dictionary = live.duplicate(true)
+    future["version"] = 22
+    invalid_cases.append(future)
+    var mixed: Dictionary = live.duplicate(true)
+    mixed[Ownership.QA_KEY] = Ownership.empty_state()
+    invalid_cases.append(mixed)
+    var qa_only: Dictionary = legacy.duplicate(true)
+    qa_only[Ownership.QA_KEY] = Ownership.empty_state()
+    invalid_cases.append(qa_only)
+    for invalid in invalid_cases:
+        _expect(not bool(shop.call("_apply_save_payload", invalid)) and loaded == shop.call("_build_save_payload"), "DEV148 invalid live ownership mutated game", problems)
+    var coordinator = Ownership.new(true)
+    _expect(not bool(coordinator.begin_qa_quote(live, "DeskLamp", 1).get("ok", false)), "DEV148 QA quote accepted live ownership payload", problems)
+    # A recognizable future section must block fallback to older valid saves.
+    _expect(bool(shop.call("_write_save_safely", LIVE_COMPAT_PATH, loaded)), "DEV148 compatibility backup write failed", problems)
+    var original_bytes: String = FileAccess.get_file_as_string(LIVE_COMPAT_PATH)
+    _expect(_put_raw_compat(LIVE_COMPAT_PATH + ".pending", future), "DEV148 future pending fixture write failed", problems)
+    var protected_bytes: String = FileAccess.get_file_as_string(LIVE_COMPAT_PATH + ".pending")
+    _expect((shop.call("_select_valid_save_data", LIVE_COMPAT_PATH) as Dictionary).is_empty(), "DEV148 incompatible pending fell back silently", problems)
+    _expect(not bool(shop.call("_write_save_safely", LIVE_COMPAT_PATH, legacy)), "DEV148 incompatible pending overwritten", problems)
+    _expect(FileAccess.get_file_as_string(LIVE_COMPAT_PATH + ".pending") == protected_bytes and FileAccess.get_file_as_string(LIVE_COMPAT_PATH) == original_bytes, "DEV148 protected pending or primary changed", problems)
+    DirAccess.remove_absolute(ProjectSettings.globalize_path(LIVE_COMPAT_PATH + ".pending"))
+    _expect(_put_raw_compat(LIVE_COMPAT_PATH, future), "DEV148 future primary fixture write failed", problems)
+    protected_bytes = FileAccess.get_file_as_string(LIVE_COMPAT_PATH)
+    _expect((shop.call("_select_valid_save_data", LIVE_COMPAT_PATH) as Dictionary).is_empty() and not bool(shop.call("_write_save_safely", LIVE_COMPAT_PATH, legacy)), "DEV148 future primary fallback/overwrite", problems)
+    _expect(FileAccess.get_file_as_string(LIVE_COMPAT_PATH) == protected_bytes, "DEV148 incompatible primary not preserved", problems)
+    _clean_live_compat()
+    _expect(_put_raw_compat(LIVE_COMPAT_PATH + ".bak", future), "DEV148 future backup fixture write failed", problems)
+    protected_bytes = FileAccess.get_file_as_string(LIVE_COMPAT_PATH + ".bak")
+    _expect(not bool(shop.call("_write_save_safely", LIVE_COMPAT_PATH, legacy)) and FileAccess.get_file_as_string(LIVE_COMPAT_PATH + ".bak") == protected_bytes, "DEV148 only incompatible backup overwritten", problems)
+    _clean_live_compat()
+    var explicit_empty: Dictionary = legacy.duplicate(true)
+    explicit_empty[Ownership.LIVE_KEY] = Ownership.empty_state()
+    _expect(bool(shop.call("_apply_save_payload", explicit_empty)) and (shop.call("_build_save_payload") as Dictionary).get(Ownership.LIVE_KEY) == Ownership.empty_state(), "DEV148 explicit empty section lost", problems)
+    _expect(bool(shop.call("_apply_save_payload", legacy)) and not (shop.call("_build_save_payload") as Dictionary).has(Ownership.LIVE_KEY), "DEV148 loading legacy retained prior ownership", problems)
+    _expect(bool(shop.call("_apply_save_payload", live)), "DEV148 reapply valid fixture failed", problems)
+    shop.call("_new_game")
+    _expect(not (shop.call("_build_save_payload") as Dictionary).has(Ownership.LIVE_KEY) and (shop.get("stock") as Array).size() == 27, "DEV148 new game retained previous ownership", problems)
+    shop.set("qa_isolated_save_path", previous_path)
+    shop.set("qa_save_fault_stage", previous_fault)
+    _clean_live_compat()
+    for suffix in ["", ".bak", ".pending", ".draft"]:
+        _expect(not FileAccess.file_exists(LIVE_COMPAT_PATH + suffix), "DEV148 live compatibility fixture not removed", problems)
+    print("DEV148 LIVE OWNERSHIP COMPAT QA: optional v21 section, legacy/no grant, duplicate rejection, real serialization and reload, incompatible file preservation, QA namespace isolation, reset and business protection")
+
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene
     if scene == null:
@@ -581,6 +688,7 @@ func _run() -> void:
     _clean()
     _expect(not FileAccess.file_exists(TEMP_PATH) and not FileAccess.file_exists(TEMP_PATH + ".bak") and not FileAccess.file_exists(TEMP_PATH + ".pending") and not FileAccess.file_exists(TEMP_PATH + ".draft"), "test files left behind", problems)
     _ownership_fixture(shop, problems)
+    _live_ownership_compat(shop, problems)
     await _continuous_campaign(shop, problems)
     _clean()
     if problems.is_empty():

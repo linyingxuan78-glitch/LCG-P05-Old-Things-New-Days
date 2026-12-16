@@ -1,9 +1,10 @@
 extends RefCounted
 ## DEV148: ownership schema and QA-only transaction staging.
-## Not loaded by shop.gd. No production purchase, save migration, price,
-## placement, inventory capacity or expense-accounting activation.
+## Production uses only the read-only live decoder. QA-only staging is
+## separate; no production purchase, price, placement or accounting.
 const Catalog = preload("res://scripts/renovation_catalog.gd")
 const QA_KEY: String = "renovation_ownership_qa"
+const LIVE_KEY: String = "renovation_ownership"
 const SCHEMA: int = 1
 const MAX_EXACT_INT: int = 9007199254740991
 
@@ -36,17 +37,35 @@ static func _exact_keys(data: Dictionary, keys: Array) -> bool:
 static func _failure(reason: String) -> Dictionary:
     return {"ok": false, "reason": reason}
 
-# Pure decoder for the v21 QA fixture only. The live legacy decoder is
-# unchanged. Unknown fields are rejected rather than silently discarded.
-# JSON floats are accepted only if finite, exact whole safe integers.
+# QA and live namespaces are deliberately disjoint. No fixture is
+# accepted as a live ownership record and no quote stages against live data.
 static func decode_payload(payload: Dictionary) -> Dictionary:
+    if payload.has(LIVE_KEY):
+        return _failure("live_section_in_qa")
     if not _integer(payload.get("version"), 21, 21):
         return _failure("unsupported_save_version")
     if not _integer(payload.get("day"), 1):
         return _failure("invalid_day")
     if not payload.has(QA_KEY):
         return {"ok": true, "legacy": true, "state": empty_state()}
-    var raw: Variant = payload[QA_KEY]
+    return _decode_section(payload[QA_KEY], int(payload["day"]))
+
+# Existing saves without the additive section keep their original
+# version/day compatibility. Present sections require v21 and strict day.
+static func decode_live_payload(payload: Dictionary) -> Dictionary:
+    if payload.has(QA_KEY):
+        return _failure("qa_section_in_live")
+    if not payload.has(LIVE_KEY):
+        return {"ok": true, "legacy": true, "state": empty_state()}
+    if not _integer(payload.get("version"), 21, 21):
+        return _failure("unsupported_save_version")
+    if not _integer(payload.get("day"), 1):
+        return _failure("invalid_day")
+    return _decode_section(payload[LIVE_KEY], int(payload["day"]))
+
+# Unknown fields are rejected rather than silently discarded. JSON floats
+# are accepted only if finite, exact whole safe integers.
+static func _decode_section(raw: Variant, saved_day: int) -> Dictionary:
     if not raw is Dictionary:
         return _failure("invalid_section")
     var section: Dictionary = raw
@@ -68,7 +87,7 @@ static func decode_payload(payload: Dictionary) -> Dictionary:
             return _failure("duplicate_instance_id")
         if not record.get("catalog_id") is String or Catalog.lookup(str(record["catalog_id"])).is_empty():
             return _failure("unknown_catalog_id")
-        if not _integer(record.get("acquired_day"), 1, int(payload["day"])) or not _integer(record.get("cost"), 1):
+        if not _integer(record.get("acquired_day"), 1, saved_day) or not _integer(record.get("cost"), 1):
             return _failure("invalid_acquisition")
         # Placed records require the later placement schema/slot validator.
         if record.get("state") != "inventory":

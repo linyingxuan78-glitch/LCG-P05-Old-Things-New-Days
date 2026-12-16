@@ -2,6 +2,7 @@ extends Node3D
 
 const MotionProfile = preload("res://scripts/ui_motion_profile.gd")
 const RenovationCatalog = preload("res://scripts/renovation_catalog.gd")
+const RenovationOwnership = preload("res://scripts/renovation_ownership.gd")
 ## Little Cozy Games / LCG-P05 — Godot 4 native gameplay v0.16.9 (quiet intro, guarded OS/window close and desktop exit).
 ## Internal prototype, not a Steam-ready commercial release.
 ## Third-party models and sound: see licenses/ and documentation/ASSET_INTAKE_v0145.md.
@@ -702,6 +703,9 @@ var settings_return_to_game: bool = false
 var settings_source: String = "title"
 var pause_ui: Panel
 # DEV148: transient browsing state; never serialized or added to sale stock.
+## Preserve a validated optional ownership section; no grant or purchase path.
+var renovation_ownership_state: Dictionary = RenovationOwnership.empty_state()
+var renovation_ownership_present: bool = false
 var renovation_catalog_ui: Panel
 var renovation_entry_button: Button
 var renovation_category_buttons: Array[Button] = []
@@ -966,6 +970,8 @@ func _reset_model() -> bool:
     notice_history.clear()
     notice_history_mode = false
     notice_history_index = 0
+    renovation_ownership_state = RenovationOwnership.empty_state()
+    renovation_ownership_present = false
     cash = 80
     total_sales = 0
     total_revenue = 0
@@ -15715,7 +15721,7 @@ func _save_game() -> bool:
     return _write_save_safely(SAVE_PATH, _build_save_payload())
 
 func _build_save_payload() -> Dictionary:
-    return {
+    var payload: Dictionary = {
         "version":21,
         "cash":cash,"total_sales":total_sales,"total_revenue":total_revenue,"total_wholesale":total_wholesale,
         "day":day,"day_clock":day_clock,"day_revenue":day_revenue,"day_cost":day_cost,"day_sales":day_sales,
@@ -15764,6 +15770,11 @@ func _build_save_payload() -> Dictionary:
         "total_consignment_paid":total_consignment_paid,"daily_history":daily_history.duplicate(true),
         "secondhand_events":secondhand_events.call("export_state") if secondhand_events != null else {}
     }
+    # Preserve a present section, including explicitly empty ownership. Older
+    # games without ownership keep their original serialization shape.
+    if renovation_ownership_present:
+        payload[RenovationOwnership.LIVE_KEY] = renovation_ownership_state.duplicate(true)
+    return payload
 
 func _write_save_safely(path: String, data: Dictionary) -> bool:
     # A draft is not a recovery candidate. Only publishing the verified draft
@@ -15772,6 +15783,14 @@ func _write_save_safely(path: String, data: Dictionary) -> bool:
         return false
     var draft_path: String = path + SAVE_DRAFT_SUFFIX
     var pending_path: String = path + SAVE_PENDING_SUFFIX
+    # A recognized but unreadable ownership snapshot must not be silently
+    # replaced by a legacy save or removed as an ordinary invalid pending file.
+    if _has_blocking_ownership_file(pending_path) or _has_blocking_ownership_file(path):
+        push_warning("Shop save: incompatible ownership file retained")
+        return false
+    if _read_save_data(pending_path).is_empty() and _read_save_data(path).is_empty() and _has_blocking_ownership_file(path + ".bak"):
+        push_warning("Shop save: incompatible ownership backup retained")
+        return false
     var draft: FileAccess = FileAccess.open(draft_path,FileAccess.WRITE)
     if draft == null:
         push_warning("Shop save: could not open unpublished draft")
@@ -15838,7 +15857,7 @@ func _promote_pending_save(path: String) -> bool:
             return false
     return DirAccess.rename_absolute(source_abs,target_abs)==OK
 
-func _read_save_data(path: String) -> Dictionary:
+func _read_save_json(path: String) -> Dictionary:
     if not FileAccess.file_exists(path):
         return {}
     # JSON.parse_string logs engine ERROR for deliberately corrupt saves.
@@ -15849,8 +15868,25 @@ func _read_save_data(path: String) -> Dictionary:
     var parsed: Variant = parser.data
     if not (parsed is Dictionary):
         return {}
-    var data: Dictionary = parsed
-    if not _valid_save_core(data):
+    return parsed as Dictionary
+
+# This narrowly scoped barrier distinguishes recognized incompatible
+# ownership records from ordinary legacy corruption (existing recovery).
+# Do not migrate a QA-only namespace into the live save path.
+func _has_blocking_ownership_file(path: String) -> bool:
+    var raw: Dictionary = _read_save_json(path)
+    if raw.has(RenovationOwnership.QA_KEY):
+        if path.begins_with(SAVE_PATH) or not qa_mode:
+            return true
+    if raw.has(RenovationOwnership.LIVE_KEY) or raw.has(RenovationOwnership.QA_KEY):
+        return not _valid_save_core(raw)
+    return false
+
+func _read_save_data(path: String) -> Dictionary:
+    var data: Dictionary = _read_save_json(path)
+    if data.is_empty() or not _valid_save_core(data):
+        return {}
+    if data.has(RenovationOwnership.QA_KEY) and (not qa_mode or path.begins_with(SAVE_PATH)):
         return {}
     return data
 
@@ -15863,6 +15899,11 @@ func _valid_save_number(value: Variant) -> bool:
     return is_finite(float(value)) and absf(float(value)) <= 9007199254740991.0
 
 func _valid_save_core(data: Dictionary) -> bool:
+    if data.has(RenovationOwnership.QA_KEY):
+        if not qa_mode or not bool(RenovationOwnership.decode_payload(data).get("ok", false)):
+            return false
+    elif not bool(RenovationOwnership.decode_live_payload(data).get("ok", false)):
+        return false
     if not (data.get("stock") is Array) or not (data.get("prices") is Array):
         return false
     var stored_count: int = (data["stock"] as Array).size()
@@ -15887,10 +15928,14 @@ func _valid_save_core(data: Dictionary) -> bool:
 func _select_valid_save_data(path: String) -> Dictionary:
     # Order matters: a validated .pending is the most recent crash-survivable
     # version. All paths must pass _read_save_data validation before use.
+    if _has_blocking_ownership_file(path + SAVE_PENDING_SUFFIX):
+        return {}
     var staged: Dictionary = _read_save_data(path + SAVE_PENDING_SUFFIX)
     if not staged.is_empty():
         recovered_save = true
         return staged
+    if _has_blocking_ownership_file(path):
+        return {}
     var primary: Dictionary = _read_save_data(path)
     if not primary.is_empty():
         return primary
@@ -15917,6 +15962,9 @@ func _load_game() -> bool:
 func _apply_save_payload(data: Dictionary) -> bool:
     if not _valid_save_core(data):
         return false
+    var ownership: Dictionary = RenovationOwnership.decode_live_payload(data)
+    if not bool(ownership.get("ok", false)):
+        return false
     var decoded_reserve: Dictionary = BackroomCapacity.decode_reserve(data,PRODUCTS.size())
     var incoming_level: int = int(decoded_reserve["level"])
     var layout_changed: bool = incoming_level!=backroom_layout_level
@@ -15925,6 +15973,8 @@ func _apply_save_payload(data: Dictionary) -> bool:
         if not _set_backroom_layout_level(incoming_level,true):
             return false
     backroom_persisted_level=incoming_level
+    renovation_ownership_state = ownership["state"]
+    renovation_ownership_present = not bool(ownership["legacy"])
     var stored_count: int = (data["stock"] as Array).size()
     notice_history.clear()
     notice_history_mode = false

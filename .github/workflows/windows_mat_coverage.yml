@@ -1,0 +1,78 @@
+# Supplemental diagnostic, not a replacement for W3/native/EXE gates.
+name: MAT E01 R01 Windows coverage (internal)
+on:
+  push:
+    paths:
+      - "tools/ci_capture_mat_coverage.gd"
+      - "tools/verify_mat_coverage.py"
+      - ".github/workflows/windows_mat_coverage.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mat_coverage:
+    runs-on: windows-2022
+    timeout-minutes: 25
+    steps:
+      - name: Check out original game source
+        uses: actions/checkout@v4
+      - name: Set up Python for PNG verification
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Get official Godot 4.4.1 plus console companion
+        uses: chickensoft-games/setup-godot@v2
+        with:
+          version: "4.4.1"
+          use-dotnet: false
+          include-templates: false
+      - name: Verify engine and import textures on native Windows
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $console = Join-Path $env:USERPROFILE 'godot\Godot_v4.4.1-stable_win64_console.exe'
+          if (-not (Test-Path -LiteralPath $console)) {
+            $archive = Join-Path $env:RUNNER_TEMP 'Godot_v4.4.1-stable_win64.exe.zip'
+            Invoke-WebRequest -Uri 'https://github.com/godotengine/godot-builds/releases/download/4.4.1-stable/Godot_v4.4.1-stable_win64.exe.zip' -OutFile $archive -TimeoutSec 180
+            Expand-Archive -LiteralPath $archive -DestinationPath (Join-Path $env:USERPROFILE 'godot') -Force
+          }
+          if (-not (Test-Path -LiteralPath $console)) { throw 'Godot 4.4.1 Windows console missing' }
+          "GODOT_CONSOLE=$console" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          New-Item -ItemType Directory -Path 'documentation/windows_visual_previews' -Force | Out-Null
+          & $console --version
+          if ($LASTEXITCODE -ne 0) { throw 'Godot Windows console version failed' }
+          & $console --path . --editor --import --quit --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/windows_visual_previews/mat_import.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Windows editor import returned nonzero' }
+          $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/import.log' -Raw
+          if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Editor import emitted Godot error lines' }
+      - name: Render real held care states and calibrated decor coverage
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory -Path 'documentation/windows_visual_previews/mat_coverage' -Force | Out-Null
+          & $env:GODOT_CONSOLE --path . --script res://tools/ci_capture_mat_coverage.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/windows_visual_previews/mat_coverage/capture.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'MAT coverage failed' }
+          $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/mat_coverage/capture.log' -Raw
+          if ($log -notmatch 'MAT COVERAGE CAPTURE PASSED:') { throw 'No MAT coverage pass marker' }
+          if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'MAT coverage Godot errors' }
+      - name: Validate exact coverage and quantify matched frame differences
+        shell: pwsh
+        run: |
+          python -m pip install Pillow
+          if ($LASTEXITCODE -ne 0) { throw 'Pillow install failed' }
+          python tools/verify_mat_coverage.py documentation/windows_visual_previews/mat_coverage
+          if ($LASTEXITCODE -ne 0) { throw 'MAT evidence verification failed' }
+      - name: Archive MAT evidence including failures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCG-P05_MAT_E01_R01_INTERNAL
+          path: |
+            documentation/windows_visual_previews/mat_coverage/
+            documentation/windows_visual_previews/mat_import.log
+          retention-days: 14
+          if-no-files-found: warn

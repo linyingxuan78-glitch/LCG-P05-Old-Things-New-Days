@@ -1582,8 +1582,8 @@ func _mat_decor_profiles(shop: Node,problems: Array[String]) -> void:
             for surface in range(visual.mesh.get_surface_count()):
                 var material: StandardMaterial3D=visual.get_active_material(surface) as StandardMaterial3D
                 source_state.append([material,material.albedo_color,material.roughness,material.emission_enabled] if material!=null else [null])
-        var applied: bool=bool(shop.call("_apply_decor_instance_palette",instance,id))
-        var applied_sibling: bool=bool(shop.call("_apply_decor_instance_palette",sibling,id))
+        var applied: bool=bool(shop.call("_apply_decor_staged_palette",instance,id))
+        var applied_sibling: bool=bool(shop.call("_apply_decor_staged_palette",sibling,id))
         var applied_catalogue: bool=bool(shop.call("_apply_renovation_preview_palette",catalogue,entry))
         _expect(applied and applied_sibling and applied_catalogue and _mat_profile_matches(instance,id) and _mat_profile_matches(sibling,id) and _mat_profile_matches(catalogue,id),"MAT-D01 profile slots "+id,problems)
         var after_state: Array=[]
@@ -1600,15 +1600,19 @@ func _mat_decor_profiles(shop: Node,problems: Array[String]) -> void:
             var a: MeshInstance3D=instance.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
             var b: MeshInstance3D=sibling.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
             var c: MeshInstance3D=catalogue.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
-            for surface in range(a.mesh.get_surface_count()):
-                _expect(a.get_active_material(surface)!=b.get_active_material(surface) and a.get_active_material(surface)!=c.get_active_material(surface),"MAT-D01 local resource isolation "+id,problems)
-            _expect(is_instance_valid(group) and _mat_profile_matches(group.get_node_or_null(id) as Node3D,id),"MAT-D01 actual fixed furnishing "+id,problems)
+            var fixed: Node3D=group.get_node_or_null(id) as Node3D if is_instance_valid(group) else null
+            _expect(a.mesh==b.mesh and a.mesh==c.mesh,"MAT-D01 bounded shared transient mesh "+id,problems)
+            _expect(is_instance_valid(fixed) and _mat_profile_matches(fixed,id),"MAT-D01 actual fixed furnishing "+id,problems)
+            if is_instance_valid(fixed):
+                var fixed_mesh: MeshInstance3D=fixed.find_children("*","MeshInstance3D",true,false)[0] as MeshInstance3D
+                for surface in range(a.mesh.get_surface_count()):
+                    _expect(a.get_active_material(surface)==b.get_active_material(surface) and a.get_active_material(surface)==c.get_active_material(surface) and a.get_active_material(surface)!=fixed_mesh.get_active_material(surface),"MAT-D01 cached transient and isolated fixed material "+id,problems)
         raw.free()
         instance.free()
         sibling.free()
         catalogue.free()
         checked+=1
-    _expect(checked==8 and before==shop.call("_build_save_payload"),"MAT-D01 eight catalogue IDs and business isolation",problems)
+    _expect(checked==8 and (shop.get("renovation_preview_mesh_cache") as Dictionary).size()==3 and before==shop.call("_build_save_payload"),"MAT-D01 eight catalogue IDs, exact cache bound and business isolation",problems)
     print("MAT-D01 PROFILE QA: checked=",checked," canonical profiles=3 empty no-op=5; active slots, source ownership, bounds and fixed contexts")
 
 # Actual physics-space query and transient scene visual. Freeze shop

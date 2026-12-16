@@ -9473,6 +9473,16 @@ func _apply_renovation_preview_palette(anchor: Node3D, entry: Dictionary) -> boo
     visual.mesh = preview_mesh
     return true
 
+# MAT-D01: transient scene instances reuse the bounded, material-bearing
+# catalogue mesh cache. Keep the resource alive across removal/rotation;
+# the three fixed furnishings still have their original local overrides.
+# No imported mesh or cached finish is ever edited by a staged instance.
+func _apply_decor_staged_palette(anchor: Node3D, id: String) -> bool:
+    if not is_instance_valid(anchor):
+        return false
+    var entry: Dictionary = RenovationCatalog.lookup(id)
+    return not entry.is_empty() and _apply_renovation_preview_palette(anchor, entry)
+
 func _build_renovation_preview(entry: Dictionary) -> bool:
     _clear_renovation_preview()
     var packed: PackedScene = load(str(entry["asset"])) as PackedScene

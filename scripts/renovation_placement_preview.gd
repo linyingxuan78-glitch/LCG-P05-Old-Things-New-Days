@@ -124,7 +124,7 @@ func show_pose(shop: Node, id: String, centre: Vector2, turn: int, factor: float
     if bool(shop.call("_stock_visual_has_collision",anchor)) or not anchor.find_children("*","Light3D",true,false).is_empty():
         anchor.free()
         return Geometry.fail("unsafe_preview_model")
-    if not bool(shop.call("_apply_decor_instance_palette",anchor,id)):
+    if not bool(shop.call("_apply_decor_staged_palette",anchor,id)):
         anchor.free()
         return Geometry.fail("decor_palette_rejected")
     var original: AABB = survey["models"][id]["bounds"]

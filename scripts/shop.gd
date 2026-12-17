@@ -3955,6 +3955,7 @@ func _register_radio_finish(mesh: MeshInstance3D, kind: int, tint: Color, rough:
     if not radio_finish_cache.has(key):
         var finish:=ShaderMaterial.new()
         finish.shader=preload("res://scripts/radio_surface.gdshader")
+        finish.set_shader_parameter("patina_strength",1.0)
         finish.set_shader_parameter("tint",tint)
         finish.set_shader_parameter("finish_kind",kind)
         finish.set_shader_parameter("finish_roughness",rough)
@@ -4204,6 +4205,7 @@ func _register_luggage_finish(mesh: MeshInstance3D, kind: int, tint: Color, roug
     if not luggage_finish_cache.has(key):
         var finish:=ShaderMaterial.new()
         finish.shader=preload("res://scripts/luggage_surface.gdshader")
+        finish.set_shader_parameter("patina_strength",1.0)
         finish.set_shader_parameter("base_tint",tint)
         finish.set_shader_parameter("finish_kind",kind)
         finish.set_shader_parameter("finish_roughness",rough)
@@ -4235,9 +4237,11 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
                 var rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 var amount: float=0.10 if profile in ["leather","metal_luggage"] else 0.035
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.16,rough-amount))
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             "radio_housing":
                 var radio_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.20,radio_rough-0.07))
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             "book_cover":
                 var book_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.50,book_rough-0.08))

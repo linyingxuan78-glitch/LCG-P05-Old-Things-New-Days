@@ -18,6 +18,8 @@ on:
       - "scripts/ledger_market.gd"
       - "scripts/ledger_customer.gd"
       - "scripts/shelf_wood.gdshader"
+      - "scripts/radio_surface.gdshader"
+      - "scripts/luggage_surface.gdshader"
       - "scripts/storefront_glass.gdshader"
       - "scripts/storefront_metal.gdshader"
       - "scripts/vintage_cloth.gdshader"

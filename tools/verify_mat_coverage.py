@@ -15,6 +15,15 @@ assert len(merch) == 27 and {r["sku"] for r in merch} == set(range(1, 28))
 assert len(decor) == 8 and {r["id"] for r in decor} == {"DeskLamp","DeskBooks","EntryPlantStand","EntryPlant","ReadingFloorLamp","ReadingChair","KeepsakeBearDecor","BotanicalTablePlant"}
 assert sum(r["configured_variants"] for r in merch) == 182
 expected, hashes, comparisons = set(), {}, []
+# Max channel delta, binary threshold for a diagnostic foreground candidate.
+# This is NOT a segmentation pass: shadows, lighting and occlusion can differ.
+def delta_mask(a, b, threshold=8):
+    r, g, blue = ImageChops.difference(a, b).split()
+    return ImageChops.lighter(ImageChops.lighter(r, g), blue).point(
+        [255 if i >= threshold else 0 for i in range(256)]
+    )
+def mask_count(mask):
+    return mask.histogram()[255]
 for row in merch + decor:
     if row["kind"] == "merchandise":
         p = f"sku_{row['sku']:02d}_v01"
@@ -22,23 +31,41 @@ for row in merch + decor:
         assert row["condition_records"] == [0,3,7,11] and row["variant"] == 1
     else:
         names = ["decor_"+row["id"]+"_"+s+".png" for s in ("normal","comfort")]
-    assert row["images"] == names and not (expected & set(names))
-    expected.update(names)
-    for name in names:
+    assert row["images"] == names
+    files = list(names)
+    if row["kind"] == "merchandise":
+        background = p+"_background_near.png"
+        assert row["background"] == background
+        files.append(background)
+    assert not (expected & set(files))
+    expected.update(files)
+    for name in files:
         path = root / name
         with Image.open(path) as im:
             assert im.format == "PNG" and im.size == (1280,720)
             im.verify()
         hashes[name] = hashlib.sha256(path.read_bytes()).hexdigest()
     if row["kind"] == "merchandise":
-        # Central diagnostic crop; no segmentation or calibrated visual threshold.
+        with Image.open(root/background) as empty:
+            bg = empty.convert("RGB")
         crop = (320,180,960,540)
         for a,b in zip(names[1:], names[2:]):
             with Image.open(root/a) as first, Image.open(root/b) as second:
-                diff = ImageChops.difference(first.convert("RGB").crop(crop),second.convert("RGB").crop(crop))
+                first_rgb, second_rgb = first.convert("RGB"), second.convert("RGB")
+                # Retain the historical crop measure for continuity.
+                diff = ImageChops.difference(first_rgb.crop(crop),second_rgb.crop(crop))
                 count = sum(pixel != (0,0,0) for pixel in diff.getdata())
-            comparisons.append({"sku":row["sku"],"from":a,"to":b,"changed_pixels":count,"crop":crop})
-assert len(expected) == 151 and {p.name for p in root.glob("*.png")} == expected
-report = {"structural_pass":True,"png_count":len(expected),"sha256":hashes,"diagnostic_comparisons":comparisons,"manual_review":"PENDING","note":"Central crop differences may include background or lighting. No visual quality pass inferred."}
+                candidate = ImageChops.lighter(delta_mask(first_rgb,bg),delta_mask(second_rgb,bg))
+                changed = delta_mask(first_rgb,second_rgb)
+                inside = mask_count(ImageChops.multiply(candidate,changed))
+                outside = mask_count(ImageChops.multiply(ImageChops.invert(candidate),changed))
+                area = mask_count(candidate)
+            comparisons.append({"sku":row["sku"],"from":a,"to":b,"changed_pixels":count,"crop":crop,
+                "background":background,"channel_delta_threshold":8,"candidate_pixels":area,
+                "candidate_changed_pixels":inside,"outside_candidate_changed_pixels":outside,
+                "candidate_changed_fraction":inside/area if area else None})
+assert len(expected) == 178 and {p.name for p in root.glob("*.png")} == expected
+assert len(comparisons) == 81
+report = {"structural_pass":True,"png_count":len(expected),"product_and_decor_frames":151,"background_frames":27,"sha256":hashes,"diagnostic_comparisons":comparisons,"manual_review":"PENDING","note":"Background-subtracted candidate regions may contain shadows, background changes or omit low-contrast surfaces. Threshold 8 is diagnostic only, not an art acceptance threshold. No visual quality pass inferred."}
 (root/"coverage_verification.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
-print("MAT evidence structural PASS: 151 PNGs; 81 diagnostic pairs; manual review pending")
+print("MAT evidence structural PASS: 178 PNGs (151 product/decor + 27 background); 81 diagnostic pairs; manual review pending")

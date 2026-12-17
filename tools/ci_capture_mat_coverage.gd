@@ -41,6 +41,13 @@ func _merchandise(shop: Node3D) -> bool:
         return false
     var baseline: Dictionary=shop.call("_build_save_payload")
     var original_last_notice: String=str(shop.get("last_status_message"))
+    # Isolate the merchandise comparison from changing world-space notices.
+    # Restore these labels before the separate decor capture.
+    var label_visibility: Dictionary={}
+    for node in shop.find_children("*","Label3D",true,false):
+        var label: Label3D=node as Label3D
+        label_visibility[label]=label.visible
+        label.hide()
     var total_variants: int=0
     var actions: Array[String]=["_inspect_held_condition","_clean_held_condition","_repair_held_condition"]
     var states: Array[String]=["unchecked","inspected","cleaned","restored"]
@@ -74,12 +81,25 @@ func _merchandise(shop: Node3D) -> bool:
             return false
         held.position=Vector3(0,-0.05,-1.20)
         var pose: Transform3D=model.global_transform
+        # Same camera, same scene, one absent-model reference per SKU.
+        # Visibility-only change, no removal, save, sale or replacement.
+        for node in label_visibility:
+            (node as Label3D).hide()
+        var background: String=prefix+"_background_near"
+        model.hide()
+        await create_timer(0.35).timeout
+        var background_ok: bool=await _frame(background)
+        model.show()
+        if not background_ok:
+            return false
         var image_paths: Array[String]=[prefix+"_unchecked_normal.png"]
         for i in range(states.size()):
             if i>0 and not bool(shop.call(actions[i-1])):
                 push_error("MAT care action rejected SKU "+str(sku+1)+" "+actions[i-1])
                 return false
             shop.call("_hide_world_guides")
+            for node in label_visibility:
+                (node as Label3D).hide()
             var expected: Dictionary=fixture.duplicate(true)
             expected["held_condition"]=records[i]
             # The actual care actions also publish their normal status notices.
@@ -110,7 +130,7 @@ func _merchandise(shop: Node3D) -> bool:
             if not await _frame(label):
                 return false
             image_paths.append(label+".png")
-        rows.append({"kind":"merchandise","sku":sku+1,"name":products[sku]["name"],"variant":1,"configured_variants":variants,"condition_records":records.duplicate(),"repair_cost":repair_cost,"images":image_paths,"scope":"actual held model, synthetic acquisition, real care actions"})
+        rows.append({"kind":"merchandise","sku":sku+1,"name":products[sku]["name"],"variant":1,"configured_variants":variants,"condition_records":records.duplicate(),"repair_cost":repair_cost,"images":image_paths,"background":background+".png","scope":"actual held model, synthetic acquisition, real care actions"})
         print("MAT-E01/R01 SKU ",sku+1," ",products[sku]["name"]," variants=",variants," records=",records," five frames")
     held.position=old_position
     for key in ["carrying","held_textile_variant","held_condition","held_acquired_day","cash","day_cost"]:
@@ -119,7 +139,9 @@ func _merchandise(shop: Node3D) -> bool:
     var notices: Array=shop.get("notice_history")
     notices.assign(baseline["notice_history"])
     shop.set("last_status_message",original_last_notice)
-    print("MAT-E01 MERCHANDISE COVERAGE: 27 SKUs; configured variants=",total_variants,"; 135 actual frames planned and captured")
+    for node in label_visibility:
+        (node as Label3D).visible=bool(label_visibility[node])
+    print("MAT-E01 MERCHANDISE COVERAGE: 27 SKUs; configured variants=",total_variants,"; 135 product frames plus 27 matched backgrounds captured")
     return total_variants==182 and baseline==shop.call("_build_save_payload")
 
 func _decor(shop: Node3D) -> bool:

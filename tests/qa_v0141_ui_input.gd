@@ -5781,6 +5781,8 @@ func _check_condition_visual_grades(shop: Node, problems: Array[String]) -> void
                 var restored: ShaderMaterial=mesh.material_override as ShaderMaterial
                 if restored==null or restored==normal or float(restored.get_shader_parameter("finish_roughness"))>=float(normal.get_shader_parameter("finish_roughness")):
                     problems.append("Restored radio housing did not use distinct finish")
+                elif not is_equal_approx(float(normal.get_shader_parameter("patina_strength")),1.0) or not is_equal_approx(float(restored.get_shader_parameter("patina_strength")),0.18) or restored.get_shader_parameter("tint")!=normal.get_shader_parameter("tint") or restored.get_shader_parameter("finish_kind")!=normal.get_shader_parameter("finish_kind"):
+                    problems.append("MAT-R01 radio patina not isolated from authored finish")
             elif mesh.material_override!=normal:
                 problems.append("Restoration altered speaker grille finish")
             shop.set("high_contrast",true)
@@ -6070,8 +6072,11 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
                     for param in ["detail_strength","seam_strength","variant_color","variant_pattern"]:
                         if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
                             problems.append("Restoration erased authored fabric detail")
-                if profile in ["leather","metal_luggage"] and base.get_shader_parameter("base_tint")!=restored.get_shader_parameter("base_tint"):
-                    problems.append("Restoration changed luggage tint")
+                if profile in ["leather","metal_luggage"]:
+                    if base.get_shader_parameter("base_tint")!=restored.get_shader_parameter("base_tint"):
+                        problems.append("Restoration changed luggage tint")
+                    if not is_equal_approx(float(base.get_shader_parameter("patina_strength")),1.0) or not is_equal_approx(float(restored.get_shader_parameter("patina_strength")),0.18) or base.get_shader_parameter("detail_strength")!=restored.get_shader_parameter("detail_strength") or base.get_shader_parameter("finish_kind")!=restored.get_shader_parameter("finish_kind"):
+                        problems.append("MAT-R01 luggage patina changed authored grain or shared source")
             elif base is StandardMaterial3D and restored is StandardMaterial3D:
                 before=base.roughness
                 after=restored.roughness

@@ -34,8 +34,13 @@ jobs:
       - name: Check existing decor provenance and local GLB bytes
         shell: pwsh
         run: |
-          python tools/verify_decor_reuse.py
+          New-Item -ItemType Directory -Path 'documentation/windows_visual_previews/mat_coverage' -Force | Out-Null
+          python tools/verify_decor_reuse.py | Out-File -Encoding utf8 'documentation/windows_visual_previews/mat_coverage/decor_reuse_verification.json'
           if ($LASTEXITCODE -ne 0) { throw 'Existing decoration provenance mismatch' }
+          Get-Content 'documentation/windows_visual_previews/mat_coverage/decor_reuse_verification.json'
+          python tools/verify_decor_reuse.py --self-test | Out-File -Encoding utf8 'documentation/windows_visual_previews/mat_coverage/decor_reuse_self_test.json'
+          if ($LASTEXITCODE -ne 0) { throw 'Decoration provenance negative controls failed' }
+          Get-Content 'documentation/windows_visual_previews/mat_coverage/decor_reuse_self_test.json'
       - name: Get official Godot 4.4.1 plus console companion
         uses: chickensoft-games/setup-godot@v2
         with:

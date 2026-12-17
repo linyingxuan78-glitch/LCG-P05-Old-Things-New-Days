@@ -47,9 +47,15 @@ void fragment() {
     // Broad uneven dulling is visible even on pale garments; preserve weave,
     // stitches and the authored colorway in every care state.
     float dull = smoothstep(0.18,0.90,0.60*sin(cloth_local.x*17.0+cloth_local.z*11.0)+0.40*cos(cloth_local.y*31.0-cloth_local.z*14.0));
+    // Soft, large handling patches on the visible folded sides. The
+    // side contribution avoids relying on tiny weave or top-only hems.
+    // Keep the authored tint, seams, motifs and geometry in every care state.
+    float side = 1.0 - smoothstep(0.20,0.80,abs(normalize(cloth_normal).y));
+    float handling = smoothstep(-0.35,0.65,cos(cloth_local.x*9.0+cloth_local.z*7.0));
+    float side_wear = side * (0.35+0.65*handling);
     vec3 pigment = mix(cloth_color.rgb,vec3(0.85,0.80,0.72),faded*0.24*care_wear);
-    ALBEDO = pigment * (1.0-0.20*dull*care_wear) * (1.0 + threads * weave_strength - hem * 0.045 + stitched_hem * stitch_strength + motif);
-    ROUGHNESS = clamp(0.90 + threads * 0.02, 0.86, 0.94);
+    ALBEDO = pigment * (1.0-(0.20*dull+0.16*side_wear)*care_wear) * (1.0 + threads * weave_strength - hem * 0.045 + stitched_hem * stitch_strength + motif);
+    ROUGHNESS = clamp(0.88 + 0.035*care_wear + threads * 0.02, 0.86, 0.95);
     METALLIC = 0.0;
     SPECULAR = 0.35;
 }

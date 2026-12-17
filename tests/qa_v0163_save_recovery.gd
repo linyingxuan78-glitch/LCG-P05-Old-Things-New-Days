@@ -1851,6 +1851,11 @@ func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
         _expect(not bool(controller.change_owned_pose(shop,3,centre,0,0,false,true).get("ok",false)),"TR18 occupied real geometry move rejected",problems)
         _expect(not bool(controller.change_owned_pose(shop,2,centre+Vector2(0.7,0),0,1,false,true).get("ok",false)),"TR18 unsupported overhang move rejected",problems)
         _expect(controller.owned_snapshot()==placed and FileAccess.get_file_as_string(path)==primary and controller.get_child_count()==1 and controller.get_child(0).get_instance_id()==stage_id,"TR18 rejected operations preserve rendered layout and bytes",problems)
+        var duplicate_controller=CalibratedLayout.new()
+        shop.add_child(duplicate_controller)
+        _expect(duplicate_controller.restore_owned_layout(shop,true).get("reason")=="owned_session_active" and duplicate_controller.get_child_count()==0 and duplicate_controller.owned_snapshot().is_empty(),"TR18 duplicate owned scene session rejected",problems)
+        _expect(controller.owned_snapshot()==placed and FileAccess.get_file_as_string(path)==primary and controller.get_child_count()==1 and controller.get_child(0).get_instance_id()==stage_id,"TR18 duplicate session leaves owner and disk intact",problems)
+        duplicate_controller.free()
         shop.set("qa_save_fault_stage","before_publish")
         _expect(controller.change_owned_pose(shop,3,chair_centre,1,0,false,true).get("reason")=="not_published","TR18 real move before publication failure",problems)
         _expect(controller.owned_snapshot()==placed and FileAccess.get_file_as_string(path)==primary and controller.get_child_count()==1 and controller.get_child(0).get_instance_id()==stage_id,"TR18 failed write keeps old layout",problems)
@@ -1888,6 +1893,15 @@ func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
         for repeat in range(2):
             var restored: Dictionary=controller.restore_owned_layout(shop,true)
             _expect(bool(restored.get("ok",false)) and int(restored.get("count",-1))==3 and controller.get_child_count()==1 and controller.get_child(0).get_child_count()==3,"TR18 repeat reload no duplicate scene instances",problems)
+        var handoff_controller=CalibratedLayout.new()
+        shop.add_child(handoff_controller)
+        controller.clear_layout()
+        var transferred: Dictionary=handoff_controller.restore_owned_layout(shop,true)
+        _expect(bool(transferred.get("ok",false)) and int(transferred.get("count",-1))==3 and handoff_controller.get_child_count()==1 and controller.get_child_count()==0,"TR18 cleared session can hand off durable layout",problems)
+        _expect(controller.restore_owned_layout(shop,true).get("reason")=="owned_session_active","TR18 prior controller cannot duplicate handed-off layout",problems)
+        handoff_controller.clear_layout()
+        handoff_controller.free()
+        _expect(bool(controller.restore_owned_layout(shop,true).get("ok",false)) and controller.get_child_count()==1 and controller.get_child(0).get_child_count()==3,"TR18 restored original owner without duplicate nodes",problems)
         _expect(not bool(controller.change_owned_pose(shop,3,chair_centre,0,0,true,false).get("ok",false)),"TR18 explicit QA gate",problems)
     controller.clear_layout()
     controller.free()
@@ -1900,7 +1914,7 @@ func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
         _expect(not FileAccess.file_exists(path+suffix),"TR18 fixture file cleanup",problems)
     _expect(before==shop.call("_build_save_payload") and shop.get_child_count()==children,"TR18 no live commerce or scene leak",problems)
-    print("TR18 CALIBRATED OWNED QA: owned placement, dependency guard, real move/rotate/retract/reuse, prepublication rollback, pending recovery, repeated reload")
+    print("TR18 CALIBRATED OWNED QA: owned placement, dependency guard, real move/rotate/retract/reuse, prepublication rollback, pending recovery, repeated reload, exclusive owned session and handoff")
 
 # Production opening path with isolated QA saves; retain existing empty-fixture
 # campaigns without quietly changing their accounting assumptions.

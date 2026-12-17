@@ -247,9 +247,23 @@ func show_layout(shop: Node,requests: Array,explicit_qa: bool) -> Dictionary:
 # Transactional wrapper around the original destructive preview. A separate
 # staging controller performs all current geometry checks while the committed
 # layout remains untouched. Neither staged group has physics bodies.
+# An owned QA snapshot represents one scene session, even if its placement
+# list is empty. Prevent two controllers from restoring the same durable
+# owned instance IDs into duplicate render nodes. Preview-only trials do
+# not own payloads and are not blocked. Clear/revoke releases this guard.
+func _owned_session_conflict(shop: Node) -> bool:
+    for sibling in shop.get_children():
+        if sibling!=self and sibling.get_script()==get_script():
+            var other: Variant=sibling.get("_owned_payload")
+            if other is Dictionary and not other.is_empty():
+                return true
+    return false
+
 func _stage_owned(shop: Node,payload: Dictionary,explicit_qa: bool,publish: bool) -> Dictionary:
     if not _allowed(shop,explicit_qa):
         return Geometry.fail("qa_disabled_or_unsafe")
+    if _owned_session_conflict(shop):
+        return Geometry.fail("owned_session_active")
     var requests: Dictionary=Placement.calibrated_requests(payload)
     if not bool(requests.get("ok",false)):
         return requests

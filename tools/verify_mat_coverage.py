@@ -15,6 +15,8 @@ assert len(merch) == 27 and {r["sku"] for r in merch} == set(range(1, 28))
 assert len(decor) == 8 and {r["id"] for r in decor} == {"DeskLamp","DeskBooks","EntryPlantStand","EntryPlant","ReadingFloorLamp","ReadingChair","KeepsakeBearDecor","BotanicalTablePlant"}
 assert sum(r["configured_variants"] for r in merch) == 182
 expected, hashes, comparisons = set(), {}, []
+oblique_comparisons = []
+oblique_skus = {4, 6, 8, 17, 26}
 # Max channel delta, binary threshold for a diagnostic foreground candidate.
 # This is NOT a segmentation pass: shadows, lighting and occlusion can differ.
 def delta_mask(a, b, threshold=8):
@@ -37,6 +39,9 @@ for row in merch + decor:
         background = p+"_background_near.png"
         assert row["background"] == background
         files.append(background)
+        oblique = [p+"_"+s+"_oblique.png" for s in ("unchecked","inspected","cleaned","restored")] if row["sku"] in oblique_skus else []
+        assert row["oblique_images"] == oblique
+        files.extend(oblique)
     assert not (expected & set(files))
     expected.update(files)
     for name in files:
@@ -49,7 +54,8 @@ for row in merch + decor:
         with Image.open(root/background) as empty:
             bg = empty.convert("RGB")
         crop = (320,180,960,540)
-        for a,b in zip(names[1:], names[2:]):
+        pairs = list(zip(names[1:], names[2:])) + list(zip(oblique, oblique[1:]))
+        for a,b in pairs:
             with Image.open(root/a) as first, Image.open(root/b) as second:
                 first_rgb, second_rgb = first.convert("RGB"), second.convert("RGB")
                 # Retain the historical crop measure for continuity.
@@ -60,12 +66,13 @@ for row in merch + decor:
                 inside = mask_count(ImageChops.multiply(candidate,changed))
                 outside = mask_count(ImageChops.multiply(ImageChops.invert(candidate),changed))
                 area = mask_count(candidate)
-            comparisons.append({"sku":row["sku"],"from":a,"to":b,"changed_pixels":count,"crop":crop,
+            target = oblique_comparisons if a.endswith("_oblique.png") else comparisons
+            target.append({"sku":row["sku"],"from":a,"to":b,"changed_pixels":count,"crop":crop,
                 "background":background,"channel_delta_threshold":8,"candidate_pixels":area,
                 "candidate_changed_pixels":inside,"outside_candidate_changed_pixels":outside,
                 "candidate_changed_fraction":inside/area if area else None})
-assert len(expected) == 178 and {p.name for p in root.glob("*.png")} == expected
-assert len(comparisons) == 81
-report = {"structural_pass":True,"png_count":len(expected),"product_and_decor_frames":151,"background_frames":27,"sha256":hashes,"diagnostic_comparisons":comparisons,"manual_review":"PENDING","note":"Background-subtracted candidate regions may contain shadows, background changes or omit low-contrast surfaces. Threshold 8 is diagnostic only, not an art acceptance threshold. No visual quality pass inferred."}
+assert len(expected) == 198 and {p.name for p in root.glob("*.png")} == expected
+assert len(comparisons) == 81 and len(oblique_comparisons) == 15
+report = {"structural_pass":True,"png_count":len(expected),"product_and_decor_frames":171,"background_frames":27,"oblique_frames":20,"sha256":hashes,"diagnostic_comparisons":comparisons,"oblique_diagnostic_comparisons":oblique_comparisons,"manual_review":"PENDING","note":"Background-subtracted candidate regions may contain shadows, background changes or omit low-contrast surfaces. Threshold 8 is diagnostic only, not an art acceptance threshold. No visual quality pass inferred."}
 (root/"coverage_verification.json").write_text(json.dumps(report,indent=2),encoding="utf-8")
-print("MAT evidence structural PASS: 178 PNGs (151 product/decor + 27 background); 81 diagnostic pairs; manual review pending")
+print("MAT evidence structural PASS: 198 PNGs (151 original product/decor + 20 oblique + 27 background); 81 original and 15 oblique diagnostic pairs; manual review pending")

@@ -5,6 +5,9 @@ extends SceneTree
 const OUT: String = "res://documentation/windows_visual_previews/mat_coverage"
 const Catalog = preload("res://scripts/renovation_catalog.gd")
 const Layout = preload("res://scripts/renovation_calibrated_layout.gd")
+# One-based product numbers 4,6,8,17,26: television, toaster,
+# speaker, luggage and folded clothes. Existing front views remain mandatory.
+const OBLIQUE_SKUS = [3,5,7,16,25]
 var rows: Array[Dictionary]=[]
 
 func _initialize() -> void:
@@ -93,6 +96,7 @@ func _merchandise(shop: Node3D) -> bool:
         if not background_ok:
             return false
         var image_paths: Array[String]=[prefix+"_unchecked_normal.png"]
+        var oblique_paths: Array[String]=[]
         for i in range(states.size()):
             if i>0 and not bool(shop.call(actions[i-1])):
                 push_error("MAT care action rejected SKU "+str(sku+1)+" "+actions[i-1])
@@ -130,7 +134,24 @@ func _merchandise(shop: Node3D) -> bool:
             if not await _frame(label):
                 return false
             image_paths.append(label+".png")
-        rows.append({"kind":"merchandise","sku":sku+1,"name":products[sku]["name"],"variant":1,"configured_variants":variants,"condition_records":records.duplicate(),"repair_cost":repair_cost,"images":image_paths,"background":background+".png","scope":"actual held model, synthetic acquisition, real care actions"})
+            if sku in OBLIQUE_SKUS:
+                # Rotate the existing held model only, not the inventory unit,
+                # camera or condition. Restore its exact local pose before
+                # the next real care action; the absent-model reference is
+                # unchanged because camera and world are unchanged.
+                var original_pose: Transform3D=model.transform
+                model.rotate_y(0.65)
+                var oblique_pose: Transform3D=model.global_transform
+                await create_timer(0.35).timeout
+                var oblique_label: String=prefix+"_"+states[i]+"_oblique"
+                var oblique_ok: bool=await _frame(oblique_label)
+                oblique_ok=oblique_ok and model.global_transform.is_equal_approx(oblique_pose) and camera.global_transform.is_equal_approx(view) and model.get_instance_id()==identity and expected==shop.call("_build_save_payload")
+                model.transform=original_pose
+                if not oblique_ok or not model.global_transform.is_equal_approx(pose):
+                    push_error("MAT oblique pose/state guard failed SKU "+str(sku+1))
+                    return false
+                oblique_paths.append(oblique_label+".png")
+        rows.append({"kind":"merchandise","sku":sku+1,"name":products[sku]["name"],"variant":1,"configured_variants":variants,"condition_records":records.duplicate(),"repair_cost":repair_cost,"images":image_paths,"oblique_images":oblique_paths,"background":background+".png","scope":"actual held model, synthetic acquisition, real care actions"})
         print("MAT-E01/R01 SKU ",sku+1," ",products[sku]["name"]," variants=",variants," records=",records," five frames")
     held.position=old_position
     for key in ["carrying","held_textile_variant","held_condition","held_acquired_day","cash","day_cost"]:
@@ -141,7 +162,7 @@ func _merchandise(shop: Node3D) -> bool:
     shop.set("last_status_message",original_last_notice)
     for node in label_visibility:
         (node as Label3D).visible=bool(label_visibility[node])
-    print("MAT-E01 MERCHANDISE COVERAGE: 27 SKUs; configured variants=",total_variants,"; 135 product frames plus 27 matched backgrounds captured")
+    print("MAT-E01 MERCHANDISE COVERAGE: 27 SKUs; configured variants=",total_variants,"; 135 original product frames, 20 oblique frames and 27 matched backgrounds captured")
     return total_variants==182 and baseline==shop.call("_build_save_payload")
 
 func _decor(shop: Node3D) -> bool:

@@ -13,6 +13,10 @@ on:
       - "scripts/renovation_geometry.gd"
       - "scripts/renovation_placement_preview.gd"
       - "scripts/renovation_calibrated_layout.gd"
+      - "scripts/renovation_placement.gd"
+      - "scripts/book_surface.gdshader"
+      - "scripts/toy_fabric.gdshader"
+      - "scripts/display_textile.gdshader"
       - "scripts/ledger_cash_flow.gd"
       - "scripts/ledger_display_stock.gd"
       - "scripts/ledger_market.gd"
@@ -166,6 +170,13 @@ jobs:
               ("dev149_calibrated_tabletop_1280x720.png",(1280,720)),
               ("dev149_calibrated_rotated_1280x720.png",(1280,720)),
               ("dev149_calibrated_cancelled_1280x720.png",(1280,720)),
+              ("tr18_owned_initial_1280x720.png",(1280,720)),
+              ("tr18_owned_dependency_blocked_1280x720.png",(1280,720)),
+              ("tr18_owned_failed_save_1280x720.png",(1280,720)),
+              ("tr18_owned_retracted_top_1280x720.png",(1280,720)),
+              ("tr18_owned_moved_rotated_1280x720.png",(1280,720)),
+              ("tr18_owned_pending_reused_1280x720.png",(1280,720)),
+              ("tr18_owned_reloaded_1280x720.png",(1280,720)),
               ("mat_d01_staged_normal_1280x720.png",(1280,720)),
               ("mat_d01_staged_comfort_1280x720.png",(1280,720)),
               ("button_press_motion_1280x720.png",(1280,720)),

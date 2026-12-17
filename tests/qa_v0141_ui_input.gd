@@ -6081,6 +6081,13 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
                     for param in ["glaze_color","accent_color","pattern_id","crackle_strength","speckle_strength"]:
                         if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
                             problems.append("Restoration erased authored ceramic pattern")
+                if profile in ["textile","toy"]:
+                    if base.get_shader_parameter("patina_strength")!=1.0 or restored.get_shader_parameter("patina_strength")!=0.18:
+                        problems.append("MAT-R01 fabric patina source or restoration mismatch")
+                if profile=="toy":
+                    for param in ["fabric_color","fabric_kind","detail_strength"]:
+                        if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
+                            problems.append("MAT-R01 toy authored material changed")
                 if profile=="textile":
                     for param in ["detail_strength","seam_strength","variant_color","variant_pattern"]:
                         if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
@@ -6377,6 +6384,8 @@ func _check_restoration_workbench(shop: Node, problems: Array[String]) -> void:
                     continue
                 if not is_equal_approx(float(restored.get_shader_parameter("finish_roughness")),maxf(0.50,float(base.get_shader_parameter("finish_roughness"))-0.08)):
                     problems.append("Book cover restoration roughness incorrect")
+                if base.get_shader_parameter("patina_strength")!=1.0 or restored.get_shader_parameter("patina_strength")!=0.18:
+                    problems.append("MAT-R01 book cover patina source or restoration mismatch")
                 for param in ["tint","ornament","motif_id","book_role","half_extent"]:
                     if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
                         problems.append("Book restoration altered authored artwork")

@@ -6,6 +6,9 @@ extends SceneTree
 const OUT_DIR: String = "res://documentation/windows_visual_previews"
 const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
 const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
+const OwnedPlacement = preload("res://scripts/renovation_placement.gd")
+const OwnedPurchase = preload("res://scripts/renovation_purchase_guard.gd")
+const OwnedRecords = preload("res://scripts/renovation_ownership.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -871,6 +874,7 @@ func _capture_interior_styles(shop: Node3D) -> bool:
     root.size=Vector2i(1280,720)
     ok=(await _capture_dev149_preview(shop)) and ok
     ok=(await _capture_dev149_calibrated(shop)) and ok
+    ok=(await _capture_tr18_owned_transaction(shop)) and ok
     print("TR-18 VISUAL CAPTURE: original theme frames plus DEV147 furnishing and DEV148 catalog/preview, owned inventory and isolated confirmation; human visual review still required; pass=",ok)
     return ok
 
@@ -1031,6 +1035,121 @@ func _capture_dev149_calibrated(shop: Node3D) -> bool:
     shop.set_physics_process(old_physics)
     ok=ok and world.get_child_count()==children and before==shop.call("_build_save_payload")
     print("DEV149 CALIBRATED LAYOUT VISUAL QA: clear_samples=",found.get("clear_count",0)," pass=",ok)
+    return ok
+
+# Real owned transaction evidence, on a single fixed camera. No test file
+# is overwritten if a previous session exists. Use guarded publication only.
+func _capture_tr18_owned_transaction(shop: Node3D) -> bool:
+    var path: String=OwnedPlacement.QA_PATH
+    for suffix in ["",".pending",".bak",".draft"]:
+        if FileAccess.file_exists(path+suffix):
+            push_error("TR18 visual fixture already exists; refuse overwrite")
+            return false
+    var before: Dictionary=shop.call("_build_save_payload")
+    var children: int=shop.get_child_count()
+    var old_paused: bool=bool(shop.get("paused"))
+    var old_process: bool=shop.is_processing()
+    var old_physics: bool=shop.is_physics_processing()
+    var old_fault: String=str(shop.get("qa_save_fault_stage"))
+    var ui: CanvasLayer=shop.get("ui_layer")
+    var old_ui: bool=ui.visible
+    var previous_camera: Camera3D=root.get_camera_3d()
+    var old_size: Vector2i=root.size
+    shop.set("paused",true)
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("qa_save_fault_stage","")
+    var controller=CalibratedLayout.new()
+    shop.add_child(controller)
+    var camera:=Camera3D.new()
+    shop.add_child(camera)
+    await physics_frame
+    await physics_frame
+    var found: Dictionary=controller.find_floor(shop,"EntryPlantStand",Vector2(-3,-2),true)
+    var seed: Dictionary=before.duplicate(true)
+    seed.erase(OwnedRecords.LIVE_KEY)
+    seed["cash"]=100
+    var ok: bool=bool(found.get("ok",false)) and previous_camera!=null
+    for id in ["EntryPlantStand","EntryPlant"]:
+        var acquired: Dictionary=OwnedPurchase.prepare_qa(seed,id,5)
+        if not bool(acquired.get("ok",false)):
+            ok=false
+            break
+        seed=acquired["payload"]
+    if ok:
+        var centre: Vector2=found["centre"]
+        ok=bool(controller.begin_owned_layout(shop,seed,true).get("ok",false))
+        ok=bool(controller.change_owned_pose(shop,1,centre,0,0,false,true).get("ok",false)) and ok
+        var placed: Dictionary=controller.change_owned_pose(shop,2,centre,0,1,false,true)
+        ok=bool(placed.get("ok",false)) and ok
+        if ok:
+            var box: AABB=placed["records"]["1"]["bounds"]
+            var focus: Vector3=box.get_center()+Vector3(0,0.15,0)
+            camera.fov=55.0
+            camera.near=0.05
+            camera.global_position=focus+Vector3(1.7,1.25,2.0)
+            camera.look_at(focus,Vector3.UP)
+            camera.make_current()
+            ui.visible=false
+            root.size=Vector2i(1280,720)
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_initial_1280x720",Vector2i(1280,720))) and ok
+            var initial: Dictionary=controller.owned_snapshot()
+            var primary: String=FileAccess.get_file_as_string(path)
+            ok=controller.change_owned_pose(shop,1,centre,1,0,false,true).get("reason")=="support_has_dependents" and ok
+            ok=controller.change_owned_pose(shop,1,centre,0,0,true,true).get("reason")=="support_has_dependents" and ok
+            ok=controller.owned_snapshot()==initial and FileAccess.get_file_as_string(path)==primary and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_dependency_blocked_1280x720",Vector2i(1280,720))) and ok
+            shop.set("qa_save_fault_stage","before_publish")
+            ok=controller.change_owned_pose(shop,2,centre,0,1,true,true).get("reason")=="not_published" and ok
+            ok=controller.owned_snapshot()==initial and FileAccess.get_file_as_string(path)==primary and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_failed_save_1280x720",Vector2i(1280,720))) and ok
+            shop.set("qa_save_fault_stage","")
+            ok=bool(controller.change_owned_pose(shop,2,centre,0,1,true,true).get("ok",false)) and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_retracted_top_1280x720",Vector2i(1280,720))) and ok
+            # Try short real translations within the unchanged camera frame.
+            var moved: bool=false
+            var target: Vector2=centre
+            for delta in [Vector2(0.45,0),Vector2(-0.45,0),Vector2(0,0.45),Vector2(0,-0.45)]:
+                var result: Dictionary=controller.change_owned_pose(shop,1,centre+delta,1,0,false,true)
+                if bool(result.get("ok",false)):
+                    target=centre+delta
+                    moved=true
+                    break
+            ok=moved and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_moved_rotated_1280x720",Vector2i(1280,720))) and ok
+            shop.set("qa_save_fault_stage","promote")
+            ok=bool(controller.change_owned_pose(shop,2,target,1,1,false,true).get("ok",false)) and FileAccess.file_exists(path+".pending") and ok
+            var pending: Dictionary=controller.owned_snapshot()
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_pending_reused_1280x720",Vector2i(1280,720))) and ok
+            controller.clear_layout()
+            for repeat in range(2):
+                var restored: Dictionary=controller.restore_owned_layout(shop,true)
+                ok=bool(restored.get("ok",false)) and int(restored.get("count",0))==2 and controller.get_child_count()==1 and controller.get_child(0).get_child_count()==2 and controller.owned_snapshot()==JSON.parse_string(JSON.stringify(pending)) and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_owned_reloaded_1280x720",Vector2i(1280,720))) and ok
+    controller.clear_layout()
+    controller.free()
+    if is_instance_valid(previous_camera):
+        previous_camera.make_current()
+    camera.free()
+    ui.visible=old_ui
+    root.size=old_size
+    shop.set("qa_save_fault_stage",old_fault)
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    for suffix in ["",".pending",".bak",".draft"]:
+        if FileAccess.file_exists(path+suffix):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+        ok=not FileAccess.file_exists(path+suffix) and ok
+    ok=before==shop.call("_build_save_payload") and children==shop.get_child_count() and ok
+    print("TR18 OWNED TRANSACTION VISUAL QA: seven fixed-camera frames, dependency and failed publication preserved, move/retract/reuse/pending reload; pass=",ok)
     return ok
 
 func _financial_report_rects_ok(shop: Node) -> bool:

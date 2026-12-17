@@ -10,6 +10,7 @@ uniform vec3 surface_origin = vec3(0.0);
 uniform vec3 surface_extent = vec3(1.0);
 uniform float seam_strength : hint_range(0.0, 0.16) = 0.0;
 uniform float crease_strength : hint_range(0.0, 0.12) = 0.0;
+uniform float patina_strength : hint_range(0.0,1.0) = 1.0;
 uniform vec4 variant_color : source_color = vec4(1.0);
 uniform float variant_mix : hint_range(0.0, 1.0) = 0.0;
 uniform int variant_pattern = 0;
@@ -100,7 +101,9 @@ void fragment() {
     float value = dot(base, vec3(0.2126,0.7152,0.0722));
     vec3 recolor = variant_color.rgb * clamp(0.65 + value * 0.55,0.65,1.10);
     base = mix(base,recolor,variant_mix);
-    ALBEDO = base * shade * (1.0 + motif);
+    // Separate broad handling dullness from the imported palette and motifs.
+    float dull=smoothstep(0.12,0.85,0.65*sin(motif_uv.x*7.0+motif_uv.y*5.0)+0.35*cos(motif_uv.y*11.0-motif_uv.x*3.0));
+    ALBEDO = base * shade * (1.0 + motif) * (1.0-0.17*dull*patina_strength);
     ROUGHNESS = rough;
     METALLIC = 0.0;
     SPECULAR = 0.22;

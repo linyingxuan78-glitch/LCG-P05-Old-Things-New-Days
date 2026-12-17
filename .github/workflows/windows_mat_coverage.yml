@@ -5,6 +5,9 @@ on:
     paths:
       - "tools/ci_capture_mat_coverage.gd"
       - "tools/verify_mat_coverage.py"
+      - "tools/verify_decor_reuse.py"
+      - "licenses/USED_ASSET_PROVENANCE.csv"
+      - "documentation/LCG_FULL_SOURCE_ASSET_CATALOG.tsv"
       - "scripts/shop.gd"
       - "scripts/renovation_catalog.gd"
       - "scripts/renovation_calibrated_layout.gd"
@@ -28,6 +31,11 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Check existing decor provenance and local GLB bytes
+        shell: pwsh
+        run: |
+          python tools/verify_decor_reuse.py
+          if ($LASTEXITCODE -ne 0) { throw 'Existing decoration provenance mismatch' }
       - name: Get official Godot 4.4.1 plus console companion
         uses: chickensoft-games/setup-godot@v2
         with:

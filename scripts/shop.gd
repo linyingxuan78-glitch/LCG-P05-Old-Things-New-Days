@@ -3896,6 +3896,7 @@ func _register_display_textile(mesh: MeshInstance3D, surface: int, profile: int)
         finish.set_shader_parameter("surface_extent",bounds.size)
         finish.set_shader_parameter("seam_strength",0.11 if profile==0 else (0.12 if profile==1 else 0.08))
         finish.set_shader_parameter("crease_strength",0.07 if profile==0 else (0.045 if profile==1 else 0.04))
+        finish.set_shader_parameter("patina_strength",1.0)
         display_textile_cache[key]=finish
     var finishes: Dictionary=mesh.get_meta("display_textile_finishes",{})
     finishes[surface]=display_textile_cache[key]
@@ -4260,6 +4261,7 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
             "book_cover":
                 var book_rough: float=float(shader_finish.get_shader_parameter("finish_roughness"))
                 shader_finish.set_shader_parameter("finish_roughness",maxf(0.50,book_rough-0.08))
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             "ceramic":
                 var rough: float=float(shader_finish.get_shader_parameter("glaze_roughness"))
                 # Preserve authored glaze crazing, speckles and pigments.
@@ -4270,9 +4272,11 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
             "textile":
                 var crease: float=float(shader_finish.get_shader_parameter("crease_strength"))
                 shader_finish.set_shader_parameter("crease_strength",crease*0.72)
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             "toy":
                 var rough: float=float(shader_finish.get_shader_parameter("fabric_roughness"))
                 shader_finish.set_shader_parameter("fabric_roughness",maxf(0.82,rough-0.035))
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             _:
                 return base
     elif finish is StandardMaterial3D and profile=="metal":
@@ -4623,6 +4627,7 @@ func _book_finish_box(parent: Node3D, location: Vector3, dimensions: Vector3, ti
         finish.set_shader_parameter("tint",tint)
         finish.set_shader_parameter("ornament",accent)
         finish.set_shader_parameter("book_role",role)
+        finish.set_shader_parameter("patina_strength",1.0)
         finish.set_shader_parameter("motif_id",motif)
         finish.set_shader_parameter("finish_roughness",rough)
         finish.set_shader_parameter("half_extent",dimensions*0.5)
@@ -4915,6 +4920,7 @@ func _toy_part(parent: Node3D, label: String, at: Vector3, size: Vector3, color:
             finish.shader=preload("res://scripts/toy_fabric.gdshader")
             finish.set_shader_parameter("fabric_color",color)
             finish.set_shader_parameter("fabric_kind",kind)
+            finish.set_shader_parameter("patina_strength",1.0)
             finish.set_shader_parameter("fabric_roughness",roughness)
             finish.set_shader_parameter("detail_strength",0.075 if kind==0 else (0.055 if kind<4 else 0.0))
             refined=finish

@@ -1826,6 +1826,19 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         _expect(n>=2 and n<6 and holder.get_child_count()==n,"TR16 stocked visible shelf "+str(slot),problems)
         for visual in holder.get_children():
             _expect(visual.is_visible_in_tree() and int(visual.get_meta("stock_sku",-1))>=0,"TR16 real visible unit",problems)
+    # The compact opening groups should populate both tiers without new stock.
+    for sku in [0,1,25]:
+        var fixture: Node3D=holders[int(shop.call("_product_shelf",sku))]
+        var tiers: Array[int]=[]
+        var cells: Array[int]=[]
+        for visual in fixture.get_children():
+            var cell: int=int(visual.get_meta("fixture_slot",-1))
+            _expect(cell>=0 and cell<6 and not cell in cells,"TR16 sparse distinct cells",problems)
+            cells.append(cell)
+            var tier: int=0 if cell<3 else 1
+            if not tier in tiers:
+                tiers.append(tier)
+        _expect(tiers.size()==2,"TR16 compact opening uses both tiers SKU "+str(sku),problems)
     var rack: Array=shop.get("clothing_rack_samples")
     _expect(rack.size()==3,"TR16 existing hanging samples",problems)
     for sample in rack:
@@ -1874,7 +1887,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     for sample in rack:
         _expect(not sample.visible,"TR16 sold-out rack empty",problems)
     var depleted: Dictionary=shop.call("_build_save_payload")
-    _expect(bool(shop.call("_apply_save_payload",depleted)),"TR16 depleted restore",problems)
+    _expect(bool(shop.call("_write_save_safely",TEMP_PATH,depleted)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 depleted durable restore",problems)
     shop.call("_recreate_shelf_views")
     _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==0,"TR16 depleted save stays empty",problems)
     shop.set("qa_stocked_opening",false)

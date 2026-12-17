@@ -6076,6 +6076,8 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
                 before=float(base.get_shader_parameter(entry["param"]))
                 after=float(restored.get_shader_parameter(entry["param"]))
                 if profile=="ceramic":
+                    if base.get_shader_parameter("patina_strength")!=1.0 or restored.get_shader_parameter("patina_strength")!=0.18:
+                        problems.append("MAT-R01 glaze patina source or restoration mismatch")
                     for param in ["glaze_color","accent_color","pattern_id","crackle_strength","speckle_strength"]:
                         if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
                             problems.append("Restoration erased authored ceramic pattern")
@@ -6146,6 +6148,74 @@ func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) 
     shop.call("_sync_merchandise_lamp_finishes")
     shop.call("_sync_display_textiles")
     print("ADVANCED RESTORATION QA: leather, brass, glaze, fabric, metal, cache and reversible comfort modes")
+
+func _check_mat_wood_lamp_patina(shop: Node, problems: Array[String]) -> void:
+    var old_contrast: bool=bool(shop.get("high_contrast"))
+    shop.set("high_contrast",false)
+    var snapshot: Dictionary=shop.call("_build_save_payload")
+    var bounds:=AABB(Vector3(-0.2,0,-0.2),Vector3(0.4,0.6,0.4))
+    for style in range(1,6):
+        var base: ShaderMaterial=shop.call("_furniture_finish",style,bounds,false) as ShaderMaterial
+        var restored: ShaderMaterial=shop.call("_furniture_finish",style,bounds,true) as ShaderMaterial
+        if base==null or restored==null or base==restored:
+            problems.append("MAT-R01 wood patina missing")
+            continue
+        if base.get_shader_parameter("patina_strength")!=1.0 or restored.get_shader_parameter("patina_strength")!=0.18:
+            problems.append("MAT-R01 wood patina parameter mismatch")
+        for param in ["wood_color","grain_strength","grain_frequency","exposed_wood"]:
+            if base.get_shader_parameter(param)!=restored.get_shader_parameter(param):
+                problems.append("MAT-R01 wood authored grain changed")
+    var holder:=Node3D.new()
+    shop.add_child(holder)
+    var checked: int=0
+    for sku in [2,11,20]:
+        for style in range(1,10 if sku==20 else 6):
+            var item: Node3D=shop.call("_make_merchandise_appearance",holder,sku,Vector3.ZERO,1.0,style)
+            var entries: Array=[]
+            for node in item.find_children("*","MeshInstance3D",true,false):
+                var mesh: MeshInstance3D=node as MeshInstance3D
+                if mesh.has_meta("merchandise_lamp_tint"):
+                    entries.append([mesh,-1,mesh.material_override])
+                var surfaces: Dictionary=mesh.get_meta("floor_lamp_surfaces",{})
+                for surface in surfaces:
+                    if surfaces[surface]=="lamp":
+                        entries.append([mesh,int(surface),mesh.get_surface_override_material(int(surface))])
+            if entries.is_empty():
+                problems.append("MAT-R01 lamp shade coverage missing")
+            shop.call("_apply_item_condition_visual",item,11)
+            for entry in entries:
+                var mesh: MeshInstance3D=entry[0]
+                var surface: int=entry[1]
+                var base: ShaderMaterial=entry[2] as ShaderMaterial
+                var finish: ShaderMaterial=(mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)) as ShaderMaterial
+                if base==null or finish==null or base==finish:
+                    problems.append("MAT-R01 lamp shade material missing")
+                    continue
+                if base.get_shader_parameter("patina_strength")!=1.0 or finish.get_shader_parameter("patina_strength")!=0.18 or finish.get_shader_parameter("cloth_color")!=base.get_shader_parameter("cloth_color") or finish.get_shader_parameter("cloth_pattern")!=base.get_shader_parameter("cloth_pattern"):
+                    problems.append("MAT-R01 lamp shade authored color or patina mismatch")
+                checked+=1
+            shop.set("high_contrast",true)
+            shop.call("_sync_merchandise_lamp_finishes")
+            for entry in entries:
+                var mesh: MeshInstance3D=entry[0]
+                var surface: int=entry[1]
+                if not (mesh.material_override if surface<0 else mesh.get_surface_override_material(surface)) is StandardMaterial3D:
+                    problems.append("MAT-R01 lamp shade comfort fallback")
+            shop.set("high_contrast",false)
+            shop.call("_sync_merchandise_lamp_finishes")
+            shop.call("_apply_item_condition_visual",item,0)
+            for entry in entries:
+                var mesh: MeshInstance3D=entry[0]
+                var surface: int=entry[1]
+                if (mesh.material_override if surface<0 else mesh.get_surface_override_material(surface))!=entry[2]:
+                    problems.append("MAT-R01 lamp shade reversal failed")
+            item.free()
+    holder.free()
+    shop.set("high_contrast",old_contrast)
+    shop.call("_sync_merchandise_lamp_finishes")
+    if checked<19 or snapshot!=shop.call("_build_save_payload"):
+        problems.append("MAT-R01 lamp shade coverage or saved state")
+    print("MAT-R01 WOOD/LAMP PATINA QA: five wood styles, lamp shade surfaces=",checked)
 
 func _assert_care_progress(shop: Node, expected: Array, problems: Array[String]) -> void:
     var labels: Array=shop.get("restoration_progress_signs")
@@ -10006,7 +10076,12 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
                     var actual: ShaderMaterial=part.material_override as ShaderMaterial
                     var base: ShaderMaterial=original[j] as ShaderMaterial
                     var target: float=0.48 if record==7 else (0.15 if record==11 else 1.0)
-                    if actual==null or base==null or not is_equal_approx(float(actual.get_shader_parameter("care_wear")),target) or not is_equal_approx(float(base.get_shader_parameter("care_wear")),1.0):
+                    if actual==null or base==null:
+                        problems.append("MAT-R01 folded state binding missing shader")
+                        continue
+                    var actual_wear: Variant=actual.get_shader_parameter("care_wear")
+                    var base_wear: Variant=base.get_shader_parameter("care_wear")
+                    if typeof(actual_wear)!=TYPE_FLOAT or typeof(base_wear)!=TYPE_FLOAT or not is_equal_approx(float(actual_wear),target) or not is_equal_approx(float(base_wear),1.0):
                         problems.append("MAT-R01 folded state binding")
                         continue
                     for param in ["cloth_color","weave_strength","stitch_strength","variant_pattern"]:
@@ -12221,6 +12296,7 @@ func _run() -> void:
     _check_restoration_valuation_and_materials(shop, problems)
     _check_condition_pricing(shop, problems)
     _check_advanced_restoration_materials(shop, problems)
+    _check_mat_wood_lamp_patina(shop, problems)
     _check_shell_restoration_profiles(shop, problems)
     _check_restoration_workbench(shop, problems)
     _check_restoration_progress_row(shop, problems)

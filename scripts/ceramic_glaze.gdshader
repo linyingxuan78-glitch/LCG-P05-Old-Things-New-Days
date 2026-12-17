@@ -4,6 +4,7 @@ shader_type spatial;
 uniform vec4 glaze_color : source_color = vec4(0.8,0.8,0.8,1.0);
 uniform vec4 accent_color : source_color = vec4(0.3,0.3,0.3,1.0);
 uniform float glaze_roughness = 0.4;
+uniform float patina_strength : hint_range(0.0,1.0) = 1.0;
 uniform int pattern_id = 0;
 uniform float crackle_strength : hint_range(0.0,0.25) = 0.0;
 uniform float glaze_variation : hint_range(0.0,0.15) = 0.06;
@@ -51,8 +52,12 @@ void fragment() {
     float flecks = smoothstep(0.78,0.96,sin(fleck_phase_a)*sin(fleck_phase_b))*speckle_strength*fleck_visibility;
     vec3 pigment = mix(glaze_color.rgb,accent_color.rgb,clamp(mask,0.0,0.92));
     pigment *= 1.0+glaze_variation*pooled;
-    ALBEDO = clamp(mix(pigment,accent_color.rgb,clamp(crackle+flecks,0.0,0.3)),vec3(0.0),vec3(1.0));
-    ROUGHNESS = clamp(glaze_roughness+glaze_variation*pooled*0.45+crackle*0.12+flecks*0.18,0.0,1.0);
+    // Removable dull surface patches, separate from permanent glaze ornament,
+    // crazing and speckle. Matte styles remain matte after care.
+    float haze=smoothstep(0.05,0.82,0.65*sin(angle*3.0+y*12.0)+0.35*cos(angle*5.0-y*19.0));
+    vec3 glazed=mix(pigment,accent_color.rgb,clamp(crackle+flecks,0.0,0.3));
+    ALBEDO = clamp(glazed*(1.0-0.19*haze*patina_strength),vec3(0.0),vec3(1.0));
+    ROUGHNESS = clamp(glaze_roughness+glaze_variation*pooled*0.45+crackle*0.12+flecks*0.18+haze*0.12*patina_strength,0.0,1.0);
     METALLIC = 0.0;
     SPECULAR = 0.5;
 }

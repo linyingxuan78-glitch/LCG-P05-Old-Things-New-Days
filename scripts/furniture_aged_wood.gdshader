@@ -8,6 +8,7 @@ uniform float grain_strength : hint_range(0.0,0.15) = 0.09;
 uniform float grain_frequency = 75.0;
 uniform float finish_roughness = 0.72;
 uniform float paint_wear : hint_range(0.0,0.5) = 0.0;
+uniform float patina_strength : hint_range(0.0,1.0) = 1.0;
 uniform vec3 surface_center = vec3(0.0);
 uniform vec3 half_extent = vec3(0.25);
 varying vec3 local_pos;
@@ -35,8 +36,12 @@ void fragment() {
     float irregular=sin(p.x*83.0+sin(p.y*29.0))*sin(p.z*69.0+p.y*57.0);
     float chip=paint_wear*edge*smoothstep(0.15,0.7,irregular);
     vec3 undercoat=exposed_wood.rgb*(1.0+grain*0.08);
-    ALBEDO=clamp(mix(wood,undercoat,chip)+vec3(edge*0.012),vec3(0.0),vec3(1.0));
-    ROUGHNESS=clamp(finish_roughness+grain*0.018+edge*0.045+chip*0.12,0.0,1.0);
+    // Bare wood also develops uneven dulling; grain and paint chips stay.
+    float dull=smoothstep(0.15,0.9,0.6*sin(along*12.0+crossgrain*17.0)+0.4*cos(along*19.0-crossgrain*8.0));
+    float rub=edge*smoothstep(-0.2,0.8,sin(along*27.0+crossgrain*31.0));
+    vec3 aged=mix(wood,undercoat,chip)*(1.0-0.18*dull*patina_strength);
+    ALBEDO=clamp(aged+vec3(edge*0.012+rub*0.045*patina_strength),vec3(0.0),vec3(1.0));
+    ROUGHNESS=clamp(finish_roughness+grain*0.018+edge*0.045+chip*0.12+dull*0.05*patina_strength,0.0,1.0);
     METALLIC=0.0;
     SPECULAR=0.43;
 }

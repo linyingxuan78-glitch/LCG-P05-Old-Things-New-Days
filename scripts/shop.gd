@@ -1255,6 +1255,8 @@ func _ensure_vintage_cloth_materials(colors: Array[Color]) -> void:
         material.set_shader_parameter("cloth_color", tint)
         material.set_shader_parameter("weave_strength",0.025)
         material.set_shader_parameter("stitch_strength",0.07)
+        # Godot get_shader_parameter can return null for implicit defaults.
+        material.set_shader_parameter("care_wear",1.0)
         vintage_cloth_materials.append(material)
         var plain := StandardMaterial3D.new()
         plain.albedo_color = tint
@@ -4262,6 +4264,9 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
                 var rough: float=float(shader_finish.get_shader_parameter("glaze_roughness"))
                 # Preserve authored glaze crazing, speckles and pigments.
                 shader_finish.set_shader_parameter("glaze_roughness",maxf(0.16,rough-0.06))
+                shader_finish.set_shader_parameter("patina_strength",0.18)
+            "lamp_cloth":
+                shader_finish.set_shader_parameter("patina_strength",0.18)
             "textile":
                 var crease: float=float(shader_finish.get_shader_parameter("crease_strength"))
                 shader_finish.set_shader_parameter("crease_strength",crease*0.72)
@@ -4576,6 +4581,7 @@ func _furniture_finish(style: int, bounds: AABB, restored: bool=false) -> Materi
         finish.set_shader_parameter("grain_frequency",frequency[style-1])
         finish.set_shader_parameter("finish_roughness",maxf(0.42,roughness[style-1]-0.12) if restored else roughness[style-1])
         finish.set_shader_parameter("paint_wear",wear[style-1]*0.25 if restored else wear[style-1])
+        finish.set_shader_parameter("patina_strength",0.18 if restored else 1.0)
         finish.set_shader_parameter("exposed_wood",Color("ad895f"))
         finish.set_shader_parameter("surface_center",center)
         finish.set_shader_parameter("half_extent",extent)
@@ -4845,6 +4851,7 @@ func _ceramic_finish(sku: int, style: int, bounds: AABB) -> Material:
         finish.set_shader_parameter("pattern_id",1+posmod(style-1,5))
         finish.set_shader_parameter("crackle_strength",crazing[style-1])
         finish.set_shader_parameter("glaze_variation",pooling[style-1])
+        finish.set_shader_parameter("patina_strength",1.0)
         finish.set_shader_parameter("speckle_strength",flecks[style-1])
         finish.set_shader_parameter("pot_center",center)
         finish.set_shader_parameter("pot_bottom",bounds.position.y)
@@ -5010,6 +5017,7 @@ func _lamp_cloth_finish(tint: Color, style: int) -> Material:
         finish.set_shader_parameter("cloth_color",tint)
         finish.set_shader_parameter("weave_strength",0.035 if style==3 else 0.055)
         finish.set_shader_parameter("cloth_pattern",1 if style in [2,5] else 0)
+        finish.set_shader_parameter("patina_strength",1.0)
         var plain:=StandardMaterial3D.new()
         plain.albedo_color=tint
         plain.roughness=0.86
@@ -5130,10 +5138,10 @@ func _sync_one_merchandise_lamp(mesh: MeshInstance3D) -> void:
         for surface in surfaces:
             var desired: Material=null
             if style>0:
-                desired=_lamp_cloth_finish(shades[style-1],style) if surfaces[surface]=="lamp" else _restored_surface(_floor_lamp_metal_finish(style),"metal",bool(mesh.get_meta("condition_restored_finish",false)))
+                desired=_restored_surface(_lamp_cloth_finish(shades[style-1],style),"lamp_cloth",bool(mesh.get_meta("condition_restored_finish",false))) if surfaces[surface]=="lamp" else _restored_surface(_floor_lamp_metal_finish(style),"metal",bool(mesh.get_meta("condition_restored_finish",false)))
             mesh.set_surface_override_material(int(surface),desired)
     elif style>0 and mesh.has_meta("merchandise_lamp_tint"):
-        mesh.material_override=_lamp_cloth_finish(mesh.get_meta("merchandise_lamp_tint"),style)
+        mesh.material_override=_restored_surface(_lamp_cloth_finish(mesh.get_meta("merchandise_lamp_tint"),style),"lamp_cloth",bool(mesh.get_meta("condition_restored_finish",false)))
 
 func _sync_merchandise_lamp_finishes() -> void:
     if not is_inside_tree():
@@ -5704,7 +5712,7 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
             _sync_one_toy_finish(mesh)
         if mesh.has_meta("book_finish_key"):
             _sync_one_book_finish(mesh)
-        if mesh.has_meta("floor_lamp_surfaces"):
+        if mesh.has_meta("floor_lamp_surfaces") or mesh.has_meta("merchandise_lamp_tint"):
             _sync_one_merchandise_lamp(mesh)
         if mesh.has_meta("display_textile_finishes"):
             _sync_one_display_textile(mesh)
@@ -6726,6 +6734,23 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
     visual.set_meta("fixture_slot",offset)
     visual.set_meta("fixture_support_y",surface_y)
 
+# Sparse single-SKU displays should occupy both visible tiers when a compact
+# item fits at its existing size. Keep large-item lower-first and full/mixed
+# grouping rules unchanged. This is presentation only, derived from stock.
+func _sparse_fixture_cell(visual: Node3D, slot: int, unit: int, fallback: int, occupied: Array[int]) -> int:
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var bounds: AABB=_fixture_stock_bounds(visual)
+    if bounds.size.length_squared()<=0.000001:
+        return fallback
+    var target: int=[1,3,5][unit]
+    if target in occupied:
+        return fallback
+    var current: Vector3=_fixture_cell_layout(profile,fallback)
+    var proposed: Vector3=_fixture_cell_layout(profile,target)
+    if _fixture_fit_scale(bounds,proposed.z)+0.000001<_fixture_fit_scale(bounds,current.z):
+        return fallback
+    return target
+
 func _refresh_shelf(index: int) -> Node3D:
     var slot: int = _product_shelf(index)
     if slot < 0 or slot >= product_visuals.size():
@@ -6801,6 +6826,8 @@ func _refresh_shelf(index: int) -> Node3D:
                 var preferred_cell: int = _select_raised_fixture_cell(_fixture_stock_bounds(visual),preference,occupied)
                 if preferred_cell>=0:
                     display_offset=preferred_cell
+            if active_groups==1 and stock[sku] in [2,3] and not slot in retail_raised_slots and not sku in [15,17,20,23,24,26]:
+                display_offset=_sparse_fixture_cell(visual,slot,unit,display_offset,occupied)
             occupied.append(display_offset)
             var record: int=int(_condition_sequence(condition_shelf,sku,stock[sku])[unit])
             _apply_item_condition_visual(visual,record)

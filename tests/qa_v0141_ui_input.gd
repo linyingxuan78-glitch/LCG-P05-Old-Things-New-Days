@@ -5946,6 +5946,7 @@ func _check_shell_restoration_profiles(shop: Node, problems: Array[String]) -> v
     shop.add_child(holder)
     var snapshot: Dictionary=shop.call("_build_save_payload")
     var cases: int=0
+    var patina_cases: int=0
     for sku in [3,7,9,12,18,21,5,6,8,14,17]:
         var tech: bool=sku in [3,7,9,12,18,21]
         var key: String="tech_variant_finishes" if tech else "kitchen_variant_finishes"
@@ -5967,7 +5968,7 @@ func _check_shell_restoration_profiles(shop: Node, problems: Array[String]) -> v
                 for surface in range(mesh.mesh.get_surface_count()):
                     if finishes.has(surface):
                         var base: StandardMaterial3D=(finishes[surface] if tech else finishes[surface][0]) as StandardMaterial3D
-                        entries.append([mesh,surface,base,base.roughness,base.albedo_color,base.metallic])
+                        entries.append([mesh,surface,base,base.roughness,base.albedo_color,base.metallic,base.albedo_texture])
                     else:
                         untouched.append([mesh,surface,mesh.get_surface_override_material(surface)])
             if entries.is_empty():
@@ -5983,6 +5984,14 @@ func _check_shell_restoration_profiles(shop: Node, problems: Array[String]) -> v
                     problems.append("Shell restoration profile or original material changed")
                 elif restored!=shop.call("_restored_surface",base,profile,true):
                     problems.append("Restored shell cache not reused")
+                if base.albedo_texture!=entry[6]:
+                    problems.append("MAT-R01 shell source texture changed")
+                if restored!=null and base.albedo_texture!=null and base.albedo_texture==shop.get("shell_patina_texture"):
+                    patina_cases+=1
+                    if restored.albedo_texture!=shop.get("shell_restored_texture") or restored.albedo_texture==base.albedo_texture or not restored.uv1_triplanar or not restored.uv1_scale.is_equal_approx(base.uv1_scale):
+                        problems.append("MAT-R01 shared shell patina/restore texture mismatch")
+                elif restored!=null and restored.albedo_texture!=entry[6]:
+                    problems.append("MAT-R01 existing shell texture replaced")
             for entry in untouched:
                 if entry[0].get_surface_override_material(int(entry[1]))!=entry[2]:
                     problems.append("Restoration changed non-shell surface")
@@ -6009,13 +6018,15 @@ func _check_shell_restoration_profiles(shop: Node, problems: Array[String]) -> v
             if node.has_meta(key):
                 problems.append("Original imported style retained shell replacement")
         model.free()
+    if patina_cases==0 or shop.get("shell_patina_texture")==shop.get("shell_restored_texture"):
+        problems.append("MAT-R01 no eligible shell patina cases")
     if cases!=55 or snapshot!=shop.call("_build_save_payload"):
         problems.append("Shell restoration coverage or saved data mismatch")
     holder.free()
     shop.set("high_contrast",old_contrast)
     shop.call("_apply_accessibility")
     shop.call("_new_game")
-    print("SHELL RESTORATION QA: 55 variants, three profiles, untouched surfaces, cache, comfort and reversal")
+    print("SHELL RESTORATION QA: 55 variants, three profiles, untouched surfaces, cache, comfort and reversal; shared patina surfaces=",patina_cases)
 
 func _check_advanced_restoration_materials(shop: Node, problems: Array[String]) -> void:
     var holder:=Node3D.new()
@@ -9974,6 +9985,53 @@ func _check_vintage_cloth_shader(shop: Node, problems: Array[String]) -> void:
                     var expected: Material = plain[color_index] if contrast else materials[color_index]
                     if not is_instance_valid(mesh) or mesh.material_override != expected or mesh.transform != transforms[i] or int(mesh.get_meta("vintage_cloth_index", -1)) != color_index:
                         problems.append("Vintage cloth must preserve geometry and reuse color materials across comfort modes")
+        # Real folded models in all six colorways: care state, no geometry or
+        # save change, shared finish, reversal and accessibility restoration.
+        shop.set("high_contrast",false)
+        var care_snapshot: Dictionary=shop.call("_build_save_payload")
+        var holder:=Node3D.new()
+        shop.add_child(holder)
+        for style in range(6):
+            var item: Node3D=shop.call("_make_merchandise_appearance",holder,25,Vector3.ZERO,1.0,style)
+            var bounds: AABB=shop.call("_preview_mesh_bounds",item,Transform3D.IDENTITY)
+            var parts: Array[Node]=item.find_children("*","MeshInstance3D",true,false)
+            var original: Array[Material]=[]
+            for part in parts:
+                original.append((part as MeshInstance3D).material_override)
+            var cleaned: Array[Material]=[]
+            for record in [7,11,7,0]:
+                shop.call("_apply_item_condition_visual",item,record)
+                for j in range(parts.size()):
+                    var part: MeshInstance3D=parts[j] as MeshInstance3D
+                    var actual: ShaderMaterial=part.material_override as ShaderMaterial
+                    var base: ShaderMaterial=original[j] as ShaderMaterial
+                    var target: float=0.48 if record==7 else (0.15 if record==11 else 1.0)
+                    if actual==null or base==null or not is_equal_approx(float(actual.get_shader_parameter("care_wear")),target) or not is_equal_approx(float(base.get_shader_parameter("care_wear")),1.0):
+                        problems.append("MAT-R01 folded state binding")
+                        continue
+                    for param in ["cloth_color","weave_strength","stitch_strength","variant_pattern"]:
+                        if actual.get_shader_parameter(param)!=base.get_shader_parameter(param):
+                            problems.append("MAT-R01 folded authored material changed")
+                    if record==0 and actual!=base:
+                        problems.append("MAT-R01 folded original not restored")
+                    if record==7 and cleaned.size()<parts.size():
+                        cleaned.append(actual)
+                    elif record==7 and actual!=cleaned[j]:
+                        problems.append("MAT-R01 folded care cache not reused")
+                shop.set("high_contrast",true)
+                shop.call("_sync_vintage_cloth_materials")
+                for part in parts:
+                    if not (part as MeshInstance3D).material_override is StandardMaterial3D:
+                        problems.append("MAT-R01 folded contrast fallback")
+                shop.set("high_contrast",false)
+                shop.call("_sync_vintage_cloth_materials")
+            if bounds!=shop.call("_preview_mesh_bounds",item,Transform3D.IDENTITY):
+                problems.append("MAT-R01 folded care changed geometry")
+            item.free()
+        holder.free()
+        if care_snapshot!=shop.call("_build_save_payload") or (shop.get("folded_care_cache") as Dictionary).size()>36:
+            problems.append("MAT-R01 folded care changed save or exceeded bounded cache")
+        print("MAT-R01 FOLDED CARE QA: six colorways, 3 states, reversal, contrast and cache")
         var cash_before: int = int(shop.get("cash"))
         stock[25] = 0
         shop.call("_refresh_shelf", 25)

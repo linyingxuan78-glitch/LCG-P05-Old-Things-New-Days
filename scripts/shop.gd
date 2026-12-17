@@ -437,6 +437,10 @@ var floor_lamp_metal_cache: Dictionary = {}
 var luggage_finish_cache: Dictionary = {}
 # A separate cached finish per original resource and restoration profile.
 var restored_surface_cache: Dictionary = {}
+# Bounded texture pair shared by eligible opaque replacement appliance shells.
+var shell_patina_texture: ImageTexture
+var shell_restored_texture: ImageTexture
+var folded_care_cache: Dictionary = {}
 var radio_finish_cache: Dictionary = {}
 var radio_disc_mesh_cache: Dictionary = {}
 var merchandise_box_mesh_cache: Dictionary = {}
@@ -1327,25 +1331,34 @@ func _sync_product_surface_finishes() -> void:
             if mesh.get_surface_override_material(int(surface))!=desired:
                 mesh.set_surface_override_material(int(surface),desired)
 
+# Folded cloth uses its own shader, not the imported display textile shader.
+# Retain the original colourway, shared geometry and comfort fallback.
+func _sync_one_vintage_cloth(mesh: MeshInstance3D) -> void:
+    var color_index: int=int(mesh.get_meta("vintage_cloth_index",-1))
+    if color_index<0 or color_index>=vintage_cloth_materials.size():
+        return
+    var desired: Material=vintage_cloth_plain[color_index] if high_contrast else vintage_cloth_materials[color_index]
+    var key: String=str(mesh.get_meta("folded_variant_key",""))
+    if textile_variant_cache.has(key):
+        var pair: Array=textile_variant_cache[key]
+        desired=pair[1] if high_contrast else pair[0]
+    var stage: int=clampi(int(mesh.get_meta("folded_care_stage",0)),0,2)
+    if not high_contrast and stage>0 and desired is ShaderMaterial:
+        var care_key: String="%d:%d" % [desired.get_instance_id(),stage]
+        if not folded_care_cache.has(care_key):
+            var finish: ShaderMaterial=desired.duplicate() as ShaderMaterial
+            finish.set_shader_parameter("care_wear",0.48 if stage==1 else 0.15)
+            folded_care_cache[care_key]=finish
+        desired=folded_care_cache[care_key] as Material
+    if mesh.material_override!=desired:
+        mesh.material_override=desired
+
 func _sync_vintage_cloth_materials() -> void:
     if vintage_cloth_materials.is_empty() or not is_inside_tree():
         return
     for node in get_tree().get_nodes_in_group("vintage_cloth_surface"):
-        if not is_ancestor_of(node) or node.is_queued_for_deletion():
-            continue
-        var mesh: MeshInstance3D = node as MeshInstance3D
-        if mesh == null:
-            continue
-        var color_index: int = int(mesh.get_meta("vintage_cloth_index", -1))
-        if color_index < 0 or color_index >= vintage_cloth_materials.size():
-            continue
-        var desired: Material = vintage_cloth_plain[color_index] if high_contrast else vintage_cloth_materials[color_index]
-        var key: String=str(mesh.get_meta("folded_variant_key",""))
-        if textile_variant_cache.has(key):
-            var pair: Array=textile_variant_cache[key]
-            desired=pair[1] if high_contrast else pair[0]
-        if mesh.material_override != desired:
-            mesh.material_override = desired
+        if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
+            _sync_one_vintage_cloth(node as MeshInstance3D)
 
 func _third_party_character(parent: Node3D, scene_path: String, size_factor: float) -> Node3D:
     var anchor := Node3D.new()
@@ -4261,11 +4274,13 @@ func _restored_surface(base: Material, profile: String, restored: bool) -> Mater
         var metal: StandardMaterial3D=finish as StandardMaterial3D
         metal.roughness=maxf(0.20,metal.roughness-0.10)
     elif finish is StandardMaterial3D and profile in ["tech_wood","tech_chassis","kitchen_enamel"]:
-        # Restore only the authored replacement shell, never screens, keys or glass.
-        # Do not change the tint, metallic value or source asset.
+        # Restore only authored replacement shells; retain their tint, geometry,
+        # metallic response and any originally textured surface.
         var surface: StandardMaterial3D=finish as StandardMaterial3D
         var amount: float=0.08 if profile=="tech_wood" else (0.06 if profile=="tech_chassis" else 0.045)
         surface.roughness=minf(surface.roughness,maxf(0.24,surface.roughness-amount))
+        if shell_patina_texture!=null and surface.albedo_texture==shell_patina_texture:
+            surface.albedo_texture=shell_restored_texture
     else:
         return base
     restored_surface_cache[key]=finish
@@ -5127,6 +5142,36 @@ func _sync_merchandise_lamp_finishes() -> void:
         if is_ancestor_of(node) and not node.is_queued_for_deletion() and node is MeshInstance3D:
             _sync_one_merchandise_lamp(node as MeshInstance3D)
 
+# Two procedural, periodic, mipmapped grayscale modulation maps. No imported
+# texture replacement, per-item textures, screen reads or animated surface noise.
+func _make_shell_patina_texture(strength: float) -> ImageTexture:
+    var image: Image=Image.create_empty(64,64,false,Image.FORMAT_RGB8)
+    for y in range(64):
+        for x in range(64):
+            var u: float=TAU*float(x)/64.0
+            var v: float=TAU*float(y)/64.0
+            var cloud: float=smoothstep(0.15,0.9,0.6*sin(2.0*u+v)+0.4*cos(3.0*v-u))
+            var rub: float=smoothstep(0.48,0.95,sin(3.0*u-2.0*v+0.45*sin(v)))
+            var tone: float=1.0-strength*(0.65*cloud+0.35*rub)
+            image.set_pixel(x,y,Color(tone,tone,tone))
+    image.generate_mipmaps()
+    return ImageTexture.create_from_image(image)
+
+func _apply_shell_patina(finish: StandardMaterial3D) -> void:
+    # Only audited opaque, untextured replacement surfaces. Do not alter
+    # existing mapping or texture slots on imported resources.
+    if finish.transparency!=BaseMaterial3D.TRANSPARENCY_DISABLED or finish.albedo_texture!=null or finish.normal_texture!=null or finish.roughness_texture!=null or finish.metallic_texture!=null or finish.ao_texture!=null:
+        return
+    if shell_patina_texture==null:
+        shell_patina_texture=_make_shell_patina_texture(0.26)
+        shell_restored_texture=_make_shell_patina_texture(0.045)
+    finish.albedo_texture=shell_patina_texture
+    finish.uv1_triplanar=true
+    finish.uv1_world_triplanar=false
+    finish.uv1_scale=Vector3.ONE*3.5
+    finish.texture_repeat=true
+    finish.texture_filter=BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+
 # The imported appliances keep their geometry, transparent glass, and metal trim.
 # Recolor only the authored shell surfaces, not glazing, controls or handles.
 func _kitchen_shell_surface(sku: int, source: Material) -> bool:
@@ -5160,6 +5205,7 @@ func _apply_kitchen_variant(root: Node3D, sku: int, variant: int) -> void:
                 finish.albedo_color=colors[style-1].darkened(0.12) if lid else colors[style-1]
                 finish.metallic=0.0 if lid else 0.12
                 finish.roughness=0.52 if lid else roughness[style-1]
+                _apply_shell_patina(finish)
                 kitchen_finish_cache[key]=finish
             finishes[surface]=[kitchen_finish_cache[key],originals.get(surface,null)]
         if not finishes.is_empty():
@@ -5226,6 +5272,7 @@ func _apply_tech_variant(root: Node3D, sku: int, variant: int) -> void:
                 finish.albedo_color=colors[style-1]
                 finish.roughness=roughness[style-1]
                 finish.metallic=0.0 if wood or sku==18 else 0.10
+                _apply_shell_patina(finish)
                 tech_finish_cache[key]=finish
             finishes[surface]=tech_finish_cache[key]
         if not finishes.is_empty():
@@ -5631,6 +5678,9 @@ func _apply_item_condition_visual(root: Node3D, record: int) -> void:
         (mark as Node3D).visible=ordinal<wear_count
     for node in root.find_children("*","MeshInstance3D",true,false):
         var mesh: MeshInstance3D=node as MeshInstance3D
+        if mesh.has_meta("vintage_cloth_index"):
+            mesh.set_meta("folded_care_stage",2 if restored else (1 if record>=6 else 0))
+            _sync_one_vintage_cloth(mesh)
         if bool(mesh.get_meta("condition_restored_finish",false))==restored:
             continue
         mesh.set_meta("condition_restored_finish",restored)
@@ -5778,7 +5828,7 @@ func _sync_reserved_folded_variant(root: Node3D, variant: int) -> void:
             var index: int=int(mesh.get_meta("vintage_cloth_index"))
             if mesh.has_meta("folded_variant_key"):
                 mesh.remove_meta("folded_variant_key")
-            mesh.material_override=vintage_cloth_plain[index] if high_contrast else vintage_cloth_materials[index]
+            _sync_one_vintage_cloth(mesh)
     _apply_textile_display_variant(root,variant)
 
 func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
@@ -5821,8 +5871,7 @@ func _apply_textile_display_variant(root: Node3D, variant: int) -> void:
                 plain.albedo_color=tint
                 textile_variant_cache[key]=[cloth,plain]
             mesh.set_meta("folded_variant_key",key)
-            var pair: Array=textile_variant_cache[key]
-            mesh.material_override=pair[1] if high_contrast else pair[0]
+            _sync_one_vintage_cloth(mesh)
 
 func _sync_display_textiles() -> void:
     if not is_inside_tree():

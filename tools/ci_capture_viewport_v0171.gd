@@ -3418,10 +3418,23 @@ func _run_capture() -> void:
     var rack_label: Label3D=shop.get("clothing_rack_label")
     var rack_parent: Node3D=rack_label.get_parent() as Node3D
     var opening_view: Transform3D=opening_camera.global_transform
-    var focus: Vector3=rack_label.global_position+Vector3(0,0.45,0)
-    opening_camera.global_position=focus+rack_parent.global_basis.z.normalized()*2.7+Vector3(0,0.35,0)
-    opening_camera.look_at(focus,Vector3.UP)
+    # Preserve the player entry screenshot above; close evidence uses a
+    # fixed aisle camera and hides HUD so the merchandise itself is visible.
+    var opening_ui: CanvasLayer=shop.get("ui_layer")
+    var opening_ui_visible: bool=opening_ui.visible
+    opening_ui.visible=false
     root.size=Vector2i(1280,720)
+    var opening_shelves: Array=shop.get("shelves")
+    for slot in range(opening_shelves.size()):
+        var fixture: Node3D=opening_shelves[slot] as Node3D
+        var shelf_focus: Vector3=fixture.global_position+Vector3(0,0.15,0)
+        opening_camera.global_position=shelf_focus+fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0)
+        opening_camera.look_at(shelf_focus,Vector3.UP)
+        await create_timer(0.25).timeout
+        shop_720_ok=(await _capture("tr16_opening_shelf_%02d_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
+    var focus: Vector3=rack_label.global_position-Vector3(0,0.82,0)
+    opening_camera.global_position=focus+rack_parent.global_basis.z.normalized()*3.4+Vector3(0,0.20,0)
+    opening_camera.look_at(focus,Vector3.UP)
     await create_timer(0.5).timeout
     shop_720_ok=(await _capture("tr16_opening_rack_before_1280x720",Vector2i(1280,720))) and shop_720_ok
     shop.set("customer_target",25)
@@ -3435,6 +3448,7 @@ func _run_capture() -> void:
     await create_timer(0.5).timeout
     shop_720_ok=(await _capture("tr16_opening_rack_after_one_sale_1280x720",Vector2i(1280,720))) and shop_720_ok and sale_ok and rack_count==2 and int((shop.get("stock") as Array)[25])==2
     opening_camera.global_transform=opening_view
+    opening_ui.visible=opening_ui_visible
     shop.set("qa_stocked_opening",false)
     shop.call("_new_game")
     shop.set_process(true)

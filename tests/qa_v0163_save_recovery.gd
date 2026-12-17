@@ -1802,6 +1802,106 @@ func _calibrated_layout(shop: Node,problems: Array[String]) -> void:
     _expect(tabletop_count==5 and before==shop.call("_build_save_payload") and world.get_child_count()==world_children and shop.get_child_count()==shop_children and (shop.get("rng") as RandomNumberGenerator).state==rng,"DEV149 calibrated layout isolation and five supported models",problems)
     print("DEV149 CALIBRATED LAYOUT QA: models=",calibrated," supported=",tabletop_count," combined=",combined_count," tabletop_physics_rejected=",physical_rejected)
 
+# Real calibrated geometry plus the preexisting guarded durable writer.
+func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
+    var before: Dictionary=shop.call("_build_save_payload")
+    var old_paused: bool=bool(shop.get("paused"))
+    var old_process: bool=shop.is_processing()
+    var old_physics: bool=shop.is_physics_processing()
+    var old_fault: String=str(shop.get("qa_save_fault_stage"))
+    var children: int=shop.get_child_count()
+    shop.set("paused",true)
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    shop.set("qa_save_fault_stage","")
+    var path: String=Placement.QA_PATH
+    for suffix in ["",".pending",".bak",".draft"]:
+        if FileAccess.file_exists(path+suffix):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+    var controller=CalibratedLayout.new()
+    shop.add_child(controller)
+    await physics_frame
+    await physics_frame
+    var seed: Dictionary=before.duplicate(true)
+    seed.erase(Ownership.LIVE_KEY)
+    seed["cash"]=100
+    var ready: bool=true
+    for id in ["EntryPlantStand","EntryPlant","ReadingChair"]:
+        var acquired: Dictionary=PurchaseGuard.prepare_qa(seed,id,5)
+        if not bool(acquired.get("ok",false)):
+            ready=false
+            break
+        seed=acquired["payload"]
+    var stand: Dictionary=controller.find_floor(shop,"EntryPlantStand",Vector2(-5,-5),true)
+    var chair: Dictionary=controller.find_floor(shop,"ReadingChair",Vector2(5,5),true)
+    ready=ready and bool(stand.get("ok",false)) and bool(chair.get("ok",false))
+    _expect(ready,"TR18 calibrated owned fixture prerequisites",problems)
+    if ready:
+        var centre: Vector2=stand["centre"]
+        var chair_centre: Vector2=chair["centre"]
+        _expect(bool(controller.begin_owned_layout(shop,seed,true).get("ok",false)),"TR18 durable empty layout",problems)
+        _expect(bool(controller.change_owned_pose(shop,1,centre,0,0,false,true).get("ok",false)),"TR18 owned stand placement",problems)
+        _expect(bool(controller.change_owned_pose(shop,2,centre,0,1,false,true).get("ok",false)),"TR18 owned tabletop placement",problems)
+        _expect(bool(controller.change_owned_pose(shop,3,chair_centre,0,0,false,true).get("ok",false)),"TR18 owned chair placement",problems)
+        var placed: Dictionary=controller.owned_snapshot()
+        var primary: String=FileAccess.get_file_as_string(path)
+        var stage_id: int=controller.get_child(0).get_instance_id() if controller.get_child_count()==1 else -1
+        _expect(controller.change_owned_pose(shop,1,centre,1,0,false,true).get("reason")=="support_has_dependents","TR18 supported stand move rejected",problems)
+        _expect(controller.change_owned_pose(shop,1,centre,0,0,true,true).get("reason")=="support_has_dependents","TR18 supported stand retract rejected",problems)
+        _expect(not bool(controller.change_owned_pose(shop,3,centre,0,0,false,true).get("ok",false)),"TR18 occupied real geometry move rejected",problems)
+        _expect(not bool(controller.change_owned_pose(shop,2,centre+Vector2(0.7,0),0,1,false,true).get("ok",false)),"TR18 unsupported overhang move rejected",problems)
+        _expect(controller.owned_snapshot()==placed and FileAccess.get_file_as_string(path)==primary and controller.get_child_count()==1 and controller.get_child(0).get_instance_id()==stage_id,"TR18 rejected operations preserve rendered layout and bytes",problems)
+        shop.set("qa_save_fault_stage","before_publish")
+        _expect(controller.change_owned_pose(shop,3,chair_centre,1,0,false,true).get("reason")=="not_published","TR18 real move before publication failure",problems)
+        _expect(controller.owned_snapshot()==placed and FileAccess.get_file_as_string(path)==primary and controller.get_child_count()==1 and controller.get_child(0).get_instance_id()==stage_id,"TR18 failed write keeps old layout",problems)
+        shop.set("qa_save_fault_stage","promote")
+        _expect(bool(controller.change_owned_pose(shop,3,chair_centre,1,0,false,true).get("ok",false)) and FileAccess.file_exists(path+".pending"),"TR18 committed pending real rotation",problems)
+        var rotated: Dictionary=controller.owned_snapshot()
+        controller.clear_layout()
+        _expect(bool(controller.restore_owned_layout(shop,true).get("ok",false)) and controller.owned_snapshot()==JSON.parse_string(JSON.stringify(rotated)) and controller.get_child_count()==1,"TR18 reload committed pending real geometry",problems)
+        shop.set("qa_save_fault_stage","")
+        _expect(bool(controller.change_owned_pose(shop,2,centre,0,1,true,true).get("ok",false)),"TR18 retract dependent first",problems)
+        _expect(bool(controller.change_owned_pose(shop,1,centre,1,0,false,true).get("ok",false)),"TR18 rotate cleared support",problems)
+        # Find an alternative using the actual survey, not a synthetic grid.
+        var moved: bool=false
+        for prefer in [Vector2(5,-5),Vector2(-5,5),Vector2(0,-7)]:
+            var alternative: Dictionary=controller.find_floor(shop,"EntryPlantStand",prefer,true)
+            if not bool(alternative.get("ok",false)):
+                continue
+            var target: Vector2=alternative["centre"]
+            if target.distance_to(centre)<0.5:
+                continue
+            var move_result: Dictionary=controller.change_owned_pose(shop,1,target,1,0,false,true)
+            if bool(move_result.get("ok",false)):
+                var moved_bounds: AABB=move_result["records"]["1"]["bounds"]
+                moved=Vector2(moved_bounds.get_center().x,moved_bounds.get_center().z).is_equal_approx(target)
+                break
+        _expect(moved,"TR18 translated owned stand to a different validated real centre",problems)
+        _expect(bool(controller.change_owned_pose(shop,1,centre,1,0,true,true).get("ok",false)),"TR18 retract cleared support",problems)
+        _expect(bool(controller.change_owned_pose(shop,1,centre,0,0,false,true).get("ok",false)),"TR18 reuse same owned support",problems)
+        _expect(bool(controller.change_owned_pose(shop,2,centre,0,1,false,true).get("ok",false)),"TR18 reuse same owned dependent",problems)
+        var final_payload: Dictionary=controller.owned_snapshot()
+        var immutable: Dictionary=final_payload.duplicate(true)
+        immutable.erase(Placement.KEY)
+        _expect(immutable==JSON.parse_string(JSON.stringify(seed)) or immutable==seed,"TR18 immutable ownership and cash",problems)
+        _expect(not bool(shop.call("_apply_save_payload",final_payload)),"TR18 real QA placement rejected by live loader",problems)
+        for repeat in range(2):
+            var restored: Dictionary=controller.restore_owned_layout(shop,true)
+            _expect(bool(restored.get("ok",false)) and int(restored.get("count",-1))==3 and controller.get_child_count()==1 and controller.get_child(0).get_child_count()==3,"TR18 repeat reload no duplicate scene instances",problems)
+        _expect(not bool(controller.change_owned_pose(shop,3,chair_centre,0,0,true,false).get("ok",false)),"TR18 explicit QA gate",problems)
+    controller.clear_layout()
+    controller.free()
+    shop.set("qa_save_fault_stage",old_fault)
+    shop.set("paused",old_paused)
+    shop.set_process(old_process)
+    shop.set_physics_process(old_physics)
+    for suffix in ["",".pending",".bak",".draft"]:
+        if FileAccess.file_exists(path+suffix):
+            DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
+        _expect(not FileAccess.file_exists(path+suffix),"TR18 fixture file cleanup",problems)
+    _expect(before==shop.call("_build_save_payload") and shop.get_child_count()==children,"TR18 no live commerce or scene leak",problems)
+    print("TR18 CALIBRATED OWNED QA: owned placement, dependency guard, real move/rotate/retract/reuse, prepublication rollback, pending recovery, repeated reload")
+
 # Production opening path with isolated QA saves; retain existing empty-fixture
 # campaigns without quietly changing their accounting assumptions.
 func _stocked_opening(shop: Node, problems: Array[String]) -> void:
@@ -1827,7 +1927,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         for visual in holder.get_children():
             _expect(visual.is_visible_in_tree() and int(visual.get_meta("stock_sku",-1))>=0,"TR16 real visible unit",problems)
     # The compact opening groups should populate both tiers without new stock.
-    for sku in [0,1,25]:
+    for sku in [0,1,22,25]:
         var fixture: Node3D=holders[int(shop.call("_product_shelf",sku))]
         var tiers: Array[int]=[]
         var cells: Array[int]=[]
@@ -2010,6 +2110,7 @@ func _run() -> void:
     await _placement_preview(shop, problems)
     _mat_decor_profiles(shop, problems)
     await _calibrated_layout(shop, problems)
+    await _owned_calibrated_layout(shop, problems)
     await _continuous_campaign(shop, problems)
     _stocked_opening(shop, problems)
     _clean()

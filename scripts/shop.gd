@@ -6737,12 +6737,12 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
 # Sparse single-SKU displays should occupy both visible tiers when a compact
 # item fits at its existing size. Keep large-item lower-first and full/mixed
 # grouping rules unchanged. This is presentation only, derived from stock.
-func _sparse_fixture_cell(visual: Node3D, slot: int, unit: int, fallback: int, occupied: Array[int]) -> int:
+func _sparse_fixture_cell(visual: Node3D, slot: int, unit: int, fallback: int, occupied: Array[int], target_override: int=-1) -> int:
     var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
     var bounds: AABB=_fixture_stock_bounds(visual)
     if bounds.size.length_squared()<=0.000001:
         return fallback
-    var target: int=[1,3,5][unit]
+    var target: int=target_override if target_override>=0 else int([1,3,5][unit])
     if target in occupied:
         return fallback
     var current: Vector3=_fixture_cell_layout(profile,fallback)
@@ -6783,6 +6783,14 @@ func _refresh_shelf(index: int) -> Node3D:
     var mixed_plan: Dictionary={}
     if active_groups>1 and not slot in retail_raised_slots:
         mixed_plan=_mixed_fixture_plan(slot,ordered_skus)
+    # A compact 2+1 group can otherwise occupy only the upper tier. Keep
+    # the pair contiguous; the singleton can use the empty lower centre.
+    var sparse_mixed: bool=active_groups==2 and mixed_plan.size()==2 and _shelf_inventory_count(slot)==3 and not slot in retail_raised_slots
+    if sparse_mixed:
+        for cells in mixed_plan.values():
+            for cell in cells:
+                if int(cell)>=3:
+                    sparse_mixed=false
     for sku in ordered_skus:
         var group_cells: Array[int]=[]
         if mixed_plan.has(sku):
@@ -6828,6 +6836,8 @@ func _refresh_shelf(index: int) -> Node3D:
                     display_offset=preferred_cell
             if active_groups==1 and stock[sku] in [2,3] and not slot in retail_raised_slots and not sku in [15,17,20,23,24,26]:
                 display_offset=_sparse_fixture_cell(visual,slot,unit,display_offset,occupied)
+            elif sparse_mixed and stock[sku]==1 and not sku in [15,17,20,23,24,26]:
+                display_offset=_sparse_fixture_cell(visual,slot,unit,display_offset,occupied,4)
             occupied.append(display_offset)
             var record: int=int(_condition_sequence(condition_shelf,sku,stock[sku])[unit])
             _apply_item_condition_visual(visual,record)

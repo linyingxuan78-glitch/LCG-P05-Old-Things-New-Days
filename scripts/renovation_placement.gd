@@ -7,6 +7,8 @@ const Catalog = preload("res://scripts/renovation_catalog.gd")
 const KEY: String = "renovation_placement_qa"
 const QA_PATH: String = "user://lcg_p05_qa_dev149_placement.json"
 const SCHEMA: int = 1
+const CALIBRATED_SCHEMA: int = 2
+const MAX_CALIBRATED: int = 16
 const PLAYER_PLACEMENT_ENABLED: bool = false
 const MAX_PLACED: int = 144
 # Explicit test-only footprints. Top-left anchor, quarter turns 0..3.
@@ -77,6 +79,8 @@ static func decode(payload: Dictionary) -> Dictionary:
     if not payload[KEY] is Dictionary:
         return fail("invalid_section")
     var section: Dictionary = payload[KEY]
+    if Ownership._integer(section.get("schema"),CALIBRATED_SCHEMA,CALIBRATED_SCHEMA):
+        return _decode_calibrated(section,owned["state"])
     if not Ownership._exact_keys(section, ["schema", "records"]) or not Ownership._integer(section.get("schema"), SCHEMA, SCHEMA) or not section.get("records") is Array:
         return fail("invalid_schema")
     if (section["records"] as Array).size() > MAX_PLACED:
@@ -124,6 +128,8 @@ static func stage_pose(payload: Dictionary, instance_id: Variant, zone_id: Strin
     if not bool(decoded.get("ok", false)):
         return decoded
     var state: Dictionary = decoded["state"]
+    if int(state["schema"])!=SCHEMA:
+        return fail("wrong_placement_schema")
     var id: int = int(instance_id)
     var pose: Dictionary = {"instance_id": id, "zone": zone_id, "x": x, "z": z, "turn": turn}
     var found: bool = false
@@ -151,6 +157,8 @@ static func stage_retract(payload: Dictionary, instance_id: Variant, qa_enabled:
     if not bool(decoded.get("ok", false)):
         return decoded
     var state: Dictionary = decoded["state"]
+    if int(state["schema"])!=SCHEMA:
+        return fail("wrong_placement_schema")
     for i in range(state["records"].size()):
         if int(state["records"][i]["instance_id"]) == int(instance_id):
             state["records"].remove_at(i)
@@ -158,3 +166,93 @@ static func stage_retract(payload: Dictionary, instance_id: Variant, qa_enabled:
             staged[KEY] = state
             return {"ok": true, "payload": staged}
     return fail("not_placed")
+
+# Schema 2 stores actual calibrated poses and explicit owned support IDs.
+# Structural decoding is not geometry approval; the controller must validate
+# current world/route/physics/mesh contact before showing or publishing.
+static func calibrated_empty_state() -> Dictionary:
+    return {"schema":CALIBRATED_SCHEMA,"records":[]}
+
+static func _coordinate(value: Variant) -> bool:
+    return (value is int or value is float) and is_finite(float(value)) and absf(float(value))<=20.0
+
+static func _decode_calibrated(section: Dictionary,owned: Dictionary) -> Dictionary:
+    if not Ownership._exact_keys(section,["schema","records"]) or not section.get("records") is Array or section["records"].size()>MAX_CALIBRATED:
+        return fail("invalid_calibrated_section")
+    var owners: Dictionary={}
+    for item in owned["records"]:
+        owners[int(item["instance_id"])]=str(item["catalog_id"])
+    var placed: Dictionary={}
+    var records: Array[Dictionary]=[]
+    for raw in section["records"]:
+        if not raw is Dictionary or not Ownership._exact_keys(raw,["instance_id","x","z","turn","support_id"]):
+            return fail("invalid_calibrated_fields")
+        if not Ownership._integer(raw.get("instance_id"),1) or not Ownership._integer(raw.get("support_id"),0) or not Ownership._integer(raw.get("turn"),0,3) or not _coordinate(raw.get("x")) or not _coordinate(raw.get("z")):
+            return fail("invalid_calibrated_pose")
+        var id: int=int(raw["instance_id"])
+        var support: int=int(raw["support_id"])
+        if not owners.has(id) or placed.has(id):
+            return fail("unowned_or_duplicate_instance")
+        var catalog_id: String=owners[id]
+        var entry: Dictionary=Catalog.lookup(catalog_id)
+        if entry["surface"]=="Floor":
+            if support!=0:
+                return fail("floor_support_forbidden")
+        elif support==0 or not placed.has(support) or placed[support]!="EntryPlantStand":
+            return fail("missing_table_support")
+        placed[id]=catalog_id
+        records.append({"instance_id":id,"x":float(raw["x"]),"z":float(raw["z"]),"turn":int(raw["turn"]),"support_id":support})
+    return {"ok":true,"legacy":false,"state":{"schema":CALIBRATED_SCHEMA,"records":records}}
+
+static func calibrated_requests(payload: Dictionary) -> Dictionary:
+    var decoded: Dictionary=decode(payload)
+    if not bool(decoded.get("ok",false)):
+        return decoded
+    if int(decoded["state"]["schema"])!=CALIBRATED_SCHEMA:
+        return fail("wrong_placement_schema")
+    var owners: Dictionary={}
+    for item in Ownership.decode_live_payload(payload)["state"]["records"]:
+        owners[int(item["instance_id"])]=str(item["catalog_id"])
+    var requests: Array=[]
+    for item in decoded["state"]["records"]:
+        var id: int=item["instance_id"]
+        var support: int=item["support_id"]
+        requests.append({"key":str(id),"id":owners[id],"centre":Vector2(item["x"],item["z"]),"turn":item["turn"],"support":"" if support==0 else str(support)})
+    return {"ok":true,"requests":requests}
+
+static func stage_calibrated(payload: Dictionary,instance_id: int,centre: Vector2,turn: int,support: int,retract: bool,explicit_qa: bool) -> Dictionary:
+    if not explicit_qa:
+        return fail("qa_disabled")
+    if instance_id<=0:
+        return fail("invalid_instance_id")
+    var decoded: Dictionary=decode(payload)
+    if not bool(decoded.get("ok",false)):
+        return decoded
+    var state: Dictionary=decoded["state"]
+    if int(state["schema"])!=CALIBRATED_SCHEMA:
+        return fail("wrong_placement_schema")
+    var records: Array=state["records"]
+    var index: int=-1
+    for i in range(records.size()):
+        if int(records[i]["instance_id"])==instance_id:
+            index=i
+        # Explicit policy: no support relocation/removal with dependents.
+        if int(records[i]["support_id"])==instance_id:
+            return fail("support_has_dependents")
+    if retract:
+        if index<0:
+            return fail("not_placed")
+        records.remove_at(index)
+    else:
+        var record: Dictionary={"instance_id":instance_id,"x":centre.x,"z":centre.y,"turn":turn,"support_id":support}
+        if index<0:
+            records.append(record)
+        else:
+            records[index]=record
+    var candidate: Dictionary=payload.duplicate(true)
+    candidate[KEY]=state
+    var checked: Dictionary=decode(candidate)
+    if not bool(checked.get("ok",false)):
+        return checked
+    candidate[KEY]=checked["state"]
+    return {"ok":true,"payload":candidate}

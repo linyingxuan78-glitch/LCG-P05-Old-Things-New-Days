@@ -1,9 +1,11 @@
 extends Node3D
 ## DEV149 calibrated layout candidate, exclusively explicit developer QA.
-## No acquisition, durable pose, gameplay activation or scene collider.
+## Explicit QA preview and durable owned layout; no public acquisition,
+## player placement activation or scene collider.
 const Geometry = preload("res://scripts/renovation_geometry.gd")
 const Preview = preload("res://scripts/renovation_placement_preview.gd")
 const Catalog = preload("res://scripts/renovation_catalog.gd")
+const Placement = preload("res://scripts/renovation_placement.gd")
 # Proposed visual heights in existing scene units; uniform scale, not a
 # finalized product specification. Derived factor uses actual imported AABB.
 const TARGET_HEIGHT = {"DeskLamp":0.32,"DeskBooks":0.12,"EntryPlantStand":0.65,"EntryPlant":0.23,"ReadingFloorLamp":1.40,"ReadingChair":0.88,"KeepsakeBearDecor":0.22,"BotanicalTablePlant":0.22}
@@ -15,6 +17,7 @@ const MAX_FACE_VERTICES: int = 150000
 
 var _layout: Node3D = null
 var _explicit: bool = false
+var _owned_payload: Dictionary = {}
 
 func _allowed(shop: Node, explicit_qa: bool) -> bool:
     return explicit_qa and is_instance_valid(shop) and is_inside_tree() and get_parent()==shop and bool(shop.get("qa_mode")) and (not bool(shop.get("playing")) or bool(shop.get("paused")))
@@ -23,9 +26,10 @@ func clear_layout() -> void:
     if is_instance_valid(_layout):
         _layout.free()
     _layout=null
+    _owned_payload.clear()
 
 func _process(_delta: float) -> void:
-    if is_instance_valid(_layout) and not _allowed(get_parent(),_explicit):
+    if (is_instance_valid(_layout) or not _owned_payload.is_empty()) and not _allowed(get_parent(),_explicit):
         clear_layout()
 
 static func calibration(snapshot: Dictionary) -> Dictionary:
@@ -239,3 +243,78 @@ func show_layout(shop: Node,requests: Array,explicit_qa: bool) -> Dictionary:
     for key in records:
         output[key]={"id":records[key]["id"],"support":records[key]["support"],"bounds":records[key]["bounds"]}
     return {"ok":true,"records":output,"count":records.size()}
+
+# Transactional wrapper around the original destructive preview. A separate
+# staging controller performs all current geometry checks while the committed
+# layout remains untouched. Neither staged group has physics bodies.
+func _stage_owned(shop: Node,payload: Dictionary,explicit_qa: bool,publish: bool) -> Dictionary:
+    if not _allowed(shop,explicit_qa):
+        return Geometry.fail("qa_disabled_or_unsafe")
+    var requests: Dictionary=Placement.calibrated_requests(payload)
+    if not bool(requests.get("ok",false)):
+        return requests
+    var trial: Node3D=get_script().new()
+    shop.add_child(trial)
+    var result: Dictionary={"ok":true,"records":{},"count":0}
+    if not requests["requests"].is_empty():
+        result=trial.call("show_layout",shop,requests["requests"],true)
+    if not bool(result.get("ok",false)):
+        trial.free()
+        return result
+    if publish and not bool(shop.call("_write_save_safely",Placement.QA_PATH,payload)):
+        trial.free()
+        return Geometry.fail("not_published")
+    # Only the verified .pending publication point commits. Failed promotion
+    # is already recoverable; do not roll back a successfully published pose.
+    clear_layout()
+    var staged: Node3D=trial.get("_layout") as Node3D
+    if is_instance_valid(staged):
+        staged.reparent(self,true)
+        trial.set("_layout",null)
+        _layout=staged
+    trial.free()
+    _explicit=explicit_qa
+    _owned_payload=payload.duplicate(true)
+    return result
+
+func begin_owned_layout(shop: Node,fixture: Dictionary,explicit_qa: bool) -> Dictionary:
+    if not _allowed(shop,explicit_qa):
+        return Geometry.fail("qa_disabled_or_unsafe")
+    # Never overwrite a previous session or silently migrate synthetic grid
+    # poses. A caller must restore the existing fixture or clean it explicitly.
+    for suffix in ["",".pending",".bak",".draft"]:
+        if FileAccess.file_exists(Placement.QA_PATH+suffix):
+            return Geometry.fail("fixture_exists")
+    if fixture.has(Placement.KEY):
+        return Geometry.fail("fixture_already_has_placement")
+    var candidate: Dictionary=fixture.duplicate(true)
+    candidate[Placement.KEY]=Placement.calibrated_empty_state()
+    return _stage_owned(shop,candidate,explicit_qa,true)
+
+func owned_snapshot() -> Dictionary:
+    return _owned_payload.duplicate(true)
+
+func change_owned_pose(shop: Node,instance_id: int,centre: Vector2,turn: int,support: int,retract: bool,explicit_qa: bool) -> Dictionary:
+    if not _allowed(shop,explicit_qa) or _owned_payload.is_empty():
+        return Geometry.fail("qa_disabled_or_no_session")
+    # Reject stale controllers, including a committed pending from another
+    # session. Compare normalized JSON (disk numeric fields may be floats).
+    var prior_recovered: bool=bool(shop.get("recovered_save"))
+    var disk: Dictionary=shop.call("_select_valid_save_data",Placement.QA_PATH)
+    shop.set("recovered_save",prior_recovered)
+    if disk.is_empty() or disk!=JSON.parse_string(JSON.stringify(_owned_payload)):
+        return Geometry.fail("stale_owned_layout")
+    var candidate: Dictionary=Placement.stage_calibrated(_owned_payload,instance_id,centre,turn,support,retract,true)
+    if not bool(candidate.get("ok",false)):
+        return candidate
+    return _stage_owned(shop,candidate["payload"],explicit_qa,true)
+
+func restore_owned_layout(shop: Node,explicit_qa: bool) -> Dictionary:
+    if not _allowed(shop,explicit_qa):
+        return Geometry.fail("qa_disabled_or_unsafe")
+    var prior_recovered: bool=bool(shop.get("recovered_save"))
+    var payload: Dictionary=shop.call("_select_valid_save_data",Placement.QA_PATH)
+    shop.set("recovered_save",prior_recovered)
+    if payload.is_empty():
+        return Geometry.fail("no_valid_fixture")
+    return _stage_owned(shop,payload,explicit_qa,false)

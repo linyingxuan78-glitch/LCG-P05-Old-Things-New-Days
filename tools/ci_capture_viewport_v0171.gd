@@ -10,6 +10,7 @@ const OwnedPlacement = preload("res://scripts/renovation_placement.gd")
 const OwnedPurchase = preload("res://scripts/renovation_purchase_guard.gd")
 const OwnedRecords = preload("res://scripts/renovation_ownership.gd")
 const RetailSightline = preload("res://scripts/retail_sightline_audit.gd")
+const RetailAssetTrial = preload("res://scripts/retail_asset_trial.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -3546,6 +3547,7 @@ func _run_capture() -> void:
     root.size=Vector2i(1280,720)
     var opening_shelves: Array=shop.get("shelves")
     var sightline_reports: Array=[]
+    var legacy_crate_report: Dictionary={}
     for slot in range(opening_shelves.size()):
         var fixture: Node3D=opening_shelves[slot] as Node3D
         var shelf_focus: Vector3=fixture.global_position+Vector3(0,0.15,0)
@@ -3589,11 +3591,47 @@ func _run_capture() -> void:
             var report: Dictionary=RetailSightline.audit(shop,slot,origins)
             sightline_reports.append(report)
             shop_720_ok=shop_720_ok and bool(report.get("ok",false)) and report.get("rays",[]).size()==20
+            if slot==6:
+                # Reconstruct the exact legacy transform on this same
+                # source instance, only while frozen in explicit QA.
+                var world: Node3D=shop.get("world")
+                var crate: Node3D=world.get_node_or_null("RetailReceivingCrate") as Node3D
+                if crate==null or crate.get_child_count()!=1:
+                    shop_720_ok=false
+                else:
+                    var crate_model: Node3D=crate.get_child(0) as Node3D
+                    var fitted_pose: Transform3D=crate.transform
+                    var original_pose: Transform3D=crate_model.transform
+                    var view_pose: Transform3D=opening_camera.global_transform
+                    var snapshot: Dictionary=shop.call("_build_save_payload")
+                    var corrected_clear: bool=true
+                    for line in report.get("rays",[]):
+                        if not str(line.get("first_external_mesh","")).is_empty():
+                            corrected_clear=false
+                    opening_camera.global_position=origins[0]
+                    opening_camera.look_at(shelf_focus,Vector3.UP)
+                    crate.transform=Transform3D.IDENTITY
+                    crate_model.position=Vector3(7.4,0.02,-5.5)
+                    crate_model.scale=Vector3.ONE*1.6
+                    await create_timer(0.25).timeout
+                    legacy_crate_report=RetailSightline.audit(shop,slot,origins)
+                    var legacy_hits: int=0
+                    for line in legacy_crate_report.get("rays",[]):
+                        if str(line.get("first_external_mesh","")).begins_with("RetailReceivingCrate/"):
+                            legacy_hits+=1
+                    shop_720_ok=(await _capture("tr16_crate_legacy_1280x720",Vector2i(1280,720))) and shop_720_ok
+                    crate_model.transform=original_pose
+                    crate.transform=fitted_pose
+                    await create_timer(0.25).timeout
+                    shop_720_ok=(await _capture("tr16_crate_repaired_1280x720",Vector2i(1280,720))) and shop_720_ok
+                    opening_camera.global_transform=view_pose
+                    shop_720_ok=shop_720_ok and corrected_clear and legacy_hits>0 and snapshot==shop.call("_build_save_payload") and crate.transform==fitted_pose and crate_model.transform==original_pose
+                    print("TR16 CRATE REPAIR QA legacy_hits=",legacy_hits," repaired_clear=",corrected_clear)
     var sightline_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_sightlines.json"),FileAccess.WRITE)
     if sightline_file==null:
         shop_720_ok=false
     else:
-        sightline_file.store_string(JSON.stringify({"reports":sightline_reports}, "\t"))
+        sightline_file.store_string(JSON.stringify({"reports":sightline_reports,"legacy_crate_report":legacy_crate_report}, "\t"))
         sightline_file.close()
     print("TR16 DENSE OPENING VISUAL: 21 original shelf views, six matched width views, 60 external sightline probes; no props hidden")
     var focus: Vector3=rack_label.global_position-Vector3(0,0.82,0)
@@ -3615,6 +3653,36 @@ func _run_capture() -> void:
     opening_ui.visible=opening_ui_visible
     shop.set("qa_stocked_opening",false)
     shop.call("_new_game")
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    var trial_snapshot: Dictionary=shop.call("_build_save_payload")
+    var asset_trial: Dictionary=RetailAssetTrial.build(shop,4)
+    shop_720_ok=shop_720_ok and bool(asset_trial.get("ok",false)) and int(asset_trial.get("units",0))==8
+    if bool(asset_trial.get("ok",false)):
+        var trial_camera: Transform3D=opening_camera.global_transform
+        var trial_ui_visible: bool=opening_ui.visible
+        opening_ui.visible=false
+        var trial_fixture: Node3D=opening_shelves[4]
+        var trial_focus: Vector3=trial_fixture.global_position+Vector3(0,0.12,0)
+        opening_camera.global_position=trial_focus+trial_fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0)
+        opening_camera.look_at(trial_focus,Vector3.UP)
+        await create_timer(0.25).timeout
+        shop_720_ok=(await _capture("tr21_actual_eight_trial_front_1280x720",Vector2i(1280,720))) and shop_720_ok
+        opening_camera.global_position=trial_focus+trial_fixture.global_basis.z.normalized()*2.65+trial_fixture.global_basis.x.normalized()*0.62+Vector3(0,0.50,0)
+        opening_camera.look_at(trial_focus,Vector3.UP)
+        await create_timer(0.25).timeout
+        shop_720_ok=(await _capture("tr21_actual_eight_trial_oblique_1280x720",Vector2i(1280,720))) and shop_720_ok
+        (asset_trial["stage"] as Node3D).free()
+        asset_trial.erase("stage")
+        opening_camera.global_transform=trial_camera
+        opening_ui.visible=trial_ui_visible
+        shop_720_ok=shop_720_ok and trial_snapshot==shop.call("_build_save_payload") and int(shop.call("_shelf_inventory_count",4))==0
+    var trial_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr21_actual_model_trial.json"),FileAccess.WRITE)
+    if trial_file==null:
+        shop_720_ok=false
+    else:
+        trial_file.store_string(JSON.stringify(asset_trial,"\t"))
+        trial_file.close()
     shop.set_process(true)
     shop.set_physics_process(true)
     await create_timer(2.0).timeout

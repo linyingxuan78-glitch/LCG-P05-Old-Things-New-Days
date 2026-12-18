@@ -1,0 +1,6 @@
+Quaternius — independently supplied LowPoly household collection
+License declaration in its parent folder: CC0 1.0 Universal (Public Domain Dedication).
+https://creativecommons.org/publicdomain/zero/1.0/
+Creator attribution: https://www.patreon.com/quaternius
+Selected original FBX files only. Development QA trial, not activated sale inventory.
+See documentation/TR21_ADDITIONAL_SOURCE_INTAKE.json for exact member digests.

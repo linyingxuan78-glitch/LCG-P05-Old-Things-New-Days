@@ -10,6 +10,7 @@ const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd"
 const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
 const DecorCatalog = preload("res://scripts/renovation_catalog.gd")
 const RetailAdaptive = preload("res://scripts/retail_adaptive_layout.gd")
+const RetailAssetTrial = preload("res://scripts/retail_asset_trial.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1981,6 +1982,42 @@ func _adaptive_row_controls(shop: Node, problems: Array[String]) -> void:
     print("TR16 ADAPTIVE ROW QA: real stock positions/labels/identity and divider restoration; synthetic 8 compact envelopes; width, height and duplicate rejection; no capacity change; moved=",moved)
 
 func _stocked_opening(shop: Node, problems: Array[String]) -> void:
+    # Independent actual imported models on an empty real shelf. Stage is
+    # removed synchronously and never enters the production stock holder.
+    shop.set("qa_stocked_opening",false)
+    shop.call("_new_game")
+    var before_trial: Dictionary=shop.call("_build_save_payload")
+    var was_processing: bool=shop.is_processing()
+    var was_physics: bool=shop.is_physics_processing()
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    var trial: Dictionary=RetailAssetTrial.build(shop,4)
+    _expect(bool(trial.get("ok",false)) and int(trial.get("units",0))==8,"TR21 actual FBX source/geometry trial: "+str(trial.get("reason","")),problems)
+    if bool(trial.get("ok",false)):
+        var repeated: Dictionary=RetailAssetTrial.build(shop,4)
+        _expect(repeated.get("reason")=="trial_already_active","TR21 duplicate trial rejected",problems)
+        _expect(int(shop.call("_shelf_inventory_count",4))==0 and before_trial==shop.call("_build_save_payload"),"TR21 trial not inventory or save",problems)
+        (trial["stage"] as Node3D).free()
+        var again: Dictionary=RetailAssetTrial.build(shop,4)
+        _expect(bool(again.get("ok",false)) and trial["metrics"]==again.get("metrics",[]) and trial["row_widths"]==again.get("row_widths",[]),"TR21 deterministic actual model re-import",problems)
+        if bool(again.get("ok",false)):
+            (again["stage"] as Node3D).free()
+    _expect(before_trial==shop.call("_build_save_payload"),"TR21 trial cleanup leaves business state intact",problems)
+    shop.set_process(was_processing)
+    shop.set_physics_process(was_physics)
+    var world: Node3D=shop.get("world")
+    var crate: Node3D=world.get_node_or_null("RetailReceivingCrate") as Node3D
+    _expect(crate!=null and crate.is_visible_in_tree(),"TR16 same receiving crate retained",problems)
+    if crate!=null:
+        var actual: AABB=shop.call("_preview_mesh_bounds",crate,crate.transform)
+        var envelope:=AABB(Vector3(7.33,0.02,-5.69),Vector3(0.44,0.44,0.42))
+        _expect(envelope.grow(0.002).encloses(actual) and actual.size.length_squared()>0.000001 and not bool(shop.call("_stock_visual_has_collision",crate)),"TR16 measured crate envelope, contact, no collision",problems)
+        _expect(absf(actual.position.y-0.02)<=0.002 and crate.get_meta("decor_source","")=="res://assets/third_party/restaurant_bits/crate.fbx","TR16 original source and floor contact",problems)
+        for shelf in shop.get("shelves"):
+            var fixture: Node3D=shelf
+            var bounds: AABB=shop.call("_preview_mesh_bounds",fixture,fixture.transform)
+            _expect(not actual.intersects(bounds),"TR16 crate clear of existing shelf geometry",problems)
+    print("TR16/TR21 QA: bounded original crate, actual source models, eight measured envelopes, cleanup and unchanged stock; trial=",trial.get("ok",false))
     shop.set("qa_stocked_opening",true)
     shop.set("qa_force_save_failure",false)
     shop.set("qa_save_fault_stage","")

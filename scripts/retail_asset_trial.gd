@@ -1,0 +1,120 @@
+extends RefCounted
+## TR-21 selected source bytes + TR-16 eight actual imported model envelopes.
+## No production SKU IDs, stock mutations, money, save fields or public gate.
+const Adaptive = preload("res://scripts/retail_adaptive_layout.gd")
+const PLATE: String="res://assets/tr21_quaternius_trial/Plate_1.fbx"
+const PLANT: String="res://assets/tr21_quaternius_trial/Houseplant_4.fbx"
+const HASHES: Dictionary={
+    PLATE:"fa739f25fdd9abbc0dfe1ba39952396b16490bc3da2c43c52d62e1cb96566027",
+    PLANT:"90b4799fb67084c3a20226b295c441fce935c425b8f9c94194643862f38460b4"
+}
+const STAGE_NAME: String="QAImportedMerchandiseTrial"
+
+static func _abort(stage: Node3D, reason: String) -> Dictionary:
+    stage.free()
+    return {"ok":false,"reason":reason}
+
+static func build(shop: Node, slot: int) -> Dictionary:
+    if not bool(shop.get("qa_mode")) or shop.is_processing() or shop.is_physics_processing():
+        return {"ok":false,"reason":"qa_not_frozen"}
+    var shelves: Array=shop.get("shelves")
+    if slot<0 or slot>=shelves.size() or int(shop.call("_shelf_inventory_count",slot))!=0 or slot in (shop.get("retail_raised_slots") as Array) or slot in (shop.get("retail_divided_slots") as Array):
+        return {"ok":false,"reason":"fixture_not_empty_or_fixed"}
+    var fixture: Node3D=shelves[slot]
+    if fixture.has_node(STAGE_NAME):
+        return {"ok":false,"reason":"trial_already_active"}
+    var holder: Node3D=(shop.get("product_visuals") as Array)[slot]
+    if holder.get_child_count()!=0:
+        return {"ok":false,"reason":"live_stock_present"}
+    var profile: String=str(shop.get_script().get_script_constant_map()["SHELF_FIXTURE_PROFILES"][slot])
+    var upper: Vector3=shop.call("_fixture_cell_layout",profile,0,false)
+    var lower: Vector3=shop.call("_fixture_cell_layout",profile,3,false)
+    var stage:=Node3D.new()
+    stage.name=STAGE_NAME
+    var records: Array=[]
+    var items: Array[Node3D]=[]
+    var raw_bounds: Array[AABB]=[]
+    var metrics: Array=[]
+    # Two independently chosen size envelopes, fixed before packing.
+    # Actual mesh proportions are preserved; no shrink-to-fit after plan.
+    for key in range(8):
+        var tier: int=0 if key<4 else 1
+        var path: String=PLANT if tier==0 else PLATE
+        if FileAccess.get_sha256(path)!=str(HASHES[path]):
+            return _abort(stage,"source_digest")
+        var scene: PackedScene=load(path) as PackedScene
+        if scene==null:
+            return _abort(stage,"source_import")
+        var model: Node3D=scene.instantiate() as Node3D
+        if model==null:
+            return _abort(stage,"invalid_import_root")
+        var anchor:=Node3D.new()
+        anchor.name="TrialUnit%02d" % key
+        stage.add_child(anchor)
+        anchor.add_child(model)
+        if bool(shop.call("_stock_visual_has_collision",anchor)) or not anchor.find_children("*","Light3D",true,false).is_empty():
+            return _abort(stage,"unsafe_import")
+        var meshes: Array=anchor.find_children("*","MeshInstance3D",true,false)
+        if meshes.is_empty():
+            return _abort(stage,"no_mesh")
+        var surfaces: int=0
+        for value in meshes:
+            var mesh: MeshInstance3D=value
+            if mesh.mesh==null:
+                return _abort(stage,"invalid_mesh")
+            surfaces+=mesh.mesh.get_surface_count()
+        if surfaces<=0:
+            return _abort(stage,"no_surface")
+        var bounds: AABB=shop.call("_preview_mesh_bounds",anchor,Transform3D.IDENTITY)
+        if not bounds.position.is_finite() or not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=0.000001:
+            return _abort(stage,"invalid_bounds")
+        var envelope:=Vector3(0.30,0.34,0.30) if tier==0 else Vector3(0.28,0.12,0.28)
+        var factor: float=minf(envelope.x/bounds.size.x,minf(envelope.y/bounds.size.y,envelope.z/bounds.size.z))
+        if not is_finite(factor) or factor<=0.0:
+            return _abort(stage,"invalid_calibration")
+        anchor.scale=Vector3.ONE*factor
+        items.append(anchor)
+        raw_bounds.append(bounds)
+        var fitted: Vector3=bounds.size*factor
+        records.append({"key":key,"sku":1000+tier,"tier":tier,"size":fitted})
+        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
+    var plan: Dictionary=Adaptive.plan(records,Vector2(upper.z,lower.z),true)
+    if not bool(plan.get("ok",false)) or plan.get("poses",{}).size()!=8:
+        return _abort(stage,"actual_model_packing")
+    var occupied: Array[AABB]=[]
+    for key in range(items.size()):
+        var item: Node3D=items[key]
+        var original: AABB=raw_bounds[key]
+        var pose: Dictionary=plan["poses"][key]
+        var tier: int=pose["tier"]
+        var cell: Vector3=upper if tier==0 else lower
+        var centre: Vector3=original.get_center()
+        var factor: float=item.scale.x
+        item.position=Vector3(float(pose["x"])-centre.x*factor,cell.y-original.position.y*factor,0.64-centre.z*factor)
+        var actual: AABB=item.transform*original
+        if actual.position.x< -0.861 or actual.end.x>0.861 or actual.position.z<0.058 or actual.end.z>0.902 or absf(actual.position.y-cell.y)>0.002 or actual.end.y>cell.y+cell.z+0.002:
+            return _abort(stage,"actual_clearance")
+        for previous in occupied:
+            if actual.intersects(previous):
+                return _abort(stage,"actual_overlap")
+        occupied.append(actual)
+        metrics[key]["tier"]=tier
+        metrics[key]["centre_x"]=float(pose["x"])
+        var label:=Label3D.new()
+        label.text="QA %02d" % (key+1)
+        label.font_size=24
+        label.pixel_size=0.0022
+        label.modulate=Color("283c34")
+        label.outline_size=0
+        label.position=Vector3(float(pose["x"]),cell.y-(0.155 if tier==0 else 0.045),1.008)
+        stage.add_child(label)
+    var sign:=Label3D.new()
+    sign.text="QA MODEL TRIAL - NOT SALE STOCK"
+    sign.font_size=30
+    sign.pixel_size=0.003
+    sign.outline_size=5
+    sign.modulate=Color("f4e8ca")
+    sign.position=Vector3(0,1.08,0.68)
+    stage.add_child(sign)
+    fixture.add_child(stage)
+    return {"ok":true,"stage":stage,"units":items.size(),"metrics":metrics,"row_widths":[plan["widths"].x,plan["widths"].y],"tier_changes":plan["tier_changes"]}

@@ -36,7 +36,7 @@
       "license_file": "License.txt",
       "declared_author": "Quaternius",
       "declared_license": "CC0 1.0 Universal",
-      "rights_state": "CC0_DECLARED_SELECTED_MEMBER_INTAKE_PENDING",
+      "rights_state": "CC0_DECLARED_TWO_EXACT_MEMBERS_VERIFIED_DEV_TRIAL",
       "public_import_allowed": false,
       "candidate_families": [
         "Houseplant",
@@ -46,9 +46,31 @@
         "Shelf",
         "Drawer"
       ],
-      "exact_member_verification_pending": true
+      "exact_member_verification_pending": true,
+      "selected_members": [
+        {
+          "source_member": "FBX/Plate_1.fbx",
+          "path": "assets/tr21_quaternius_trial/Plate_1.fbx",
+          "bytes": 17052,
+          "sha256": "fa739f25fdd9abbc0dfe1ba39952396b16490bc3da2c43c52d62e1cb96566027",
+          "license": "CC0 1.0 Universal",
+          "development_import_allowed": true,
+          "public_gameplay_enabled": false
+        },
+        {
+          "source_member": "FBX/Houseplant_4.fbx",
+          "path": "assets/tr21_quaternius_trial/Houseplant_4.fbx",
+          "bytes": 24316,
+          "sha256": "90b4799fb67084c3a20226b295c441fce935c425b8f9c94194643862f38460b4",
+          "license": "CC0 1.0 Universal",
+          "development_import_allowed": true,
+          "public_gameplay_enabled": false
+        }
+      ],
+      "pending_scope": "All other members and selected member Godot material/fit acceptance remain pending; selected original bytes verified."
     }
   ],
   "shared_license_assumed": false,
-  "raw_assets_added_to_repository": false
+  "raw_assets_added_to_repository": true,
+  "raw_assets_scope": "Only the two selected original Quaternius FBX models for an isolated developer trial; no raw archive or other source."
 }

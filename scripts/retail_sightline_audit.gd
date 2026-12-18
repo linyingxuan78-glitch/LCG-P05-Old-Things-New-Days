@@ -7,6 +7,8 @@ const MAX_FACE_VERTICES: int=150000
 static func _nearest(world: Node3D, fixture: Node3D, origin: Vector3, target: Vector3, meshes: Array, cache: Dictionary) -> Dictionary:
     var best_distance: float=origin.distance_to(target)
     var hit_path: String=""
+    var source_path: String=""
+    var hit_position: Vector3=target
     var skipped: int=0
     for value in meshes:
         var visual: MeshInstance3D=value as MeshInstance3D
@@ -35,7 +37,18 @@ static func _nearest(world: Node3D, fixture: Node3D, origin: Vector3, target: Ve
                 if distance<best_distance-0.001:
                     best_distance=distance
                     hit_path=str(world.get_path_to(visual))
-    return {"first_external_mesh":hit_path,"distance":best_distance,"skipped_meshes":skipped}
+                    hit_position=pose*(hit as Vector3)
+                    source_path=""
+                    var ancestor: Node=visual
+                    while ancestor!=null and ancestor!=world:
+                        if ancestor.has_meta("decor_source"):
+                            source_path=str(ancestor.get_meta("decor_source"))
+                            break
+                        if not ancestor.scene_file_path.is_empty():
+                            source_path=ancestor.scene_file_path
+                            break
+                        ancestor=ancestor.get_parent()
+    return {"first_external_mesh":hit_path,"source_path":source_path,"hit_position":[hit_position.x,hit_position.y,hit_position.z],"distance":best_distance,"skipped_meshes":skipped}
 
 static func audit(shop: Node, slot: int, origins: Array[Vector3]) -> Dictionary:
     if not bool(shop.get("qa_mode")) or shop.is_processing() or shop.is_physics_processing():

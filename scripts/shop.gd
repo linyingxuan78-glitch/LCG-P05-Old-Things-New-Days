@@ -1449,6 +1449,16 @@ func _third_party_decoration(parent: Node3D, scene_path: String, location: Vecto
     (instance as Node3D).position = location
     (instance as Node3D).scale = Vector3.ONE * size_factor
 
+# Decorative only, no new collision, sale stock, or save fields.
+# Keep this source separate from the other Kenney crate at the left wall.
+func _create_bounded_receiving_crate() -> void:
+    var source: PackedScene=load("res://assets/third_party/restaurant_bits/crate.fbx") as PackedScene
+    if source==null:
+        return
+    var crate: Node3D=_fit_licensed_furnishing(world,"RetailReceivingCrate","fixed_dressing",source,Vector3(7.55,0.02,-5.48),Vector3(0.44,0.44,0.42))
+    if crate!=null:
+        crate.set_meta("tr16_bounded_receiving_crate",true)
+
 func _create_retail_inset_frames(finish: Material) -> void:
     # Repeated shallow timber profiles sit on existing decorative panels.
     # Two shared meshes, one existing material, no physics or light nodes.
@@ -3146,7 +3156,10 @@ func _create_world() -> void:
     _third_party_decoration(world, "res://assets/third_party/homely_house/package.fbx", Vector3(7.5, 0.06, -6.4), 1.4) # 店内货物纸包
     _third_party_decoration(world, "res://assets/third_party/pretty_park/bush.fbx", Vector3(7.5, 0.0, 13.0), 1.6) # 街边绿植
     _third_party_decoration(world, "res://assets/third_party/pretty_park/flower_A.fbx", Vector3(-7.5, 0.0, 12.4), 1.4) # 街边花卉
-    _third_party_decoration(world, "res://assets/third_party/restaurant_bits/crate.fbx", Vector3(7.4, 0.02, -5.5), 1.6) # 商店货箱
+    # TR-16 measured obstruction: the uncalibrated imported crate extended
+    # to x=5.8 and crossed the actual furniture/coffee display. Keep the
+    # same verified model, but fit its real AABB behind the retail frontage.
+    _create_bounded_receiving_crate()
     # v0.14.6: new CC0 Kenney glTF/GLB visual pass (not sellable items).
     # Every position is provisional until a native engine screenshot and collision pass.
     _third_party_decoration(world, "res://assets/third_party_kenney/mini_arcade/cash-register.glb", Vector3(3.0, 1.50, 5.08), 1.0)

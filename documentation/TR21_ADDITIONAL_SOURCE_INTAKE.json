@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "owner_confirmation": "Two completely distinct asset collections, not alternate formats of one collection.",
+  "prior_source_catalogue_unchanged": 87,
+  "sources": [
+    {
+      "source_id": "USER_HOUSEHOLD_PROPS_001",
+      "display_name": "Household Props 001-zip.zip",
+      "source_kind": "user uploaded archive",
+      "archive_bytes": 1929710,
+      "archive_sha256": "c5fdf4f7a8bdcf6194c50b56ff6588dcc9577f0c47e55faa0a8ac509b7e11544",
+      "fbx_files": 78,
+      "zip_entries": 155,
+      "embedded_license_found": false,
+      "rights_state": "LICENSE_UNVERIFIED",
+      "public_import_allowed": false,
+      "candidates": [
+        "Alarm Clock/Alarm Clock.fbx",
+        "Books/Books.fbx",
+        "Desk Fan/Desk_Fan.fbx",
+        "Doll/doll.fbx",
+        "Headphones/Headphones.fbx",
+        "Jar/Jar.fbx",
+        "Mug With Office Tool/Mug with office tools.fbx"
+      ]
+    },
+    {
+      "source_id": "USER_QUATERNIUS_DRIVE_HOUSEHOLD",
+      "display_name": "Quaternius household collection (owner supplied Drive folder)",
+      "source_kind": "independent Drive folder",
+      "formats": [
+        "Blend",
+        "FBX",
+        "OBJ"
+      ],
+      "license_file": "License.txt",
+      "declared_author": "Quaternius",
+      "declared_license": "CC0 1.0 Universal",
+      "rights_state": "CC0_DECLARED_SELECTED_MEMBER_INTAKE_PENDING",
+      "public_import_allowed": false,
+      "candidate_families": [
+        "Houseplant",
+        "Plate",
+        "Light",
+        "Bookshelf",
+        "Shelf",
+        "Drawer"
+      ],
+      "exact_member_verification_pending": true
+    }
+  ],
+  "shared_license_assumed": false,
+  "raw_assets_added_to_repository": false
+}

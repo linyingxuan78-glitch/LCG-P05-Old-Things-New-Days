@@ -1,0 +1,23 @@
+# TR-16 compact presentation and TR-21 independent intake
+2026-12-18 | Base a49989d381d76ba8035e0a44f194566f357aa577 | Godot 4.4.1 | ui-vfx/stock-dust
+
+## Actual baseline evidence
+All four workflow conclusions success: Linux 50189613588, Windows 50189613582, W3 50189613635, MAT 50189613849. Independently downloaded five archives, all ZIP CRC clean, total 709 entries and SHA-256 matched GitHub digests:
+- Linux 17179910307, 32 entries, b723211bdc4495d9edab23c2071be2c85c578cd00b454f17a74914da511b591e.
+- Windows native 17179856389, 29 entries, 2158ee651a7b848b19adcd1cb855bc475488e766078b86c58a1a7d11b51e300a.
+- Standalone smoke 17180100314, 3 entries, 8ac512591eec853b4f7eb58846a5d69c959f72588ad73472187160d243f0e356. PASS exit0, reported EXE 109273936 bytes SHA256 5962c60790f20d21720c896f10ff9addd1be62ca72c4a3b92a3c9a9274680828; actual EXE archive not independently downloaded this turn.
+- W3 17179571853, 441 entries, 1776cc6225425d3c896984e4bd98f44c386096c3b3d3762488919e387f711072. 413 PNG verified (310 1280x720, 99 1920x1080, 3 960x540, 1 1024x576).
+- MAT 17178078874, 204 entries, 77ee4e7e1622182f704ddd282d5b0bd49459e3a52cf09ce1f0b98c14e74ef015. 198 PNG 1280x720 independently verified and matched manifest digests. Original 81 plus 15 oblique comparisons. TR21 negative controls 4 pass, restored fixture matches, no production changes. Both native QA 24/24 and exact QA0163 marker: 45 units, nine shelves each five, tiers [3,2], unique cells, AABB nonintersection, one spare slot, rack three, sale failure/recovery and unrelated stock retention. TR18 exclusive session and handoff marker pass both. No physical-device or public release claim.
+
+## Actual visual review
+Opened all nine front and nine oblique shelf renders. Density substantially improved from 20 opening units but owner target not yet met. Books/toys lower tier and home decor plant models remain visually small relative to cell; tech and appliance gaps remain. Lamps/screens and clothes more readable. Furniture/coffee obstructed by foreground/neighboring furnishings from captured views, Home/Kitchen lower rug and foreground plant/counter obscure visibility; actual blocker identity not yet established. Toaster face needs reverse-angle/source review. Do not hide obstructions or call additional camera views a geometry repair.
+MAT recorded diagnostic cleaned-to-restored front vs oblique: TV 0% / 6.64%, toaster 1.01% / 4.38%, speaker 0% / 13.39%, luggage 2.30% / 3.16%, folded clothes 18.89% / 24.93% (prior front 2.06%). These numbers are from archived diagnostics, not independent pixel mask recalculation or art quality scores. No new manual MAT contact sheet review this turn.
+
+## Actual candidate
+Bounded compact display emphasis for zero-based SKU 1,4,10,13,19 only: shelf scale ceilings 1.20/1.35/1.20/1.35/1.25 vs old 1.0; actual fit remains min of width .53/depth .84/tier height and cap. Uniform proportions; carried/reserve/condition models unchanged. Advance no-riser compact goods by at most .12 toward aisle, constrained by front edge .90; no stacking with riser/cushion offsets. Sparse fit compares same cap. New native opening assertion verifies eight actual compact units, scale, board clearance, improvement count and forward count; original dense and 2184 placement checks retained. Three additional mandatory actual W3 opposite aisle frames for slots 6,7,9, no props hidden. 45 units/20 SKUs, 5/6 per fixture, one spare, existing stock/price/unlock/cash/save unchanged, new art and candidate runtime not yet accepted. No actual new shelf capacity or geometry change. Future size-based capacity requires separately designed stock, UI, labels, save migration and route integration.
+
+## Separate new source intake
+Owner explicitly confirmed the ZIP and Drive folder are completely different asset collections. Registered independent IDs and source-specific status in TR21_ADDITIONAL_SOURCE_INTAKE.json. Household Props 001 archive rechecked 155 entries (78 FBX), CRC clean, SHA matches previous record; no embedded license, unknown rights. Quaternius Drive collection has its own CC0 declaration; selected member provenance and fit pending. No inference that one source licenses the other; no raw upload or new runtime assets. Original 87-source catalogue and 8 decor controls unchanged.
+
+## Retained gates
+All original TR-15/16/17/18/20/21, product care, integrated playtesting, MAT-01..10 remain. No public purchase/placement, no new rights clearance, no asset expenditure, no main merge/version bump. Candidate-specific four workflows and real images pending, economy impact of 45 stock still needs review; release HOLD.

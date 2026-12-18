@@ -68,6 +68,10 @@ const SHELF_FIXTURE_PROFILES = ["tech_bench","collectibles_case","open_display",
 # furniture or tall props intersect the board above them. Product scale is
 # retained for carried items; only in-shelf display changes.
 const DISPLAY_FIT_FACTORS = {0:0.78, 2:0.84, 3:0.74, 4:0.87, 5:0.93, 6:0.74, 7:0.87, 8:0.90, 18:0.87, 20:0.87, 21:0.87, 23:0.53, 24:0.93}
+# TR-16: bounded shelf-only emphasis for undersized compact stock.
+# Keep uniform proportions, slot clearance, actual units and held sizes.
+const SHELF_COMPACT_SCALE_CAPS = {1:1.20,4:1.35,10:1.20,13:1.35,19:1.25}
+const SHELF_COMPACT_FORWARD_MAX: float=0.12
 const PRODUCT_PICTURE_TEXTURES = [
     preload("res://assets/product_previews_v0162/product_00.png"),
     preload("res://assets/product_previews_v0162/product_01.png"),
@@ -6612,8 +6616,12 @@ func _fixture_stock_bounds(visual: Node3D) -> AABB:
     visual.set_meta("fixture_model_bounds",bounds)
     return bounds
 
-func _fixture_fit_scale(bounds: AABB, height: float) -> float:
-    return minf(1.0,minf(0.53/maxf(bounds.size.x,0.001),minf(0.84/maxf(bounds.size.z,0.001),height/maxf(bounds.size.y,0.001))))
+func _fixture_fit_scale(bounds: AABB, height: float, scale_cap: float=1.0) -> float:
+    return minf(scale_cap,minf(0.53/maxf(bounds.size.x,0.001),minf(0.84/maxf(bounds.size.z,0.001),height/maxf(bounds.size.y,0.001))))
+
+func _compact_shelf_forward(bounds: AABB, factor: float) -> float:
+    # Keep actual front edge <=0.90 and rear edge >=0.06.
+    return clampf(0.42-bounds.size.z*factor*0.5,0.0,SHELF_COMPACT_FORWARD_MAX)
 
 # In the raised layout, prefer the available cell retaining the greatest
 # original model scale. Preserve the previous SKU order on equal fits.
@@ -6713,12 +6721,14 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
     var bounds: AABB = _fixture_stock_bounds(visual)
     visual.set_meta("fixture_riser_height",0.0)
     visual.set_meta("fixture_forward_offset",0.0)
+    visual.set_meta("fixture_compact_forward",0.0)
+    var sku: int=int(visual.get_meta("stock_sku",-1))
     if bounds.size.length_squared() <= 0.000001:
         visual.position = Vector3(center_x,surface_y,center_z)
         visual.set_meta("fixture_slot",offset)
         visual.set_meta("fixture_support_y",surface_y)
         return
-    var factor: float = _fixture_fit_scale(bounds,height)
+    var factor: float = _fixture_fit_scale(bounds,height,float(SHELF_COMPACT_SCALE_CAPS.get(sku,1.0)))
     var rise: float=0.0
     # Compact groups receive a subtle platform and forward emphasis only
     # when the already-fitted model and platform fit the original cell.
@@ -6729,6 +6739,12 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
         center_z+=forward
         visual.set_meta("fixture_forward_offset",forward)
     visual.set_meta("fixture_riser_height",rise)
+    # Compact objects without a riser face the aisle closer to the
+    # shelf edge. Do not stack this offset with a riser or cushion offset.
+    if SHELF_COMPACT_SCALE_CAPS.has(sku) and rise<=0.0:
+        var compact_forward: float=_compact_shelf_forward(bounds,factor)
+        center_z+=compact_forward
+        visual.set_meta("fixture_compact_forward",compact_forward)
     # Two depth layers within each original cell. A narrowed depth envelope
     # leaves room for the offset, without crossing into another cell.
     if int(visual.get_meta("stock_sku",-1))==22:
@@ -6754,7 +6770,8 @@ func _sparse_fixture_cell(visual: Node3D, slot: int, unit: int, fallback: int, o
         return fallback
     var current: Vector3=_fixture_cell_layout(profile,fallback)
     var proposed: Vector3=_fixture_cell_layout(profile,target)
-    if _fixture_fit_scale(bounds,proposed.z)+0.000001<_fixture_fit_scale(bounds,current.z):
+    var scale_cap: float=float(SHELF_COMPACT_SCALE_CAPS.get(int(visual.get_meta("stock_sku",-1)),1.0))
+    if _fixture_fit_scale(bounds,proposed.z,scale_cap)+0.000001<_fixture_fit_scale(bounds,current.z,scale_cap):
         return fallback
     return target
 

@@ -1934,6 +1934,11 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         if amount>0:
             _expect((shop.get("condition_shelf") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("textile_stock_variants") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("acquired_shelf") as Dictionary).get(str(sku),[]).size()==amount,"TR16 opening metadata "+str(sku),problems)
     _expect(total==45 and holders.size()==9 and int(shop.get("cash"))==80 and int(shop.get("total_sales"))==0 and int(shop.get("day_cost"))==0 and int(shop.get("total_wholesale"))==0,"TR16 opening endowment/accounting",problems)
+    var compact_checked: int=0
+    var compact_enlarged: int=0
+    var compact_forwarded: int=0
+    var compact_caps: Dictionary={1:1.20,4:1.35,10:1.20,13:1.35,19:1.25}
+    var profiles: Array=shop.get_script().get_script_constant_map()["SHELF_FIXTURE_PROFILES"]
     for slot in range(holders.size()):
         var holder: Node3D=holders[slot]
         var n: int=int(shop.call("_shelf_inventory_count",slot))
@@ -1957,11 +1962,28 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
             for previous in occupied_bounds:
                 _expect(not fitted.intersects(previous),"TR16 dense merchandise AABB overlap",problems)
             occupied_bounds.append(fitted)
+            if compact_caps.has(sku):
+                compact_checked+=1
+                var raw: AABB=shop.call("_fixture_stock_bounds",visual)
+                var layout: Vector3=shop.call("_fixture_cell_layout",profiles[slot],cell,false)
+                var previous_fit: float=minf(1.0,minf(0.53/maxf(raw.size.x,0.001),minf(0.84/maxf(raw.size.z,0.001),layout.z/maxf(raw.size.y,0.001))))
+                var intended_fit: float=minf(float(compact_caps[sku]),minf(0.53/maxf(raw.size.x,0.001),minf(0.84/maxf(raw.size.z,0.001),layout.z/maxf(raw.size.y,0.001))))
+                _expect(visual.scale.is_equal_approx(Vector3.ONE*intended_fit),"TR16 compact uniform fitted scale",problems)
+                var forward: float=float(visual.get_meta("fixture_compact_forward",-1.0))
+                var rise: float=float(visual.get_meta("fixture_riser_height",0.0))
+                var expected_forward: float=clampf(0.42-fitted.size.z*0.5,0.0,0.12) if rise<=0.0 else 0.0
+                _expect(is_equal_approx(forward,expected_forward) and fitted.position.z>=0.058 and fitted.end.z<=0.902 and fitted.end.y<=layout.y+layout.z+0.002,"TR16 compact front and upper clearance",problems)
+                if intended_fit>previous_fit+0.0001:
+                    compact_enlarged+=1
+                if forward>0.0001:
+                    compact_forwarded+=1
         _expect(tier_counts[0]>=2 and tier_counts[1]>=2 and cells.size()==5,"TR16 both tiers populated "+str(slot),problems)
         for sku in range(counts.size()):
             if int(shop.call("_product_shelf",sku))==slot:
                 _expect(int(visible_skus.get(sku,0))==int(counts[sku]),"TR16 visible SKU quantities match ledger "+str(sku),problems)
         print("TR16 DENSE SHELF QA slot=",slot," stock=",n," tiers=",tier_counts," cells=",cells)
+    _expect(compact_checked==8 and compact_enlarged>0 and compact_forwarded>0,"TR16 actual compact opening improvement coverage",problems)
+    print("TR16 COMPACT PRESENTATION QA checked=",compact_checked," enlarged=",compact_enlarged," forward=",compact_forwarded)
     # The clothes shelf now includes two genuine suitcase units. Keep the
     # garment-specific sale/recovery tests and assert unrelated stock survives.
     var rack: Array=shop.get("clothing_rack_samples")

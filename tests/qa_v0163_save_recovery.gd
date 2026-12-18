@@ -9,6 +9,7 @@ const Geometry = preload("res://scripts/renovation_geometry.gd")
 const PlacementPreview = preload("res://scripts/renovation_placement_preview.gd")
 const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd")
 const DecorCatalog = preload("res://scripts/renovation_catalog.gd")
+const RetailAdaptive = preload("res://scripts/retail_adaptive_layout.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -1918,6 +1919,67 @@ func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
 
 # Production opening path with isolated QA saves; retain existing empty-fixture
 # campaigns without quietly changing their accounting assumptions.
+# Synthetic capacity controls plus actual five-unit shelf refresh. The
+# eight-unit example is geometric only; no stock is created or bought.
+func _adaptive_row_controls(shop: Node, problems: Array[String]) -> void:
+    var compact: Array=[]
+    for i in range(8):
+        compact.append({"key":i,"sku":1,"tier":0 if i<4 else 1,"size":Vector3(0.33,0.30,0.32)})
+    var plan: Dictionary=RetailAdaptive.plan(compact,Vector2(0.56,0.56))
+    _expect(bool(plan.get("ok",false)) and plan.get("poses",{}).size()==8,"TR16 variable-width eight compact envelopes",problems)
+    _expect(plan==RetailAdaptive.plan(compact,Vector2(0.56,0.56)),"TR16 variable-width deterministic",problems)
+    var wide: Array=compact.duplicate(true)
+    for item in wide:
+        item["size"]=Vector3(0.53,0.30,0.32)
+    _expect(not bool(RetailAdaptive.plan(wide,Vector2(0.56,0.56),true).get("ok",false)),"TR16 wide merchandise overflow rejected",problems)
+    var unbalanced: Array=compact.duplicate(true)
+    for item in unbalanced:
+        item["tier"]=0
+    _expect(not bool(RetailAdaptive.plan(unbalanced,Vector2(0.56,0.56)).get("ok",false)) and bool(RetailAdaptive.plan(unbalanced,Vector2(0.56,0.56),true).get("ok",false)),"TR16 optional measured tier allocation",problems)
+    var invalid: Array=compact.duplicate(true)
+    invalid[1]["key"]=invalid[0]["key"]
+    _expect(not bool(RetailAdaptive.plan(invalid,Vector2(0.56,0.56),true).get("ok",false)),"TR16 duplicate key rejected",problems)
+    var too_tall: Array=compact.duplicate(true)
+    too_tall[0]["size"]=Vector3(0.33,0.90,0.32)
+    _expect(not bool(RetailAdaptive.plan(too_tall,Vector2(0.56,0.56),true).get("ok",false)),"TR16 height overflow rejected",problems)
+    var before: Dictionary=shop.call("_build_save_payload")
+    var holder: Node3D=(shop.get("product_visuals") as Array)[1]
+    var labels: Array=(shop.get("retail_slot_labels") as Array)[1]
+    var ids: Array[int]=[]
+    var positions: Array[Vector3]=[]
+    var moved: int=0
+    for visual in holder.get_children():
+        ids.append(visual.get_instance_id())
+        positions.append(visual.position)
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        var fitted: AABB=visual.transform*shop.call("_fixture_stock_bounds",visual)
+        var centre: float=float(visual.get_meta("fixture_display_x",99.0))
+        _expect(is_equal_approx(centre,fitted.get_center().x) and is_equal_approx(centre,(labels[cell] as Label3D).position.x),"TR16 packed model and label alignment",problems)
+        if absf(centre-(-0.57+float(cell%3)*0.57))>0.001:
+            moved+=1
+    _expect(moved>0,"TR16 actual opening stock packing changed positions",problems)
+    shop.call("_refresh_shelf",1)
+    var i: int=0
+    for visual in holder.get_children():
+        _expect(visual.get_instance_id()==ids[i] and visual.position.is_equal_approx(positions[i]),"TR16 packed refresh retains identity and position",problems)
+        i+=1
+    var divided: Array=shop.get("retail_divided_slots")
+    divided.append(1)
+    shop.call("_sync_retail_dividers",1)
+    shop.call("_refresh_shelf",1)
+    for visual in holder.get_children():
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        _expect(is_equal_approx(float(visual.get_meta("fixture_display_x",99.0)),-0.57+float(cell%3)*0.57),"TR16 installed divider restores fixed cells",problems)
+    divided.erase(1)
+    shop.call("_sync_retail_dividers",1)
+    shop.call("_refresh_shelf",1)
+    i=0
+    for visual in holder.get_children():
+        _expect(visual.get_instance_id()==ids[i] and visual.position.is_equal_approx(positions[i]),"TR16 removed divider restores packed presentation",problems)
+        i+=1
+    _expect(before==shop.call("_build_save_payload"),"TR16 geometry and restored divider do not mutate business",problems)
+    print("TR16 ADAPTIVE ROW QA: real stock positions/labels/identity and divider restoration; synthetic 8 compact envelopes; width, height and duplicate rejection; no capacity change; moved=",moved)
+
 func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     shop.set("qa_stocked_opening",true)
     shop.set("qa_force_save_failure",false)
@@ -1984,6 +2046,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         print("TR16 DENSE SHELF QA slot=",slot," stock=",n," tiers=",tier_counts," cells=",cells)
     _expect(compact_checked==8 and compact_enlarged>0 and compact_forwarded>0,"TR16 actual compact opening improvement coverage",problems)
     print("TR16 COMPACT PRESENTATION QA checked=",compact_checked," enlarged=",compact_enlarged," forward=",compact_forwarded)
+    _adaptive_row_controls(shop,problems)
     # The clothes shelf now includes two genuine suitcase units. Keep the
     # garment-specific sale/recovery tests and assert unrelated stock survives.
     var rack: Array=shop.get("clothing_rack_samples")

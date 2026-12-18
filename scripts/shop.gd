@@ -230,6 +230,9 @@ var qa_mode: bool = false # QA scripts must never overwrite a real player save.
 # Older deterministic accounting/placement suites use the original empty fixture.
 # Dedicated opening QA and visual tests explicitly exercise the real stocked path.
 var qa_stocked_opening: bool = false
+# Explicit matched-render control only; never a player setting or save field.
+var qa_fixed_shelf_presentation: bool = false
+const RetailAdaptiveLayout = preload("res://scripts/retail_adaptive_layout.gd")
 var qa_atmosphere_profile_mode: int = 1 # DEV 143: reference=0, shipped guards=1, candidate=2; QA-only.
 var qa_palette_call_count: int = -1 # DEV 143: nonnegative only during untimed QA counting.
 var qa_accessibility_world_calls: int = -1 # DEV 144: untimed QA instrumentation only.
@@ -6302,6 +6305,8 @@ func _refresh_retail_slot_labels(slot: int) -> void:
         if offset<0 or offset>=labels.size() or sku<0 or sku>=PRODUCTS.size():
             continue
         var label: Label3D = labels[offset]
+        var cell: Vector3=_fixture_cell_layout(str(SHELF_FIXTURE_PROFILES[slot]),offset,slot in retail_raised_slots)
+        label.position.x=float(visual.get_meta("fixture_display_x",cell.x))
         label.text = "#%02d  $%d" % [sku+1,_condition_asking_price(sku,int(visual.get_meta("condition_record",-1)))]
         label.set_meta("stock_sku",sku)
         label.visible = true
@@ -6715,6 +6720,7 @@ func _fit_fixture_stock(visual: Node3D, slot: int, offset: int, allow_riser: boo
     var profile: String = str(SHELF_FIXTURE_PROFILES[slot])
     var cell: Vector3 = _fixture_cell_layout(profile,offset,slot in retail_raised_slots)
     var center_x: float = cell.x
+    visual.set_meta("fixture_display_x",center_x)
     var surface_y: float = cell.y
     var height: float = cell.z
     var center_z: float = 0.48
@@ -6873,12 +6879,67 @@ func _refresh_shelf(index: int) -> Node3D:
     for item in unused:
         holder.remove_child(item)
         item.queue_free()
+    # Width-aware grouping repositions only already-fitted real stock.
+    # Keep logical cells for prices, sale ordinals and existing save rules.
+    if offset==5 and active_groups>1 and not slot in retail_raised_slots and not slot in retail_divided_slots and not (qa_mode and qa_fixed_shelf_presentation):
+        _pack_dense_fixture(slot,holder)
     _refresh_merchandising_risers(slot)
     _refresh_merchandise_contacts(slot)
     _refresh_textile_shelf_shadows(slot)
     _refresh_rug_display_supports(slot)
     _refresh_retail_slot_labels(slot)
     return added_visual
+
+# Two-phase validation: calculate the entire row plan before moving any
+# merchandise. No scale, tier, depth, stock identity or logical cell change.
+# Divided and height-adjusted fixtures retain their existing fixed cells.
+func _pack_dense_fixture(slot: int, holder: Node3D) -> bool:
+    var records: Array=[]
+    var models: Dictionary={}
+    var boxes: Dictionary={}
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var heights:=Vector2(_fixture_cell_layout(profile,0).z,_fixture_cell_layout(profile,3).z)
+    for cell in range(SHELF_CAPACITY):
+        for node in holder.get_children():
+            var visual: Node3D=node as Node3D
+            if visual==null or int(visual.get_meta("fixture_slot",-1))!=cell:
+                continue
+            if models.has(cell):
+                return false
+            var fitted: AABB=visual.transform*_fixture_stock_bounds(visual)
+            var size: Vector3=fitted.size
+            size.y+=float(visual.get_meta("fixture_riser_height",0.0))
+            records.append({"key":cell,"sku":int(visual.get_meta("stock_sku",-1)),"tier":0 if cell<3 else 1,"size":size})
+            models[cell]=visual
+            boxes[cell]=fitted
+    if records.size()!=holder.get_child_count():
+        return false
+    var plan: Dictionary=RetailAdaptiveLayout.plan(records,heights)
+    if not bool(plan.get("ok",false)):
+        return false
+    var staged: Dictionary={}
+    var occupied: Array[AABB]=[]
+    for cell in models:
+        var fitted: AABB=boxes[cell]
+        var pose: Dictionary=plan["poses"][cell]
+        var centre: float=pose["x"]
+        if int(pose["tier"])!=(0 if int(cell)<3 else 1):
+            return false
+        var dx: float=centre-fitted.get_center().x
+        var moved:=AABB(fitted.position+Vector3(dx,0,0),fitted.size)
+        if moved.position.x< -0.861 or moved.end.x>0.861:
+            return false
+        for other in occupied:
+            if moved.intersects(other):
+                return false
+        occupied.append(moved)
+        staged[cell]=Vector2(dx,centre)
+    for cell in models:
+        var visual: Node3D=models[cell]
+        var delta: Vector2=staged[cell]
+        visual.position.x+=delta.x
+        visual.set_meta("fixture_display_x",delta.y)
+    return true
 
 # Stocking animation is limited to visual-only merchandise anchors.
 func _stock_visual_has_collision(node: Node) -> bool:
@@ -11353,6 +11414,9 @@ func _toggle_retail_dividers() -> bool:
         _sync_retail_dividers(retail_finish_target)
         _sync_local_finish_signs()
         return _decoration_save_failed()
+    # Only after the successful save, return to fixed slots for installed
+    # dividers or repack when removed. A rejected save leaves the old layout.
+    _refresh_shelf(retail_finish_target)
     _message("Shelf %02d: dividers %s. No charge." % [retail_finish_target+1,"installed" if retail_finish_target in retail_divided_slots else "removed"])
     _request_ui_cue("confirm")
     _refresh_ui()
@@ -15086,7 +15150,7 @@ func _customer_merchandise_focus(sku: int) -> Vector3:
     if offset<0 or offset>=SHELF_CAPACITY:
         return fallback
     var cell: Vector3=_fixture_cell_layout(str(SHELF_FIXTURE_PROFILES[slot]),offset,slot in retail_raised_slots)
-    return holder.to_global(Vector3(cell.x,cell.y+0.15,0.48))
+    return holder.to_global(Vector3(float(selected.get_meta("fixture_display_x",cell.x)),cell.y+0.15,0.48))
 
 func _customer_shelf_arrival(slot: int) -> Vector3:
     var arrival: Vector3 = shelves[slot].to_global(Vector3(0.0, -0.95, 1.68))

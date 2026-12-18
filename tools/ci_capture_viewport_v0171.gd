@@ -9,6 +9,7 @@ const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd"
 const OwnedPlacement = preload("res://scripts/renovation_placement.gd")
 const OwnedPurchase = preload("res://scripts/renovation_purchase_guard.gd")
 const OwnedRecords = preload("res://scripts/renovation_ownership.gd")
+const RetailSightline = preload("res://scripts/retail_sightline_audit.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -3544,6 +3545,7 @@ func _run_capture() -> void:
     opening_ui.visible=false
     root.size=Vector2i(1280,720)
     var opening_shelves: Array=shop.get("shelves")
+    var sightline_reports: Array=[]
     for slot in range(opening_shelves.size()):
         var fixture: Node3D=opening_shelves[slot] as Node3D
         var shelf_focus: Vector3=fixture.global_position+Vector3(0,0.15,0)
@@ -3557,6 +3559,20 @@ func _run_capture() -> void:
         await create_timer(0.25).timeout
         shop_720_ok=(await _capture("tr16_opening_shelf_%02d_oblique_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
         shop_720_ok=shop_720_ok and int(shop.call("_shelf_inventory_count",slot))==5
+        # Same actual camera, stock, condition and shop. Toggle only the
+        # explicit QA fixed-cell control, restore production immediately.
+        if slot in [0,1,4]:
+            var saved_business: Dictionary=shop.call("_build_save_payload")
+            var saved_camera: Transform3D=opening_camera.global_transform
+            shop.set("qa_fixed_shelf_presentation",true)
+            shop.call("_refresh_shelf",slot)
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr16_width_%02d_fixed_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
+            shop.set("qa_fixed_shelf_presentation",false)
+            shop.call("_refresh_shelf",slot)
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr16_width_%02d_adaptive_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
+            shop_720_ok=shop_720_ok and saved_business==shop.call("_build_save_payload") and saved_camera==opening_camera.global_transform
         # Targeted opposite aisle view for appliance facing and furniture/
         # kitchen sightline diagnosis. No prop hiding or world relocation.
         if slot in [5,6,8]:
@@ -3564,7 +3580,22 @@ func _run_capture() -> void:
             opening_camera.look_at(shelf_focus,Vector3.UP)
             await create_timer(0.25).timeout
             shop_720_ok=(await _capture("tr16_opening_shelf_%02d_aisle_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
-    print("TR16 DENSE OPENING VISUAL: nine front, nine oblique and three targeted aisle views; five genuine units per shelf required")
+            var origins: Array[Vector3]=[
+                shelf_focus+fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0),
+                shelf_focus+fixture.global_basis.z.normalized()*2.65+fixture.global_basis.x.normalized()*0.62+Vector3(0,0.50,0),
+                opening_camera.global_position,
+                fixture.to_global(Vector3(0,0.58,1.68))
+            ]
+            var report: Dictionary=RetailSightline.audit(shop,slot,origins)
+            sightline_reports.append(report)
+            shop_720_ok=shop_720_ok and bool(report.get("ok",false)) and report.get("rays",[]).size()==20
+    var sightline_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_sightlines.json"),FileAccess.WRITE)
+    if sightline_file==null:
+        shop_720_ok=false
+    else:
+        sightline_file.store_string(JSON.stringify({"reports":sightline_reports}, "\t"))
+        sightline_file.close()
+    print("TR16 DENSE OPENING VISUAL: 21 original shelf views, six matched width views, 60 external sightline probes; no props hidden")
     var focus: Vector3=rack_label.global_position-Vector3(0,0.82,0)
     opening_camera.global_position=focus+rack_parent.global_basis.z.normalized()*3.4+Vector3(0,0.20,0)
     opening_camera.look_at(focus,Vector3.UP)

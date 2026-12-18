@@ -3551,6 +3551,13 @@ func _run_capture() -> void:
         opening_camera.look_at(shelf_focus,Vector3.UP)
         await create_timer(0.25).timeout
         shop_720_ok=(await _capture("tr16_opening_shelf_%02d_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
+        # A second actual camera angle is required for each dense fixture.
+        opening_camera.global_position=shelf_focus+fixture.global_basis.z.normalized()*2.65+fixture.global_basis.x.normalized()*0.62+Vector3(0,0.50,0)
+        opening_camera.look_at(shelf_focus,Vector3.UP)
+        await create_timer(0.25).timeout
+        shop_720_ok=(await _capture("tr16_opening_shelf_%02d_oblique_1280x720" % (slot+1),Vector2i(1280,720))) and shop_720_ok
+        shop_720_ok=shop_720_ok and int(shop.call("_shelf_inventory_count",slot))==5
+    print("TR16 DENSE OPENING VISUAL: nine front and nine oblique views; five genuine units per shelf required")
     var focus: Vector3=rack_label.global_position-Vector3(0,0.82,0)
     opening_camera.global_position=focus+rack_parent.global_basis.z.normalized()*3.4+Vector3(0,0.20,0)
     opening_camera.look_at(focus,Vector3.UP)

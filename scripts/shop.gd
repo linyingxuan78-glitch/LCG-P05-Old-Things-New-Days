@@ -23,10 +23,11 @@ const PRIVACY_SAFETY_SCRIPT: Script = preload("res://scripts/privacy_safety.gd")
 const SECONDHAND_EVENTS_SCRIPT: Script = preload("res://scripts/secondhand_events.gd")
 const ENGINE_NOTICES_SCRIPT: Script = preload("res://scripts/engine_notices.gd")
 const SHELF_CAPACITY: int = 6
-# TR-16 opening stock: inherited, already-owned display merchandise.
-# Keep free display space for the existing buy/stock tutorial and later expansion.
-# Keys are existing zero-based SKU IDs, never new economic products.
-const OPENING_STOCK = {0:2,1:2,2:2,3:2,4:2,5:2,6:2,8:2,22:1,25:3}
+# TR-16 dense opening candidate: 45 inherited real units, five per
+# six-cell fixture. Keep one free position per shelf for the buy/stock tutorial.
+# Existing SKU IDs and supplier unlocks remain unchanged. This is a development
+# endowment candidate, not final economy balancing or a Continue migration.
+const OPENING_STOCK = {0:3,1:3,2:3,3:3,4:2,5:3,6:3,8:3,10:1,11:2,13:1,14:2,15:2,16:2,18:2,19:1,21:2,22:2,25:3,26:2}
 const BackroomCapacity = preload("res://scripts/backroom_capacity.gd")
 const BackroomRack = preload("res://scripts/backroom_rack.gd")
 const BackroomAnnex = preload("res://scripts/backroom_annex.gd")

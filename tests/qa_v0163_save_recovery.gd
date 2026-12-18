@@ -1933,26 +1933,37 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         total+=int(counts[sku])
         if amount>0:
             _expect((shop.get("condition_shelf") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("textile_stock_variants") as Dictionary).get(str(sku),[]).size()==amount and (shop.get("acquired_shelf") as Dictionary).get(str(sku),[]).size()==amount,"TR16 opening metadata "+str(sku),problems)
-    _expect(total==20 and holders.size()==9 and int(shop.get("cash"))==80 and int(shop.get("total_sales"))==0 and int(shop.get("day_cost"))==0 and int(shop.get("total_wholesale"))==0,"TR16 opening endowment/accounting",problems)
+    _expect(total==45 and holders.size()==9 and int(shop.get("cash"))==80 and int(shop.get("total_sales"))==0 and int(shop.get("day_cost"))==0 and int(shop.get("total_wholesale"))==0,"TR16 opening endowment/accounting",problems)
     for slot in range(holders.size()):
         var holder: Node3D=holders[slot]
         var n: int=int(shop.call("_shelf_inventory_count",slot))
-        _expect(n>=2 and n<6 and holder.get_child_count()==n,"TR16 stocked visible shelf "+str(slot),problems)
-        for visual in holder.get_children():
-            _expect(visual.is_visible_in_tree() and int(visual.get_meta("stock_sku",-1))>=0,"TR16 real visible unit",problems)
-    # The compact opening groups should populate both tiers without new stock.
-    for sku in [0,1,22,25]:
-        var fixture: Node3D=holders[int(shop.call("_product_shelf",sku))]
-        var tiers: Array[int]=[]
+        _expect(n==5 and holder.get_child_count()==n and int(shop.call("_delivery_space",slot))==1,"TR16 dense visible shelf and one spare cell "+str(slot),problems)
         var cells: Array[int]=[]
-        for visual in fixture.get_children():
+        var tier_counts: Array[int]=[0,0]
+        var occupied_bounds: Array[AABB]=[]
+        var visible_skus: Dictionary={}
+        for visual in holder.get_children():
+            var sku: int=int(visual.get_meta("stock_sku",-1))
+            _expect(visual.is_visible_in_tree() and sku>=0 and int(shop.call("_product_shelf",sku))==slot,"TR16 real visible unit",problems)
+            visible_skus[sku]=int(visible_skus.get(sku,0))+1
             var cell: int=int(visual.get_meta("fixture_slot",-1))
-            _expect(cell>=0 and cell<6 and not cell in cells,"TR16 sparse distinct cells",problems)
+            _expect(cell>=0 and cell<6 and not cell in cells,"TR16 dense distinct cells",problems)
+            if cell<0 or cell>=6:
+                continue
             cells.append(cell)
-            var tier: int=0 if cell<3 else 1
-            if not tier in tiers:
-                tiers.append(tier)
-        _expect(tiers.size()==2,"TR16 compact opening uses both tiers SKU "+str(sku),problems)
+            tier_counts[0 if cell<3 else 1]+=1
+            var fitted: AABB=visual.transform*shop.call("_fixture_stock_bounds",visual)
+            _expect(fitted.size.x>0.0 and fitted.size.y>0.0 and fitted.size.z>0.0 and fitted.size.x<=0.531,"TR16 fitted merchandise bounds",problems)
+            for previous in occupied_bounds:
+                _expect(not fitted.intersects(previous),"TR16 dense merchandise AABB overlap",problems)
+            occupied_bounds.append(fitted)
+        _expect(tier_counts[0]>=2 and tier_counts[1]>=2 and cells.size()==5,"TR16 both tiers populated "+str(slot),problems)
+        for sku in range(counts.size()):
+            if int(shop.call("_product_shelf",sku))==slot:
+                _expect(int(visible_skus.get(sku,0))==int(counts[sku]),"TR16 visible SKU quantities match ledger "+str(sku),problems)
+        print("TR16 DENSE SHELF QA slot=",slot," stock=",n," tiers=",tier_counts," cells=",cells)
+    # The clothes shelf now includes two genuine suitcase units. Keep the
+    # garment-specific sale/recovery tests and assert unrelated stock survives.
     var rack: Array=shop.get("clothing_rack_samples")
     _expect(rack.size()==3,"TR16 existing hanging samples",problems)
     for sample in rack:
@@ -1974,10 +1985,10 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     shop.set("qa_force_save_failure",true)
     var cash_before: int=int(shop.get("cash"))
     _expect(not bool(shop.call("_complete_sale")),"TR16 failed sale rejected",problems)
-    _expect(int((shop.get("stock") as Array)[25])==3 and holder.get_child_count()==3 and int(shop.get("cash"))==cash_before,"TR16 failed sale keeps merchandise",problems)
+    _expect(int((shop.get("stock") as Array)[25])==3 and holder.get_child_count()==5 and int((shop.get("stock") as Array)[16])==2 and int(shop.get("cash"))==cash_before,"TR16 failed sale keeps merchandise",problems)
     shop.set("qa_force_save_failure",false)
     _expect(bool(shop.call("_complete_sale")),"TR16 owned clothing sale before supplier unlock",problems)
-    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==2,"TR16 exactly one unit removed",problems)
+    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==4 and int((shop.get("stock") as Array)[16])==2,"TR16 exactly one unit removed",problems)
     var remaining_ids: Array[int]=[]
     for visual in holder.get_children():
         remaining_ids.append(visual.get_instance_id())
@@ -1990,22 +2001,22 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     var sold: Dictionary=shop.call("_build_save_payload")
     _expect(bool(shop.call("_write_save_safely",TEMP_PATH,sold)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 sold state durable reload",problems)
     shop.call("_recreate_shelf_views")
-    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==2,"TR16 no reseed on restore",problems)
+    _expect(int((shop.get("stock") as Array)[25])==2 and holder.get_child_count()==4 and int((shop.get("stock") as Array)[16])==2,"TR16 no reseed on restore",problems)
     # Sell the remaining two units, then explicitly restore the depleted save.
     for i in range(2):
         shop.set("customer_target",25)
         shop.set("customer_budget",1000)
         shop.set("customer_agreed_price",-1)
         _expect(bool(shop.call("_complete_sale")),"TR16 remaining unit sale",problems)
-    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==0,"TR16 sold out only after last unit",problems)
+    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==2 and int((shop.get("stock") as Array)[16])==2,"TR16 sold out only after last unit",problems)
     for sample in rack:
         _expect(not sample.visible,"TR16 sold-out rack empty",problems)
     var depleted: Dictionary=shop.call("_build_save_payload")
     _expect(bool(shop.call("_write_save_safely",TEMP_PATH,depleted)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 depleted durable restore",problems)
     shop.call("_recreate_shelf_views")
-    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==0,"TR16 depleted save stays empty",problems)
+    _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==2 and int((shop.get("stock") as Array)[16])==2,"TR16 depleted clothing stays empty; suitcase stock preserved",problems)
     shop.set("qa_stocked_opening",false)
-    print("TR16 STOCKED OPENING QA: 20 owned units, 9 shelves, 3 hanging samples; failed sale, one sale, survivor identity, last sale, reload")
+    print("TR16 STOCKED OPENING QA: 45 owned units, 9 shelves, 5 per shelf, 3 hanging samples; both tiers, distinct cells, no AABB overlap, one spare slot, failed sale, one sale, survivor identity, last sale, reload")
 
 func _run() -> void:
     var scene: PackedScene = load("res://main.tscn") as PackedScene

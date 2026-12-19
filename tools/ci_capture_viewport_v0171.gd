@@ -11,6 +11,7 @@ const OwnedPurchase = preload("res://scripts/renovation_purchase_guard.gd")
 const OwnedRecords = preload("res://scripts/renovation_ownership.gd")
 const RetailSightline = preload("res://scripts/retail_sightline_audit.gd")
 const RetailAssetTrial = preload("res://scripts/retail_asset_trial.gd")
+const MeasuredSession = preload("res://scripts/retail_measured_session.gd")
 
 func _initialize() -> void:
     call_deferred("_run_capture")
@@ -3683,6 +3684,50 @@ func _run_capture() -> void:
     else:
         trial_file.store_string(JSON.stringify(asset_trial,"\t"))
         trial_file.close()
+    # Same real empty fixture, same camera through an actual isolated
+    # transaction sequence. New revision is published before scene swap.
+    var measured_clean: bool=MeasuredSession.clean_qa(shop)
+    var measured=MeasuredSession.new()
+    var measured_start: Dictionary=measured.begin(shop,4)
+    shop_720_ok=shop_720_ok and measured_clean and bool(measured_start.get("ok",false))
+    var measured_records: Array=[]
+    if bool(measured_start.get("ok",false)):
+        var measured_camera: Transform3D=opening_camera.global_transform
+        var measured_ui: bool=opening_ui.visible
+        opening_ui.visible=false
+        var measured_fixture: Node3D=opening_shelves[4]
+        var measured_focus: Vector3=measured_fixture.global_position+Vector3(0,0.12,0)
+        opening_camera.global_position=measured_focus+measured_fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0)
+        opening_camera.look_at(measured_focus,Vector3.UP)
+        await create_timer(0.25).timeout
+        shop_720_ok=(await _capture("tr16_measured_seven_1280x720",Vector2i(1280,720))) and shop_720_ok
+        measured_records.append({"event":"begin","state":measured.state.duplicate(true),"metrics":measured_start["metrics"]})
+        var measured_buy: Dictionary=measured.buy(1)
+        shop_720_ok=shop_720_ok and bool(measured_buy.get("ok",false)) and measured_buy.get("units")==8
+        if bool(measured_buy.get("ok",false)):
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr16_measured_eight_1280x720",Vector2i(1280,720))) and shop_720_ok
+            measured_records.append({"event":"purchase","state":measured.state.duplicate(true),"metrics":measured_buy["metrics"]})
+            var measured_full: Dictionary=measured.state.duplicate(true)
+            var measured_reject: Dictionary=measured.buy(1)
+            shop_720_ok=shop_720_ok and not bool(measured_reject.get("ok",false)) and measured.state==measured_full
+            measured_records.append({"event":"overflow","result":measured_reject,"state":measured.state.duplicate(true)})
+            var measured_sale: Dictionary=measured.sell(7)
+            shop_720_ok=shop_720_ok and bool(measured_sale.get("ok",false)) and measured_sale.get("units")==7
+            if bool(measured_sale.get("ok",false)):
+                await create_timer(0.25).timeout
+                shop_720_ok=(await _capture("tr16_measured_after_sale_1280x720",Vector2i(1280,720))) and shop_720_ok
+                measured_records.append({"event":"sale","state":measured.state.duplicate(true),"metrics":measured_sale["metrics"]})
+        measured.close()
+        opening_camera.global_transform=measured_camera
+        opening_ui.visible=measured_ui
+    var measured_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_measured_transactions.json"),FileAccess.WRITE)
+    if measured_file==null:
+        shop_720_ok=false
+    else:
+        measured_file.store_string(JSON.stringify({"records":measured_records},"\t"))
+        measured_file.close()
+    shop_720_ok=MeasuredSession.clean_qa(shop) and shop_720_ok and trial_snapshot==shop.call("_build_save_payload")
     shop.set_process(true)
     shop.set_physics_process(true)
     await create_timer(2.0).timeout

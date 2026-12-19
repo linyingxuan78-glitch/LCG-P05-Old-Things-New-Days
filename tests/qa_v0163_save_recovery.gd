@@ -11,6 +11,7 @@ const CalibratedLayout = preload("res://scripts/renovation_calibrated_layout.gd"
 const DecorCatalog = preload("res://scripts/renovation_catalog.gd")
 const RetailAdaptive = preload("res://scripts/retail_adaptive_layout.gd")
 const RetailAssetTrial = preload("res://scripts/retail_asset_trial.gd")
+const MeasuredSession = preload("res://scripts/retail_measured_session.gd")
 const OWNERSHIP_PATH: String = "user://lcg_p05_qa_dev148_ownership_fixture.json"
 const LIVE_COMPAT_PATH: String = "user://lcg_p05_qa_dev148_live_compat.json"
 
@@ -2044,6 +2045,50 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     _clean()
     print("TR16 DENSE TRANSACTION QA: paid last place, purchase and stocking failure rollback, overflow rejection, sale and two actual disk reloads")
 
+func _measured_capacity_transaction(shop: Node, problems: Array[String]) -> void:
+    shop.set("qa_stocked_opening",false)
+    shop.call("_new_game")
+    var processing: bool=shop.is_processing()
+    var physics: bool=shop.is_physics_processing()
+    shop.set_process(false)
+    shop.set_physics_process(false)
+    var original: Dictionary=shop.call("_build_save_payload")
+    _expect(MeasuredSession.clean_qa(shop),"TR16 measured journal cleanup",problems)
+    var session=MeasuredSession.new()
+    var began: Dictionary=session.begin(shop,4)
+    _expect(bool(began.get("ok",false)) and began.get("units")==7,"TR16 measured seven imported units",problems)
+    if bool(began.get("ok",false)):
+        var prior: Dictionary=session.state.duplicate(true)
+        var prior_stage: int=session.stage.get_instance_id()
+        var failed: Dictionary=session.buy(1,true)
+        _expect(failed.get("reason")=="publication_failed" and session.state==prior and session.stage.get_instance_id()==prior_stage and MeasuredSession.latest()==prior,"TR16 measured purchase failed publication rollback",problems)
+        var bought: Dictionary=session.buy(1)
+        _expect(bool(bought.get("ok",false)) and bought.get("units")==8 and bought.get("cash")==92,"TR16 measured eighth paid model",problems)
+        if bool(bought.get("ok",false)):
+            var full: Dictionary=session.state.duplicate(true)
+            var full_stage: int=session.stage.get_instance_id()
+            var overflow: Dictionary=session.buy(1)
+            _expect(not bool(overflow.get("ok",false)) and session.state==full and session.stage.get_instance_id()==full_stage and MeasuredSession.latest()==full,"TR16 measured ninth geometry rejection unchanged",problems)
+            _expect(not bool(session.sell(7,true).get("ok",false)) and session.state==full and MeasuredSession.latest()==full,"TR16 measured sale failure rollback",problems)
+            var sold: Dictionary=session.sell(7)
+            _expect(bool(sold.get("ok",false)) and sold.get("units")==7 and sold.get("cash")==104,"TR16 measured sale releases one unit and credits price",problems)
+            _expect(not bool(session.sell(7).get("ok",false)),"TR16 measured duplicate sale rejected",problems)
+            var committed: Dictionary=session.state.duplicate(true)
+            session.close()
+            var reopened=MeasuredSession.new()
+            var restored: Dictionary=reopened.restore(shop,4)
+            _expect(bool(restored.get("ok",false)) and reopened.state==committed and restored.get("units")==7,"TR16 measured isolated disk recovery",problems)
+            if bool(restored.get("ok",false)):
+                var again: Dictionary=reopened.buy(1)
+                _expect(bool(again.get("ok",false)) and again.get("units")==8 and int(reopened.state["next_id"])==9 and int(reopened.state["units"][-1]["id"])==8,"TR16 measured reacquisition new identity",problems)
+            reopened.close()
+    session.close()
+    _expect(original==shop.call("_build_save_payload") and int(shop.call("_shelf_inventory_count",4))==0,"TR16 measured session never changes player stock or cash",problems)
+    _expect(MeasuredSession.clean_qa(shop),"TR16 measured journal final cleanup",problems)
+    shop.set_process(processing)
+    shop.set_physics_process(physics)
+    print("TR16 MEASURED TRANSACTION QA: seven to eight imported units, ninth rejection, purchase/sale failure rollback, isolated revision recovery, distinct unit IDs")
+
 func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     # Independent actual imported models on an empty real shelf. Stage is
     # removed synchronously and never enters the production stock holder.
@@ -2324,6 +2369,7 @@ func _run() -> void:
     await _continuous_campaign(shop, problems)
     _stocked_opening(shop, problems)
     _dense_transaction_baseline(shop, problems)
+    _measured_capacity_transaction(shop, problems)
     _clean()
     if problems.is_empty():
         print("QA 0163 PASSED: staged writes, backup recovery, pending recovery, isolated test cleanup")

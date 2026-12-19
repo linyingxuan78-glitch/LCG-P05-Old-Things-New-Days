@@ -10,6 +10,10 @@ on:
       - "tools/ci_performance_baseline.gd"
       - "tools/summarize_performance.py"
       - "scripts/shop.gd"
+      - "scripts/retail_asset_trial.gd"
+      - "scripts/retail_measured_session.gd"
+      - "scripts/retail_adaptive_layout.gd"
+      - "scripts/retail_sightline_audit.gd"
       - "scripts/renovation_geometry.gd"
       - "scripts/renovation_placement_preview.gd"
       - "scripts/renovation_calibrated_layout.gd"
@@ -140,6 +144,9 @@ jobs:
               ("tr16_crate_repaired_1280x720.png",(1280,720)),
               ("tr21_actual_eight_trial_front_1280x720.png",(1280,720)),
               ("tr21_actual_eight_trial_oblique_1280x720.png",(1280,720)),
+              ("tr16_measured_seven_1280x720.png",(1280,720)),
+              ("tr16_measured_eight_1280x720.png",(1280,720)),
+              ("tr16_measured_after_sale_1280x720.png",(1280,720)),
               ("tr16_opening_rack_before_1280x720.png",(1280,720)),
               ("tr16_opening_rack_after_one_sale_1280x720.png",(1280,720)),
               ("dev146_decor_compact_comfort_1280x720.png",(1280,720)),

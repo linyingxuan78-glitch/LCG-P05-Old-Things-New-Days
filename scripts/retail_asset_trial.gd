@@ -14,14 +14,17 @@ static func _abort(stage: Node3D, reason: String) -> Dictionary:
     stage.free()
     return {"ok":false,"reason":reason}
 
-static func build(shop: Node, slot: int) -> Dictionary:
+# Null retains the accepted original 4+4 trial. Explicit unit records carry
+# stable IDs, independent of their row or current array position. Detached
+# staging is used by the isolated transaction controller before publication.
+static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=true) -> Dictionary:
     if not bool(shop.get("qa_mode")) or shop.is_processing() or shop.is_physics_processing():
         return {"ok":false,"reason":"qa_not_frozen"}
     var shelves: Array=shop.get("shelves")
     if slot<0 or slot>=shelves.size() or int(shop.call("_shelf_inventory_count",slot))!=0 or slot in (shop.get("retail_raised_slots") as Array) or slot in (shop.get("retail_divided_slots") as Array):
         return {"ok":false,"reason":"fixture_not_empty_or_fixed"}
     var fixture: Node3D=shelves[slot]
-    if fixture.has_node(STAGE_NAME):
+    if attach and fixture.has_node(STAGE_NAME):
         return {"ok":false,"reason":"trial_already_active"}
     var holder: Node3D=(shop.get("product_visuals") as Array)[slot]
     if holder.get_child_count()!=0:
@@ -35,10 +38,27 @@ static func build(shop: Node, slot: int) -> Dictionary:
     var items: Array[Node3D]=[]
     var raw_bounds: Array[AABB]=[]
     var metrics: Array=[]
+    var units: Array=[]
+    if requested==null:
+        for key in range(8):
+            units.append({"id":key,"kind":0 if key<4 else 1})
+    elif requested is Array:
+        units=requested.duplicate(true)
+    else:
+        return _abort(stage,"invalid_units")
+    if units.size()>Adaptive.MAX_RECORDS:
+        return _abort(stage,"invalid_count")
+    var seen: Dictionary={}
     # Two independently chosen size envelopes, fixed before packing.
     # Actual mesh proportions are preserved; no shrink-to-fit after plan.
-    for key in range(8):
-        var tier: int=0 if key<4 else 1
+    for unit in units:
+        if not unit is Dictionary or unit.size()!=2 or not unit.get("id") is int or not unit.get("kind") is int:
+            return _abort(stage,"invalid_unit")
+        var key: int=unit["id"]
+        var tier: int=unit["kind"]
+        if key<0 or key>999999 or tier not in [0,1] or seen.has(key):
+            return _abort(stage,"invalid_unit")
+        seen[key]=true
         var path: String=PLANT if tier==0 else PLATE
         if FileAccess.get_sha256(path)!=str(HASHES[path]):
             return _abort(stage,"source_digest")
@@ -58,11 +78,22 @@ static func build(shop: Node, slot: int) -> Dictionary:
         if meshes.is_empty():
             return _abort(stage,"no_mesh")
         var surfaces: int=0
+        var materials: Array=[]
         for value in meshes:
             var mesh: MeshInstance3D=value
             if mesh.mesh==null:
                 return _abort(stage,"invalid_mesh")
             surfaces+=mesh.mesh.get_surface_count()
+            for surface in range(mesh.mesh.get_surface_count()):
+                var mat: Material=mesh.get_active_material(surface)
+                var info: Dictionary={"class":mat.get_class() if mat!=null else "none"}
+                if mat is BaseMaterial3D:
+                    var standard: BaseMaterial3D=mat
+                    info["albedo"]=[standard.albedo_color.r,standard.albedo_color.g,standard.albedo_color.b,standard.albedo_color.a]
+                    info["roughness"]=standard.roughness
+                    info["metallic"]=standard.metallic
+                    info["albedo_texture"]=standard.albedo_texture!=null
+                materials.append(info)
         if surfaces<=0:
             return _abort(stage,"no_surface")
         var bounds: AABB=shop.call("_preview_mesh_bounds",anchor,Transform3D.IDENTITY)
@@ -77,14 +108,15 @@ static func build(shop: Node, slot: int) -> Dictionary:
         raw_bounds.append(bounds)
         var fitted: Vector3=bounds.size*factor
         records.append({"key":key,"sku":1000+tier,"tier":tier,"size":fitted})
-        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
+        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"materials":materials,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
     var plan: Dictionary=Adaptive.plan(records,Vector2(upper.z,lower.z),true)
-    if not bool(plan.get("ok",false)) or plan.get("poses",{}).size()!=8:
+    if not bool(plan.get("ok",false)) or plan.get("poses",{}).size()!=units.size():
         return _abort(stage,"actual_model_packing")
     var occupied: Array[AABB]=[]
-    for key in range(items.size()):
-        var item: Node3D=items[key]
-        var original: AABB=raw_bounds[key]
+    for index in range(items.size()):
+        var key: int=units[index]["id"]
+        var item: Node3D=items[index]
+        var original: AABB=raw_bounds[index]
         var pose: Dictionary=plan["poses"][key]
         var tier: int=pose["tier"]
         var cell: Vector3=upper if tier==0 else lower
@@ -98,8 +130,8 @@ static func build(shop: Node, slot: int) -> Dictionary:
             if actual.intersects(previous):
                 return _abort(stage,"actual_overlap")
         occupied.append(actual)
-        metrics[key]["tier"]=tier
-        metrics[key]["centre_x"]=float(pose["x"])
+        metrics[index]["tier"]=tier
+        metrics[index]["centre_x"]=float(pose["x"])
         var label:=Label3D.new()
         label.text="QA %02d" % (key+1)
         label.font_size=24
@@ -116,5 +148,6 @@ static func build(shop: Node, slot: int) -> Dictionary:
     sign.modulate=Color("f4e8ca")
     sign.position=Vector3(0,1.08,0.68)
     stage.add_child(sign)
-    fixture.add_child(stage)
+    if attach:
+        fixture.add_child(stage)
     return {"ok":true,"stage":stage,"units":items.size(),"metrics":metrics,"row_widths":[plan["widths"].x,plan["widths"].y],"tier_changes":plan["tier_changes"]}

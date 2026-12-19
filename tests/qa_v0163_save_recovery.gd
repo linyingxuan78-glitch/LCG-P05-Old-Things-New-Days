@@ -2075,6 +2075,26 @@ func _measured_capacity_transaction(shop: Node, problems: Array[String]) -> void
             _expect(not bool(session.sell(7).get("ok",false)),"TR16 measured duplicate sale rejected",problems)
             var committed: Dictionary=session.state.duplicate(true)
             session.close()
+            # A structurally valid but financially inconsistent record must
+            # fail closed, even when its IDs and revision look legitimate.
+            var corrupt_path: String=MeasuredSession.PREFIX+"2.json"
+            var saved_text: String=FileAccess.get_file_as_string(corrupt_path)
+            var altered: Dictionary=committed.duplicate(true)
+            altered["cash"]=int(altered["cash"])+1
+            var altered_file: FileAccess=FileAccess.open(corrupt_path,FileAccess.WRITE)
+            _expect(altered_file!=null,"TR16 measured tamper fixture write",problems)
+            if altered_file!=null:
+                altered_file.store_string(JSON.stringify(altered))
+                altered_file.close()
+                _expect(MeasuredSession.latest().is_empty(),"TR16 measured impossible accounting chain rejected",problems)
+                var denied=MeasuredSession.new()
+                _expect(not bool(denied.restore(shop,4).get("ok",false)),"TR16 measured tampered history cannot restore",problems)
+                denied.close()
+                var repaired_file: FileAccess=FileAccess.open(corrupt_path,FileAccess.WRITE)
+                _expect(repaired_file!=null,"TR16 measured restore test fixture bytes",problems)
+                if repaired_file!=null:
+                    repaired_file.store_string(saved_text)
+                    repaired_file.close()
             var reopened=MeasuredSession.new()
             var restored: Dictionary=reopened.restore(shop,4)
             _expect(bool(restored.get("ok",false)) and reopened.state==committed and restored.get("units")==7,"TR16 measured isolated disk recovery",problems)
@@ -2110,6 +2130,22 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         _expect(bool(again.get("ok",false)) and trial["metrics"]==again.get("metrics",[]) and trial["row_widths"]==again.get("row_widths",[]),"TR21 deterministic actual model re-import",problems)
         if bool(again.get("ok",false)):
             (again["stage"] as Node3D).free()
+        var polished: Dictionary=RetailAssetTrial.build(shop,4,null,false,true)
+        _expect(bool(polished.get("ok",false)) and polished.get("units")==8,"MAT imported eight-unit polish fit",problems)
+        if bool(polished.get("ok",false)):
+            var old_metrics: Array=trial["metrics"]
+            var new_metrics: Array=polished["metrics"]
+            var changed: int=0
+            for i in range(new_metrics.size()):
+                _expect(new_metrics[i]["source_sha256"]==old_metrics[i]["source_sha256"] and new_metrics[i]["raw_size"]==old_metrics[i]["raw_size"],"MAT source geometry and digest retained",problems)
+                _expect(float(new_metrics[i]["factor"])>=float(old_metrics[i]["factor"]),"MAT uniform fit not shrunk",problems)
+                changed+=int(new_metrics[i]["changed_surfaces"])
+            _expect(changed>0,"MAT actual local material copies applied",problems)
+            (polished["stage"] as Node3D).free()
+            var unchanged: Dictionary=RetailAssetTrial.build(shop,4,null,false)
+            _expect(bool(unchanged.get("ok",false)) and unchanged.get("metrics",[])==old_metrics,"MAT original source material remains unchanged",problems)
+            if bool(unchanged.get("ok",false)):
+                (unchanged["stage"] as Node3D).free()
     _expect(before_trial==shop.call("_build_save_payload"),"TR21 trial cleanup leaves business state intact",problems)
     shop.set_process(was_processing)
     shop.set_physics_process(was_physics)

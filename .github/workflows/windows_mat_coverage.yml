@@ -9,6 +9,8 @@ on:
       - "licenses/USED_ASSET_PROVENANCE.csv"
       - "documentation/LCG_FULL_SOURCE_ASSET_CATALOG.tsv"
       - "scripts/shop.gd"
+      - "scripts/retail_asset_trial.gd"
+      - "scripts/retail_measured_session.gd"
       - "scripts/renovation_catalog.gd"
       - "scripts/renovation_calibrated_layout.gd"
       - "scripts/renovation_placement_preview.gd"

@@ -17,7 +17,9 @@ static func _abort(stage: Node3D, reason: String) -> Dictionary:
 # Null retains the accepted original 4+4 trial. Explicit unit records carry
 # stable IDs, independent of their row or current array position. Detached
 # staging is used by the isolated transaction controller before publication.
-static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=true) -> Dictionary:
+# The optional polish profile is QA-only; the original appearance remains
+# available at the same camera for matched evidence.
+static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=true, polished: bool=false) -> Dictionary:
     if not bool(shop.get("qa_mode")) or shop.is_processing() or shop.is_physics_processing():
         return {"ok":false,"reason":"qa_not_frozen"}
     var shelves: Array=shop.get("shelves")
@@ -79,6 +81,7 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
             return _abort(stage,"no_mesh")
         var surfaces: int=0
         var materials: Array=[]
+        var changed_surfaces: int=0
         for value in meshes:
             var mesh: MeshInstance3D=value
             if mesh.mesh==null:
@@ -86,6 +89,28 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
             surfaces+=mesh.mesh.get_surface_count()
             for surface in range(mesh.mesh.get_surface_count()):
                 var mat: Material=mesh.get_active_material(surface)
+                # Keep texture/vertex colour and source identity. Override only
+                # per-instance copies of opaque standard imported surfaces.
+                # No change to shared source materials or original FBX bytes.
+                if polished and mat is StandardMaterial3D:
+                    var source: StandardMaterial3D=mat
+                    if source.transparency==BaseMaterial3D.TRANSPARENCY_DISABLED:
+                        var local: StandardMaterial3D=source.duplicate() as StandardMaterial3D
+                        if local!=null and local!=source:
+                            if tier==1:
+                                # Restrained ceramic glaze; keep imported colour
+                                # relationships and any texture mapping.
+                                var tints: Array[Color]=[Color("f3e8d5"),Color("dbe4d9"),Color("e2d1b9"),Color("dae2eb")]
+                                local.albedo_color=source.albedo_color.lerp(tints[posmod(key,4)],0.24)
+                                local.roughness=0.38
+                            else:
+                                # Matte foliage/pot profile without guessing
+                                # material slot semantics.
+                                local.roughness=maxf(source.roughness,0.80)
+                            local.metallic=0.0
+                            mesh.set_surface_override_material(surface,local)
+                            mat=local
+                            changed_surfaces+=1
                 var info: Dictionary={"class":mat.get_class() if mat!=null else "none"}
                 if mat is BaseMaterial3D:
                     var standard: BaseMaterial3D=mat
@@ -100,6 +125,8 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         if not bounds.position.is_finite() or not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=0.000001:
             return _abort(stage,"invalid_bounds")
         var envelope:=Vector3(0.30,0.34,0.30) if tier==0 else Vector3(0.28,0.12,0.28)
+        if polished:
+            envelope=Vector3(0.32,0.48,0.32) if tier==0 else Vector3(0.32,0.12,0.32)
         var factor: float=minf(envelope.x/bounds.size.x,minf(envelope.y/bounds.size.y,envelope.z/bounds.size.z))
         if not is_finite(factor) or factor<=0.0:
             return _abort(stage,"invalid_calibration")
@@ -108,7 +135,7 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         raw_bounds.append(bounds)
         var fitted: Vector3=bounds.size*factor
         records.append({"key":key,"sku":1000+tier,"tier":tier,"size":fitted})
-        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"materials":materials,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
+        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"materials":materials,"polished":polished,"changed_surfaces":changed_surfaces,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
     var plan: Dictionary=Adaptive.plan(records,Vector2(upper.z,lower.z),true)
     if not bool(plan.get("ok",false)) or plan.get("poses",{}).size()!=units.size():
         return _abort(stage,"actual_model_packing")

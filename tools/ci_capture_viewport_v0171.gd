@@ -3675,6 +3675,18 @@ func _run_capture() -> void:
         shop_720_ok=(await _capture("tr21_actual_eight_trial_oblique_1280x720",Vector2i(1280,720))) and shop_720_ok
         (asset_trial["stage"] as Node3D).free()
         asset_trial.erase("stage")
+        var polished_trial: Dictionary=RetailAssetTrial.build(shop,4,null,true,true)
+        shop_720_ok=shop_720_ok and bool(polished_trial.get("ok",false)) and polished_trial.get("units")==8
+        if bool(polished_trial.get("ok",false)):
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr21_polished_eight_oblique_1280x720",Vector2i(1280,720))) and shop_720_ok
+            opening_camera.global_position=trial_focus+trial_fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0)
+            opening_camera.look_at(trial_focus,Vector3.UP)
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr21_polished_eight_front_1280x720",Vector2i(1280,720))) and shop_720_ok
+            (polished_trial["stage"] as Node3D).free()
+            polished_trial.erase("stage")
+        asset_trial["polished_comparison"]=polished_trial
         opening_camera.global_transform=trial_camera
         opening_ui.visible=trial_ui_visible
         shop_720_ok=shop_720_ok and trial_snapshot==shop.call("_build_save_payload") and int(shop.call("_shelf_inventory_count",4))==0

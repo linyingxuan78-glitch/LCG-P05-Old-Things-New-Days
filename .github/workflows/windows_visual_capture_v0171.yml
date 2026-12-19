@@ -144,6 +144,8 @@ jobs:
               ("tr16_crate_repaired_1280x720.png",(1280,720)),
               ("tr21_actual_eight_trial_front_1280x720.png",(1280,720)),
               ("tr21_actual_eight_trial_oblique_1280x720.png",(1280,720)),
+              ("tr21_polished_eight_front_1280x720.png",(1280,720)),
+              ("tr21_polished_eight_oblique_1280x720.png",(1280,720)),
               ("tr16_measured_seven_1280x720.png",(1280,720)),
               ("tr16_measured_eight_1280x720.png",(1280,720)),
               ("tr16_measured_after_sale_1280x720.png",(1280,720)),

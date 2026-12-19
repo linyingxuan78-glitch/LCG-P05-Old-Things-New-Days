@@ -37,6 +37,36 @@ static func decode(raw: Variant) -> Dictionary:
         units.append({"id":id,"kind":int(item["kind"])})
     return {"schema":1,"revision":int(raw["revision"]),"cash":int(raw["cash"]),"next_id":next_id,"units":units}
 
+# A syntactically valid record is not necessarily a valid transaction.
+# Verify exact append/remove identity and one price movement per revision.
+static func valid_transition(before: Dictionary, after: Dictionary) -> bool:
+    if decode(before)!=before or decode(after)!=after:
+        return false
+    if int(after["revision"])!=int(before["revision"])+1:
+        return false
+    var old_units: Array=before["units"]
+    var new_units: Array=after["units"]
+    if new_units.size()==old_units.size()+1:
+        var added: Dictionary=new_units[-1]
+        var expected: Array=old_units.duplicate(true)
+        expected.append({"id":int(before["next_id"]),"kind":int(added["kind"])})
+        return new_units==expected and int(after["next_id"])==int(before["next_id"])+1 and int(after["cash"])==int(before["cash"])-BUY[int(added["kind"])]
+    if new_units.size()==old_units.size()-1:
+        if int(after["next_id"])!=int(before["next_id"]):
+            return false
+        for i in range(old_units.size()):
+            var expected: Array=old_units.duplicate(true)
+            var removed: Dictionary=expected.pop_at(i)
+            if expected==new_units and int(after["cash"])==int(before["cash"])+SALE[int(removed["kind"])]:
+                return true
+    return false
+
+static func _opening_record() -> Dictionary:
+    var units: Array=[]
+    for id in range(7):
+        units.append({"id":id,"kind":0 if id<4 else 1})
+    return {"schema":1,"revision":0,"cash":100,"next_id":7,"units":units}
+
 static func latest() -> Dictionary:
     var result: Dictionary={}
     var gap: bool=false
@@ -49,6 +79,11 @@ static func latest() -> Dictionary:
             return {}
         var decoded: Dictionary=decode(JSON.parse_string(FileAccess.get_file_as_string(path)))
         if decoded.is_empty() or int(decoded["revision"])!=revision:
+            return {}
+        if revision==0:
+            if decoded!=_opening_record():
+                return {}
+        elif not valid_transition(result,decoded):
             return {}
         result=decoded
     return result
@@ -81,9 +116,9 @@ func _publish(candidate: Dictionary, fail_before_publish: bool) -> bool:
     var revision: int=candidate["revision"]
     var previous: Dictionary=latest()
     if revision==0:
-        if _has_history() or not state.is_empty():
+        if _has_history() or not state.is_empty() or candidate!=_opening_record():
             return false
-    elif previous.is_empty() or previous!=state or revision!=int(state["revision"])+1:
+    elif previous.is_empty() or previous!=state or not valid_transition(state,candidate):
         return false
     var path: String=_path(revision)
     var draft: String=path+".draft"
@@ -136,11 +171,8 @@ func begin(target: Node, shelf: int) -> Dictionary:
     var fixture: Node3D=(shop.get("shelves") as Array)[slot]
     if fixture.has_node(Trial.STAGE_NAME):
         return {"ok":false,"reason":"fixture_in_use"}
-    var units: Array=[]
-    for id in range(7):
-        units.append({"id":id,"kind":0 if id<4 else 1})
     # Developer fixture endowment, not player inventory or cash.
-    return _stage_commit({"schema":1,"revision":0,"cash":100,"next_id":7,"units":units})
+    return _stage_commit(_opening_record())
 
 func buy(kind: int, fail_before_publish: bool=false) -> Dictionary:
     if not _allowed() or state.is_empty() or not is_instance_valid(stage) or kind not in [0,1] or int(state["cash"])<BUY[kind]:

@@ -36,7 +36,7 @@
       "license_file": "License.txt",
       "declared_author": "Quaternius",
       "declared_license": "CC0 1.0 Universal",
-      "rights_state": "CC0_DECLARED_TWO_EXACT_MEMBERS_VERIFIED_DEV_TRIAL",
+      "rights_state": "CC0_DECLARED_FIVE_EXACT_MEMBERS_VERIFIED_DEV_TRIAL",
       "public_import_allowed": false,
       "candidate_families": [
         "Houseplant",
@@ -65,12 +65,39 @@
           "license": "CC0 1.0 Universal",
           "development_import_allowed": true,
           "public_gameplay_enabled": false
+        },
+        {
+          "source_member": "FBX/Light_Desk.fbx",
+          "path": "assets/tr21_quaternius_trial/Light_Desk.fbx",
+          "bytes": 24172,
+          "sha256": "ed95943d36507187b90a1b0965632697e3d427b77030a812d3498fe88c713f85",
+          "license": "CC0 1.0 Universal",
+          "development_import_allowed": true,
+          "public_gameplay_enabled": false
+        },
+        {
+          "source_member": "FBX/Houseplant_1.fbx",
+          "path": "assets/tr21_quaternius_trial/Houseplant_1.fbx",
+          "bytes": 23324,
+          "sha256": "20029d8f49768d4276968a9b610c49da4d7fb5c7c4e4a8cbeab8a148ae5e1182",
+          "license": "CC0 1.0 Universal",
+          "development_import_allowed": true,
+          "public_gameplay_enabled": false
+        },
+        {
+          "source_member": "FBX/Plate_2.fbx",
+          "path": "assets/tr21_quaternius_trial/Plate_2.fbx",
+          "bytes": 17804,
+          "sha256": "933d58a52cfc3f2eda80d0cd3e5145e0ff0e42b928b7e13eb8fa602ae39b3348",
+          "license": "CC0 1.0 Universal",
+          "development_import_allowed": true,
+          "public_gameplay_enabled": false
         }
       ],
-      "pending_scope": "All other members and selected member Godot material/fit acceptance remain pending; selected original bytes verified."
+      "pending_scope": "All other members and new selected member Godot material/fit acceptance remain pending; five selected original bytes verified."
     }
   ],
   "shared_license_assumed": false,
   "raw_assets_added_to_repository": true,
-  "raw_assets_scope": "Only the two selected original Quaternius FBX models for an isolated developer trial; no raw archive or other source."
+  "raw_assets_scope": "Five selected original Quaternius FBX models for isolated developer trials; no raw archive or other source."
 }

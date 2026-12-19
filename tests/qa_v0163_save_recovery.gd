@@ -2146,6 +2146,19 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
             _expect(bool(unchanged.get("ok",false)) and unchanged.get("metrics",[])==old_metrics,"MAT original source material remains unchanged",problems)
             if bool(unchanged.get("ok",false)):
                 (unchanged["stage"] as Node3D).free()
+    var mixed: Dictionary=RetailAssetTrial.build(shop,4,[{"id":0,"kind":0},{"id":1,"kind":2},{"id":2,"kind":4},{"id":3,"kind":1},{"id":4,"kind":3},{"id":5,"kind":3}],false,true,true)
+    _expect(bool(mixed.get("ok",false)) and mixed.get("units")==6,"TR21 five-source six-unit mixed display fit: "+str(mixed.get("reason","")),problems)
+    if bool(mixed.get("ok",false)):
+        var sources: Dictionary={}
+        var tilted: int=0
+        for metric in mixed["metrics"]:
+            sources[metric["source"]]=true
+            if bool(metric["tilted"]):
+                tilted+=1
+                _expect(float(metric["fitted_size"][1])>0.08,"MAT tilted ceramic visible height",problems)
+            _expect(metric["surface_count"]>0 and metric["materials"].size()==metric["surface_count"],"TR21 actual source surface metrics",problems)
+        _expect(sources.size()==5 and tilted==3,"TR21 five distinct sources and three tilted plates",problems)
+        (mixed["stage"] as Node3D).free()
     _expect(before_trial==shop.call("_build_save_payload"),"TR21 trial cleanup leaves business state intact",problems)
     shop.set_process(was_processing)
     shop.set_physics_process(was_physics)

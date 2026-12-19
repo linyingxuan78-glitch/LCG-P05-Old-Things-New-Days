@@ -4,9 +4,15 @@ extends RefCounted
 const Adaptive = preload("res://scripts/retail_adaptive_layout.gd")
 const PLATE: String="res://assets/tr21_quaternius_trial/Plate_1.fbx"
 const PLANT: String="res://assets/tr21_quaternius_trial/Houseplant_4.fbx"
+const KIND_4: String="res://assets/tr21_quaternius_trial/Light_Desk.fbx"
+const KIND_2: String="res://assets/tr21_quaternius_trial/Houseplant_1.fbx"
+const KIND_3: String="res://assets/tr21_quaternius_trial/Plate_2.fbx"
 const HASHES: Dictionary={
     PLATE:"fa739f25fdd9abbc0dfe1ba39952396b16490bc3da2c43c52d62e1cb96566027",
-    PLANT:"90b4799fb67084c3a20226b295c441fce935c425b8f9c94194643862f38460b4"
+    PLANT:"90b4799fb67084c3a20226b295c441fce935c425b8f9c94194643862f38460b4",
+    KIND_4:"ed95943d36507187b90a1b0965632697e3d427b77030a812d3498fe88c713f85",
+    KIND_2:"20029d8f49768d4276968a9b610c49da4d7fb5c7c4e4a8cbeab8a148ae5e1182",
+    KIND_3:"933d58a52cfc3f2eda80d0cd3e5145e0ff0e42b928b7e13eb8fa602ae39b3348"
 }
 const STAGE_NAME: String="QAImportedMerchandiseTrial"
 
@@ -19,7 +25,7 @@ static func _abort(stage: Node3D, reason: String) -> Dictionary:
 # staging is used by the isolated transaction controller before publication.
 # The optional polish profile is QA-only; the original appearance remains
 # available at the same camera for matched evidence.
-static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=true, polished: bool=false) -> Dictionary:
+static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=true, polished: bool=false, display_angle: bool=false) -> Dictionary:
     if not bool(shop.get("qa_mode")) or shop.is_processing() or shop.is_physics_processing():
         return {"ok":false,"reason":"qa_not_frozen"}
     var shelves: Array=shop.get("shelves")
@@ -57,11 +63,12 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         if not unit is Dictionary or unit.size()!=2 or not unit.get("id") is int or not unit.get("kind") is int:
             return _abort(stage,"invalid_unit")
         var key: int=unit["id"]
-        var tier: int=unit["kind"]
-        if key<0 or key>999999 or tier not in [0,1] or seen.has(key):
+        var kind: int=unit["kind"]
+        if key<0 or key>999999 or kind not in [0,1,2,3,4] or seen.has(key):
             return _abort(stage,"invalid_unit")
         seen[key]=true
-        var path: String=PLANT if tier==0 else PLATE
+        var tier: int=1 if kind in [1,3] else 0
+        var path: String=[PLANT,PLATE,KIND_2,KIND_3,KIND_4][kind]
         if FileAccess.get_sha256(path)!=str(HASHES[path]):
             return _abort(stage,"source_digest")
         var scene: PackedScene=load(path) as PackedScene
@@ -103,7 +110,7 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
                                 var tints: Array[Color]=[Color("f3e8d5"),Color("dbe4d9"),Color("e2d1b9"),Color("dae2eb")]
                                 local.albedo_color=source.albedo_color.lerp(tints[posmod(key,4)],0.24)
                                 local.roughness=0.38
-                            else:
+                            elif kind in [0,2]:
                                 # Matte foliage/pot profile without guessing
                                 # material slot semantics.
                                 local.roughness=maxf(source.roughness,0.80)
@@ -127,6 +134,18 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         var envelope:=Vector3(0.30,0.34,0.30) if tier==0 else Vector3(0.28,0.12,0.28)
         if polished:
             envelope=Vector3(0.32,0.48,0.32) if tier==0 else Vector3(0.32,0.12,0.32)
+        if kind==4:
+            envelope=Vector3(0.34,0.48,0.34)
+        # Rotate the imported model inside its unrotated anchor; measure
+        # the rotated bounds BEFORE uniform fitting and row allocation.
+        # Tilted ceramic rests on its lowest measured point, with a
+        # separate small display support. No physical collision is added.
+        if display_angle and kind in [1,3]:
+            model.rotation.x+=deg_to_rad(-28.0)
+            bounds=shop.call("_preview_mesh_bounds",anchor,Transform3D.IDENTITY)
+            envelope=Vector3(0.32,0.30,0.32)
+        if not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=0.000001:
+            return _abort(stage,"invalid_display_bounds")
         var factor: float=minf(envelope.x/bounds.size.x,minf(envelope.y/bounds.size.y,envelope.z/bounds.size.z))
         if not is_finite(factor) or factor<=0.0:
             return _abort(stage,"invalid_calibration")
@@ -134,8 +153,8 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         items.append(anchor)
         raw_bounds.append(bounds)
         var fitted: Vector3=bounds.size*factor
-        records.append({"key":key,"sku":1000+tier,"tier":tier,"size":fitted})
-        metrics.append({"key":key,"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"materials":materials,"polished":polished,"changed_surfaces":changed_surfaces,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
+        records.append({"key":key,"sku":1000+kind,"tier":tier,"size":fitted})
+        metrics.append({"key":key,"kind":kind,"tilted":display_angle and kind in [1,3],"source":path,"source_sha256":HASHES[path],"mesh_count":meshes.size(),"surface_count":surfaces,"materials":materials,"polished":polished,"changed_surfaces":changed_surfaces,"raw_size":[bounds.size.x,bounds.size.y,bounds.size.z],"fitted_size":[fitted.x,fitted.y,fitted.z],"factor":factor})
     var plan: Dictionary=Adaptive.plan(records,Vector2(upper.z,lower.z),true)
     if not bool(plan.get("ok",false)) or plan.get("poses",{}).size()!=units.size():
         return _abort(stage,"actual_model_packing")
@@ -159,6 +178,19 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         occupied.append(actual)
         metrics[index]["tier"]=tier
         metrics[index]["centre_x"]=float(pose["x"])
+        if bool(metrics[index]["tilted"]):
+            # Low neutral stand behind the visible lower edge. Staging
+            # only, not a stock unit or an asserted physical support.
+            var stand:=MeshInstance3D.new()
+            var mesh:=BoxMesh.new()
+            mesh.size=Vector3(minf(actual.size.x*0.52,0.16),0.045,0.09)
+            stand.mesh=mesh
+            var finish:=StandardMaterial3D.new()
+            finish.albedo_color=Color("9b8266")
+            finish.roughness=0.90
+            stand.material_override=finish
+            stand.position=Vector3(actual.get_center().x,cell.y+0.0225,actual.get_center().z-0.04)
+            stage.add_child(stand)
         var label:=Label3D.new()
         label.text="QA %02d" % (key+1)
         label.font_size=24

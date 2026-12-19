@@ -11,6 +11,7 @@ on:
       - "tools/summarize_performance.py"
       - "scripts/shop.gd"
       - "scripts/retail_asset_trial.gd"
+      - "assets/tr21_quaternius_trial/**"
       - "scripts/retail_measured_session.gd"
       - "scripts/retail_adaptive_layout.gd"
       - "scripts/retail_sightline_audit.gd"
@@ -146,6 +147,8 @@ jobs:
               ("tr21_actual_eight_trial_oblique_1280x720.png",(1280,720)),
               ("tr21_polished_eight_front_1280x720.png",(1280,720)),
               ("tr21_polished_eight_oblique_1280x720.png",(1280,720)),
+              ("tr21_five_source_mixed_front_1280x720.png",(1280,720)),
+              ("tr21_five_source_mixed_oblique_1280x720.png",(1280,720)),
               ("tr16_measured_seven_1280x720.png",(1280,720)),
               ("tr16_measured_eight_1280x720.png",(1280,720)),
               ("tr16_measured_after_sale_1280x720.png",(1280,720)),

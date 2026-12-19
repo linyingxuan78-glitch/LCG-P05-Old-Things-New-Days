@@ -3687,6 +3687,20 @@ func _run_capture() -> void:
             (polished_trial["stage"] as Node3D).free()
             polished_trial.erase("stage")
         asset_trial["polished_comparison"]=polished_trial
+        var mixed_trial: Dictionary=RetailAssetTrial.build(shop,4,[{"id":0,"kind":0},{"id":1,"kind":2},{"id":2,"kind":4},{"id":3,"kind":1},{"id":4,"kind":3},{"id":5,"kind":3}],true,true,true)
+        shop_720_ok=shop_720_ok and bool(mixed_trial.get("ok",false)) and mixed_trial.get("units")==6
+        if bool(mixed_trial.get("ok",false)):
+            opening_camera.global_position=trial_focus+trial_fixture.global_basis.z.normalized()*2.8+Vector3(0,0.48,0)
+            opening_camera.look_at(trial_focus,Vector3.UP)
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr21_five_source_mixed_front_1280x720",Vector2i(1280,720))) and shop_720_ok
+            opening_camera.global_position=trial_focus+trial_fixture.global_basis.z.normalized()*2.65+trial_fixture.global_basis.x.normalized()*0.62+Vector3(0,0.50,0)
+            opening_camera.look_at(trial_focus,Vector3.UP)
+            await create_timer(0.25).timeout
+            shop_720_ok=(await _capture("tr21_five_source_mixed_oblique_1280x720",Vector2i(1280,720))) and shop_720_ok
+            (mixed_trial["stage"] as Node3D).free()
+            mixed_trial.erase("stage")
+        asset_trial["five_source_mixed"]=mixed_trial
         opening_camera.global_transform=trial_camera
         opening_ui.visible=trial_ui_visible
         shop_720_ok=shop_720_ok and trial_snapshot==shop.call("_build_save_payload") and int(shop.call("_shelf_inventory_count",4))==0

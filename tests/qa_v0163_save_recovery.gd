@@ -1846,6 +1846,22 @@ func _owned_calibrated_layout(shop: Node,problems: Array[String]) -> void:
         _expect(bool(controller.change_owned_pose(shop,1,centre,0,0,false,true).get("ok",false)),"TR18 owned stand placement",problems)
         _expect(bool(controller.change_owned_pose(shop,2,centre,0,1,false,true).get("ok",false)),"TR18 owned tabletop placement",problems)
         _expect(bool(controller.change_owned_pose(shop,3,chair_centre,0,0,false,true).get("ok",false)),"TR18 owned chair placement",problems)
+        # One atomic support/dependent rotation, not three durable edits.
+        var original_group: Dictionary=controller.owned_snapshot()
+        var group_bytes: String=FileAccess.get_file_as_string(path)
+        var group_stage: int=controller.get_child(0).get_instance_id()
+        var rotate_group: Array=[{"instance_id":2,"centre":centre,"turn":0,"support":1,"retract":true},{"instance_id":1,"centre":centre,"turn":1,"support":0,"retract":false},{"instance_id":2,"centre":centre,"turn":1,"support":1,"retract":false}]
+        shop.set("qa_save_fault_stage","before_publish")
+        _expect(controller.change_owned_batch(shop,rotate_group,true).get("reason")=="not_published","TR18 group save failure rejected",problems)
+        _expect(controller.owned_snapshot()==original_group and FileAccess.get_file_as_string(path)==group_bytes and controller.get_child(0).get_instance_id()==group_stage,"TR18 group failure retains exact scene and bytes",problems)
+        shop.set("qa_save_fault_stage","")
+        var batch: Dictionary=controller.change_owned_batch(shop,rotate_group,true)
+        _expect(bool(batch.get("ok",false)) and int(batch.get("count",-1))==3,"TR18 support and dependent rotate atomically",problems)
+        if bool(batch.get("ok",false)):
+            var rotated_group: Dictionary=controller.owned_snapshot()
+            _expect(rotated_group!=original_group and bool(controller.restore_owned_layout(shop,true).get("ok",false)) and controller.owned_snapshot()==JSON.parse_string(JSON.stringify(rotated_group)),"TR18 group reload retains committed arrangement",problems)
+            var reset_group: Array=[{"instance_id":2,"centre":centre,"turn":1,"support":1,"retract":true},{"instance_id":1,"centre":centre,"turn":0,"support":0,"retract":false},{"instance_id":2,"centre":centre,"turn":0,"support":1,"retract":false}]
+            _expect(bool(controller.change_owned_batch(shop,reset_group,true).get("ok",false)),"TR18 group return original arrangement",problems)
         var placed: Dictionary=controller.owned_snapshot()
         var primary: String=FileAccess.get_file_as_string(path)
         var stage_id: int=controller.get_child(0).get_instance_id() if controller.get_child_count()==1 else -1
@@ -1999,6 +2015,8 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     var slot: int=int(shop.call("_product_shelf",sku))
     var holder: Node3D=(shop.get("product_visuals") as Array)[slot]
     var before: Dictionary=shop.call("_procurement_snapshot",sku)
+    var initial_geometry: Dictionary=shop.call("_qa_measured_stock_plan",slot)
+    _expect(bool(initial_geometry.get("ok",false)) and initial_geometry.get("stock_count")==5 and initial_geometry.get("units",[]).size()==5 and not bool(initial_geometry.get("paid",true)),"TR16 real five-stock measured preflight",problems)
     var cost: int=int(shop.call("_supplier_cost",sku))
     _expect(int(shop.call("_shelf_inventory_count",slot))==5 and int(shop.call("_delivery_space",sku))==1 and shop.call("_catalogue_buy_block",sku)=="","TR16 transaction baseline available last place",problems)
     _expect(bool(shop.call("_save_game")),"TR16 transaction baseline publication",problems)
@@ -2011,6 +2029,11 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     _expect(int(shop.get("carrying"))==sku and int(shop.get("cash"))==int(before["cash"])-cost and int(shop.call("_delivery_space",sku))==0 and holder.get_child_count()==5,"TR16 paid carried unit reserves last place",problems)
     var paid: Dictionary=shop.call("_procurement_snapshot",sku)
     var paid_bytes: String=FileAccess.get_file_as_string(TEMP_PATH)
+    var reserved_geometry: Dictionary=shop.call("_qa_measured_stock_plan",slot)
+    _expect(bool(reserved_geometry.get("ok",false)) and reserved_geometry.get("stock_count")==5 and reserved_geometry.get("units",[]).size()==6 and bool(reserved_geometry.get("paid",false)) and paid==shop.call("_procurement_snapshot",sku) and FileAccess.get_file_as_string(TEMP_PATH)==paid_bytes,"TR16 paid appearance measured without changing stock or save",problems)
+    if bool(reserved_geometry.get("ok",false)):
+        _expect(bool(reserved_geometry["units"][-1]["paid"]) and int(reserved_geometry["units"][-1]["sku"])==sku,"TR16 correct paid unit reserved in geometry candidate",problems)
+    print("TR16 REAL STOCK CAPACITY PREFLIGHT: ",JSON.stringify(reserved_geometry))
     shop.set("qa_force_save_failure",true)
     shop.call("_stock_from_desk",sku)
     _expect(paid==shop.call("_procurement_snapshot",sku) and holder.get_child_count()==5 and FileAccess.get_file_as_string(TEMP_PATH)==paid_bytes,"TR16 failed stocking preserves paid unit, metadata and bytes",problems)
@@ -2020,6 +2043,8 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     _expect(int(shop.get("carrying"))==-1 and int(shop.call("_shelf_inventory_count",slot))==6 and holder.get_child_count()==6 and int(shop.get("cash"))==int(before["cash"])-cost,"TR16 last paid unit placed once without double charge",problems)
     var full: Dictionary=shop.call("_procurement_snapshot",sku)
     var full_bytes: String=FileAccess.get_file_as_string(TEMP_PATH)
+    var full_geometry: Dictionary=shop.call("_qa_measured_stock_plan",slot)
+    _expect(bool(full_geometry.get("ok",false)) and full_geometry.get("units",[]).size()==6 and not bool(full_geometry.get("paid",true)),"TR16 six real placed units measured",problems)
     _expect(shop.call("_catalogue_buy_block",sku)=="full" and int(shop.call("_delivery_space",sku))==0,"TR16 full shelf rejects more deliveries",problems)
     shop.call("_buy_product",sku)
     _expect(full==shop.call("_procurement_snapshot",sku) and FileAccess.get_file_as_string(TEMP_PATH)==full_bytes,"TR16 overflow buy does not charge or publish",problems)
@@ -2027,6 +2052,7 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     _expect(not durable.is_empty() and bool(shop.call("_apply_save_payload",durable)),"TR16 full shelf durable reload",problems)
     shop.call("_recreate_shelf_views")
     _expect(int(shop.call("_shelf_inventory_count",slot))==6 and holder.get_child_count()==6 and int(shop.get("cash"))==int(full["cash"]),"TR16 full shelf reload exact count and cash",problems)
+    _expect(full_geometry==shop.call("_qa_measured_stock_plan",slot),"TR16 measured full fixture deterministic after disk reload",problems)
     shop.set("customer_target",sku)
     shop.set("customer_budget",1000)
     shop.set("customer_agreed_price",-1)
@@ -2155,7 +2181,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
             sources[metric["source"]]=true
             if bool(metric["tilted"]):
                 tilted+=1
-                _expect(float(metric["fitted_size"][1])>0.08,"MAT tilted ceramic visible height",problems)
+                _expect(float(metric["fitted_size"][1])>0.08 and metric.has("stand_size") and metric.has("stand_bottom") and metric.has("occupied_size"),"MAT tilted ceramic visible height and measured support envelope",problems)
             _expect(metric["surface_count"]>0 and metric["materials"].size()==metric["surface_count"],"TR21 actual source surface metrics",problems)
         _expect(sources.size()==5 and tilted==3,"TR21 five distinct sources and three tilted plates",problems)
         (mixed["stage"] as Node3D).free()

@@ -172,10 +172,7 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         var actual: AABB=item.transform*original
         if actual.position.x< -0.861 or actual.end.x>0.861 or actual.position.z<0.058 or actual.end.z>0.902 or absf(actual.position.y-cell.y)>0.002 or actual.end.y>cell.y+cell.z+0.002:
             return _abort(stage,"actual_clearance")
-        for previous in occupied:
-            if actual.intersects(previous):
-                return _abort(stage,"actual_overlap")
-        occupied.append(actual)
+        var combined: AABB=actual
         metrics[index]["tier"]=tier
         metrics[index]["centre_x"]=float(pose["x"])
         if bool(metrics[index]["tilted"]):
@@ -191,6 +188,19 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
             stand.material_override=finish
             stand.position=Vector3(actual.get_center().x,cell.y+0.0225,actual.get_center().z-0.04)
             stage.add_child(stand)
+            var stand_bounds:=AABB(stand.position-mesh.size*0.5,mesh.size)
+            if absf(stand_bounds.position.y-cell.y)>0.002 or stand_bounds.position.x< -0.861 or stand_bounds.end.x>0.861 or stand_bounds.position.z<0.058 or stand_bounds.end.z>0.902 or stand_bounds.end.y>cell.y+cell.z+0.002:
+                return _abort(stage,"stand_clearance")
+            # AABB union protects other products/supports. The stand may
+            # intersect its own plate envelope: not a triangle-contact proof.
+            combined=actual.merge(stand_bounds)
+            metrics[index]["stand_size"]=[mesh.size.x,mesh.size.y,mesh.size.z]
+            metrics[index]["stand_bottom"]=stand_bounds.position.y
+        for previous in occupied:
+            if combined.intersects(previous):
+                return _abort(stage,"actual_or_stand_overlap")
+        occupied.append(combined)
+        metrics[index]["occupied_size"]=[combined.size.x,combined.size.y,combined.size.z]
         var label:=Label3D.new()
         label.text="QA %02d" % (key+1)
         label.font_size=24

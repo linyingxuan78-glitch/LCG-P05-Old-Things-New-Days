@@ -323,6 +323,32 @@ func change_owned_pose(shop: Node,instance_id: int,centre: Vector2,turn: int,sup
         return candidate
     return _stage_owned(shop,candidate["payload"],explicit_qa,true)
 
+# Bounded atomic multi-object edit. Intermediate payloads are never
+# published or rendered. The existing geometry/ownership and save gates
+# validate the final arrangement once (e.g. retract dependent, move
+# support, re-place dependent). Single-pose support guards stay intact.
+func change_owned_batch(shop: Node,operations: Array,explicit_qa: bool) -> Dictionary:
+    if not _allowed(shop,explicit_qa) or _owned_payload.is_empty():
+        return Geometry.fail("qa_disabled_or_no_session")
+    if operations.is_empty() or operations.size()>MAX_LAYOUT:
+        return Geometry.fail("invalid_batch_count")
+    var prior_recovered: bool=bool(shop.get("recovered_save"))
+    var disk: Dictionary=shop.call("_select_valid_save_data",Placement.QA_PATH)
+    shop.set("recovered_save",prior_recovered)
+    if disk.is_empty() or disk!=JSON.parse_string(JSON.stringify(_owned_payload)):
+        return Geometry.fail("stale_owned_layout")
+    var candidate: Dictionary=_owned_payload.duplicate(true)
+    for value in operations:
+        if not value is Dictionary or value.size()!=5 or not value.get("instance_id") is int or not value.get("centre") is Vector2 or not value.get("turn") is int or not value.get("support") is int or not value.get("retract") is bool:
+            return Geometry.fail("invalid_batch_record")
+        if not (value["centre"] as Vector2).is_finite():
+            return Geometry.fail("invalid_batch_centre")
+        var staged: Dictionary=Placement.stage_calibrated(candidate,value["instance_id"],value["centre"],value["turn"],value["support"],value["retract"],true)
+        if not bool(staged.get("ok",false)):
+            return staged
+        candidate=staged["payload"]
+    return _stage_owned(shop,candidate,explicit_qa,true)
+
 func restore_owned_layout(shop: Node,explicit_qa: bool) -> Dictionary:
     if not _allowed(shop,explicit_qa):
         return Geometry.fail("qa_disabled_or_unsafe")

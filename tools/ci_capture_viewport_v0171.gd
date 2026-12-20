@@ -3547,6 +3547,20 @@ func _run_capture() -> void:
     opening_ui.visible=false
     root.size=Vector2i(1280,720)
     var opening_shelves: Array=shop.get("shelves")
+    var capacity_snapshot: Dictionary=shop.call("_build_save_payload")
+    var capacity_reports: Array=[]
+    for slot in range(opening_shelves.size()):
+        var measured_stock: Dictionary=shop.call("_qa_measured_stock_plan",slot)
+        capacity_reports.append(measured_stock)
+        shop_720_ok=shop_720_ok and bool(measured_stock.get("ok",false)) and measured_stock.get("stock_count")==5 and measured_stock.get("units",[]).size()==5
+    var capacity_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_production_stock_preflight.json"),FileAccess.WRITE)
+    if capacity_file==null:
+        shop_720_ok=false
+    else:
+        capacity_file.store_string(JSON.stringify({"fixtures":capacity_reports},"\t"))
+        capacity_file.close()
+    shop_720_ok=shop_720_ok and capacity_snapshot==shop.call("_build_save_payload")
+    print("TR16 PRODUCTION STOCK PREFLIGHT: ",JSON.stringify(capacity_reports))
     var sightline_reports: Array=[]
     var legacy_crate_report: Dictionary={}
     for slot in range(opening_shelves.size()):

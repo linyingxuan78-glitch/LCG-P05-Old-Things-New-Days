@@ -6593,6 +6593,69 @@ func _delivery_space(index: int) -> int:
     var reserved: int = 1 if carrying >= 0 and _product_shelf(carrying) == slot else 0
     return maxi(0, SHELF_CAPACITY - _shelf_inventory_count(slot) - reserved)
 
+# TR16 production-stock geometry migration diagnostic. Explicit QA only.
+# Use actual current fitted model dimensions and the exact paid carried
+# appearance at its prospective shelf scale, never the smaller hand model.
+# This is a read-only candidate plan, not a new sale/stock capacity policy.
+func _qa_measured_stock_plan(slot: int, include_paid: bool=true) -> Dictionary:
+    if not qa_mode or slot<0 or slot>=product_visuals.size():
+        return {"ok":false,"reason":"qa_or_slot"}
+    if slot in retail_raised_slots or slot in retail_divided_slots:
+        return {"ok":false,"reason":"fixed_fixture"}
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var heights:=Vector2(_fixture_cell_layout(profile,0).z,_fixture_cell_layout(profile,3).z)
+    var holder: Node3D=product_visuals[slot]
+    var records: Array=[]
+    var details: Array=[]
+    var keys: Dictionary={}
+    for node in holder.get_children():
+        var visual: Node3D=node as Node3D
+        if visual==null or visual.is_queued_for_deletion():
+            return {"ok":false,"reason":"visual_missing"}
+        var sku: int=int(visual.get_meta("stock_sku",-1))
+        var cell: int=int(visual.get_meta("fixture_slot",-1))
+        if sku<0 or sku>=PRODUCTS.size() or _product_shelf(sku)!=slot or cell<0 or cell>=SHELF_CAPACITY or keys.has(cell):
+            return {"ok":false,"reason":"visual_identity"}
+        keys[cell]=true
+        # Do not derive geometry from animated positions. The anchor
+        # scale is the existing shelf fit; cached source bounds are local.
+        var raw: AABB=_fixture_stock_bounds(visual)
+        var size: Vector3=raw.size*visual.scale.abs()
+        size.y+=float(visual.get_meta("fixture_riser_height",0.0))
+        if not size.is_finite() or minf(size.x,minf(size.y,size.z))<=0.0:
+            return {"ok":false,"reason":"invalid_stock_bounds"}
+        var tier: int=0 if cell<3 else 1
+        records.append({"key":cell,"sku":sku,"tier":tier,"size":size})
+        details.append({"key":cell,"sku":sku,"tier":tier,"size":[size.x,size.y,size.z],"paid":false})
+    if records.size()!=_shelf_inventory_count(slot):
+        return {"ok":false,"reason":"stock_visual_mismatch"}
+    var paid: bool=include_paid and carrying>=0 and _product_shelf(carrying)==slot
+    if paid:
+        var detached:=Node3D.new()
+        var sku: int=carrying
+        var scale_value: float=float(PRODUCTS[sku]["scale"])*float(DISPLAY_FIT_FACTORS.get(sku,1.0))
+        var preview: Node3D=_make_merchandise_appearance(detached,sku,Vector3.ZERO,scale_value,maxi(0,held_textile_variant),stock[sku])
+        var raw: AABB=_preview_mesh_bounds(preview,Transform3D.IDENTITY)
+        # Use one conservative fit for both tiers; no after-plan shrink.
+        var factor: float=_fixture_fit_scale(raw,minf(heights.x,heights.y),float(SHELF_COMPACT_SCALE_CAPS.get(sku,1.0)))
+        if sku==22:
+            factor=minf(factor,0.60/maxf(raw.size.z,0.001))
+        var size: Vector3=raw.size*factor
+        detached.free()
+        if not size.is_finite() or minf(size.x,minf(size.y,size.z))<=0.0:
+            return {"ok":false,"reason":"paid_bounds"}
+        var tier: int=1 if sku in [15,17,20,23,24,26] else 0
+        records.append({"key":SHELF_CAPACITY,"sku":sku,"tier":tier,"size":size})
+        details.append({"key":SHELF_CAPACITY,"sku":sku,"tier":tier,"size":[size.x,size.y,size.z],"paid":true})
+    var planned: Dictionary=RetailAdaptiveLayout.plan(records,heights,true)
+    var poses: Array=[]
+    if bool(planned.get("ok",false)):
+        for key in planned["poses"]:
+            var pose: Dictionary=planned["poses"][key]
+            poses.append({"key":int(key),"x":float(pose["x"]),"tier":int(pose["tier"])})
+    var widths: Vector2=planned.get("widths",Vector2.ZERO)
+    return {"ok":true,"slot":slot,"stock_count":_shelf_inventory_count(slot),"paid":paid,"units":details,"geometry_fits":bool(planned.get("ok",false)),"geometry_reason":str(planned.get("reason","")),"poses":poses,"row_widths":[widths.x,widths.y],"legacy_capacity":SHELF_CAPACITY}
+
 func _shelf_focus(slot: int) -> int:
     # Prefer something the customer can buy, or the original base item.
     for i in range(PRODUCTS.size()):

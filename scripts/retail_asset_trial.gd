@@ -20,6 +20,91 @@ static func _abort(stage: Node3D, reason: String) -> Dictionary:
     stage.free()
     return {"ok":false,"reason":reason}
 
+# Exact triangle vertices in a specified local coordinate space. Detached
+# nodes are deliberately supported; never use a global transform here.
+static func _faces_in_space(root: Node3D, space: Node3D) -> PackedVector3Array:
+    var result:=PackedVector3Array()
+    for value in root.find_children("*","MeshInstance3D",true,false):
+        var mesh_node: MeshInstance3D=value
+        if mesh_node.mesh==null:
+            return PackedVector3Array()
+        var faces: PackedVector3Array=mesh_node.mesh.get_faces()
+        if faces.size()%3!=0 or result.size()+faces.size()>150000:
+            return PackedVector3Array()
+        var pose:=Transform3D.IDENTITY
+        var current: Node=mesh_node
+        while current!=space:
+            if current==null:
+                return PackedVector3Array()
+            if current is Node3D:
+                pose=(current as Node3D).transform*pose
+            current=current.get_parent()
+        for vertex in faces:
+            var point: Vector3=pose*vertex
+            if not point.is_finite():
+                return PackedVector3Array()
+            result.append(point)
+    return result
+
+static func _face_bounds(faces: PackedVector3Array) -> AABB:
+    if faces.is_empty():
+        return AABB()
+    var result:=AABB(faces[0],Vector3.ZERO)
+    for vertex in faces:
+        result=result.expand(vertex)
+    return result
+
+# Lowest actual triangle intersection at a vertical sample. Barycentric
+# projection in XZ avoids relying on face winding or mesh collision shapes.
+static func _underside_at(faces: PackedVector3Array, point: Vector2) -> float:
+    var lowest: float=INF
+    for i in range(0,faces.size(),3):
+        var a: Vector3=faces[i]
+        var b: Vector3=faces[i+1]
+        var c: Vector3=faces[i+2]
+        var ab:=Vector2(b.x-a.x,b.z-a.z)
+        var ac:=Vector2(c.x-a.x,c.z-a.z)
+        var delta:=point-Vector2(a.x,a.z)
+        var denom: float=ab.cross(ac)
+        if absf(denom)<0.00000001:
+            continue
+        var u: float=delta.cross(ac)/denom
+        var v: float=ab.cross(delta)/denom
+        if u>=-0.00001 and v>=-0.00001 and u+v<=1.00001:
+            lowest=minf(lowest,a.y+u*(b.y-a.y)+v*(c.y-a.y))
+    return lowest
+
+# Narrow rear display post, top set to the minimum of nine actual underside
+# samples. This is sampled clearance/contact, not rigid-body stability.
+static func _sampled_support(faces: PackedVector3Array, actual: AABB, floor_y: float) -> Dictionary:
+    var centre: Vector3=actual.get_center()
+    for fraction in [0.22,0.12,0.30,0.0,-0.12,-0.22]:
+        var x: float=centre.x
+        var z: float=centre.z-actual.size.z*float(fraction)
+        var low: float=INF
+        var high: float=-INF
+        var count: int=0
+        for dx in [-0.012,0.0,0.012]:
+            for dz in [-0.012,0.0,0.012]:
+                var hit: float=_underside_at(faces,Vector2(x+float(dx),z+float(dz)))
+                if is_finite(hit):
+                    low=minf(low,hit)
+                    high=maxf(high,hit)
+                    count+=1
+        if count!=9 or low-floor_y<0.025 or high-low>0.045:
+            continue
+        # Check a wider foot at floor height independently. Missing
+        # triangle at a foot sample means no ceramic at that point.
+        var foot_ok: bool=true
+        for dx in [-0.042,0.0,0.042]:
+            for dz in [-0.020,0.0,0.020]:
+                var hit: float=_underside_at(faces,Vector2(x+float(dx),z+float(dz)))
+                if is_finite(hit) and hit<floor_y+0.012-0.001:
+                    foot_ok=false
+        if foot_ok:
+            return {"ok":true,"x":x,"z":z,"top":low,"samples":count,"gap_max":high-low}
+    return {"ok":false,"reason":"no_sampled_support"}
+
 # Null retains the accepted original 4+4 trial. Explicit unit records carry
 # stable IDs, independent of their row or current array position. Detached
 # staging is used by the isolated transaction controller before publication.
@@ -108,7 +193,7 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
                                 # Restrained ceramic glaze; keep imported colour
                                 # relationships and any texture mapping.
                                 var tints: Array[Color]=[Color("f3e8d5"),Color("dbe4d9"),Color("e2d1b9"),Color("dae2eb")]
-                                local.albedo_color=source.albedo_color.lerp(tints[posmod(key,4)],0.24)
+                                local.albedo_color=source.albedo_color.lerp(tints[posmod(key,4)],0.46 if display_angle else 0.24)
                                 local.roughness=0.38
                             elif kind in [0,2]:
                                 # Matte foliage/pot profile without guessing
@@ -141,8 +226,17 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         # Tilted ceramic rests on its lowest measured point, with a
         # separate small display support. No physical collision is added.
         if display_angle and kind in [1,3]:
-            model.rotation.x+=deg_to_rad(-28.0)
-            bounds=shop.call("_preview_mesh_bounds",anchor,Transform3D.IDENTITY)
+            # Local shelf front is +Z. Positive X rotation turns an
+            # upward-facing plate normal toward the aisle, not the back.
+            var tilt:=Node3D.new()
+            anchor.add_child(tilt)
+            anchor.remove_child(model)
+            tilt.add_child(model)
+            tilt.rotation.x=deg_to_rad(48.0)
+            var faces: PackedVector3Array=_faces_in_space(anchor,anchor)
+            if faces.is_empty():
+                return _abort(stage,"missing_plate_triangles")
+            bounds=_face_bounds(faces)
             envelope=Vector3(0.32,0.30,0.32)
         if not bounds.size.is_finite() or minf(bounds.size.x,minf(bounds.size.y,bounds.size.z))<=0.000001:
             return _abort(stage,"invalid_display_bounds")
@@ -176,31 +270,45 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
         metrics[index]["tier"]=tier
         metrics[index]["centre_x"]=float(pose["x"])
         if bool(metrics[index]["tilted"]):
-            # Low neutral stand behind the visible lower edge. Staging
-            # only, not a stock unit or an asserted physical support.
-            var stand:=MeshInstance3D.new()
-            var mesh:=BoxMesh.new()
-            mesh.size=Vector3(minf(actual.size.x*0.52,0.16),0.045,0.09)
-            stand.mesh=mesh
+            var faces: PackedVector3Array=_faces_in_space(item,stage)
+            var contact: Dictionary=_sampled_support(faces,actual,cell.y)
+            if not bool(contact.get("ok",false)):
+                return _abort(stage,"stand_mesh_contact")
             var finish:=StandardMaterial3D.new()
-            finish.albedo_color=Color("9b8266")
+            finish.albedo_color=Color("927454")
             finish.roughness=0.90
-            stand.material_override=finish
-            stand.position=Vector3(actual.get_center().x,cell.y+0.0225,actual.get_center().z-0.04)
-            stage.add_child(stand)
-            var stand_bounds:=AABB(stand.position-mesh.size*0.5,mesh.size)
+            var stand_x: float=contact["x"]
+            var stand_z: float=contact["z"]
+            var top: float=contact["top"]
+            var stand_bounds:=AABB()
+            # A low foot and narrow post. Top meets the lowest measured
+            # underside sample; upper contact is not an arbitrary box.
+            for spec in [
+                {"size":Vector3(0.084,0.012,0.040),"bottom":cell.y},
+                {"size":Vector3(0.024,top-cell.y-0.012,0.024),"bottom":cell.y+0.012}
+            ]:
+                var stand:=MeshInstance3D.new()
+                var mesh:=BoxMesh.new()
+                mesh.size=spec["size"]
+                stand.mesh=mesh
+                stand.material_override=finish
+                stand.position=Vector3(stand_x,float(spec["bottom"])+mesh.size.y*0.5,stand_z)
+                stage.add_child(stand)
+                var part:=AABB(stand.position-mesh.size*0.5,mesh.size)
+                stand_bounds=part if stand_bounds.size==Vector3.ZERO else stand_bounds.merge(part)
             if absf(stand_bounds.position.y-cell.y)>0.002 or stand_bounds.position.x< -0.861 or stand_bounds.end.x>0.861 or stand_bounds.position.z<0.058 or stand_bounds.end.z>0.902 or stand_bounds.end.y>cell.y+cell.z+0.002:
                 return _abort(stage,"stand_clearance")
-            # AABB union protects other products/supports. The stand may
-            # intersect its own plate envelope: not a triangle-contact proof.
             combined=actual.merge(stand_bounds)
-            metrics[index]["stand_size"]=[mesh.size.x,mesh.size.y,mesh.size.z]
+            metrics[index]["stand_size"]=[stand_bounds.size.x,stand_bounds.size.y,stand_bounds.size.z]
             metrics[index]["stand_bottom"]=stand_bounds.position.y
             metrics[index]["stand_top"]=stand_bounds.end.y
-            metrics[index]["stand_centre"]=[stand.position.x,stand.position.y,stand.position.z]
-            # Broad-phase observation only: a true result is NOT proof
-            # that actual ceramic triangles touch a physical stand.
+            var stand_centre: Vector3=stand_bounds.get_center()
+            metrics[index]["stand_centre"]=[stand_centre.x,stand_centre.y,stand_centre.z]
             metrics[index]["stand_plate_aabb_intersects"]=stand_bounds.intersects(actual)
+            metrics[index]["stand_contact_samples"]=contact["samples"]
+            metrics[index]["stand_sample_gap_max"]=contact["gap_max"]
+            metrics[index]["stand_triangle_count"]=faces.size()/3
+            metrics[index]["display_angle_degrees"]=48.0
         for previous in occupied:
             if combined.intersects(previous):
                 return _abort(stage,"actual_or_stand_overlap")

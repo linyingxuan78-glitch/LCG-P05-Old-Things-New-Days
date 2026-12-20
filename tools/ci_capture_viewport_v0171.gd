@@ -3582,11 +3582,21 @@ func _run_capture() -> void:
         shop_720_ok=shop_720_ok and bool(expansion.get("ok",false)) and expansion.get("cases",[]).size()==4
         if bool(expansion.get("ok",false)) and expansion.get("cases",[]).size()==4:
             shop_720_ok=not bool(expansion["cases"][-1]["fits"]) and shop_720_ok
+    # Reconstruct actual models on a known eligible opening fixture.
+    # Detached staging never replaces inventory or creates a transaction.
+    var staged_expansions: Array=[]
+    for target_count in [7,8]:
+        var staged_expansion: Dictionary=shop.call("_qa_stage_catalogue_expansion",4,4,target_count)
+        shop_720_ok=shop_720_ok and bool(staged_expansion.get("ok",false)) and int(staged_expansion.get("units",0))==target_count
+        if bool(staged_expansion.get("ok",false)):
+            (staged_expansion["stage"] as Node3D).free()
+            staged_expansion.erase("stage")
+        staged_expansions.append(staged_expansion)
     var capacity_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_production_stock_preflight.json"),FileAccess.WRITE)
     if capacity_file==null:
         shop_720_ok=false
     else:
-        capacity_file.store_string(JSON.stringify({"fixtures":capacity_reports,"actual_catalogue_expansion_probes":expansion_reports},"\t"))
+        capacity_file.store_string(JSON.stringify({"fixtures":capacity_reports,"actual_catalogue_expansion_probes":expansion_reports,"detached_catalogue_stages":staged_expansions},"\t"))
         capacity_file.close()
     shop_720_ok=shop_720_ok and capacity_snapshot==shop.call("_build_save_payload")
     print("TR16 PRODUCTION STOCK PREFLIGHT: ",JSON.stringify(capacity_reports))

@@ -42,6 +42,7 @@ func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
     var before: Dictionary=shop.call("_build_save_payload")
     var rng: RandomNumberGenerator=shop.get("rng")
     var random_state: int=rng.state
+    var moved_centres: int=0
     for sku in [0,9,18]:
         var selected: Node3D=null
         for visual in holder.get_children():
@@ -50,10 +51,20 @@ func _check_merchandise_focus(shop: Node, failures: Array[String]) -> void:
         if selected==null:
             failures.append("Merchandise focus fixture missing SKU %d" % sku)
             continue
-        var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",int(selected.get_meta("fixture_slot")),false)
-        var expected: Vector3=holder.to_global(Vector3(cell.x,cell.y+0.15,0.48))
+        var offset: int=int(selected.get_meta("fixture_slot"))
+        var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",offset,false)
+        # Independent rendered geometry, not the focus method's metadata.
+        var local_bounds: AABB=shop.call("_preview_mesh_bounds",selected,selected.transform)
+        var actual_x: float=local_bounds.get_center().x
+        if absf(actual_x-cell.x)>0.002:
+            moved_centres+=1
+        var expected: Vector3=holder.to_global(Vector3(actual_x,cell.y+0.15,0.48))
         var actual: Vector3=shop.call("_customer_merchandise_focus",sku)
-        _assert_true(actual.is_equal_approx(expected),"Focus did not select final displayed unit: SKU %d" % sku,failures)
+        _assert_true(actual.distance_to(expected)<=0.002,"Focus did not select final displayed unit: SKU %d" % sku,failures)
+        var labels: Array=(shop.get("retail_slot_labels") as Array)[0]
+        var label: Label3D=labels[offset]
+        _assert_true(label.visible and int(label.get_meta("stock_sku",-1))==sku and absf(label.position.x-actual_x)<=0.002,"Adaptive focus/price label disagrees with actual geometry: SKU %d" % sku,failures)
+    _assert_true(moved_centres>0,"Six-stock adaptive focus fixture never actually moved",failures)
     _assert_true(before==shop.call("_build_save_payload") and rng.state==random_state,"Merchandise focus modified commerce or RNG",failures)
     _set_up_visitor(shop,18,100)
     var actor: Node3D=shop.get("customer")

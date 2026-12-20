@@ -2194,7 +2194,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
             sources[metric["source"]]=true
             if bool(metric["tilted"]):
                 tilted+=1
-                _expect(float(metric["fitted_size"][1])>0.08 and metric.has("stand_size") and metric.has("stand_bottom") and metric.has("occupied_size"),"MAT tilted ceramic visible height and measured support envelope",problems)
+                _expect(float(metric["fitted_size"][1])>0.08 and metric.has("stand_size") and metric.has("stand_bottom") and metric.has("occupied_size") and int(metric.get("stand_contact_samples",0))==9 and float(metric.get("stand_sample_gap_max",INF))<=0.045 and int(metric.get("stand_triangle_count",0))>0,"MAT tilted ceramic exact vertex fit and sampled support contact",problems)
             _expect(metric["surface_count"]>0 and metric["materials"].size()==metric["surface_count"],"TR21 actual source surface metrics",problems)
         _expect(sources.size()==5 and tilted==3,"TR21 five distinct sources and three tilted plates",problems)
         (mixed["stage"] as Node3D).free()

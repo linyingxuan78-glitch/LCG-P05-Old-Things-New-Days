@@ -6696,8 +6696,87 @@ func _qa_measured_capacity_probe(slot: int, sku: int) -> Dictionary:
         candidate_sizes.append({"sku":sku,"ordinal":ordinal,"style":style,"size":[size.x,size.y,size.z]})
         var plan: Dictionary=RetailAdaptiveLayout.plan(records,heights,true)
         var widths: Vector2=plan.get("widths",Vector2.ZERO)
-        cases.append({"units":records.size(),"fits":bool(plan.get("ok",false)),"reason":str(plan.get("reason","")),"row_widths":[widths.x,widths.y],"tier_changes":int(plan.get("tier_changes",-1))})
+        var placements: Array=[]
+        if bool(plan.get("ok",false)):
+            for record in records:
+                var pose: Dictionary=plan["poses"][record["key"]]
+                var size_value: Vector3=record["size"]
+                var row: int=int(pose["tier"])
+                var support: Vector3=_fixture_cell_layout(profile,0 if row==0 else 3)
+                placements.append({"key":record["key"],"sku":record["sku"],"tier":row,"centre_x":float(pose["x"]),"support_y":support.y,"size":[size_value.x,size_value.y,size_value.z]})
+        cases.append({"units":records.size(),"fits":bool(plan.get("ok",false)),"reason":str(plan.get("reason","")),"row_widths":[widths.x,widths.y],"tier_changes":int(plan.get("tier_changes",-1)),"placements":placements})
     return {"ok":true,"slot":slot,"sku":sku,"stock_count":first_count,"candidates":candidate_sizes,"cases":cases,"legacy_capacity":SHELF_CAPACITY,"scope":"geometry_only_not_commerce"}
+
+# Stage a real seven/eight-unit expansion candidate without touching the
+# current stock tree or save. Rebuild every prospective model, duplicate
+# actual stock geometry, and verify the full plan before returning it.
+# A QA staging result is not permission to bypass commerce limits.
+func _qa_stage_catalogue_expansion(slot: int, sku: int, count: int) -> Dictionary:
+    if not qa_mode or is_processing() or is_physics_processing() or count not in [7,8]:
+        return {"ok":false,"reason":"qa_frozen_expansion_only"}
+    var probe: Dictionary=_qa_measured_capacity_probe(slot,sku)
+    if not bool(probe.get("ok",false)):
+        return probe
+    var selected: Dictionary={}
+    for candidate in probe["cases"]:
+        if int(candidate["units"])==count:
+            selected=candidate
+            break
+    if selected.is_empty() or not bool(selected.get("fits",false)):
+        return {"ok":false,"reason":"geometry_rejected"}
+    var stage:=Node3D.new()
+    stage.name="QACatalogueCapacityStage"
+    var holder: Node3D=product_visuals[slot]
+    var raw_nodes: Dictionary={}
+    for live in holder.get_children():
+        var key: int=int(live.get_meta("fixture_slot",-1))
+        var copy: Node3D=live.duplicate(0) as Node3D
+        if copy==null or raw_nodes.has(key):
+            if copy!=null:
+                copy.free()
+            stage.free()
+            return {"ok":false,"reason":"stock_copy"}
+        stage.add_child(copy)
+        copy.rotation=Vector3.ZERO
+        raw_nodes[key]=copy
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var heights:=Vector2(_fixture_cell_layout(profile,0).z,_fixture_cell_layout(profile,3).z)
+    for extra in range(count-int(probe["stock_count"])):
+        var entry: Dictionary=probe["candidates"][extra]
+        var scale_value: float=float(PRODUCTS[sku]["scale"])*float(DISPLAY_FIT_FACTORS.get(sku,1.0))
+        var visual: Node3D=_make_merchandise_appearance(stage,sku,Vector3.ZERO,scale_value,int(entry["style"]),int(entry["ordinal"]))
+        var raw: AABB=_preview_mesh_bounds(visual,Transform3D.IDENTITY)
+        var factor: float=_fixture_fit_scale(raw,minf(heights.x,heights.y),float(SHELF_COMPACT_SCALE_CAPS.get(sku,1.0)))
+        if sku==22:
+            factor=minf(factor,0.60/maxf(raw.size.z,0.001))
+        visual.scale=Vector3.ONE*factor
+        raw_nodes[SHELF_CAPACITY+extra]=visual
+    var occupied: Array[AABB]=[]
+    var actual_records: Array=[]
+    for entry in selected["placements"]:
+        var key: int=entry["key"]
+        var visual: Node3D=raw_nodes[key]
+        var raw: AABB=_preview_mesh_bounds(visual,Transform3D.IDENTITY)
+        var scale_value: Vector3=visual.scale
+        var fitted_size: Vector3=raw.size*scale_value.abs()
+        var surface: float=entry["support_y"]
+        var centre: Vector3=raw.get_center()
+        # Stage on the board itself; existing riser allowance remains
+        # conservative in the plan, no live cosmetic support is copied.
+        visual.position=Vector3(float(entry["centre_x"])-centre.x*scale_value.x,surface-raw.position.y*scale_value.y,0.48-centre.z*scale_value.z)
+        var actual: AABB=visual.transform*raw
+        var max_height: float=heights.x if int(entry["tier"])==0 else heights.y
+        var planned_size: Array=entry["size"]
+        if not fitted_size.is_finite() or minf(fitted_size.x,minf(fitted_size.y,fitted_size.z))<=0.0 or actual.position.x< -0.861 or actual.end.x>0.861 or actual.position.z<0.058 or actual.end.z>0.902 or absf(actual.position.y-surface)>0.002 or actual.end.y>surface+max_height+0.002 or fitted_size.x>float(planned_size[0])+0.002 or fitted_size.y>float(planned_size[1])+0.002 or fitted_size.z>float(planned_size[2])+0.002:
+            stage.free()
+            return {"ok":false,"reason":"stage_actual_clearance"}
+        for previous in occupied:
+            if actual.intersects(previous):
+                stage.free()
+                return {"ok":false,"reason":"stage_overlap"}
+        occupied.append(actual)
+        actual_records.append({"key":key,"sku":entry["sku"],"tier":entry["tier"],"centre_x":actual.get_center().x,"size":[actual.size.x,actual.size.y,actual.size.z]})
+    return {"ok":true,"stage":stage,"units":actual_records.size(),"records":actual_records,"scope":"detached_actual_catalogue_geometry_only"}
 
 func _shelf_focus(slot: int) -> int:
     # Prefer something the customer can buy, or the original base item.

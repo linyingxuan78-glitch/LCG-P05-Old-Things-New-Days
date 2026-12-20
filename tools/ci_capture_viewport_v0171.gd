@@ -1097,6 +1097,29 @@ func _capture_tr18_owned_transaction(shop: Node3D) -> bool:
             root.size=Vector2i(1280,720)
             await create_timer(0.45).timeout
             ok=(await _capture("tr18_owned_initial_1280x720",Vector2i(1280,720))) and ok
+            var original_group: Dictionary=controller.owned_snapshot()
+            var original_bytes: String=FileAccess.get_file_as_string(path)
+            var original_stage: int=controller.get_child(0).get_instance_id()
+            var group_operations: Array=[{"instance_id":2,"centre":centre,"turn":0,"support":1,"retract":true},{"instance_id":1,"centre":centre,"turn":1,"support":0,"retract":false},{"instance_id":2,"centre":centre,"turn":1,"support":1,"retract":false}]
+            shop.set("qa_save_fault_stage","before_publish")
+            var rejected_group: Dictionary=controller.change_owned_batch(shop,group_operations,true)
+            ok=rejected_group.get("reason")=="not_published" and controller.owned_snapshot()==original_group and FileAccess.get_file_as_string(path)==original_bytes and controller.get_child(0).get_instance_id()==original_stage and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_batch_failed_1280x720",Vector2i(1280,720))) and ok
+            shop.set("qa_save_fault_stage","promote")
+            var committed_group: Dictionary=controller.change_owned_batch(shop,group_operations,true)
+            ok=bool(committed_group.get("ok",false)) and int(committed_group.get("count",0))==2 and FileAccess.file_exists(path+".pending") and ok
+            var group_snapshot: Dictionary=controller.owned_snapshot()
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_batch_committed_1280x720",Vector2i(1280,720))) and ok
+            controller.clear_layout()
+            var batch_reload: Dictionary=controller.restore_owned_layout(shop,true)
+            ok=bool(batch_reload.get("ok",false)) and int(batch_reload.get("count",0))==2 and controller.owned_snapshot()==JSON.parse_string(JSON.stringify(group_snapshot)) and ok
+            await create_timer(0.45).timeout
+            ok=(await _capture("tr18_batch_reloaded_1280x720",Vector2i(1280,720))) and ok
+            shop.set("qa_save_fault_stage","")
+            var group_reset: Array=[{"instance_id":2,"centre":centre,"turn":1,"support":1,"retract":true},{"instance_id":1,"centre":centre,"turn":0,"support":0,"retract":false},{"instance_id":2,"centre":centre,"turn":0,"support":1,"retract":false}]
+            ok=bool(controller.change_owned_batch(shop,group_reset,true).get("ok",false)) and ok
             var initial: Dictionary=controller.owned_snapshot()
             var primary: String=FileAccess.get_file_as_string(path)
             ok=controller.change_owned_pose(shop,1,centre,1,0,false,true).get("reason")=="support_has_dependents" and ok
@@ -1152,7 +1175,7 @@ func _capture_tr18_owned_transaction(shop: Node3D) -> bool:
             DirAccess.remove_absolute(ProjectSettings.globalize_path(path+suffix))
         ok=not FileAccess.file_exists(path+suffix) and ok
     ok=before==shop.call("_build_save_payload") and children==shop.get_child_count() and ok
-    print("TR18 OWNED TRANSACTION VISUAL QA: seven fixed-camera frames, dependency and failed publication preserved, move/retract/reuse/pending reload; pass=",ok)
+    print("TR18 OWNED TRANSACTION VISUAL QA: ten fixed-camera frames, atomic batch failure/commit/reload and original dependency/move/retract/reuse; pass=",ok)
     return ok
 
 func _financial_report_rects_ok(shop: Node) -> bool:
@@ -3549,15 +3572,21 @@ func _run_capture() -> void:
     var opening_shelves: Array=shop.get("shelves")
     var capacity_snapshot: Dictionary=shop.call("_build_save_payload")
     var capacity_reports: Array=[]
+    var expansion_reports: Array=[]
     for slot in range(opening_shelves.size()):
         var measured_stock: Dictionary=shop.call("_qa_measured_stock_plan",slot)
         capacity_reports.append(measured_stock)
         shop_720_ok=shop_720_ok and bool(measured_stock.get("ok",false)) and measured_stock.get("stock_count")==5 and measured_stock.get("units",[]).size()==5
+        var expansion: Dictionary=shop.call("_qa_measured_capacity_probe",slot,slot)
+        expansion_reports.append(expansion)
+        shop_720_ok=shop_720_ok and bool(expansion.get("ok",false)) and expansion.get("cases",[]).size()==4
+        if bool(expansion.get("ok",false)) and expansion.get("cases",[]).size()==4:
+            shop_720_ok=not bool(expansion["cases"][-1]["fits"]) and shop_720_ok
     var capacity_file: FileAccess=FileAccess.open(OUT_DIR.path_join("tr16_production_stock_preflight.json"),FileAccess.WRITE)
     if capacity_file==null:
         shop_720_ok=false
     else:
-        capacity_file.store_string(JSON.stringify({"fixtures":capacity_reports},"\t"))
+        capacity_file.store_string(JSON.stringify({"fixtures":capacity_reports,"actual_catalogue_expansion_probes":expansion_reports},"\t"))
         capacity_file.close()
     shop_720_ok=shop_720_ok and capacity_snapshot==shop.call("_build_save_payload")
     print("TR16 PRODUCTION STOCK PREFLIGHT: ",JSON.stringify(capacity_reports))

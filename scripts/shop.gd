@@ -6656,6 +6656,49 @@ func _qa_measured_stock_plan(slot: int, include_paid: bool=true) -> Dictionary:
     var widths: Vector2=planned.get("widths",Vector2.ZERO)
     return {"ok":true,"slot":slot,"stock_count":_shelf_inventory_count(slot),"paid":paid,"units":details,"geometry_fits":bool(planned.get("ok",false)),"geometry_reason":str(planned.get("reason","")),"poses":poses,"row_widths":[widths.x,widths.y],"legacy_capacity":SHELF_CAPACITY}
 
+# Evaluate adding actual catalogue model instances, never clone a small
+# test envelope or mutate supplier, carried or placed stock. A six-cell
+# shop can report whether seven/eight candidates fit, but cannot sell
+# them until every commerce/identity/save route is migrated.
+func _qa_measured_capacity_probe(slot: int, sku: int) -> Dictionary:
+    if not qa_mode or sku<0 or sku>=PRODUCTS.size() or _product_shelf(sku)!=slot:
+        return {"ok":false,"reason":"qa_or_sku"}
+    var current: Dictionary=_qa_measured_stock_plan(slot,false)
+    if not bool(current.get("ok",false)):
+        return current
+    if bool(carrying>=0):
+        return {"ok":false,"reason":"probe_requires_no_carried_unit"}
+    var profile: String=str(SHELF_FIXTURE_PROFILES[slot])
+    var heights:=Vector2(_fixture_cell_layout(profile,0).z,_fixture_cell_layout(profile,3).z)
+    var records: Array=[]
+    for entry in current["units"]:
+        var values: Array=entry["size"]
+        records.append({"key":int(entry["key"]),"sku":int(entry["sku"]),"tier":int(entry["tier"]),"size":Vector3(float(values[0]),float(values[1]),float(values[2]))})
+    var cases: Array=[]
+    var candidate_sizes: Array=[]
+    var first_count: int=records.size()
+    for extra in range(9-first_count):
+        var ordinal: int=stock[sku]+extra
+        var style: int=_textile_variant_for_unit(sku,ordinal) if sku in APPEARANCE_VARIANT_SKUS else 0
+        var detached:=Node3D.new()
+        var scale_value: float=float(PRODUCTS[sku]["scale"])*float(DISPLAY_FIT_FACTORS.get(sku,1.0))
+        var preview: Node3D=_make_merchandise_appearance(detached,sku,Vector3.ZERO,scale_value,style,ordinal)
+        var raw: AABB=_preview_mesh_bounds(preview,Transform3D.IDENTITY)
+        var factor: float=_fixture_fit_scale(raw,minf(heights.x,heights.y),float(SHELF_COMPACT_SCALE_CAPS.get(sku,1.0)))
+        if sku==22:
+            factor=minf(factor,0.60/maxf(raw.size.z,0.001))
+        var size: Vector3=raw.size*factor
+        detached.free()
+        if not size.is_finite() or minf(size.x,minf(size.y,size.z))<=0.0:
+            return {"ok":false,"reason":"invalid_candidate_bounds"}
+        var tier: int=1 if sku in [15,17,20,23,24,26] else 0
+        records.append({"key":SHELF_CAPACITY+extra,"sku":sku,"tier":tier,"size":size})
+        candidate_sizes.append({"sku":sku,"ordinal":ordinal,"style":style,"size":[size.x,size.y,size.z]})
+        var plan: Dictionary=RetailAdaptiveLayout.plan(records,heights,true)
+        var widths: Vector2=plan.get("widths",Vector2.ZERO)
+        cases.append({"units":records.size(),"fits":bool(plan.get("ok",false)),"reason":str(plan.get("reason","")),"row_widths":[widths.x,widths.y],"tier_changes":int(plan.get("tier_changes",-1))})
+    return {"ok":true,"slot":slot,"sku":sku,"stock_count":first_count,"candidates":candidate_sizes,"cases":cases,"legacy_capacity":SHELF_CAPACITY,"scope":"geometry_only_not_commerce"}
+
 func _shelf_focus(slot: int) -> int:
     # Prefer something the customer can buy, or the original base item.
     for i in range(PRODUCTS.size()):
@@ -6957,7 +7000,7 @@ func _refresh_shelf(index: int) -> Node3D:
         item.queue_free()
     # Width-aware grouping repositions only already-fitted real stock.
     # Keep logical cells for prices, sale ordinals and existing save rules.
-    if offset==5 and active_groups>1 and not slot in retail_raised_slots and not slot in retail_divided_slots and not (qa_mode and qa_fixed_shelf_presentation):
+    if offset in [5,6] and active_groups>1 and not slot in retail_raised_slots and not slot in retail_divided_slots and not (qa_mode and qa_fixed_shelf_presentation):
         _pack_dense_fixture(slot,holder)
     _refresh_merchandising_risers(slot)
     _refresh_merchandise_contacts(slot)

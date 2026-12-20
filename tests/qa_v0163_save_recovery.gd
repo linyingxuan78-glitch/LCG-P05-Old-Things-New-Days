@@ -2017,6 +2017,11 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     var before: Dictionary=shop.call("_procurement_snapshot",sku)
     var initial_geometry: Dictionary=shop.call("_qa_measured_stock_plan",slot)
     _expect(bool(initial_geometry.get("ok",false)) and initial_geometry.get("stock_count")==5 and initial_geometry.get("units",[]).size()==5 and not bool(initial_geometry.get("paid",true)),"TR16 real five-stock measured preflight",problems)
+    var capacity_probe: Dictionary=shop.call("_qa_measured_capacity_probe",slot,sku)
+    _expect(bool(capacity_probe.get("ok",false)) and capacity_probe.get("cases",[]).size()==4 and capacity_probe.get("candidates",[]).size()==4 and before==shop.call("_procurement_snapshot",sku),"TR16 actual catalogue candidate sizes through ninth unit without state changes",problems)
+    if bool(capacity_probe.get("ok",false)) and capacity_probe["cases"].size()==4:
+        _expect(int(capacity_probe["cases"][0]["units"])==6 and int(capacity_probe["cases"][-1]["units"])==9 and not bool(capacity_probe["cases"][-1]["fits"]),"TR16 nine real measured model candidates rejected",problems)
+        print("TR16 REAL CAPACITY PROBE: ",JSON.stringify(capacity_probe))
     var cost: int=int(shop.call("_supplier_cost",sku))
     _expect(int(shop.call("_shelf_inventory_count",slot))==5 and int(shop.call("_delivery_space",sku))==1 and shop.call("_catalogue_buy_block",sku)=="","TR16 transaction baseline available last place",problems)
     _expect(bool(shop.call("_save_game")),"TR16 transaction baseline publication",problems)
@@ -2045,6 +2050,14 @@ func _dense_transaction_baseline(shop: Node, problems: Array[String]) -> void:
     var full_bytes: String=FileAccess.get_file_as_string(TEMP_PATH)
     var full_geometry: Dictionary=shop.call("_qa_measured_stock_plan",slot)
     _expect(bool(full_geometry.get("ok",false)) and full_geometry.get("units",[]).size()==6 and not bool(full_geometry.get("paid",true)),"TR16 six real placed units measured",problems)
+    # Production six-stock width path must preserve all logical cells
+    # and fitted model identities even if the planner falls back.
+    var six_cells: Dictionary={}
+    for visual in holder.get_children():
+        var logical: int=int(visual.get_meta("fixture_slot",-1))
+        _expect(logical>=0 and logical<6 and not six_cells.has(logical),"TR16 six-stock unique logical cell",problems)
+        six_cells[logical]=true
+    _expect(six_cells.size()==6,"TR16 all six actual stock anchors retained",problems)
     _expect(shop.call("_catalogue_buy_block",sku)=="full" and int(shop.call("_delivery_space",sku))==0,"TR16 full shelf rejects more deliveries",problems)
     shop.call("_buy_product",sku)
     _expect(full==shop.call("_procurement_snapshot",sku) and FileAccess.get_file_as_string(TEMP_PATH)==full_bytes,"TR16 overflow buy does not charge or publish",problems)

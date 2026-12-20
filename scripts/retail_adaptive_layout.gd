@@ -1,7 +1,7 @@
 extends RefCounted
 ## TR-16 measured-width row planner. Pure geometry: no inventory, save,
 ## node, price or random state. Logical cell keys remain caller-owned.
-## Current runtime only uses fixed-tier planning for five-unit mixed shelves.
+## Current runtime uses fixed-tier planning for five- and six-unit mixed shelves.
 ## Flexible tier allocation is a bounded developer experiment, NOT commerce capacity.
 const USABLE_WIDTH: float=1.72
 const MAX_DEPTH: float=0.84

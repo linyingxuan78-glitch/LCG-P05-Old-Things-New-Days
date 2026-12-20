@@ -196,6 +196,11 @@ static func build(shop: Node, slot: int, requested: Variant=null, attach: bool=t
             combined=actual.merge(stand_bounds)
             metrics[index]["stand_size"]=[mesh.size.x,mesh.size.y,mesh.size.z]
             metrics[index]["stand_bottom"]=stand_bounds.position.y
+            metrics[index]["stand_top"]=stand_bounds.end.y
+            metrics[index]["stand_centre"]=[stand.position.x,stand.position.y,stand.position.z]
+            # Broad-phase observation only: a true result is NOT proof
+            # that actual ceramic triangles touch a physical stand.
+            metrics[index]["stand_plate_aabb_intersects"]=stand_bounds.intersects(actual)
         for previous in occupied:
             if combined.intersects(previous):
                 return _abort(stage,"actual_or_stand_overlap")

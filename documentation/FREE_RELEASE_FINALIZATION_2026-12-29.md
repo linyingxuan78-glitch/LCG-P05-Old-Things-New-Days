@@ -21,6 +21,9 @@ Baseline 2fa9e7aa919586df5b8e0b0a1ff955f99a79b682 (2026-12-20), Godot 4.4.1.
 - Platform preflight: official https://itch.io/docs/creators/pricing confirms No payments disables all payments. https://itch.io/docs/legal/terms requires eligible adult publisher or legal parental/guardian consent and competence. https://little-cozy-games.itch.io/ exists; this does not prove present account access. Official name/logo search remains open (https://www.myipo.gov.my/serchi-trad/ and https://www.wipo.int/en/web/global-brand-database/index). No official registry clearance claimed. Review AI-use disclosures accurately.
 - Human gameplay/audio/device/accessibility checks and publisher approval are still NOT TESTED / NOT VERIFIED. No storefront upload; PUBLIC HOLD.
 
+## 2026-12-29 — Drive sync and final shelf review
+The exact verified internal ZIP was replaced in place on Drive and SHA-256 readback matched. Owner reiterated dense orderly displays. Actual W3 opening and nine shelf front renders show residual sparse presentation; add one bounded visual acceptance item, not a new feature programme. See [review](FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md). Scripted tour CI requested; not human play or completed footage.
+
 ## Release gates / execution checklist
 - [x] Owner approves free release and end of feature expansion.
 - [x] Pin last successful candidate and preserve original engineering history.

@@ -7,6 +7,7 @@ on:
       - "tools/perf145_regression_request.json"
       - ".github/workflows/windows_visual_capture_v0171.yml"
       - "tools/ci_capture_viewport_v0171.gd"
+      - "tools/ci_capture_release_shelf_tour.gd"
       - "tools/ci_performance_baseline.gd"
       - "tools/summarize_performance.py"
       - "scripts/shop.gd"
@@ -87,6 +88,34 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Windows editor import returned nonzero' }
           $log = Get-Content -LiteralPath 'documentation/windows_visual_previews/import.log' -Raw
           if ($log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Editor import emitted Godot error lines' }
+      - name: Capture actual stocked opening and scripted shelf camera tour
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          & $env:GODOT_CONSOLE --path . --script res://tools/ci_capture_release_shelf_tour.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
+            Out-File -FilePath 'documentation/windows_visual_previews/shelf_tour.log' -Encoding utf8
+          if ($LASTEXITCODE -ne 0) { throw 'Scripted tour capture failed' }
+          $log = Get-Content 'documentation/windows_visual_previews/shelf_tour.log' -Raw
+          if ($log -notmatch 'STOCKED SHELF TOUR PASS: 240 actual rendered frames' -or $log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Tour validation failed' }
+          $dir = 'documentation/windows_visual_previews/shelf_tour_frames'
+          if ((Get-ChildItem $dir -Filter 'frame_*.jpg').Count -ne 240) { throw 'Incomplete frame sequence' }
+          if (Get-Command ffmpeg -ErrorAction SilentlyContinue) {
+            ffmpeg -hide_banner -loglevel error -y -framerate 12 -i "$dir/frame_%04d.jpg" -c:v libx264 -pix_fmt yuv420p -movflags +faststart 'documentation/windows_visual_previews/LCG-P05_scripted_shelf_tour.mp4'
+            if ($LASTEXITCODE -ne 0) { throw 'Video encoding failed; preserve original frames' }
+          } else {
+            Write-Warning 'FFmpeg unavailable; original sequential frames retained for encoding.'
+          }
+      - name: Preserve actual scripted shelf tour evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCG-P05_SCRIPTED_SHELF_TOUR_INTERNAL
+          path: |
+            documentation/windows_visual_previews/shelf_tour.log
+            documentation/windows_visual_previews/shelf_tour_frames/
+            documentation/windows_visual_previews/LCG-P05_scripted_shelf_tour.mp4
+          retention-days: 14
+          if-no-files-found: warn
       - name: Render real menu and shop screenshots (not headless)
         shell: pwsh
         run: |

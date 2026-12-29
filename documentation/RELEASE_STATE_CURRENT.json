@@ -27,6 +27,7 @@
     "documentation_regression": 52439307466
   },
   "pending": [
+    "bounded shelf visual acceptance and actual scripted tour evidence",
     "physical Windows human playtest and accessibility/audio/performance",
     "final distribution rights/name/logo/platform eligibility",
     "durable private archive and final public export with notices; sign-off",
@@ -42,6 +43,17 @@
     "exe_sha256": "feb512b11a6468f47b430268eb11e09db4743ca594e2b762837429832bce8b78",
     "crc": "PASS",
     "expires_at": "2027-01-05T03:18:35Z",
-    "distribution": "INTERNAL_ONLY"
+    "distribution": "INTERNAL_ONLY",
+    "drive_sync": {
+      "id": "1DU1toHcscDcYNDzj4szfH8afHkTuE1I8",
+      "readback": "SIZE_AND_SHA256_MATCH",
+      "date": "2026-12-29"
+    }
+  },
+  "shelf_visual_review": {
+    "status": "OWNER_CONCERN_CONFIRMED_FROM_ACTUAL_BASELINE_RENDERS; TARGETED_REVIEW_OPEN",
+    "artifact": 17345096135,
+    "scripted_tour": "CI_REQUESTED_NOT_TESTED",
+    "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md"
   }
 }

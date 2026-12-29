@@ -328,7 +328,7 @@
       "source": "ce6c9f6e449eae77b03a7bf71264ec2cd20cfce7",
       "w3": 52479268548,
       "linux": 52479268607,
-      "status": "LINUX SUCCESS; W3 RUNNING, replacement screenshots at 540p, 720p, 1080p pending independent inspection"
+      "status": "Original W3 run 52479268548 SUCCESS. Later controller build W3 52481355057 reviewed: 540p/720p labels readable; 1080p hover tooltip overlapped neighboring text. Fix tracked in controller accessibility increment; final target recheck pending."
     },
     "limitations": "Native menu recovery controls, controller, mouse, modifiers, all secondary world prompts, physical devices and human sessions not fully remapped or tested.",
     "audit": "documentation/KEYBOARD_REPLACEMENT_ACCESS_AUDIT_2026-12-29.md",
@@ -337,6 +337,94 @@
       "artifact": 18128015620,
       "reported_zip_bytes": 39370715,
       "status": "CI internal-only package and standalone smoke PASS; package not independently downloaded/hash-checked"
+    }
+  },
+  "controller_accessibility_increment": {
+    "source": "8e154d6831cc8e0625721b5d5a24b65410787aab",
+    "scope": "22 selectable standard digital action bindings, 14 buttons, 10 required actions protected, valid swaps and optional unbinding; stick swap, independent four-axis inversion, 3 deadzones and 3 look speeds; persisted preferences and live action dispatch with dynamic prompts; fixed editor recovery controls.",
+    "tests": {
+      "linux": {
+        "run": 52481355036,
+        "artifact": 18127968121,
+        "sha256": "030d82ec112d6750f729df777414d5e368ad44679d8bdf3d06eca247576f6366",
+        "status": "24/24 PASS verified downloaded logs"
+      },
+      "windows": {
+        "run": 52481355016,
+        "artifact": 18128765081,
+        "sha256": "3d993b8fd9390420e4e2102f5928dea4be23be8c23ca5e575aacb45f7ef606b4",
+        "status": "24/24 PASS; clean import/startup; CI internal export and standalone smoke passed; log CRC verified"
+      },
+      "mat": {
+        "run": 52481355014,
+        "status": "SUCCESS"
+      },
+      "w3": {
+        "run": 52481355057,
+        "artifact": 18127568848,
+        "sha256": "156efdb924c24baf3a724b0bc306eb210bec48d3febc62be4ad9bfd626b143ac",
+        "status": "SUCCESS; archive CRC and 719 entries verified; reviewed keyboard replacement 540p/720p/1080p and settings 720p"
+      }
+    },
+    "internal_export": {
+      "artifact": 18128326390,
+      "reported_zip_bytes": 39385062,
+      "distribution": "INTERNAL_ONLY; not independently downloaded or hash checked"
+    },
+    "target_capture": {
+      "commit": "8ad1eee8821732a8491a3a81e945c156a259e7d0",
+      "run": 52516182859,
+      "linux": 52516182423,
+      "artifact": 18143420094,
+      "sha256": "3e79054516545b99989730fbe4e955e42f9a92530959a70571d2756bfe66cc4b",
+      "status": "PASS 13 native Windows target screenshots and panel bounds; archive CRC verified. Manual review discovered long directional labels touching button edges and an earlier W3 tooltip obscuring adjacent bindings. Not final visual acceptance."
+    },
+    "readability_fix": {
+      "commit": "11b335e6fea9034010969812084809034da3c1fe",
+      "scope": "Replace input-menu tooltips with visible status-lane detail and explicit readout metadata; shorten controller directional and picker labels; capture actual detail states and assert dense control widths.",
+      "runs": {
+        "linux": 52516962101,
+        "windows": 52516962155,
+        "mat": 52516962204,
+        "w3": 52516962192,
+        "target": 52516962107
+      },
+      "status": "TARGETED WINDOWS VISUAL PASS; all thirteen frames independently inspected; prior dense labels and popup issues absent in the reviewed cases. Full native regression pending.",
+      "target_review": {
+        "run": 52516962107,
+        "artifact": 18141144775,
+        "sha256": "a6c4b07b5303a6b385e0f67612df06366a212a54c31449e0e9e3cdb028c61a62",
+        "crc": "PASS",
+        "png_count": 13,
+        "review": "All 13 540p/720p/1080p cases viewed. Controller picker and mapping labels fit; 1080p pointer detail in fixed status lane, no popup obstructing adjacent keys. Settings and sticks also reviewed; not comprehensive accessibility."
+      },
+      "target_status": "success",
+      "linux_status": "in_progress",
+      "w3_status": "in_progress",
+      "windows_status": "in_progress",
+      "mat_status": "success"
+    },
+    "limitations": "No physical controller or assistive device tests. Standard digital mapping, not arbitrary analog triggers/mouse or every hardware profile. Fixed editor recovery inputs remain. 200% reflow, full nonvisual loop, independent photosensitivity checks and user tests remain open.",
+    "audit": "documentation/CONTROLLER_ACCESS_AUDIT_2026-12-29.md",
+    "mandatory_gates": "PRESERVED",
+    "next_contrast_defect": {
+      "file": "input_settings_comfort_1280x720.png",
+      "pixel_pairs": {
+        "unfilled": [
+          17,
+          18,
+          18
+        ],
+        "panel": [
+          5,
+          6,
+          7
+        ],
+        "unfilled_panel_ratio": 1.08,
+        "filled_panel_ratio": 4.14,
+        "thumb_panel_ratio": 11.51
+      },
+      "status": "OPEN: low contrast unfilled slider track sampled; prioritize track clarity and focus state, not a whole-game assessment."
     }
   }
 }

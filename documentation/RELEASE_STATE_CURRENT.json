@@ -51,7 +51,7 @@
     }
   },
   "shelf_visual_review": {
-    "status": "BOUNDED_FINAL_POLISH_CANDIDATE_SUBMITTED_PENDING_CI",
+    "status": "REGRESSION_CORRECTION_SUBMITTED_PENDING_CI",
     "artifact": 17345096135,
     "scripted_tour": "CI_REQUESTED_NOT_TESTED",
     "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md",
@@ -64,7 +64,15 @@
       "run": 52443868815,
       "status": "FAIL_STATIC_GENERATED_OUTPUT_PATH"
     },
-    "candidate_scope": "compact book/toy scale; accurate shelf labels; truthful featured rails; clothing notice; reserve rack signs; generated output path correction"
+    "candidate_scope": "compact book/toy scale; accurate shelf labels; truthful featured rails; clothing notice; reserve rack signs; generated output path correction",
+    "previous_candidate": {
+      "sha": "cc863c366acf1593ce39fb74ebc9effada79dd3b",
+      "native": 52450536175,
+      "windows": 52450536217,
+      "mat": 52450536240,
+      "w3": 52450536187,
+      "native_result": "22/24; two intentional text contracts not yet updated"
+    }
   },
   "appearance_configured_cases": 182,
   "appearance_fully_visually_verified": false,

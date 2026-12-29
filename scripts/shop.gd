@@ -7224,14 +7224,14 @@ func _refresh_featured_price_rail(slot: int) -> void:
         rail.material_override=desired
     tag.set_meta("daily_featured_stock",featured)
     tag.modulate=Color("ffffff") if featured else Color("f6f0d5")
-    if featured:
-        tag.text="PICK · %d/%d · FROM $%d" % [total,SHELF_CAPACITY,min_price_at_shelf(slot)]
-    elif total==0:
+    if total==0:
         tag.text=""
     elif total==stock[_shelf_focus(slot)] and min_price_at_shelf(slot)==_max_price_at_shelf(slot):
         tag.text="$%d   |   %d/%d" % [min_price_at_shelf(slot),total,SHELF_CAPACITY]
     else:
         tag.text="%d/%d  ·  FROM $%d" % [total,SHELF_CAPACITY,min_price_at_shelf(slot)]
+    if featured:
+        tag.text="PICK · "+tag.text
     tag.font_size=24 if featured else 26
 
 func min_price_at_shelf(slot: int) -> int:

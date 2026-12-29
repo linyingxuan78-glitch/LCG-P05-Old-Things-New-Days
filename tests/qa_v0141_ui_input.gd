@@ -7392,7 +7392,7 @@ func _check_fixture_finish_migration(shop: Node, problems: Array[String]) -> voi
             problems.append("Finish migration lost overrides or failed final default")
     shop.set("retail_finish_target",8)
     shop.call("_sync_local_finish_signs")
-    if not str(shop.call("_selected_fixture_finish_hint")).contains("09 HOME / KITCHEN"):
+    if not str(shop.call("_selected_fixture_finish_hint")).contains("09 KITCHEN / RUGS"):
         problems.append("Final fixture category hint missing")
     var before: Dictionary=shop.call("_build_save_payload")
     if not bool(shop.call("_cycle_local_retail_finish")) or (shop.get("retail_local_finishes") as Array)[8]!=0:

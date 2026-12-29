@@ -2291,7 +2291,12 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         var tag: Label3D=rails[slot]
         _expect(bool(tag.get_meta("daily_featured_stock",false))==expected_featured,"Final merchandising actual featured stock",problems)
         if expected_featured:
-            _expect(tag.text.begins_with("PICK") and tag.text.ends_with("$%d" % int(shop.call("min_price_at_shelf",slot))) and not tag.text.contains("% OFF"),"Final merchandising truthful price rail",problems)
+            var total: int=int(shop.call("_shelf_inventory_count",slot))
+            var lowest: int=int(shop.call("min_price_at_shelf",slot))
+            var highest: int=int(shop.call("_max_price_at_shelf",slot))
+            var focus: int=int(shop.call("_shelf_focus",slot))
+            var expected_text: String="PICK · $%d   |   %d/%d" % [lowest,total,6] if total==int(current_stock[focus]) and lowest==highest else "PICK · %d/%d  ·  FROM $%d" % [total,6,lowest]
+            _expect(tag.text==expected_text and not tag.text.contains("% OFF"),"Final merchandising truthful price rail",problems)
     _expect(rail_snapshot==shop.call("_build_save_payload"),"Final merchandising rails do not mutate saved economy",problems)
     _adaptive_row_controls(shop,problems)
     # The clothes shelf now includes two genuine suitcase units. Keep the

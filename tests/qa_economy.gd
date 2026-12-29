@@ -37,7 +37,7 @@ func _run() -> void:
     _expect((shop.get("prices") as Array)[0], 20, "repricing", failures)
     var tags: Array = shop.get("price_tags")
     if tags.size() == 9:
-        _expect((tags[0] as Label3D).text, "$20   |   1/6", "3D price sign", failures)
+        _expect((tags[0] as Label3D).text, "PICK · $20   |   1/6", "3D price sign: actual featured item price and stock", failures)
     else:
         failures.append("Expected nine 3D price signs")
     shop.set("customer_target", 0)

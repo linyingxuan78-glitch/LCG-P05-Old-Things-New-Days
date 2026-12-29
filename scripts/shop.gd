@@ -12458,6 +12458,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
+    _layout_world_hint()
     _layout_desk_header()
     # Theme changes can expand measured label rectangles. Reflow the
     # cards immediately, including the explicit reserve mode.
@@ -13117,6 +13118,18 @@ func _layout_cash_hud() -> void:
     ui_vfx.call("layout_shop_opening", Vector2(width + 20, 12))
     if hud_help_panel != null:
         hud_help_panel.position.y = top.position.y + top.size.y + 8
+
+# Measure the text after wrapping/font changes. The four-line focused shelf
+# panel grows vertically instead of shrinking readable text or clipping it.
+func _layout_world_hint() -> void:
+    if hud_hint == null or hud_help_panel == null:
+        return
+    hud_hint.size.x = 372.0
+    var font: Font = hud_hint.get_theme_font("font")
+    var line_height: float = font.get_height(hud_hint.get_theme_font_size("font_size")) + float(hud_hint.get_theme_constant("line_spacing"))
+    var lines: int = maxi(hud_hint.get_line_count(),hud_hint.text.count("\n")+1)
+    hud_hint.size.y = maxf(41.0,ceilf(line_height*float(lines)+4.0))
+    hud_help_panel.size.y = hud_hint.size.y+16.0
 
 func _sync_ambient_particles(window_focused: bool) -> void:
     if not is_instance_valid(ambient_motes) or desk_ui == null:
@@ -14397,6 +14410,36 @@ func _refresh_catalogue_recommendation() -> void:
             return
     ui_vfx.call("cancel_recommendation")
 
+# A focused information panel, not another permanent HUD. Compact mode and
+# picture opt-out must not remove the current actionable shelf information.
+func _world_hud_hint_visible(hit: int, at_counter: bool, at_reserve: bool, at_finish: bool, near_sorting: bool, near_notes: bool) -> bool:
+    if not _world_guides_available():
+        return false
+    if (near_sorting or near_notes) and not picture_guides:
+        return true
+    if tutorial_active:
+        return false
+    if hit >= 0:
+        return true
+    if not picture_guides and (at_counter or at_reserve or at_finish or carrying >= 0 or customer_phase == "needs_help"):
+        return true
+    return not compact_hud and (carrying >= 0 or customer_phase == "needs_help")
+
+# Separate shared fixture occupancy from the selected repricing SKU. An
+# empty fixture is not a zero-dollar sale; an out-of-stock SKU has an asking
+# price but no next physical unit. No colour or perspective reading needed.
+func _visual_shelf_hint(sku: int) -> String:
+    if sku < 0 or sku >= PRODUCTS.size():
+        return ""
+    var slot: int = _product_shelf(sku)
+    var total: int = _shelf_inventory_count(slot)
+    var state: String = "EMPTY" if total == 0 else ("FULL" if total >= SHELF_CAPACITY else "occupied")
+    var price_text: String = "Next $%d" % _next_unit_price(sku) if stock[sku] > 0 else "Asking $%d" % prices[sku]
+    var price_action: String = "X: Price at desk" if tutorial_uses_controller else "+ / −: Change price"
+    if _can_adjust_empty_fixture(slot):
+        price_action = ("A" if tutorial_uses_controller else "E") + ": Adjust empty shelf"
+    return "Shelf %d: %d/%d %s\n%s\n%d in stock · %s\n%s" % [slot+1,total,SHELF_CAPACITY,state,str(PRODUCTS[sku]["name"]),stock[sku],price_text,price_action]
+
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
@@ -14420,7 +14463,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
     var near_notes: bool = _can_read_community_notes()
-    hud_help_panel.visible = _world_guides_available() and ((not compact_hud and not tutorial_active and (carrying >= 0 or customer_phase == "needs_help")) or ((near_sorting or near_notes) and not picture_guides))
+    var previous_hint: String = hud_hint.text
     if hud_bottom_panel != null:
         hud_bottom_panel.visible = message_time > 0.0
     _refresh_picture_guides()
@@ -14433,6 +14476,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var reserve_action: String = _reserve_action_label(collider) if at_reserve else "BACKROOM"
     var finish_action: String = _finish_control_action(collider)
     var at_finish: bool = not finish_action.is_empty()
+    hud_help_panel.visible = _world_hud_hint_visible(hit, at_counter, at_reserve, at_finish, near_sorting, near_notes)
     _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action, at_finish, finish_action)
     var use_key: String = "A" if tutorial_uses_controller else "E"
     var desk_key: String = "X" if tutorial_uses_controller else "TAB"
@@ -14452,11 +14496,14 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         hud_hint.text = "[%s] SHOP DESK  ·  %s also opens" % [use_key, desk_key]
     elif carrying >= 0 and _near_matching_shelf():
         hud_hint.text = "[%s] PLACE  %s  ▼" % [use_key, str(PRODUCTS[carrying]["name"])]
+    elif carrying >= 0 and not tutorial_active:
+        hud_hint.text = "Carry: %s\nTarget shelf %d: %s\n%s: Stock at desk" % [str(PRODUCTS[carrying]["name"]), _product_shelf(carrying)+1, SHELF_LABELS[_product_shelf(carrying)], desk_key]
     elif hit >= 0:
-        hud_hint.text = "%s   %d IN STOCK   $%d\n%s" % [str(PRODUCTS[hit]["name"]), stock[hit], _next_unit_price(hit), "A USE    X PRICE" if tutorial_uses_controller else "E PLACE    −/+ PRICE"]
+        hud_hint.text = _visual_shelf_hint(hit)
     else:
-        var shopper_state: String = "No shopper inside" if customer_phase == "idle" else "Shopper: %s" % customer_phase.capitalize()
         hud_hint.text = "X  SHOP      A  USE      START  PAUSE" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
+    if previous_hint != hud_hint.text:
+        _layout_world_hint()
     if community_finale_access != null:
         community_finale_access.disabled = not _community_finale_unlocked()
         community_finale_access.text = "REPLAY FINALE" if community_finale_seen else "COMMUNITY DAY"

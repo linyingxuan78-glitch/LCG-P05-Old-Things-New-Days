@@ -998,9 +998,16 @@ func _qa_settings_zoom(shop: Node, problems: Array[String]) -> void:
         if control is Button or control is HSlider:
             shop.call("_show_settings_detail",control)
             await process_frame
-            _check(detail.position.y + maxf(detail.size.y,detail.get_combined_minimum_size().y) <= 615.5,"Zoom explanation overlaps footer: " + str(control.name),problems)
+            _check(detail.position.y + maxf(detail.size.y,detail.get_combined_minimum_size().y) <= 615.5,"Zoom explanation overlaps footer: %s / %s / min=%s" % [str(control.name),detail.text,detail.get_combined_minimum_size()],problems)
     var master: HSlider = (shop.get("volume_sliders") as Array)[0]
+    (shop.get("font_style_button") as Button).grab_focus()
+    await process_frame
     master.grab_focus()
+    await process_frame
+    await process_frame
+    var master_heading: Label = (shop.get("volume_labels") as Array)[0]
+    _check(scroll.get_global_rect().grow(1.0).encloses(master_heading.get_global_rect().merge(master.get_global_rect())),"Zoom slider heading scrolled out when returning from bottom",problems)
+    _check(scroll.get_v_scroll_bar().get_theme_stylebox("grabber") is StyleBoxFlat,"Zoom scrollbar needs explicit visible thumb",problems)
     master.value = 0.5
     shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_RIGHT))
     _check(is_equal_approx(master.value,0.55),"Zoom slider D-pad input changed",problems)

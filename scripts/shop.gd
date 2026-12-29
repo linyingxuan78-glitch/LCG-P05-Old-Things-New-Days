@@ -11375,10 +11375,14 @@ func _prepare_settings_zoom(speech_heading: Label, keys_button: Button, pad_sett
     settings_zoom_scroll.follow_focus = true
     settings_zoom_scroll.focus_mode = Control.FOCUS_NONE
     settings_zoom_scroll.set_position(Vector2(24,94))
-    settings_zoom_scroll.set_size(Vector2(700,509))
+    settings_zoom_scroll.set_size(Vector2(630,509))
     settings_ui.add_child(settings_zoom_scroll)
     settings_zoom_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
     settings_zoom_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_settings_zoom_scroll_theme()
+    for slider in volume_sliders:
+        slider.focus_entered.connect(_queue_settings_slider_pair.bind(slider))
+    narration_volume_slider.focus_entered.connect(_queue_settings_slider_pair.bind(narration_volume_slider))
     settings_zoom_column = VBoxContainer.new()
     settings_zoom_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     settings_zoom_column.add_theme_constant_override("separation",12)
@@ -11387,6 +11391,45 @@ func _prepare_settings_zoom(speech_heading: Label, keys_button: Button, pad_sett
     keyboard_speech_help.focus_entered.connect(_settings_zoom_guide_focus.bind(true))
     keyboard_speech_help.focus_exited.connect(_settings_zoom_guide_focus.bind(false))
     _layout_settings_zoom()
+
+func _settings_zoom_scroll_style(tint: Color) -> StyleBoxFlat:
+    var style := StyleBoxFlat.new()
+    style.bg_color = tint
+    style.set_corner_radius_all(4)
+    style.content_margin_left = 9.0
+    style.content_margin_right = 9.0
+    style.content_margin_top = 4.0
+    style.content_margin_bottom = 4.0
+    return style
+
+func _apply_settings_zoom_scroll_theme() -> void:
+    if settings_zoom_scroll == null:
+        return
+    var bar: VScrollBar = settings_zoom_scroll.get_v_scroll_bar()
+    bar.add_theme_stylebox_override("scroll",_settings_zoom_scroll_style(Color("333333")))
+    bar.add_theme_stylebox_override("grabber",_settings_zoom_scroll_style(Color("b8b8b8") if high_contrast else Color("9baa9f")))
+    bar.add_theme_stylebox_override("grabber_highlight",_settings_zoom_scroll_style(UI_FOCUS_CONTRAST_COLOR))
+    bar.add_theme_stylebox_override("grabber_pressed",_settings_zoom_scroll_style(Color.WHITE))
+
+func _queue_settings_slider_pair(slider: HSlider) -> void:
+    # Native follow_focus reveals the focused slider, but not its separate
+    # heading. After layout/scroll follow, keep both in the viewport.
+    if settings_zoom_layout_active:
+        _reveal_settings_slider_pair.call_deferred(slider)
+
+func _reveal_settings_slider_pair(slider: HSlider) -> void:
+    if not settings_zoom_layout_active or not settings_zoom_scroll.is_visible_in_tree() or not slider.has_focus():
+        return
+    var heading: Label = narration_volume_label
+    var index: int = volume_sliders.find(slider)
+    if index >= 0:
+        heading = volume_labels[index]
+    var lane: Rect2 = settings_zoom_scroll.get_global_rect()
+    var pair: Rect2 = heading.get_global_rect().merge(slider.get_global_rect())
+    if pair.position.y < lane.position.y:
+        settings_zoom_scroll.scroll_vertical += floori(pair.position.y-lane.position.y)
+    elif pair.end.y > lane.end.y:
+        settings_zoom_scroll.scroll_vertical += ceili(pair.end.y-lane.end.y)
 
 func _settings_zoom_guide_focus(focused: bool) -> void:
     if focused:
@@ -11442,10 +11485,10 @@ func _layout_settings_zoom() -> void:
             if control is Button and settings_zoom_originals[control].has("icon_width"):
                 control.add_theme_constant_override("icon_max_width",2 * int(settings_zoom_originals[control]["icon_width"]))
         _settings_set_rect(settings_zoom_title,Vector2(24,12),Vector2(1110,76))
-        _settings_set_rect(settings_zoom_detail_heading,Vector2(746,94),Vector2(390,48))
-        _settings_set_rect(settings_detail_label,Vector2(746,150),Vector2(390,447))
-        _settings_set_rect(settings_zoom_button,Vector2(24,615),Vector2(700,52))
-        _settings_set_rect(settings_done_button,Vector2(746,615),Vector2(390,52))
+        _settings_set_rect(settings_zoom_detail_heading,Vector2(676,94),Vector2(460,48))
+        _settings_set_rect(settings_detail_label,Vector2(676,150),Vector2(460,447))
+        _settings_set_rect(settings_zoom_button,Vector2(24,615),Vector2(630,52))
+        _settings_set_rect(settings_done_button,Vector2(676,615),Vector2(460,52))
         keyboard_speech_help.focus_mode = Control.FOCUS_ALL
         settings_zoom_scroll.show()
     else:
@@ -12057,7 +12100,7 @@ func _refresh_voice_button() -> void:
         _set_settings_detail(voice_button,"Optional English system voice. Turn off anytime. %s repeats focused information. %s stops narration." % [_display_binding("read","F2"),_display_binding("stop_read","F4")])
         if not voice_available and not qa_mode and DisplayServer.get_name() != "headless":
             voice_button.text += " · NO SYSTEM VOICE"
-            _set_settings_detail(voice_button,"No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available.")
+            _set_settings_detail(voice_button,"No English system voice found. Install an English voice in your operating system. Pictures and captions remain available.")
 
 func _system_english_voice_available() -> bool:
     if qa_mode or DisplayServer.get_name() == "headless":
@@ -13344,6 +13387,8 @@ func _apply_accessibility_node(node: Node) -> void:
             btn.add_theme_stylebox_override("focus", focus_style)
     elif node is HSlider and node.has_meta("read_aloud_label"):
         _apply_volume_slider_theme(node as HSlider)
+    elif node == settings_zoom_scroll:
+        _apply_settings_zoom_scroll_theme()
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
         var flat: StyleBoxFlat = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat

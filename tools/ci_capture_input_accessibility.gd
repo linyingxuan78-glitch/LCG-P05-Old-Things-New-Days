@@ -88,6 +88,13 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             if focused == null or not column.is_ancestor_of(focused) or not scroll.get_global_rect().grow(1.0).encloses(focused.get_global_rect()):
                 push_error("SETTINGS ZOOM QA: focused row outside scroll viewport")
                 return false
+            if focused is HSlider:
+                var headings: Array = (shop.get("volume_labels") as Array).duplicate()
+                headings.append(shop.get("narration_volume_label"))
+                var index: int = _volume_controls(shop).find(focused)
+                if index < 0 or not scroll.get_global_rect().grow(1.0).encloses((headings[index] as Label).get_global_rect().merge(focused.get_global_rect())):
+                    push_error("SETTINGS ZOOM QA: focused slider heading outside scroll viewport")
+                    return false
             for item in shop.get("settings_zoom_items"):
                 if item.has_meta("ui_original_font_size") and item.get_theme_font_size("font_size") != 2*int(item.get_meta("ui_original_font_size")):
                     push_error("SETTINGS ZOOM QA: row not doubled")

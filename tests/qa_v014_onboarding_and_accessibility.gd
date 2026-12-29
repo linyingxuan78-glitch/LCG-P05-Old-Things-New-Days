@@ -616,6 +616,7 @@ func _run() -> void:
     payload.erase("notice_history")
     _check(bool(shop.call("_apply_save_payload", payload)) and (shop.get("notice_history") as Array).is_empty(), "Legacy save retained unrelated notices", problems)
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
+    _qa_nonvisual_business(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -623,3 +624,122 @@ func _run() -> void:
         for problem in problems:
             push_error("v0.14 QA FAIL: " + problem)
         quit(1)
+
+# Silent QA checks the text sent to narration and real menu activation paths.
+# It does not certify OS voice playback or a blind participant's experience.
+func _qa_key(code: int) -> InputEventKey:
+    var event := InputEventKey.new()
+    event.keycode = code
+    event.pressed = true
+    return event
+
+func _qa_activate_by_focus(shop: Node, target: Control) -> bool:
+    if target == null or not target.is_visible_in_tree() or (target is BaseButton and target.disabled):
+        return false
+    for i in range(90):
+        if root.gui_get_focus_owner() == target:
+            return bool(shop.call("_handle_alternate_menu_input", _qa_key(KEY_B)))
+        if not bool(shop.call("_handle_alternate_menu_input", _qa_key(KEY_T))):
+            return false
+    return false
+
+func _qa_nonvisual_business(shop: Node, problems: Array[String]) -> void:
+    shop.set("spoken_ui", false)
+    shop.set("reduced_motion", false)
+    shop.set("master_volume", 1.0)
+    shop.call("_change_narration_volume", 1.0)
+    shop.call("_show_splash")
+    var before_requests: int = int(shop.get("qa_narration_requests"))
+    _check(bool(shop.call("_handle_accessible_global_hotkey", _qa_key(KEY_F6))), "Startup narration shortcut ignored", problems)
+    _check(bool(shop.get("spoken_ui")) and (shop.get("title_ui") as Control).visible and not (shop.get("splash_ui") as Control).visible, "F6 cannot reach a narrated title from startup", problems)
+    _check(int(shop.get("qa_narration_requests")) > before_requests and not str(shop.get("last_narration_text")).is_empty(), "F6 supplied no narration", problems)
+    var music: float = float(shop.get("music_volume"))
+    shop.call("_change_narration_volume", 0.4)
+    _check(int(shop.call("_effective_narration_volume")) == 26 and is_equal_approx(float(shop.get("music_volume")), music) and float(shop.get("master_volume")) == 1.0, "Independent narration level altered other channels", problems)
+    shop.call("_change_narration_volume", 0.0)
+    before_requests = int(shop.get("qa_narration_requests"))
+    shop.call("_speak_short", "Muted narration probe")
+    _check(int(shop.get("qa_narration_requests")) == before_requests, "Narration mute leaked a speech request", problems)
+    shop.call("_change_narration_volume", 1.0)
+    shop.set("alternate_keys", {"backward":KEY_T,"interact":KEY_B})
+    shop.set("relaxed_mode", true)
+    shop.set("picture_guides", false)
+    shop.call("_new_game")
+    shop.call("_unhandled_input", _qa_key(KEY_TAB))
+    var desk: Control = shop.get("desk_ui")
+    _check(desk.visible, "Keyboard could not open business desk", problems)
+    var before_cash: int = int(shop.get("cash"))
+    var before_clock: float = float(shop.get("day_clock"))
+    var before_stock: Array = (shop.get("stock") as Array).duplicate()
+    _check(bool(shop.call("_handle_accessible_global_hotkey", _qa_key(KEY_F7))), "Catalogue narration shortcut unavailable", problems)
+    var readout: String = str(shop.get("last_narration_text"))
+    _check(readout.contains("Catalogue page 1") and readout.contains("Cost") and readout.contains("No unit on sale") and readout.contains("in reserve") and readout.contains("Reveal with All 9"), "Full catalogue omitted stock, cost or hidden products", problems)
+    _check(int(shop.get("cash")) == before_cash and shop.get("stock") == before_stock and float(shop.get("day_clock")) == before_clock, "Catalogue narration changed business state", problems)
+    var rows: Array = shop.get("desk_rows")
+    var first: Dictionary = rows[0]
+    if not _qa_activate_by_focus(shop, first["buy"]):
+        problems.append("Nonvisual focus could not activate BUY")
+        return
+    _check(int(shop.get("cash")) < before_cash and int(shop.get("carrying")) == 0, "Keyboard BUY did not procure the item", problems)
+    if not _qa_activate_by_focus(shop, first["stock"]):
+        problems.append("Nonvisual focus could not activate STOCK")
+        return
+    _check(int((shop.get("stock") as Array)[0]) == int(before_stock[0]) + 1 and int(shop.get("carrying")) == -1, "Keyboard STOCK did not place the item", problems)
+    var old_price: int = int((shop.get("prices") as Array)[0])
+    if not _qa_activate_by_focus(shop, first["plus"]):
+        problems.append("Nonvisual focus could not activate price increase")
+        return
+    _check(int((shop.get("prices") as Array)[0]) == old_price + 1, "Keyboard price adjustment failed", problems)
+    if not _qa_activate_by_focus(shop, shop.get("desk_close_button")):
+        problems.append("Nonvisual focus could not close desk")
+        return
+    _check(not desk.visible and not bool(shop.call("_handle_accessible_global_hotkey", _qa_key(KEY_F7))), "Catalogue reads over closed desk", problems)
+    # Deterministic shopper fixture; actual checkout transaction, not a claim of
+    # an end-to-end human customer-navigation or bargaining test.
+    shop.set("customer_target", 0)
+    shop.set("customer_budget", 99)
+    var cash_before_sale: int = int(shop.get("cash"))
+    shop.call("_complete_sale")
+    _check(int(shop.get("cash")) > cash_before_sale and int((shop.get("stock") as Array)[0]) == int(before_stock[0]), "Checkout fixture did not decrement stock and credit cash", problems)
+    shop.call("_message", "QA nonvisual sale notice")
+    before_requests = int(shop.get("qa_narration_requests"))
+    shop.call("_announce_latest_notice", "QA nonvisual sale notice", int(shop.get("narration_generation")))
+    _check(int(shop.get("qa_narration_requests")) > before_requests and str(shop.get("last_narration_text")) == "QA nonvisual sale notice", "Status notification not narrated", problems)
+    shop.call("_unhandled_input", _qa_key(KEY_TAB))
+    var close_button: Button = null
+    for control in desk.get_children():
+        if control is Button and control.text == "CLOSE DAY":
+            close_button = control
+            break
+    if not _qa_activate_by_focus(shop, close_button):
+        problems.append("Nonvisual focus could not request day closure")
+        return
+    var confirmation: Control = shop.get("close_day_confirm_ui")
+    var safe: Control = root.gui_get_focus_owner()
+    _check(confirmation.visible and safe is Button and (safe as Button).text == "KEEP SHOPPING / ESC", "Day closure did not focus safe cancel", problems)
+    _check(str(shop.call("_focused_readout")).contains("KEEP SHOPPING"), "Confirmation does not describe selected action", problems)
+    if not _qa_activate_by_focus(shop, safe):
+        problems.append("Nonvisual focus could not cancel closure")
+        return
+    _check(desk.visible and root.gui_get_focus_owner() == close_button and int(shop.get("day")) == 1, "Cancel did not return to business focus", problems)
+    if not _qa_activate_by_focus(shop, close_button):
+        problems.append("Nonvisual focus could not reopen confirmation")
+        return
+    var confirm: Button = null
+    for control in confirmation.get_children():
+        if control is Button and control.text == "YES, CLOSE DAY":
+            confirm = control
+            break
+    if not _qa_activate_by_focus(shop, confirm):
+        problems.append("Nonvisual focus could not confirm day closure")
+        return
+    _check((shop.get("report_ui") as Control).visible and str(shop.call("_focused_readout")).contains("SOLD"), "Day report was not available to narration", problems)
+    if not _qa_activate_by_focus(shop, shop.get("report_continue")):
+        problems.append("Nonvisual focus could not continue next day")
+        return
+    _check(int(shop.get("day")) == 2, "Report continuation did not advance day", problems)
+    var payload: Dictionary = shop.call("_build_save_payload")
+    var final_cash: int = int(shop.get("cash"))
+    var final_stock: Array = (shop.get("stock") as Array).duplicate()
+    shop.call("_reset_model")
+    _check(bool(shop.call("_apply_save_payload", payload)) and int(shop.get("day")) == 2 and int(shop.get("cash")) == final_cash and shop.get("stock") == final_stock, "Nonvisual business state did not survive save payload restore", problems)

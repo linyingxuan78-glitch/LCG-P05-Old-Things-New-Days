@@ -11343,6 +11343,7 @@ func _create_keyboard_ui(parent: Node) -> void:
     _button(keyboard_ui, "RIGHT HAND", Vector2(475, 546), Vector2(431, 42), _apply_keyboard_preset.bind("right"))
     _button(keyboard_ui, "RESET", Vector2(24, 599), Vector2(431, 42), _reset_keyboard_keys)
     _button(keyboard_ui, "BACK", Vector2(475, 599), Vector2(431, 42), _close_keyboard_ui)
+    _connect_input_details(keyboard_ui)
     _refresh_keyboard_keys()
     keyboard_ui.visible = false
 
@@ -11354,7 +11355,7 @@ func _create_controller_ui(parent: Node) -> void:
     var heading := _text(controller_ui,Vector2(24,15),Vector2(880,46),27,COZY_PALETTE[0])
     heading.text = "CONTROLLER BUTTONS"
     controller_status = _text(controller_ui,Vector2(24,66),Vector2(882,50),16,COZY_PALETTE[13])
-    controller_status.text = "Choose an action. Editing uses default A, B and D-pad."
+    controller_status.text = "Choose an action. Directions also navigate menus. Editor: default A, B and D-pad."
     for i in range(PAD_PROFILE.ACTIONS.size()):
         var action: String = str(PAD_PROFILE.ACTIONS[i][0])
         var b := _button(controller_ui,"",Vector2(24+(i%3)*300,120+int(i/3)*48),Vector2(282,44),_open_controller_picker.bind(action))
@@ -11392,8 +11393,37 @@ func _create_controller_ui(parent: Node) -> void:
         b.set_meta("ui_original_font_size",16)
         controller_axis_buttons[key] = b
     _button(controller_sticks_ui,"BACK",Vector2(24,440),Vector2(802,48),_close_controller_sticks)
+    for panel in [controller_ui,controller_pick_ui,controller_sticks_ui]:
+        _connect_input_details(panel)
     _refresh_controller_controls()
     _hide_controller_settings()
+
+# Dense input menus use an in-panel status lane instead of popups that can
+# cover other bindings after a resize or pointer hover. F2 keeps full detail.
+func _set_input_detail(button: Button, description: String) -> void:
+    button.set_meta("input_detail",description)
+    button.tooltip_text = ""
+
+func _connect_input_details(panel: Control) -> void:
+    for child in panel.get_children():
+        if child is Button:
+            var button: Button = child as Button
+            _set_input_detail(button,button.tooltip_text)
+            button.mouse_entered.connect(_show_input_detail.bind(button))
+            button.focus_entered.connect(_show_input_detail.bind(button))
+
+func _show_input_detail(button: Button) -> void:
+    if not button.is_visible_in_tree():
+        return
+    var detail: String = str(button.get_meta("input_detail",""))
+    if detail.is_empty() or detail == button.text:
+        return
+    if button.get_parent() == keyboard_ui and keyboard_pending.is_empty():
+        keyboard_status.text = detail
+    elif button.get_parent() == controller_ui:
+        controller_status.text = detail
+    # The picker and sticks retain their fixed instructions; current and
+    # occupied choices are labelled, and the read command supplies detail.
 
 func _hide_controller_settings() -> void:
     for panel in [controller_ui,controller_pick_ui,controller_sticks_ui]:
@@ -11424,11 +11454,17 @@ func _controller_axis_label(key: String) -> String:
         return "LOOK SPEED: " + str(["SLOW","STANDARD","FAST"][int(controller_profile[key])])
     return str(labels.get(key,key)) + (": ON" if bool(controller_profile[key]) else ": OFF")
 
+func _pad_short_action(action: String) -> String:
+    # Avoid repeating D-pad/menu direction words within one narrow button.
+    # Full purpose stays in the detail lane and spoken readout.
+    var compact: Dictionary = {"up":"MOVE UP","down":"MOVE DOWN","left":"MOVE LEFT","right":"MOVE RIGHT","read_catalogue":"CATALOGUE","toggle_read":"TOGGLE SPEECH","page_prev":"PREV PAGE","page_next":"NEXT PAGE","memory":"KEEPSAKE","notice":"NOTICE","use":"SELECT","desk":"SHOP DESK"}
+    return str(compact.get(action,PAD_PROFILE.action_label(action)))
+
 func _refresh_controller_controls() -> void:
     for action in controller_action_buttons:
         var b: Button = controller_action_buttons[action]
-        b.text = "%s   %s" % [PAD_PROFILE.action_label(action),_pad_label(action)]
-        b.tooltip_text = PAD_PROFILE.action_label(action) + ". Current: " + _pad_label(action) + ". Choose a button. Occupied buttons swap when valid."
+        b.text = "%s   %s" % [_pad_short_action(action) if action in ["up","down","left","right"] else PAD_PROFILE.action_label(action),_pad_label(action)]
+        _set_input_detail(b,PAD_PROFILE.action_label(action) + ": " + _pad_label(action) + ". Select to change. Editor uses default A, B and D-pad.")
     for key in controller_axis_buttons:
         var b: Button = controller_axis_buttons[key]
         b.text = _controller_axis_label(key)
@@ -11437,7 +11473,7 @@ func _open_controller_ui() -> void:
     _hide_controller_settings()
     settings_ui.visible = false
     controller_ui.visible = true
-    controller_status.text = "Choose an action. Editing uses default A, B and D-pad."
+    controller_status.text = "Choose an action. Directions also navigate menus. Editor: default A, B and D-pad."
     _refresh_controller_controls()
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -11461,11 +11497,11 @@ func _open_controller_picker(action: String) -> void:
         var b: Button = controller_choice_buttons[code]
         var other: String = PAD_PROFILE.owner(bindings,int(code))
         var name_text: String = PAD_PROFILE.button_label(int(code))
-        b.text = name_text if other.is_empty() or other == action else name_text + " / " + PAD_PROFILE.action_label(other)
+        b.text = name_text if other.is_empty() or other == action else name_text + " / " + _pad_short_action(other)
         if other == action:
             b.text += " (CURRENT)"
         b.disabled = PAD_PROFILE.rebind(bindings,action,int(code)).is_empty()
-        b.tooltip_text = b.text + (". Cannot leave a required action unbound." if b.disabled else ". Select to confirm binding.")
+        _set_input_detail(b,name_text + (" / " + PAD_PROFILE.action_label(other) if not other.is_empty() else "") + (". Current binding." if other == action else "") + (". Cannot leave a required action unbound." if b.disabled else ". Select to confirm binding."))
     _focus_menu_controls(controller_pick_ui,"CANCEL")
 
 func _close_controller_picker() -> void:
@@ -11482,10 +11518,10 @@ func _choose_controller_button(code: int) -> bool:
         return false
     var action: String = controller_pending
     controller_profile["bindings"] = changed
-    controller_status.text = "%s: %s. Valid occupied bindings swapped." % [PAD_PROFILE.action_label(action),_pad_label(action)]
     _save_audio_settings()
     _refresh_controller_guidance()
     _close_controller_picker()
+    controller_status.text = "%s: %s. Valid occupied bindings swapped." % [PAD_PROFILE.action_label(action),_pad_label(action)]
     return true
 
 func _open_controller_sticks() -> void:
@@ -11546,10 +11582,10 @@ func _refresh_keyboard_keys() -> void:
         var custom: String = _alternate_key_label(number) if _is_supported_alternate_key(number) else ""
         button.text = "%s   %s" % [str(button.get_meta("key_display")), (custom if not custom.is_empty() else defaults)]
         var description: String = "Default active." if custom.is_empty() else ("Replacement: "+custom if replace_original_keys else "Extra: "+custom)
-        button.tooltip_text = "%s. Original: %s. %s" % [str(button.get_meta("key_display")),defaults,description]
+        _set_input_detail(button,"%s. Original: %s. %s" % [str(button.get_meta("key_display")),defaults,description])
     if keyboard_mode_button != null:
         keyboard_mode_button.text = "MODE: REPLACE ORIGINALS" if replace_original_keys else "MODE: KEEP ORIGINALS"
-        keyboard_mode_button.tooltip_text = "Replace removes original gameplay keys only for actions with a custom key. Tab, Enter and arrows still navigate menus. Reset restores all defaults."
+        _set_input_detail(keyboard_mode_button,"Replace removes originals for assigned actions. Tab, Enter and arrows still navigate menus. Reset restores defaults.")
     _refresh_keyboard_guidance()
 
 func _open_keyboard_ui() -> void:
@@ -11916,7 +11952,7 @@ func _accessible_button_description(button: Button) -> String:
     if button == null:
         return ""
     var label: String = button.text.strip_edges()
-    var explanation: String = button.tooltip_text.strip_edges()
+    var explanation: String = str(button.get_meta("input_detail",button.tooltip_text)).strip_edges()
     var description: String = label
     if not explanation.is_empty() and explanation != label:
         description = explanation if label.is_empty() else label + ". " + explanation

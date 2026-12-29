@@ -19,10 +19,17 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
     # Every visible direct interactive child must stay inside its modal.
     # Existing native QA covers intersections and dense catalogue geometry.
     for child in panel.get_children():
-        if child is BaseButton or child is Slider:
+        if child is BaseButton or child is Slider or child is Label:
             var control: Control = child as Control
             if control.is_visible_in_tree() and not Rect2(Vector2.ZERO, panel.size).encloses(control.get_rect()):
                 push_error("VISUAL QA FAILED: responsive control outside panel: %s %s %s" % [label, control.name, control.get_rect()])
+                return false
+    if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
+        var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")
+        for entry in rows.values():
+            var button: Button = entry as Button
+            if button.size.x > 282.5 or button.get_combined_minimum_size().x > 282.5:
+                push_error("INPUT VISUAL QA: oversized dense button %s %s" % [button.text,button.size])
                 return false
     var img: Image = root.get_texture().get_image()
     if img == null or img.is_empty():
@@ -80,6 +87,10 @@ func _run_capture() -> void:
     for action in sample:
         shop.call("_open_controller_picker",action)
         ok = bool(shop.call("_choose_controller_button",int(sample[action]))) and ok
+    var pad_buttons: Dictionary = shop.get("controller_action_buttons")
+    var pad_binding: Button = pad_buttons["desk"] as Button
+    pad_binding.mouse_entered.emit()
+    ok = pad_binding.tooltip_text.is_empty() and (shop.get("controller_status") as Label).text.contains("R3") and ok
     ok = (await _shot(shop,"controller_rebound_comfort",compact,"controller_ui")) and ok
     ok = (await _shot(shop,"controller_rebound_comfort",normal,"controller_ui")) and ok
     ok = (await _shot(shop,"controller_rebound_comfort",large,"controller_ui")) and ok
@@ -98,6 +109,10 @@ func _run_capture() -> void:
     for action in mapping:
         ok = bool(shop.call("_assign_keyboard_key",action,int(mapping[action]))) and ok
     shop.call("_refresh_keyboard_keys")
+    var keys: Dictionary = shop.get("keyboard_buttons")
+    var move_binding: Button = keys["right"] as Button
+    move_binding.mouse_entered.emit()
+    ok = move_binding.tooltip_text.is_empty() and (shop.get("keyboard_status") as Label).text.contains("Original") and ok
     ok = (await _shot(shop,"keyboard_replacement_comfort",compact,"keyboard_ui")) and ok
     ok = (await _shot(shop,"keyboard_replacement_comfort",normal,"keyboard_ui")) and ok
     ok = (await _shot(shop,"keyboard_replacement_comfort",large,"keyboard_ui")) and ok

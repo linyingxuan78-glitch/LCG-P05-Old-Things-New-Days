@@ -362,7 +362,14 @@ func _run() -> void:
             extra_event.echo = false
     _check(not bool(shop.call("_assign_keyboard_key","read",KEY_Q)), "Duplicate expanded shortcut accepted", problems)
     shop.call("_refresh_keyboard_keys")
-    _check((key_buttons["price_up"] as Button).text.contains("C") and (key_buttons["price_up"] as Button).tooltip_text.contains("Original"), "Remap button does not expose original and custom mapping", problems)
+    var price_binding: Button = key_buttons["price_up"] as Button
+    _check(price_binding.text.contains("C") and price_binding.tooltip_text.is_empty() and str(price_binding.get_meta("input_detail","")).contains("Original"), "Remap needs original and custom mapping without an obscuring popup", problems)
+    var detail_panel: Control = shop.get("keyboard_ui")
+    var detail_was_visible: bool = detail_panel.visible
+    detail_panel.visible = true
+    price_binding.mouse_entered.emit()
+    _check((shop.get("keyboard_status") as Label).text.contains("Original") and str(shop.call("_accessible_button_description",price_binding)).contains("Original"), "Remap detail must remain visually and audibly available", problems)
+    detail_panel.visible = detail_was_visible
     _check(str(shop.call("_display_binding","price_up","+")) == "C", "Visible price prompt does not reflect mapping", problems)
     var old_page: int = int(shop.get("desk_page"))
     shop.call("_change_catalog_page",-old_page)
@@ -847,7 +854,9 @@ func _qa_controller_profile(shop: Node, problems: Array[String]) -> void:
     var editor: Control = shop.get("controller_ui")
     var keys: Dictionary = shop.get("controller_action_buttons")
     _check(editor.visible and keys.size() == 22 and bool(shop.call("_world_ui_blocks_gameplay")),"Controller editor not isolated",problems)
-    (keys["use"] as Button).grab_focus()
+    var use_binding: Button = keys["use"] as Button
+    use_binding.grab_focus()
+    _check(use_binding.tooltip_text.is_empty() and (shop.get("controller_status") as Label).text.contains("SELECT") and str(shop.call("_accessible_button_description",use_binding)).contains("Editor uses default"),"Controller binding detail must stay in the status lane and readout",problems)
     shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
     var picker: Control = shop.get("controller_pick_ui")
     var choices: Dictionary = shop.get("controller_choice_buttons")

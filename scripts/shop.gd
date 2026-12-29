@@ -8057,6 +8057,12 @@ func _create_ui() -> void:
     _create_memory_card(hud_ui)
     hud_crosshair = _text(hud_ui, Vector2(625, 345), Vector2(28, 28), 28, Color("fcfaf6"))
     hud_crosshair.text = "+"
+    # A static two-tone reticle stays identifiable on both bright shelves and dark walls.
+    # Its outline does not depend on theme, hue or a timed pulse.
+    hud_crosshair.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    hud_crosshair.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+    hud_crosshair.add_theme_color_override("font_outline_color", Color.BLACK)
+    hud_crosshair.add_theme_constant_override("outline_size", 4)
     _create_context_action_hint(hud_ui)
     _create_picture_guides(hud_ui)
     _create_title_ui(ui_root)
@@ -8317,8 +8323,8 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         reserve_action = _reserve_action_label(collider) if at_reserve else "BACKROOM"
         finish_action=_finish_control_action(collider)
         at_finish=not finish_action.is_empty()
-    var use_key: String = "A" if tutorial_uses_controller else "E"
-    var desk_key: String = "X" if tutorial_uses_controller else "TAB"
+    var use_key: String = "A" if tutorial_uses_controller else _display_binding("interact","E")
+    var desk_key: String = "X" if tutorial_uses_controller else _display_binding("desk","TAB")
     var icon_number: int = -1
     var key_line: String = ""
     var detail: String = ""
@@ -8389,16 +8395,17 @@ func _refresh_context_action_hint(hit: int = -2, at_counter: bool = false, at_re
         detail = "Change empty shelf height"
     elif hit >= 0:
         icon_number = 1
-        key_line = "X   PRICE" if tutorial_uses_controller else "+ / −   PRICE"
+        key_line = "X   PRICE" if tutorial_uses_controller else "%s / %s   PRICE" % [_display_binding("price_up","+"),_display_binding("price_down","−")]
         detail = "Change price in the shop desk" if tutorial_uses_controller else "Change this shelf item's price"
     if icon_number < 0:
         context_action_panel.visible = false
         return
     _set_guide_texture(context_action_icon, "res://assets/ui_guides/guide_%d.png" % icon_number)
-    if context_action_key.text != key_line:
+    var content_changed: bool = context_action_key.text != key_line or context_action_text.text != detail
+    if content_changed:
         context_action_key.text = key_line
-    if context_action_text.text != detail:
         context_action_text.text = detail
+        _layout_context_action()
     context_action_panel.visible = true
 
 # Avoid repeated resource lookups while the same prompt remains visible.
@@ -11637,6 +11644,7 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
             if not last_status_message.is_empty():
                 if hud_message != null:
                     hud_message.text = last_status_message
+                    _layout_world_notice()
                 message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
                 if spoken_ui:
                     _speak_short(last_status_message)
@@ -12514,6 +12522,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
     _layout_world_hint()
+    _layout_world_notice()
     _layout_desk_header()
     # Theme changes can expand measured label rectangles. Reflow the
     # cards immediately, including the explicit reserve mode.
@@ -13186,6 +13195,38 @@ func _layout_world_hint() -> void:
     hud_hint.size.y = maxf(41.0,ceilf(line_height*float(lines)+4.0))
     hud_help_panel.size.y = hud_hint.size.y+16.0
 
+# Measure wrapped text at its intended fixed width, without shrinking the font.
+# The Label's wrapped minimum size and line count determine the initial frame.
+func _wrapped_hud_height(label: Label, width: float, minimum: float) -> float:
+    label.size.x = width
+    var font: Font = label.get_theme_font("font")
+    var font_size: int = label.get_theme_font_size("font_size")
+    var lines: int = maxi(label.get_line_count(), label.text.count("\n")+1)
+    var line_height: float = font.get_height(font_size) + float(label.get_theme_constant("line_spacing"))
+    return maxf(minimum, maxf(label.get_combined_minimum_size().y, ceilf(line_height * float(lines) + 4.0)))
+
+func _layout_world_notice() -> void:
+    if hud_message == null or hud_bottom_panel == null:
+        return
+    hud_message.size.y = _wrapped_hud_height(hud_message, 636.0, 38.0)
+    var height: float = hud_message.size.y + 12.0
+    hud_bottom_panel.size.y = height
+    hud_bottom_panel.position.y = 702.0 - height
+    _layout_context_action()
+
+func _layout_context_action() -> void:
+    if context_action_panel == null or context_action_key == null or context_action_text == null:
+        return
+    context_action_key.size.y = _wrapped_hud_height(context_action_key, 305.0, 32.0)
+    context_action_text.position.y = maxf(42.0, context_action_key.position.y + context_action_key.size.y + 3.0)
+    context_action_text.size.y = _wrapped_hud_height(context_action_text, 300.0, 34.0)
+    var height: float = maxf(82.0, context_action_text.position.y + context_action_text.size.y + 6.0)
+    context_action_panel.size.y = height
+    var bottom: float = 632.0
+    if hud_bottom_panel != null:
+        bottom = minf(bottom, hud_bottom_panel.position.y - 20.0)
+    context_action_panel.position.y = bottom - height
+
 func _sync_ambient_particles(window_focused: bool) -> void:
     if not is_instance_valid(ambient_motes) or desk_ui == null:
         return
@@ -13218,7 +13259,7 @@ func _sync_desk_hud() -> void:
     # The ledger obscures the centre of the world; its status and notices
     # remain available, but there is no aiming interaction while it is open.
     if hud_crosshair != null:
-        var aim_visible: bool=ledger_ui==null or not ledger_ui.visible
+        var aim_visible: bool = playing and not desk_open and not world_blocked
         if hud_crosshair.visible!=aim_visible:
             hud_crosshair.visible=aim_visible
     if hud_ui.visible != world_visible:
@@ -13765,6 +13806,7 @@ func _message(message_text: String) -> void:
             notice_history.pop_front()
     if hud_message != null:
         hud_message.text = message_text
+        _layout_world_notice()
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
     _sync_desk_hud()
     # Play once for a new readable notice, not on refresh, replay, or modal.
@@ -14511,7 +14553,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if qa_mode:
         qa_world_hud_refreshes += 1
     # Only three readable figures by default. Long statistics belong in LEDGER.
-    var next_status: String = "DAY %d     $%d     ★ %d" % [day, cash, day_sales]
+    var next_status: String = "DAY %d   ·   CASH $%d   ·   SALES %d" % [day, cash, day_sales]
     if hud_status.text != next_status:
         hud_status.text = next_status
         _layout_cash_hud()
@@ -14533,8 +14575,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     var at_finish: bool = not finish_action.is_empty()
     hud_help_panel.visible = _world_hud_hint_visible(hit, at_counter, at_reserve, at_finish, near_sorting, near_notes)
     _refresh_context_action_hint(hit, at_counter, at_reserve, reserve_action, at_finish, finish_action)
-    var use_key: String = "A" if tutorial_uses_controller else "E"
-    var desk_key: String = "X" if tutorial_uses_controller else "TAB"
+    var use_key: String = "A" if tutorial_uses_controller else _display_binding("interact","E")
+    var desk_key: String = "X" if tutorial_uses_controller else _display_binding("desk","TAB")
     if at_finish:
         hud_hint.text = "[%s] %s" % [use_key,finish_action]
     elif at_reserve:
@@ -14556,7 +14598,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     elif hit >= 0:
         hud_hint.text = _visual_shelf_hint(hit)
     else:
-        hud_hint.text = "X  SHOP      A  USE      START  PAUSE" if tutorial_uses_controller else "TAB  SHOP      E  USE      F1  HELP"
+        hud_hint.text = "X  SHOP      A  USE      START  PAUSE" if tutorial_uses_controller else "%s  SHOP      %s  USE      %s  HELP" % [desk_key,use_key,_display_binding("help","F1")]
     if previous_hint != hud_hint.text:
         _layout_world_hint()
     if community_finale_access != null:
@@ -15322,6 +15364,7 @@ func _process(delta: float) -> void:
         message_time -= delta
         if message_time <= 0.0:
             hud_message.text = ""
+            _layout_world_notice()
     if not desk_ui.visible:
         # First-time shoppers learn at their own pace. Keep customer movement
         # running for the first sale, but never close the shop automatically

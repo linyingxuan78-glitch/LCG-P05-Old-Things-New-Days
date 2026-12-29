@@ -24,6 +24,7 @@ func _run() -> void:
     shop.set("qa_mode", true)
     shop.call("_new_game")
     var problems: Array[String] = []
+    _qa_volume_slider_theme(shop,problems)
     _check(bool(shop.get("tutorial_active")), "New Game should start the tutorial", problems)
     _check(int(shop.get("tutorial_step")) == 0, "Step 0 should teach the desk", problems)
     var tutorial_key: Label = shop.get("tutorial_keycap")
@@ -913,3 +914,31 @@ func _qa_controller_profile(shop: Node, problems: Array[String]) -> void:
     _check(not confirm.visible and desk.visible and int(shop.get("day")) == 1,"Remapped back did not safely cancel day closure",problems)
     shop.call("_reset_controller_profile")
     _check(str(shop.call("_pad_label","use")) == "A" and str(shop.call("_pad_label","desk")) == "X" and str(shop.call("_pad_stick_name",true)) == "LEFT STICK","Controller reset did not restore defaults",problems)
+
+func _qa_volume_slider_theme(shop: Node, problems: Array[String]) -> void:
+    var previous: bool = bool(shop.get("high_contrast"))
+    var sliders: Array = (shop.get("volume_sliders") as Array).duplicate()
+    sliders.append(shop.get("narration_volume_slider"))
+    _check(sliders.size() == 6,"Six audio sliders required",problems)
+    for mode in [false,true,false]:
+        shop.set("high_contrast",mode)
+        shop.call("_apply_accessibility_node",shop.get("settings_ui"))
+        for item in sliders:
+            var slider: HSlider = item as HSlider
+            var track: StyleBoxFlat = slider.get_theme_stylebox("slider") as StyleBoxFlat
+            var filled: StyleBoxFlat = slider.get_theme_stylebox("grabber_area") as StyleBoxFlat
+            _check(track != null and filled != null,"Native volume slider tracks missing",problems)
+            if track != null and filled != null:
+                _check(track.bg_color == (Color("b8b8b8") if mode else Color("9baa9f")) and filled.bg_color == (Color.WHITE if mode else Color("f7e9c8")),"Slider theme not reversibly applied",problems)
+            var grip: Image = slider.get_theme_icon("grabber").get_image()
+            var focus: Image = slider.get_theme_icon("grabber_highlight").get_image()
+            _check(grip.get_size() == Vector2i(18,18) and focus.get_size() == grip.get_size(),"Slider thumb dimensions changed",problems)
+            _check(grip.get_pixel(8,8).is_equal_approx(Color("111111")) and focus.get_pixel(8,8).is_equal_approx(Color.WHITE),"Focus grip must visibly change shape, not just color",problems)
+            _check(slider.focus_mode != Control.FOCUS_NONE and slider.min_value == 0.0 and slider.max_value == 1.0 and is_equal_approx(slider.step,0.05),"Volume slider input contract changed",problems)
+            var previous_value: float = slider.value
+            for value in [0.0,0.5,1.0]:
+                slider.set_value_no_signal(value)
+                _check(is_equal_approx(slider.value,value),"Volume slider endpoint or midpoint unreachable",problems)
+            slider.set_value_no_signal(previous_value)
+    shop.set("high_contrast",previous)
+    shop.call("_apply_accessibility_node",shop.get("settings_ui"))

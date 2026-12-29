@@ -11244,6 +11244,7 @@ func _create_settings_ui(parent: Node) -> void:
         slider.set_meta("read_aloud_label", descriptions[i])
         slider.tooltip_text = "%s volume. Left or right arrow changes by five percent." % descriptions[i]
         settings_ui.add_child(slider)
+        _apply_volume_slider_theme(slider)
         slider.value_changed.connect(func(value: float): _change_volume(index,value))
         slider.focus_entered.connect(_speak_range_focus.bind(slider))
         volume_sliders.append(slider)
@@ -11304,6 +11305,7 @@ func _create_settings_ui(parent: Node) -> void:
     narration_volume_slider.set_meta("read_aloud_label","NARRATION VOLUME")
     narration_volume_slider.tooltip_text = "System speech volume; independent of recorded voices, music and effects. Left or right changes five percent."
     settings_ui.add_child(narration_volume_slider)
+    _apply_volume_slider_theme(narration_volume_slider)
     narration_volume_slider.focus_entered.connect(_speak_range_focus.bind(narration_volume_slider))
     narration_volume_slider.value_changed.connect(_change_narration_volume)
     _refresh_narration_volume()
@@ -13069,6 +13071,43 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
         outline.border_color = Color.WHITE if high_contrast else Color("d5bb93")
         slot.add_theme_stylebox_override("panel", outline)
 
+# Use the native Slider control, not a visual replacement. Numeric labels,
+# keyboard/gamepad input and narration retain their existing behavior.
+func _volume_slider_track(color: Color) -> StyleBoxFlat:
+    var track := StyleBoxFlat.new()
+    track.bg_color = color
+    track.set_corner_radius_all(3)
+    track.content_margin_top = 4.0
+    track.content_margin_bottom = 4.0
+    track.content_margin_left = 0.0
+    track.content_margin_right = 0.0
+    return track
+
+func _volume_slider_grip(rim: Color, highlighted: bool) -> ImageTexture:
+    # A shape change as well as a color change indicates hover / focus.
+    # Dark core stays distinct from both bright track segments.
+    var img := Image.create(18,18,false,Image.FORMAT_RGBA8)
+    img.fill(Color.TRANSPARENT)
+    img.fill_rect(Rect2i(2,1,14,16),rim)
+    img.fill_rect(Rect2i(0,3,18,12),rim)
+    img.fill_rect(Rect2i(3,4,12,10),Color("111111"))
+    if highlighted:
+        img.fill_rect(Rect2i(7,5,4,8),Color.WHITE)
+    return ImageTexture.create_from_image(img)
+
+func _apply_volume_slider_theme(slider: HSlider) -> void:
+    # All unfilled/filled segments contrast with their settings panel.
+    # Use position and numeric value as well as brightness to convey value.
+    var empty_color := Color("b8b8b8") if high_contrast else Color("9baa9f")
+    var fill_color := Color.WHITE if high_contrast else Color("f7e9c8")
+    var rim := Color.WHITE if high_contrast else Color("f7e9c8")
+    slider.add_theme_stylebox_override("slider",_volume_slider_track(empty_color))
+    slider.add_theme_stylebox_override("grabber_area",_volume_slider_track(fill_color))
+    slider.add_theme_stylebox_override("grabber_area_highlight",_volume_slider_track(fill_color))
+    slider.add_theme_icon_override("grabber",_volume_slider_grip(rim,false))
+    slider.add_theme_icon_override("grabber_highlight",_volume_slider_grip(UI_FOCUS_CONTRAST_COLOR,true))
+    slider.add_theme_icon_override("grabber_disabled",_volume_slider_grip(Color("b8b8b8"),false))
+
 func _apply_accessibility_node(node: Node) -> void:
     if node is Label or node is Button or node is RichTextLabel:
         var ui_control: Control = node as Control
@@ -13118,6 +13157,8 @@ func _apply_accessibility_node(node: Node) -> void:
             if high_contrast:
                 focus_style.border_color = UI_FOCUS_CONTRAST_COLOR
             btn.add_theme_stylebox_override("focus", focus_style)
+    elif node is HSlider and node.has_meta("read_aloud_label"):
+        _apply_volume_slider_theme(node as HSlider)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
         var flat: StyleBoxFlat = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat

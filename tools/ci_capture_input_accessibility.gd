@@ -5,6 +5,57 @@ const OUT_DIR: String = "res://documentation/windows_visual_previews"
 func _initialize() -> void:
     call_deferred("_run_capture")
 
+func _slinear(channel: float) -> float:
+    return channel / 12.92 if channel <= 0.04045 else pow((channel + 0.055)/1.055,2.4)
+
+func _luminance(c: Color) -> float:
+    return 0.2126*_slinear(c.r)+0.7152*_slinear(c.g)+0.0722*_slinear(c.b)
+
+func _contrast(a: Color,b: Color) -> float:
+    var la: float = _luminance(a)
+    var lb: float = _luminance(b)
+    return (maxf(la,lb)+0.05)/(minf(la,lb)+0.05)
+
+func _sample(img: Image, p: Vector2) -> Color:
+    var image_pos := Vector2i(roundi(p.x * img.get_width()/1280.0),roundi(p.y * img.get_height()/720.0))
+    return img.get_pixelv(image_pos)
+
+func _volume_controls(shop: Node3D) -> Array:
+    var sliders: Array = (shop.get("volume_sliders") as Array).duplicate()
+    sliders.append(shop.get("narration_volume_slider"))
+    return sliders
+
+func _volume_pixels(shop: Node3D, img: Image, label: String) -> bool:
+    var high: bool = bool(shop.get("high_contrast"))
+    var limit: float = 7.0 if high else 4.5
+    var expected_empty := Color("b8b8b8") if high else Color("9baa9f")
+    var expected_fill := Color.WHITE if high else Color("f7e9c8")
+    var ok: bool = true
+    for item in _volume_controls(shop):
+        var slider: HSlider = item as HSlider
+        var rect: Rect2 = slider.get_global_rect()
+        var center_y: float = rect.get_center().y
+        var bg: Color = _sample(img,Vector2(rect.end.x+12.0,center_y))
+        var left: Color = _sample(img,Vector2(rect.position.x+rect.size.x*0.18,center_y))
+        var right: Color = _sample(img,Vector2(rect.position.x+rect.size.x*0.82,center_y))
+        var expect_left: Color = expected_fill if slider.value > 0.25 else expected_empty
+        var expect_right: Color = expected_fill if slider.value > 0.75 else expected_empty
+        var left_ratio: float = _contrast(left,bg)
+        var right_ratio: float = _contrast(right,bg)
+        # Verify actual rendered RGB, not just declared theme values.
+        var color_ok: bool = Vector3(left.r,left.g,left.b).distance_to(Vector3(expect_left.r,expect_left.g,expect_left.b)) < 0.06 and Vector3(right.r,right.g,right.b).distance_to(Vector3(expect_right.r,expect_right.g,expect_right.b)) < 0.06
+        print("VOLUME PIXELS %s %s value=%.2f left=%.2f:1 right=%.2f:1 bg=%s left_rgb=%s right_rgb=%s" % [label,slider.get_meta("read_aloud_label"),slider.value,left_ratio,right_ratio,bg.to_html(false),left.to_html(false),right.to_html(false)])
+        if not color_ok or left_ratio < limit or right_ratio < limit:
+            push_error("VOLUME CONTRAST FAILED %s %s" % [label,slider.get_meta("read_aloud_label")])
+            ok = false
+        if slider.has_focus() and is_equal_approx(slider.value,0.5):
+            var grip_mark: Color = _sample(img,rect.get_center())
+            print("VOLUME FOCUS MARK %s %s rgb=%s" % [label,slider.get_meta("read_aloud_label"),grip_mark.to_html(false)])
+            if grip_mark.r < 0.93 or grip_mark.g < 0.93 or grip_mark.b < 0.93:
+                push_error("VOLUME FOCUS MARK FAILED " + label)
+                ok = false
+    return ok
+
 func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, panel: Control) -> bool:
     root.size = window_size
     await create_timer(0.55).timeout
@@ -46,6 +97,8 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         push_error("VISUAL QA FAILED: cannot write responsive image " + label)
         return false
     print("RESPONSIVE QA PNG: %s window=%s canvas=%s rendered=%s" % [label, root.size, ui_root.size, actual])
+    if label.begins_with("input_slider_"):
+        return _volume_pixels(shop,img,label)
     return true
 
 
@@ -72,6 +125,16 @@ func _run_capture() -> void:
     var ok: bool = true
     shop.call("_open_settings_menu")
     ok = (await _shot(shop,"settings_default",normal,"settings_ui")) and ok
+    var sliders: Array = _volume_controls(shop)
+    var initial_values: Array[float] = []
+    for item in sliders:
+        var slider: HSlider = item as HSlider
+        initial_values.append(slider.value)
+        slider.value = 0.5
+    (sliders[0] as HSlider).grab_focus()
+    ok = (await _shot(shop,"slider_mid_normal",normal,"settings_ui")) and ok
+    for i in range(sliders.size()):
+        (sliders[i] as HSlider).value = initial_values[i]
     shop.call("_open_controller_ui")
     ok = (await _shot(shop,"controller_default",normal,"controller_ui")) and ok
     shop.set("large_text",true)
@@ -103,6 +166,22 @@ func _run_capture() -> void:
     shop.call("_reset_controller_profile")
     shop.call("_close_controller_ui")
     ok = (await _shot(shop,"settings_comfort",normal,"settings_ui")) and ok
+    for item in sliders:
+        (item as HSlider).value = 0.5
+    (sliders[0] as HSlider).grab_focus()
+    ok = (await _shot(shop,"slider_mid_comfort",compact,"settings_ui")) and ok
+    (sliders[5] as HSlider).grab_focus()
+    ok = (await _shot(shop,"slider_mid_comfort",normal,"settings_ui")) and ok
+    (sliders[2] as HSlider).grab_focus()
+    ok = (await _shot(shop,"slider_mid_comfort",large,"settings_ui")) and ok
+    for i in range(sliders.size()):
+        (sliders[i] as HSlider).value = 0.0 if i % 2 == 0 else 1.0
+    ok = (await _shot(shop,"slider_limits_comfort",normal,"settings_ui")) and ok
+    for i in range(sliders.size()):
+        (sliders[i] as HSlider).value = 1.0 if i % 2 == 0 else 0.0
+    ok = (await _shot(shop,"slider_limits_reverse_comfort",normal,"settings_ui")) and ok
+    for i in range(sliders.size()):
+        (sliders[i] as HSlider).value = initial_values[i]
     shop.call("_open_keyboard_ui")
     ok = bool(shop.call("_toggle_keyboard_replacement")) and ok
     var mapping: Dictionary = {"desk":KEY_F8,"toggle_read":KEY_F10,"read_catalogue":KEY_F9,"back":KEY_B,"forward":KEY_Q,"interact":KEY_W}
@@ -120,7 +199,7 @@ func _run_capture() -> void:
     shop.call("_close_keyboard_ui")
     shop.call("_close_settings")
     if ok:
-        print("INPUT VISUAL QA PASS: 13 target frames; panel and direct control bounds")
+        print("INPUT VISUAL QA PASS: 19 target frames; panel bounds plus sampled volume track contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

@@ -12498,6 +12498,9 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     if ui_layer == null:
         return
     _apply_accessibility_node(ui_layer)
+    if hud_crosshair != null:
+        hud_crosshair.size = Vector2(28,28).max(hud_crosshair.get_combined_minimum_size())
+        hud_crosshair.position = Vector2(640,360) - hud_crosshair.size * 0.5
     if report_ui != null and report_ui.visible:
         _layout_financial_report()
     _layout_decoration_preview_hud()

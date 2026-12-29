@@ -146,7 +146,15 @@
       "candidate": "3ac1055269713e9d18050cb68762d63889afd9ed",
       "native_run": 52458593429,
       "windows_run": 52458593449,
-      "status": "CI and render review pending"
+      "status": "INITIAL REGRESSION FAIL (Inter large COMMUNITY DAY / CLOSE); corrected and retesting",
+      "retry_candidate": {
+        "sha": "bf370910a12a5d73ebf1a590b2d5d839fc2c3c00",
+        "linux": 52459179947,
+        "windows": 52459179984,
+        "w3": 52459179938,
+        "mat": 52459179991,
+        "status": "PENDING"
+      }
     }
   }
 }

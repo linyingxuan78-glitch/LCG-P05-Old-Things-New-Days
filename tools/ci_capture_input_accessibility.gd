@@ -78,7 +78,21 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
     if panel == shop.get("settings_ui"):
         var guidance: Label = shop.get("keyboard_speech_help") as Label
         var detail: Label = shop.get("settings_detail_label") as Label
-        if guidance.position.y+maxf(guidance.size.y,guidance.get_combined_minimum_size().y) > 357.0 or detail.position.y+maxf(detail.size.y,detail.get_combined_minimum_size().y) > 588.0:
+        if bool(shop.get("settings_zoom_200")):
+            var scroll: ScrollContainer = shop.get("settings_zoom_scroll") as ScrollContainer
+            var column: VBoxContainer = shop.get("settings_zoom_column") as VBoxContainer
+            var focused: Control = root.gui_get_focus_owner()
+            if not scroll.visible or scroll.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or column.size.x > scroll.size.x or detail.position.y+maxf(detail.size.y,detail.get_combined_minimum_size().y) > 615.5:
+                push_error("SETTINGS ZOOM QA: horizontal overflow or explanation covers footer")
+                return false
+            if focused == null or not column.is_ancestor_of(focused) or not scroll.get_global_rect().grow(1.0).encloses(focused.get_global_rect()):
+                push_error("SETTINGS ZOOM QA: focused row outside scroll viewport")
+                return false
+            for item in shop.get("settings_zoom_items"):
+                if item.has_meta("ui_original_font_size") and item.get_theme_font_size("font_size") != 2*int(item.get_meta("ui_original_font_size")):
+                    push_error("SETTINGS ZOOM QA: row not doubled")
+                    return false
+        elif guidance.position.y+maxf(guidance.size.y,guidance.get_combined_minimum_size().y) > 357.0 or detail.position.y+maxf(detail.size.y,detail.get_combined_minimum_size().y) > 588.0:
             push_error("SETTINGS DETAILS QA: explanation overlaps next control")
             return false
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
@@ -205,9 +219,30 @@ func _run_capture() -> void:
     ok = (await _shot(shop,"keyboard_replacement_comfort",large,"keyboard_ui")) and ok
     shop.call("_reset_keyboard_keys")
     shop.call("_close_keyboard_ui")
+    shop.call("_toggle_settings_zoom")
+    await process_frame
+    await process_frame
+    var zoom_scroll: ScrollContainer = shop.get("settings_zoom_scroll") as ScrollContainer
+    var last_setting: Button = shop.get("font_style_button") as Button
+    for res in [compact,normal,large]:
+        (sliders[0] as HSlider).grab_focus()
+        await process_frame
+        zoom_scroll.ensure_control_visible(sliders[0])
+        ok = (await _shot(shop,"settings_zoom_top",res,"settings_ui")) and ok
+        last_setting.grab_focus()
+        await process_frame
+        zoom_scroll.ensure_control_visible(last_setting)
+        ok = (await _shot(shop,"settings_zoom_bottom",res,"settings_ui")) and ok
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    (sliders[0] as HSlider).grab_focus()
+    await process_frame
+    zoom_scroll.ensure_control_visible(sliders[0])
+    ok = (await _shot(shop,"settings_zoom_standard",normal,"settings_ui")) and ok
+    shop.call("_toggle_settings_zoom")
     shop.call("_close_settings")
     if ok:
-        print("INPUT VISUAL QA PASS: 19 target frames; panel bounds plus sampled volume track contrast")
+        print("INPUT VISUAL QA PASS: 26 target frames; panel bounds, 200% settings reflow and sampled volume track contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

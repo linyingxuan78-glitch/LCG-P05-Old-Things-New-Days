@@ -628,6 +628,7 @@ func _run() -> void:
     _qa_nonvisual_business(shop, problems)
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
+    await _qa_settings_zoom(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -945,3 +946,73 @@ func _qa_volume_slider_theme(shop: Node, problems: Array[String]) -> void:
             slider.set_value_no_signal(previous_value)
     shop.set("high_contrast",previous)
     shop.call("_apply_accessibility_node",shop.get("settings_ui"))
+
+# True 200% in the settings page only; other menus must retain their own scale.
+func _qa_settings_zoom(shop: Node, problems: Array[String]) -> void:
+    shop.call("_open_settings_menu")
+    var panel: Control = shop.get("settings_ui")
+    var zoom: Button = shop.get("settings_zoom_button")
+    var done: Button = shop.get("settings_done_button")
+    var scroll: ScrollContainer = shop.get("settings_zoom_scroll")
+    var column: VBoxContainer = shop.get("settings_zoom_column")
+    var items: Array = shop.get("settings_zoom_items")
+    var detail: Label = shop.get("settings_detail_label")
+    var original_rects: Dictionary = {}
+    for item in items:
+        original_rects[item] = item.position
+    var initial_count: int = 0
+    for child in panel.get_children():
+        if child is Button or child is HSlider:
+            initial_count += 1
+    var original_hud_size: int = (shop.get("hud_crosshair") as Label).get_theme_font_size("font_size")
+    zoom.pressed.emit()
+    await process_frame
+    await process_frame
+    _check(bool(shop.get("settings_zoom_200")) and panel.size.is_equal_approx(Vector2(1160,680)), "Settings 200% mode did not activate", problems)
+    _check(scroll.visible and scroll.follow_focus and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and column.size.x <= scroll.size.x and scroll.get_v_scroll_bar().max_value > scroll.size.y, "Zoom must use one vertical scroll lane", problems)
+    _check((shop.get("hud_crosshair") as Label).get_theme_font_size("font_size") == original_hud_size,"Settings-only zoom affected gameplay HUD",problems)
+    var controls: Array[Control] = []
+    for item in items:
+        var control: Control = item as Control
+        _check(control.get_parent() == column and control.size.x <= scroll.size.x + 0.5, "Zoom row outside scroll width: " + str(control.name), problems)
+        if control.has_meta("ui_original_font_size"):
+            _check(control.get_theme_font_size("font_size") == int(control.get_meta("ui_original_font_size"))*2,"Zoom row not doubled: " + str(control.name),problems)
+        if control is HSlider:
+            _check(control.get_theme_icon("grabber").get_size() == Vector2(36,36),"Zoom slider grip did not double",problems)
+        if control.focus_mode != Control.FOCUS_NONE:
+            controls.append(control)
+    controls.append(zoom)
+    controls.append(done)
+    # One additional focus stop is the readable speech guide.
+    _check(controls.size() == initial_count + 1, "Zoom lost an existing input control", problems)
+    for index in range(controls.size()):
+        var control: Control = controls[index]
+        control.grab_focus()
+        await process_frame
+        _check(root.gui_get_focus_owner() == control,"Zoom focus not reachable: " + str(control.name),problems)
+        _check(control.find_next_valid_focus() == controls[(index+1)%controls.size()] and control.find_prev_valid_focus() == controls[(index+controls.size()-1)%controls.size()],"Zoom focus chain out of order",problems)
+        if column.is_ancestor_of(control):
+            var rect: Rect2 = control.get_global_rect()
+            var lane: Rect2 = scroll.get_global_rect()
+            _check(lane.grow(1.0).encloses(rect),"Focused zoom row not visible: " + str(control.name),problems)
+        if control is Button or control is HSlider:
+            shop.call("_show_settings_detail",control)
+            await process_frame
+            _check(detail.position.y + maxf(detail.size.y,detail.get_combined_minimum_size().y) <= 615.5,"Zoom explanation overlaps footer: " + str(control.name),problems)
+    var master: HSlider = (shop.get("volume_sliders") as Array)[0]
+    master.grab_focus()
+    master.value = 0.5
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_RIGHT))
+    _check(is_equal_approx(master.value,0.55),"Zoom slider D-pad input changed",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_DOWN))
+    _check(root.gui_get_focus_owner() == controls[1],"Zoom D-pad navigation failed",problems)
+    zoom.grab_focus()
+    zoom.pressed.emit()
+    await process_frame
+    await process_frame
+    _check(not bool(shop.get("settings_zoom_200")) and not scroll.visible and panel.size.is_equal_approx(Vector2(820,680)), "Settings compact mode did not restore",problems)
+    for item in items:
+        _check(item.get_parent() == panel and item.position.is_equal_approx(original_rects[item]),"Settings compact coordinates not restored",problems)
+    _check(master.get_theme_icon("grabber").get_size() == Vector2(18,18),"Compact slider grip did not restore",problems)
+    done.pressed.emit()
+    _check(not panel.visible,"Settings Done no longer closes the menu",problems)

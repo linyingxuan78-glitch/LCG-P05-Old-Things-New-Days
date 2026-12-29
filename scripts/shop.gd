@@ -740,6 +740,17 @@ var hud_ui: Control
 var desk_ui: Panel
 var report_ui: Panel
 var settings_ui: Panel
+# Independent enlarged settings view. Global legacy large-text stays reversible.
+var settings_zoom_200: bool = false
+var settings_zoom_button: Button
+var settings_done_button: Button
+var settings_zoom_scroll: ScrollContainer
+var settings_zoom_column: VBoxContainer
+var settings_zoom_items: Array[Control] = []
+var settings_zoom_originals: Dictionary = {}
+var settings_zoom_title: Label
+var settings_zoom_detail_heading: Label
+var settings_zoom_layout_active: bool = false
 const PAD_PROFILE = preload("res://scripts/controller_profile.gd")
 var controller_profile: Dictionary = PAD_PROFILE.defaults()
 var controller_ui: Panel
@@ -8673,7 +8684,12 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
     if menu == title_ui and preferred_text in ["CREDITS / LICENCES", "HOW TO PLAY", "HOW TO PLAY  (F1)", "PLAY TIME", "SAFETY", "QUIT GAME"]:
         _set_title_extras(true)
     var focusables: Array[Control] = []
-    for item in menu.get_children():
+    var reflowed_settings: bool = menu == settings_ui and settings_zoom_layout_active
+    var candidates: Array = settings_zoom_items.duplicate() if reflowed_settings else menu.get_children()
+    if reflowed_settings:
+        candidates.append(settings_zoom_button)
+        candidates.append(settings_done_button)
+    for item in candidates:
         if item is Control:
             var control: Control = item as Control
             if not control.visible or control.focus_mode == Control.FOCUS_NONE:
@@ -8683,15 +8699,20 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
             focusables.append(control)
     if focusables.is_empty():
         return
-    focusables.sort_custom(func(a: Control, b: Control) -> bool:
-        if absf(a.position.y - b.position.y) <= 8.0:
-            return a.position.x < b.position.x
-        return a.position.y < b.position.y
-    )
+    if not reflowed_settings:
+        focusables.sort_custom(func(a: Control, b: Control) -> bool:
+            if absf(a.position.y - b.position.y) <= 8.0:
+                return a.position.x < b.position.x
+            return a.position.y < b.position.y
+        )
     for index in range(focusables.size()):
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
+        if menu == settings_ui:
+            # Explicit vertical neighbors follow the same order as Tab / D-pad.
+            control.focus_neighbor_top = control.focus_previous
+            control.focus_neighbor_bottom = control.focus_next
     var target: Control = focusables[0]
     var current: Control = get_viewport().gui_get_focus_owner()
     if preserve_focus and current in focusables:
@@ -11229,6 +11250,7 @@ func _create_settings_ui(parent: Node) -> void:
     _center_panel(settings_ui)
     var title := _text(settings_ui, Vector2(30, 16), Vector2(500, 47), 29, Color("f4e6cf"))
     title.text = "AUDIO & ACCESSIBILITY"
+    settings_zoom_title = title
     var descriptions := ["MASTER", "MUSIC", "SOUNDS", "VOICES", "UI SOUNDS"]
     var values := [master_volume, music_volume, sfx_volume, recorded_voice_volume, ui_volume]
     for i in range(5):
@@ -11292,8 +11314,8 @@ func _create_settings_ui(parent: Node) -> void:
     hover_sound_button.add_theme_font_size_override("font_size", 14)
     hover_sound_button.set_meta("ui_original_font_size", 14)
     _refresh_hover_sound_button()
-    _button(settings_ui, "DONE", Vector2(282, 628), Vector2(242, 43), _close_settings)
-    # Independent speech channel; direct child uses the same focus loop.
+    settings_done_button = _button(settings_ui, "DONE", Vector2(282, 628), Vector2(242, 43), _close_settings)
+    # Independent speech channel; shares the focus loop in each layout.
     var speech_heading := _text(settings_ui, Vector2(565, 23), Vector2(230, 35), 21, COZY_PALETTE[0])
     speech_heading.text = "NARRATION"
     narration_volume_label = _text(settings_ui, Vector2(565, 68), Vector2(230, 29), 16, COZY_PALETTE[0])
@@ -11314,15 +11336,133 @@ func _create_settings_ui(parent: Node) -> void:
     keyboard_speech_help = _text(settings_ui, Vector2(565, 154), Vector2(230, 193), 16, COZY_PALETTE[0])
     var detail_heading := _text(settings_ui,Vector2(565,357),Vector2(230,30),17,COZY_PALETTE[0])
     detail_heading.text = "CONTROL DETAILS"
+    settings_zoom_detail_heading = detail_heading
     settings_detail_label = _text(settings_ui,Vector2(565,393),Vector2(230,184),16,COZY_PALETTE[0])
     settings_detail_label.text = "Select a control to read its purpose."
     var pad_settings := _button(settings_ui, "CONTROLLER", Vector2(565, 588), Vector2(230, 46), _open_controller_ui)
     pad_settings.tooltip_text = "Configure standard gamepad buttons, stick assignment, axis inversion, dead zone and look speed."
+    settings_zoom_button = _button(settings_ui,"SETTINGS 200%: OFF",Vector2(565,640),Vector2(230,32),_toggle_settings_zoom)
+    settings_zoom_button.add_theme_font_size_override("font_size",14)
+    settings_zoom_button.set_meta("ui_original_font_size",14)
+    settings_zoom_button.tooltip_text = "Double text size in this settings page only. Other menus retain the separate Large Type preference."
     _connect_settings_details()
+    _prepare_settings_zoom(speech_heading,keys_button,pad_settings)
     _refresh_keyboard_guidance()
     settings_ui.visible = false
     _refresh_accessibility_buttons()
     _refresh_voice_button()
+
+# Keep existing native controls, signals, state, narration and transactions.
+# Only layout changes; the old compact mode remains available at all times.
+func _prepare_settings_zoom(speech_heading: Label, keys_button: Button, pad_settings: Button) -> void:
+    for child in settings_ui.get_children():
+        if child is Control:
+            var control: Control = child as Control
+            settings_zoom_originals[control] = {"position":control.position,"size":control.size,"minimum":control.custom_minimum_size}
+            if control is Button and control.icon != null:
+                settings_zoom_originals[control]["icon_width"] = control.get_theme_constant("icon_max_width")
+    for i in range(volume_labels.size()):
+        settings_zoom_items.append(volume_labels[i])
+        settings_zoom_items.append(volume_sliders[i])
+    settings_zoom_items.append_array([speech_heading,narration_volume_label,narration_volume_slider,voice_button,keyboard_speech_help,narration_rate_button,narration_pitch_button,hover_sound_button,mouse_speed_button,keys_button,pad_settings])
+    for button in accessibility_buttons:
+        settings_zoom_items.append(button)
+    settings_zoom_items.append(font_style_button)
+    settings_zoom_scroll = ScrollContainer.new()
+    settings_zoom_scroll.name = "SettingsTextScroll"
+    settings_zoom_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    settings_zoom_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    settings_zoom_scroll.follow_focus = true
+    settings_zoom_scroll.focus_mode = Control.FOCUS_NONE
+    settings_zoom_scroll.set_position(Vector2(24,94))
+    settings_zoom_scroll.set_size(Vector2(700,509))
+    settings_ui.add_child(settings_zoom_scroll)
+    settings_zoom_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    settings_zoom_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    settings_zoom_column = VBoxContainer.new()
+    settings_zoom_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    settings_zoom_column.add_theme_constant_override("separation",12)
+    settings_zoom_scroll.add_child(settings_zoom_column)
+    settings_zoom_scroll.hide()
+    keyboard_speech_help.focus_entered.connect(_settings_zoom_guide_focus.bind(true))
+    keyboard_speech_help.focus_exited.connect(_settings_zoom_guide_focus.bind(false))
+    _layout_settings_zoom()
+
+func _settings_zoom_guide_focus(focused: bool) -> void:
+    if focused:
+        var mark := StyleBoxFlat.new()
+        mark.bg_color = Color("292929")
+        mark.border_color = UI_FOCUS_CONTRAST_COLOR
+        mark.set_border_width_all(3)
+        mark.content_margin_top = 0.0
+        mark.content_margin_bottom = 0.0
+        mark.content_margin_left = 0.0
+        mark.content_margin_right = 0.0
+        keyboard_speech_help.add_theme_stylebox_override("normal",mark)
+        settings_detail_label.text = "SPEECH SHORTCUTS\nRead these instructions or use the read-focus shortcut. Tab continues to the next setting."
+        if spoken_ui:
+            _speak_short(keyboard_speech_help.text)
+    else:
+        keyboard_speech_help.remove_theme_stylebox_override("normal")
+
+func _settings_scale_for(node: Node) -> float:
+    if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
+        return 2.0
+    return UI_LARGE_TEXT_FACTOR if large_text else 1.0
+
+func _toggle_settings_zoom() -> void:
+    settings_zoom_200 = not settings_zoom_200
+    _layout_settings_zoom()
+    _apply_accessibility_node(settings_ui)
+    _focus_menu_controls(settings_ui,settings_zoom_button.text)
+    _show_settings_detail(settings_zoom_button)
+    _save_audio_settings()
+
+func _settings_set_rect(control: Control, at: Vector2, dimensions: Vector2) -> void:
+    control.custom_minimum_size = Vector2.ZERO
+    control.position = at
+    control.size = dimensions
+
+func _layout_settings_zoom() -> void:
+    if settings_zoom_scroll == null:
+        return
+    settings_zoom_button.text = "SETTINGS 200%: " + ("ON" if settings_zoom_200 else "OFF")
+    if settings_zoom_200 == settings_zoom_layout_active:
+        return
+    settings_zoom_layout_active = settings_zoom_200
+    var active_size := Vector2(1160,680) if settings_zoom_200 else Vector2(820,680)
+    settings_ui.custom_minimum_size = active_size
+    settings_ui.size = active_size
+    _center_panel(settings_ui)
+    if settings_zoom_200:
+        for control in settings_zoom_items:
+            control.reparent(settings_zoom_column,false)
+            control.custom_minimum_size = Vector2(0,64) if control is Button else (Vector2(0,40) if control is HSlider else Vector2.ZERO)
+            control.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+            if control is Button and settings_zoom_originals[control].has("icon_width"):
+                control.add_theme_constant_override("icon_max_width",2 * int(settings_zoom_originals[control]["icon_width"]))
+        _settings_set_rect(settings_zoom_title,Vector2(24,12),Vector2(1110,76))
+        _settings_set_rect(settings_zoom_detail_heading,Vector2(746,94),Vector2(390,48))
+        _settings_set_rect(settings_detail_label,Vector2(746,150),Vector2(390,447))
+        _settings_set_rect(settings_zoom_button,Vector2(24,615),Vector2(700,52))
+        _settings_set_rect(settings_done_button,Vector2(746,615),Vector2(390,52))
+        keyboard_speech_help.focus_mode = Control.FOCUS_ALL
+        settings_zoom_scroll.show()
+    else:
+        settings_zoom_scroll.hide()
+        keyboard_speech_help.focus_mode = Control.FOCUS_NONE
+        for control in settings_zoom_items:
+            control.reparent(settings_ui,false)
+        # Remove doubled font minimums before restoring compact coordinates.
+        _apply_accessibility_node(settings_ui)
+        for control in settings_zoom_originals:
+            var original: Dictionary = settings_zoom_originals[control]
+            control.custom_minimum_size = original["minimum"]
+            control.position = original["position"]
+            control.size = original["size"]
+            if control is Button and original.has("icon_width"):
+                control.add_theme_constant_override("icon_max_width",int(original["icon_width"]))
+        settings_zoom_scroll.set_deferred("scroll_vertical",0)
 
 # Optional alternate keys for players who cannot comfortably reach the default
 # keyboard layout. Essential original controls and arrow movement remain.
@@ -11868,7 +12008,7 @@ func _refresh_accessibility_buttons() -> void:
     var feature_names := ["LARGE TYPE", "CONTRAST", "LESS MOTION", "PICTURE HINTS", "SMALL HUD", "CALM CAMERA", "SOFT LIGHT"]
     var feature_states := [large_text, high_contrast, reduced_motion, picture_guides, compact_hud, gentle_camera, soft_lighting]
     var feature_details := [
-        "Bigger menu text", "White text and dark surfaces",
+        "Slightly larger text across existing menus. For double text in this page, use SETTINGS 200%.", "White text and dark surfaces",
         "Turns off cosmetic motion", "Shows illustrated prompts",
         "Smaller on-screen text panels", "Softer mouse camera movement",
         "Gentler world lighting"
@@ -12135,6 +12275,8 @@ func _focused_readout(focused: Control = null) -> String:
         focused = null
     if splash_ui != null and splash_ui.visible:
         return "Old Things, New Days. Enter skips the opening. %s toggles read aloud." % _display_binding("toggle_read","F6")
+    if focused == keyboard_speech_help and focused != null:
+        return keyboard_speech_help.text
     if focused == help_guide_scroll and focused != null and help_guide_text != null:
         return help_guide_text.text
     if focused == keepsake_album_scroll and focused != null and keepsake_album_caption != null:
@@ -13064,6 +13206,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
         _refresh_show_me()
     if ui_layer == null:
         return
+    _layout_settings_zoom()
     _apply_accessibility_node(ui_layer)
     if hud_crosshair != null:
         hud_crosshair.size = Vector2(28,28).max(hud_crosshair.get_combined_minimum_size())
@@ -13111,17 +13254,17 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
 
 # Use the native Slider control, not a visual replacement. Numeric labels,
 # keyboard/gamepad input and narration retain their existing behavior.
-func _volume_slider_track(color: Color) -> StyleBoxFlat:
+func _volume_slider_track(color: Color, factor: float = 1.0) -> StyleBoxFlat:
     var track := StyleBoxFlat.new()
     track.bg_color = color
     track.set_corner_radius_all(3)
-    track.content_margin_top = 4.0
-    track.content_margin_bottom = 4.0
+    track.content_margin_top = 4.0 * factor
+    track.content_margin_bottom = 4.0 * factor
     track.content_margin_left = 0.0
     track.content_margin_right = 0.0
     return track
 
-func _volume_slider_grip(rim: Color, highlighted: bool) -> ImageTexture:
+func _volume_slider_grip(rim: Color, highlighted: bool, doubled: bool = false) -> ImageTexture:
     # A shape change as well as a color change indicates hover / focus.
     # Dark core stays distinct from both bright track segments.
     var img := Image.create(18,18,false,Image.FORMAT_RGBA8)
@@ -13131,6 +13274,8 @@ func _volume_slider_grip(rim: Color, highlighted: bool) -> ImageTexture:
     img.fill_rect(Rect2i(3,4,12,10),Color("111111"))
     if highlighted:
         img.fill_rect(Rect2i(7,5,4,8),Color.WHITE)
+    if doubled:
+        img.resize(36,36,Image.INTERPOLATE_NEAREST)
     return ImageTexture.create_from_image(img)
 
 func _apply_volume_slider_theme(slider: HSlider) -> void:
@@ -13139,12 +13284,14 @@ func _apply_volume_slider_theme(slider: HSlider) -> void:
     var empty_color := Color("b8b8b8") if high_contrast else Color("9baa9f")
     var fill_color := Color.WHITE if high_contrast else Color("f7e9c8")
     var rim := Color.WHITE if high_contrast else Color("f7e9c8")
-    slider.add_theme_stylebox_override("slider",_volume_slider_track(empty_color))
-    slider.add_theme_stylebox_override("grabber_area",_volume_slider_track(fill_color))
-    slider.add_theme_stylebox_override("grabber_area_highlight",_volume_slider_track(fill_color))
-    slider.add_theme_icon_override("grabber",_volume_slider_grip(rim,false))
-    slider.add_theme_icon_override("grabber_highlight",_volume_slider_grip(UI_FOCUS_CONTRAST_COLOR,true))
-    slider.add_theme_icon_override("grabber_disabled",_volume_slider_grip(Color("b8b8b8"),false))
+    var doubled: bool = settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(slider)
+    var track_factor: float = 2.0 if doubled else 1.0
+    slider.add_theme_stylebox_override("slider",_volume_slider_track(empty_color,track_factor))
+    slider.add_theme_stylebox_override("grabber_area",_volume_slider_track(fill_color,track_factor))
+    slider.add_theme_stylebox_override("grabber_area_highlight",_volume_slider_track(fill_color,track_factor))
+    slider.add_theme_icon_override("grabber",_volume_slider_grip(rim,false,doubled))
+    slider.add_theme_icon_override("grabber_highlight",_volume_slider_grip(UI_FOCUS_CONTRAST_COLOR,true,doubled))
+    slider.add_theme_icon_override("grabber_disabled",_volume_slider_grip(Color("b8b8b8"),false,doubled))
 
 func _apply_accessibility_node(node: Node) -> void:
     if node is Label or node is Button or node is RichTextLabel:
@@ -13157,13 +13304,13 @@ func _apply_accessibility_node(node: Node) -> void:
     if node is Label and node.has_meta("ui_original_font_size"):
         var lab: Label = node as Label
         var base_size: int = int(node.get_meta("ui_original_font_size"))
-        lab.add_theme_font_size_override("font_size", roundi(float(base_size) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
+        lab.add_theme_font_size_override("font_size", roundi(float(base_size) * _settings_scale_for(node)))
         var normal_color: Color = node.get_meta("ui_original_color")
         lab.add_theme_color_override("font_color", Color.WHITE if high_contrast else normal_color)
     elif node is Button and node.has_meta("ui_original_font_size"):
         var btn: Button = node as Button
         btn.scale = Vector2.ONE
-        btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * (UI_LARGE_TEXT_FACTOR if large_text else 1.0)))
+        btn.add_theme_font_size_override("font_size", roundi(float(node.get_meta("ui_original_font_size")) * _settings_scale_for(node)))
         # Keep high-contrast surfaces dark with at least 7:1 text contrast.
         # Distinct dark tones communicate interaction without moving targets.
         # Restore the exact original palette when leaving contrast mode.
@@ -13236,6 +13383,7 @@ func _open_settings_menu() -> void:
         settings_source = "desk"
     else:
         settings_source = "title"
+    _layout_settings_zoom()
     settings_ui.visible = true
     title_ui.visible = false
     desk_ui.visible = false
@@ -18020,7 +18168,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"settings_zoom_200":settings_zoom_200,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -18051,6 +18199,7 @@ func _load_audio_settings() -> void:
     ui_volume = clampf(float(prefs.get("ui",sfx_volume)),0.0,1.0)
     hover_sounds = _hover_preference(prefs)
     large_text = bool(prefs.get("large_text", false))
+    settings_zoom_200 = bool(prefs.get("settings_zoom_200", false))
     high_contrast = bool(prefs.get("high_contrast", false))
     reduced_motion = bool(prefs.get("reduced_motion", false))
     picture_guides = bool(prefs.get("picture_guides", true))

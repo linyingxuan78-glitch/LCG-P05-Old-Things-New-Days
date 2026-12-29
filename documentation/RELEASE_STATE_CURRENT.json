@@ -153,7 +153,12 @@
         "windows": 52459179984,
         "w3": 52459179938,
         "mat": 52459179991,
-        "status": "PENDING"
+        "status": "LINUX 24/24 PASS including UI overlap and shelf state; Windows/W3/MAT pending at last check",
+        "native_suite_results": {
+          "qa_v0141_ui_input": "PASS",
+          "qa_v0159_world_shelf_wayfinding": "PASS",
+          "total": "24/24"
+        }
       }
     }
   }

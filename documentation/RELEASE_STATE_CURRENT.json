@@ -153,13 +153,48 @@
         "windows": 52459179984,
         "w3": 52459179938,
         "mat": 52459179991,
-        "status": "LINUX 24/24 PASS including UI overlap and shelf state; Windows/W3/MAT pending at last check",
+        "status": "ALL FOUR CI SUCCESS; exact 1080p backroom header screenshot independently reviewed, no header text overlap or clipping in that case",
         "native_suite_results": {
           "qa_v0141_ui_input": "PASS",
           "qa_v0159_world_shelf_wayfinding": "PASS",
           "total": "24/24"
+        },
+        "rendered_review": {
+          "artifact_id": 18118084366,
+          "zip_sha256": "c7470fa4897372e9db261d9f077e4f464a64561593270d37b44aa279922f4fc2",
+          "entries": 709,
+          "crc": "PASS",
+          "file": "backroom_catalogue_comfort_1920x1080.png",
+          "finding": "LOCAL OFFER / ALL 9 and COMMUNITY DAY / CLOSE separated; bounded rendered review only"
         }
       }
     }
+  },
+  "keyboard_accessibility_increment": {
+    "source_commit": "2c394e14c25528a49e12f8133ca3459f0cb754a1",
+    "scope": "21 optional keyboard actions (was 12); capture isolation; duplicate/modifier guard; custom price guidance; original bindings remain",
+    "source_runs": {
+      "linux": 52472545380,
+      "windows": 52472545345,
+      "mat": 52472545353,
+      "w3": 52472545381,
+      "status": "LINUX WINDOWS MAT SUCCESS; W3 pending"
+    },
+    "test_commit": "fa0e91d3737480ab9c68ada2a06b0e077cdb4c3b",
+    "test_runs": {
+      "linux": 52472665984,
+      "windows": 52472666235,
+      "status": "LINUX 24/24 PASS INCLUDING qa_v014_onboarding_and_accessibility; Windows pending"
+    },
+    "visual_capture": {
+      "commit": "32035080572a03c6c193f11deeab65a1aaa85a55",
+      "linux": 52473224085,
+      "w3": 52473224066,
+      "verification_commit": "c7921273be1869f65e66c66b02e8ec87e40a64a5",
+      "verification_w3": 52473242936,
+      "status": "CI pending; four additional 720p/1080p and 960x540 keyboard renders required"
+    },
+    "full_remap": "NOT COMPLETE; replacing originals, controller/mouse/analog reconfigure, all dynamic prompts and physical testing remain",
+    "mandatory_gates": "PRESERVED"
   }
 }

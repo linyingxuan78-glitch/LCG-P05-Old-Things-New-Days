@@ -20,8 +20,8 @@ Release is on HOLD. No gate waived. Runtime version and save schema unchanged. T
 
 ## Verification
 
-Source CI at 39f96c1: Linux 52476539311 SUCCESS; Windows MAT 52476539269 SUCCESS; Windows main 52476539281, W3 52476539265 requested, running at initial audit. 
-Regression commit 7832bd7ea8c5af283aca706c1f588fc2e8fe2504: Linux 52476958001 / Windows 52476957896 requested; do not claim the test passed until completed logs are checked.
+Source CI at 39f96c1: Linux 52476539311 SUCCESS; Windows MAT 52476539269 SUCCESS; Windows main 52476539281 SUCCESS; W3 52476539265 running at audit. 
+Regression commit 7832bd7ea8c5af283aca706c1f588fc2e8fe2504: Linux 52476958001 SUCCESS; job 162341917945 explicitly passed qa_v014_onboarding_and_accessibility (06/24, exit 0, errors 0), and all 24 suites. Windows 52476957896 running; not yet a pass.
 
 The new QA covers F6, separate narration level and mute, F7 content and state invariance, then keyboard focus/activation through buy, stock, price, close desk, deterministic checkout transaction, notification, cancel/confirm day closure, report and save payload restore. The shopper is a deterministic fixture; no claim that a real blind player independently completed all live shopping/assistance/bargaining paths. No physical TTS is tested by silent headless QA.
 

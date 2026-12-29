@@ -1243,7 +1243,7 @@ func _check_readable_world_hud(shop: Node, problems: Array[String]) -> void:
     var reticle: Label = shop.get("hud_crosshair") as Label
     var status: Label = shop.get("hud_status") as Label
     var cash_before: int = int(shop.get("cash"))
-    var long_notice: String = "SAVE FAILED. Your current session is still active; check disk space or permissions.\nYour unsaved progress is still present. Use the notice history to review the complete message."
+    var long_notice: String = "SAVE FAILED. Your current session is still active; check disk space or permissions.\nYour unsaved progress is still present.\nUse the notice history to review the complete message."
     for face in [0,1]:
         for enlarged in [false,true]:
             shop.set("font_mode",face)
@@ -1315,6 +1315,10 @@ func _check_notice_slide(shop: Node, problems: Array[String]) -> void:
     var count: int = int(marker.get("trigger_count"))
     var hud: Control = shop.get("hud_bottom_panel") as Control
     var label: Label = shop.get("hud_message") as Label
+    # Measure the same content before playing its accent. A different notice
+    # may legitimately reflow the panel, but animation must never move text.
+    label.text = "A new world notice"
+    shop.call("_layout_world_notice")
     var rect_before: Rect2 = label.get_rect()
     var cash_before: int = int(shop.get("cash"))
     var dust: Control = vfx.get("dust_accent") as Control

@@ -8751,9 +8751,9 @@ func _create_desk_ui(parent: Node) -> void:
     desk_show_all_button.add_theme_font_size_override("font_size", 14)
     desk_show_all_button.set_meta("ui_original_font_size", 14)
     desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
-    _button(desk_ui, "LEDGER", Vector2(534, 17), Vector2(94, 39), _open_ledger)
-    community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(634, 17), Vector2(170, 39), _open_community_finale)
-    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(810, 17), Vector2(116, 39), _toggle_desk, "navigation")
+    _button(desk_ui, "LEDGER", Vector2(532, 17), Vector2(94, 39), _open_ledger)
+    community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(630, 17), Vector2(176, 39), _open_community_finale)
+    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(818, 17), Vector2(116, 39), _toggle_desk, "navigation")
     desk_stats = _text(desk_ui, Vector2(24, 65), Vector2(490, 40), 19, COZY_PALETTE[0])
     desk_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     desk_price_legend = _text(desk_ui, Vector2(530, 65), Vector2(390, 40), 15, COZY_PALETTE[0])

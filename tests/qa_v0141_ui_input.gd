@@ -125,8 +125,11 @@ func _check_desk_header_targets(shop: Node, problems: Array[String]) -> void:
                             problems.append("Desk header overlap: " + b.text + " font=" + str(font_choice) + " large=" + str(enlarged) + " finale=" + finale_text)
                     rectangles.append(rect)
                     count += 1
-                if count != 7:
-                    problems.append("Desk header must retain all seven action targets")
+                # The compact header retains seven existing actions and adds
+                # the 200% catalogue toggle. Check all eight rectangles above.
+                var zoom: Button = shop.get("desk_zoom_button") as Button
+                if count != 8 or zoom == null or zoom.get_parent() != desk or zoom.position.y != 17.0 or zoom.text != "200%":
+                    problems.append("Desk header must retain seven original actions plus the text zoom toggle")
     community.text = old_text
     shop.set("font_mode",old_font)
     shop.set("large_text",old_large)

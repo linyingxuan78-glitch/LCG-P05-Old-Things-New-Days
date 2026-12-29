@@ -11461,6 +11461,55 @@ func _desk_accessible_context() -> String:
         context += " " + _tutorial_instruction(true)
     return context
 
+# On-demand spoken world information, independent of picture-guide visibility.
+# Read actual sale quantities and condition-adjusted prices without changing
+# inventory, targeting, timing, interaction permissions or the save schema.
+func _spoken_shelf_summary(slot: int) -> String:
+    if slot<0 or slot>=SHELF_LABELS.size():
+        return ""
+    var summary: String="Shelf %d. %s. %d of %d places occupied." % [slot+1,SHELF_LABELS[slot],_shelf_inventory_count(slot),SHELF_CAPACITY]
+    for sku in range(PRODUCTS.size()):
+        if _product_shelf(sku)!=slot or stock[sku]<=0:
+            continue
+        var low: int=999
+        var high: int=0
+        for ordinal in range(stock[sku]):
+            var asking: int=_unit_asking_price(sku,ordinal)
+            low=mini(low,asking)
+            high=maxi(high,asking)
+        var cost_text: String="%d dollars each" % low if low==high else "%d to %d dollars each" % [low,high]
+        summary+=" %s, %d available, %s." % [PRODUCTS[sku]["name"],stock[sku],cost_text]
+    if _shelf_inventory_count(slot)==0:
+        summary+=" Empty shelf."
+    return summary
+
+func _spoken_world_target(collider: Object) -> String:
+    var result: String=""
+    var finish_action: String=_finish_control_action(collider)
+    var use_key: String="A" if tutorial_uses_controller else "E"
+    var desk_key: String="X" if tutorial_uses_controller else "Tab"
+    if not finish_action.is_empty():
+        result="Decoration station. %s. %s. Press %s to interact." % [finish_action,_decoration_control_hint(finish_action),use_key]
+    elif _backroom_from_collider(collider) and not tutorial_active:
+        result="Stockroom. %s. Reserve %d of %d. Use %s to manage stock at the desk." % [_reserve_action_label(collider),_backroom_total(),_active_backroom_capacity(),desk_key]
+    elif _counter_from_view_collider(collider):
+        result="Shop counter. Press %s or %s for the shop desk." % [use_key,desk_key]
+    else:
+        var sku: int=_shelf_from_view_collider(collider)
+        if collider is StaticBody3D and collider.has_meta("item_index"):
+            result=_spoken_shelf_summary(int(collider.get_meta("item_index",-1)))
+        elif sku>=0 and sku<PRODUCTS.size():
+            result=_spoken_shelf_summary(_product_shelf(sku))
+    if carrying>=0 and carrying<PRODUCTS.size():
+        var destination: int=_product_shelf(carrying)
+        if _near_matching_shelf():
+            result+=" Matching shelf nearby. Press %s to place the item, or use Stock at the desk." % use_key
+        else:
+            result+=" Target shelf %d, %s. You can open the desk with %s and choose Stock without aiming at a shelf." % [destination+1,SHELF_LABELS[destination],desk_key]
+    if result.is_empty():
+        result="No display in view. Press %s for the shop desk." % desk_key
+    return result.strip_edges()
+
 func _read_focused_control() -> void:
     if show_me_active and help_ui.visible:
         _read_show_me()
@@ -11514,6 +11563,8 @@ func _read_focused_control() -> void:
                 status += " " + _shopper_story(last_customer_appearance)
         if carrying >= 0:
             status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
+        if _world_guides_available():
+            status += " " + _spoken_world_target(_query_view_collider())
         if not last_status_message.is_empty():
             status += " Latest notice: " + last_status_message
         _speak_short(status)

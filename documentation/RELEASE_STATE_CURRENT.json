@@ -51,7 +51,7 @@
     }
   },
   "shelf_visual_review": {
-    "status": "QA_PARSE_CORRECTION_AND_CLOTHING_REFILL_TEST_PENDING_CI",
+    "status": "NATIVE_AND_WINDOWS_PASS_AD72CA8; PRIOR_RENDER_REVIEWED; ACCESSIBILITY_INCREMENT_PENDING",
     "artifact": 17345096135,
     "scripted_tour": "CI_REQUESTED_NOT_TESTED",
     "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md",
@@ -82,11 +82,39 @@
         52451050202
       ],
       "reason": "duplicate local variable total in qa_v0163_save_recovery.gd; all failed at import, no new gameplay result"
+    },
+    "rendered_previous_candidate": {
+      "sha": "cc863c366acf1593ce39fb74ebc9effada79dd3b",
+      "run": 52450536187,
+      "artifact": 18116266894,
+      "zip_sha256": "44e14b1daf74011ee0f628a17701eeee736088eb48be80dd9b3973e99f6e6ca1",
+      "crc": "PASS",
+      "entries": 709,
+      "review": "Opening shelf front and aisle contact sheet inspected; featured red rail and clothing sample sign visible; small goods still sparse, six real cells unchanged; earlier price text only."
     }
   },
   "appearance_configured_cases": 182,
   "appearance_fully_visually_verified": false,
   "live_theme_count": 4,
   "readonly_decor_catalogue_count": 8,
-  "final_player_experience_audit": "documentation/FINAL_PLAYER_EXPERIENCE_AUDIT_2026-12-29.md"
+  "final_player_experience_audit": "documentation/FINAL_PLAYER_EXPERIENCE_AUDIT_2026-12-29.md",
+  "latest_verified_internal_candidate": {
+    "sha": "ad72ca8ba2fdaf2275490c5712a92e7120312137",
+    "linux_run": 52453188010,
+    "windows_run": 52453187998,
+    "artifact_id": 18116463098,
+    "zip_bytes": 39353170,
+    "zip_sha256": "44c5e749189c7db9c3a0ebe049b8194606a63664d19163e9b87421df7abe4f8d",
+    "exe_bytes": 109365232,
+    "exe_sha256": "3888c987e5eb256ea3fdb3fbb1e2311f1156f265f368b6cb8a18cd22a7b1d106",
+    "crc": "PASS",
+    "native_suites": 24,
+    "standalone": "PASS",
+    "drive": "NOT_REPLACED"
+  },
+  "accessibility_increment": {
+    "scope": "F2 current display and condition-adjusted price/count, stockroom/finish/counter context, carried shelf destination and existing desk alternative; independent of picture guidance; no full nonvisual claim",
+    "status": "CANDIDATE_PENDING_NATIVE_RENDER_AND_HUMAN_TEST",
+    "mandatory_gates": "PRESERVED"
+  }
 }

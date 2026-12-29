@@ -49,6 +49,9 @@ func _run() -> void:
         shop.call("_refresh_ui")
         _check(shop.call("_near_matching_shelf"), "Near shelf should count even without direct gaze", issues)
         _check(card_key.text.contains("E"), "Nearby icon should state the one-key action", issues)
+        var spoken_near: String=str(shop.call("_spoken_world_target",shelf0))
+        _check(spoken_near.contains("Shelf 1") and spoken_near.contains("Matching shelf nearby") and spoken_near.contains("Press E"),"Read-aloud identifies nearby matching display without aiming",issues)
+        _check(str(shop.call("_spoken_shelf_summary",-1)).is_empty(),"Invalid narration shelf rejected",issues)
         var controller := InputEventJoypadButton.new()
         controller.button_index = JOY_BUTTON_A
         controller.pressed = true
@@ -82,6 +85,10 @@ func _run() -> void:
         _check(holder.get_children() == previous_models and not previous_models.is_empty(), "Repricing recreated displayed models", issues)
         _check(placard.text.contains("$%d" % (old_price + 1)), "Repricing did not update shelf placard", issues)
         _check(int(shop.get("cash")) == old_cash and int((shop.get("stock") as Array)[0]) == before + 1, "Repricing altered inventory or cash", issues)
+        var speech_snapshot: Dictionary=shop.call("_build_save_payload")
+        var spoken_stock: String=str(shop.call("_spoken_shelf_summary",0))
+        _check(spoken_stock.contains("Retro Radio") and spoken_stock.contains("%d available" % (before+1)) and spoken_stock.contains("%d dollars" % (old_price+1)),"Read-aloud follows actual product count and repriced amount",issues)
+        _check(speech_snapshot==shop.call("_build_save_payload"),"Read-aloud must not alter game ledger or save",issues)
         # Repeated stock refreshes in one frame must not leave queued models visible.
         var quantities: Array = shop.get("stock")
         var saved_quantities: Array = quantities.duplicate()
@@ -126,6 +133,8 @@ func _run() -> void:
         shop.set("picture_guides", false)
         shop.call("_refresh_ui")
         _check(not guide.visible and not card.visible, "Optional picture guides OFF must hide both overlays", issues)
+        var spoken_without_pictures: String=str(shop.call("_spoken_world_target",null))
+        _check(spoken_without_pictures.contains("Target shelf 2") and spoken_without_pictures.contains("Stock without aiming"),"Spoken destination and desk alternative independent of picture setting",issues)
     if issues.is_empty():
         print("QA 0159 PASSED: 3D location sign, no remote stock, forgiving E placement, visual cues, opt-out")
         quit(0)

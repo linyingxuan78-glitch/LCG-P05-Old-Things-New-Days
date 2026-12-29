@@ -1219,6 +1219,85 @@ func _check_button_press_motion(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility")
     shop.call("_new_game")
 
+func _check_readable_world_hud(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_gentle: bool = bool(shop.get("gentle_camera"))
+    var old_guides: bool = bool(shop.get("picture_guides"))
+    var old_controller: bool = bool(shop.get("tutorial_uses_controller"))
+    var old_keys: Dictionary = (shop.get("alternate_keys") as Dictionary).duplicate()
+    shop.set("alternate_keys",{})
+    shop.set("tutorial_uses_controller",false)
+    shop.set("picture_guides",true)
+    shop.set("reduced_motion",true)
+    shop.call("_assign_keyboard_key","interact",KEY_B)
+    var panel: Control = shop.get("hud_bottom_panel") as Control
+    var notice: Label = shop.get("hud_message") as Label
+    var card: Control = shop.get("context_action_panel") as Control
+    var action: Label = shop.get("context_action_key") as Label
+    var detail: Label = shop.get("context_action_text") as Label
+    var reticle: Label = shop.get("hud_crosshair") as Label
+    var status: Label = shop.get("hud_status") as Label
+    var cash_before: int = int(shop.get("cash"))
+    var long_notice: String = "SAVE FAILED. Your current session is still active; check disk space or permissions.\nYour unsaved progress is still present. Use the notice history to review the complete message."
+    for face in [0,1]:
+        for enlarged in [false,true]:
+            shop.set("font_mode",face)
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.set("gentle_camera",enlarged)
+            shop.call("_apply_accessibility")
+            shop.call("_refresh_ui")
+            if not status.text.contains("CASH $%d" % cash_before) or not status.text.contains("SALES 0"):
+                problems.append("HUD must name cash and sales explicitly")
+            if reticle.get_theme_color("font_outline_color") != Color.BLACK or reticle.get_theme_constant("outline_size") < 4 or not reticle.get_rect().get_center().is_equal_approx(Vector2(640,360)):
+                problems.append("Reticle must remain centered with a static contrasting outline")
+            if not is_equal_approx((shop.get("camera") as Camera3D).fov,70.0 if enlarged else 74.0):
+                problems.append("Existing gentle camera setting no longer controls field of view")
+            shop.call("_message","Short notice")
+            var short_height: float = panel.size.y
+            shop.call("_message",long_notice)
+            shop.call("_refresh_context_action_hint",-1,true)
+            if notice.text != long_notice or notice.get_line_count() < 3 or panel.size.y <= short_height or not is_equal_approx(panel.get_rect().end.y,702.0):
+                problems.append("Long notice must reflow upward, preserve all text, and anchor to the bottom")
+            if notice.size.y + 0.01 < notice.get_combined_minimum_size().y or not Rect2(Vector2.ZERO,panel.size).encloses(notice.get_rect()):
+                problems.append("World notice no longer fits in its panel")
+            if not card.visible or not action.text.begins_with("B "):
+                problems.append("Picture action prompt must show the configured keyboard key")
+            # Stress the two wrapped rows independently of gameplay; the real
+            # production prompt is restored immediately after measuring.
+            action.text = "B   INTERACT WITH THE CURRENT SELECTED DISPLAY"
+            detail.text = "Choose the visible display or use the shop desk to manage stocked goods and prices."
+            shop.call("_layout_context_action")
+            if action.get_rect().intersects(detail.get_rect()) or not Rect2(Vector2.ZERO,card.size).encloses(detail.get_rect()) or card.get_rect().intersects(panel.get_rect()) or card.position.y < 0:
+                problems.append("Context rows or notice overlap after reflow")
+            shop.call("_refresh_context_action_hint",-1,true)
+            shop.call("_message","Short notice")
+            if not is_equal_approx(panel.size.y,short_height):
+                problems.append("World notice must return to short height")
+    shop.call("_open_help")
+    if reticle.visible:
+        problems.append("Aiming glyph must be hidden during help")
+    shop.call("_close_help")
+    if not reticle.is_visible_in_tree():
+        problems.append("Aiming glyph must return after help")
+    if int(shop.get("cash")) != cash_before:
+        problems.append("Readability changes must not alter business cash")
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.set("reduced_motion",old_motion)
+    shop.set("gentle_camera",old_gentle)
+    shop.set("picture_guides",old_guides)
+    shop.set("tutorial_uses_controller",old_controller)
+    shop.set("alternate_keys",old_keys)
+    shop.call("_apply_accessibility")
+    shop.call("_new_game")
+
 func _check_notice_slide(shop: Node, problems: Array[String]) -> void:
     shop.call("_new_game")
     shop.set("tutorial_active", false)
@@ -12278,6 +12357,7 @@ func _run() -> void:
     _check_community_confetti(shop, problems)
     _check_window_ambient_motes(shop, problems)
     _check_button_press_motion(shop, problems)
+    _check_readable_world_hud(shop, problems)
     _check_notice_slide(shop, problems)
     _check_album_fade(shop, problems)
     _check_motion_profiles(shop, problems)

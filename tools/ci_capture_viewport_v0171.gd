@@ -3497,6 +3497,60 @@ func _capture_retail_fixed_board_audit(shop: Node3D) -> bool:
     camera.rotation=Vector3.ZERO
     return ok
 
+# Bounded visual layout fixture using the real shop and raycast at a shelf.
+# The long QA notice is injected solely for layout stress, not a gameplay claim.
+func _capture_readable_world_hud(shop: Node3D) -> bool:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("picture_guides",true)
+    shop.set("tutorial_uses_controller",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_motion: bool = bool(shop.get("reduced_motion"))
+    var old_camera: bool = bool(shop.get("gentle_camera"))
+    var old_lights: bool = bool(shop.get("soft_lighting"))
+    var player: CharacterBody3D = shop.get("player") as CharacterBody3D
+    var head: Node3D = shop.get("head") as Node3D
+    player.position = Vector3(0,0.12,-3.5)
+    player.rotation = Vector3.ZERO
+    head.rotation = Vector3(-0.13,0,0)
+    var fixture_notice: String = "QA: long notice layout sample. The complete message remains readable at the bottom of the shop.\nVerify this second line and the interactive action above it without relying on colour."
+    var ok: bool = true
+    for mode in [false,true]:
+        shop.set("large_text",mode)
+        shop.set("high_contrast",mode)
+        shop.set("reduced_motion",mode)
+        shop.set("gentle_camera",mode)
+        shop.set("soft_lighting",mode)
+        shop.call("_apply_accessibility")
+        shop.call("_message",fixture_notice)
+        shop.call("_refresh_ui")
+        await create_timer(0.35).timeout
+        shop.call("_refresh_ui")
+        var hit: int = int(shop.call("_looked_shelf"))
+        var card: Control = shop.get("context_action_panel") as Control
+        var notice: Control = shop.get("hud_bottom_panel") as Control
+        ok = (hit >= 0 and card.visible and notice.visible and not card.get_rect().intersects(notice.get_rect())) and ok
+        if hit < 0 or not card.visible:
+            push_error("VISUAL QA FAILED: actual focused shelf for HUD reflow")
+        var suffix: String = "comfort" if mode else "normal"
+        ok = (await _capture("hud_readable_"+suffix+"_1280x720",Vector2i(1280,720))) and ok
+        if mode:
+            root.size = Vector2i(1920,1080)
+            await create_timer(0.55).timeout
+            ok = (await _capture("hud_readable_comfort_1920x1080",Vector2i(1920,1080))) and ok
+            root.size = Vector2i(1280,720)
+            await create_timer(0.55).timeout
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.set("reduced_motion",old_motion)
+    shop.set("gentle_camera",old_camera)
+    shop.set("soft_lighting",old_lights)
+    shop.call("_apply_accessibility")
+    return ok
+
 func _run_capture() -> void:
     var out_path: String = ProjectSettings.globalize_path(OUT_DIR)
     var created: Error = DirAccess.make_dir_recursive_absolute(out_path)
@@ -4118,6 +4172,8 @@ func _run_capture() -> void:
         push_error("VISUAL QA FAILED: actual notice slide")
     if not motion_ok:
         push_error("VISUAL QA FAILED: actual catalogue button feedback")
+
+    notice_motion_ok = (await _capture_readable_world_hud(shop)) and notice_motion_ok
 
     # Real OpenGL readback is mandatory, not a substitute screenshot of
     # a headless simulation. Use the live shop's exact reusable batch.

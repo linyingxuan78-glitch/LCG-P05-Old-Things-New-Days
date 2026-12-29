@@ -920,6 +920,9 @@ func _qa_volume_slider_theme(shop: Node, problems: Array[String]) -> void:
     var sliders: Array = (shop.get("volume_sliders") as Array).duplicate()
     sliders.append(shop.get("narration_volume_slider"))
     _check(sliders.size() == 6,"Six audio sliders required",problems)
+    for child in (shop.get("settings_ui") as Control).get_children():
+        if child is Button or child is HSlider:
+            _check((child as Control).tooltip_text.is_empty() and child.has_meta("input_detail"),"Settings descriptions must not cover other controls",problems)
     for mode in [false,true,false]:
         shop.set("high_contrast",mode)
         shop.call("_apply_accessibility_node",shop.get("settings_ui"))

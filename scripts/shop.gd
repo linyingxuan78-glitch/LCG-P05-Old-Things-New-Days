@@ -355,6 +355,8 @@ var replace_original_keys: bool = false
 var keyboard_mode_button: Button
 var keyboard_title_hint: Label
 var keyboard_speech_help: Label
+var settings_detail_label: Label
+var settings_detail_owner: Control
 var keyboard_splash_hint: Label
 var keyboard_day_cancel: Button
 var keyboard_reno_back: Button
@@ -8653,7 +8655,7 @@ func _play_button_hover(button: Button) -> void:
 func _refresh_hover_sound_button() -> void:
     if hover_sound_button != null:
         hover_sound_button.text = "HOVER SOUND: " + ("ON" if hover_sounds else "OFF")
-        hover_sound_button.tooltip_text = "Optional quiet sound when the mouse enters a button. Off by default. UI Sounds and Master volume apply."
+        _set_settings_detail(hover_sound_button,"Optional quiet sound when the mouse enters a button. Off by default. UI Sounds and Master volume apply.")
 
 func _toggle_hover_sounds() -> void:
     hover_sounds = not hover_sounds
@@ -11242,7 +11244,7 @@ func _create_settings_ui(parent: Node) -> void:
         slider.step = 0.05
         slider.value = values[i]
         slider.set_meta("read_aloud_label", descriptions[i])
-        slider.tooltip_text = "%s volume. Left or right arrow changes by five percent." % descriptions[i]
+        slider.tooltip_text = "Drag or use Left/Right arrows or D-pad. Each step is 5%."
         settings_ui.add_child(slider)
         _apply_volume_slider_theme(slider)
         slider.value_changed.connect(func(value: float): _change_volume(index,value))
@@ -11303,15 +11305,20 @@ func _create_settings_ui(parent: Node) -> void:
     narration_volume_slider.step = 0.05
     narration_volume_slider.value = narration_volume
     narration_volume_slider.set_meta("read_aloud_label","NARRATION VOLUME")
-    narration_volume_slider.tooltip_text = "System speech volume; independent of recorded voices, music and effects. Left or right changes five percent."
+    narration_volume_slider.tooltip_text = "Independent system speech. Drag or use arrows / D-pad. Each step is 5%."
     settings_ui.add_child(narration_volume_slider)
     _apply_volume_slider_theme(narration_volume_slider)
     narration_volume_slider.focus_entered.connect(_speak_range_focus.bind(narration_volume_slider))
     narration_volume_slider.value_changed.connect(_change_narration_volume)
     _refresh_narration_volume()
-    keyboard_speech_help = _text(settings_ui, Vector2(565, 154), Vector2(230, 360), 16, COZY_PALETTE[0])
+    keyboard_speech_help = _text(settings_ui, Vector2(565, 154), Vector2(230, 193), 16, COZY_PALETTE[0])
+    var detail_heading := _text(settings_ui,Vector2(565,357),Vector2(230,30),17,COZY_PALETTE[0])
+    detail_heading.text = "CONTROL DETAILS"
+    settings_detail_label = _text(settings_ui,Vector2(565,393),Vector2(230,184),16,COZY_PALETTE[0])
+    settings_detail_label.text = "Select a control to read its purpose."
     var pad_settings := _button(settings_ui, "CONTROLLER", Vector2(565, 588), Vector2(230, 46), _open_controller_ui)
     pad_settings.tooltip_text = "Configure standard gamepad buttons, stick assignment, axis inversion, dead zone and look speed."
+    _connect_settings_details()
     _refresh_keyboard_guidance()
     settings_ui.visible = false
     _refresh_accessibility_buttons()
@@ -11320,6 +11327,35 @@ func _create_settings_ui(parent: Node) -> void:
 # Optional alternate keys for players who cannot comfortably reach the default
 # keyboard layout. Essential original controls and arrow movement remain.
 # No mouse precision is required to use the mapping panel.
+# Fixed description area replaces hover popups across the dense settings UI.
+# Keep explanations accessible to the explicit read command.
+func _set_settings_detail(control: Control, detail: String) -> void:
+    control.set_meta("input_detail",detail)
+    control.tooltip_text = ""
+    if control == settings_detail_owner:
+        _show_settings_detail(control)
+
+func _connect_settings_details() -> void:
+    for child in settings_ui.get_children():
+        if child is Button or child is HSlider:
+            var control: Control = child as Control
+            _set_settings_detail(control,str(control.get_meta("input_detail",control.tooltip_text)))
+            control.mouse_entered.connect(_show_settings_detail.bind(control))
+            control.focus_entered.connect(_show_settings_detail.bind(control))
+
+func _show_settings_detail(control: Control) -> void:
+    if settings_detail_label == null or control == null or not control.is_visible_in_tree():
+        return
+    settings_detail_owner = control
+    var detail: String = str(control.get_meta("input_detail",""))
+    var label: String = ""
+    if control is HSlider:
+        var slider: HSlider = control as HSlider
+        label = "%s · %d%%" % [str(slider.get_meta("read_aloud_label","VOLUME")),roundi(slider.value*100.0)]
+    elif control is Button:
+        label = (control as Button).text
+    settings_detail_label.text = label if detail.is_empty() or detail == label else label + "\n" + detail
+
 func _create_keyboard_ui(parent: Node) -> void:
     keyboard_ui = _panel(parent, Vector2(175, 30), Vector2(930, 660), Color("594232"))
     _center_panel(keyboard_ui)
@@ -11666,7 +11702,7 @@ func _refresh_keyboard_guidance() -> void:
     if keyboard_splash_hint != null:
         keyboard_splash_hint.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY\nPress %s or pad %s to enable read aloud." % [_display_binding("toggle_read","F6"),_pad_label("toggle_read")]
     if keyboard_speech_help != null:
-        keyboard_speech_help.text = "%s: toggle read aloud, including at the title.\n\n%s: read focused information.\n\n%s: read all items on the current shop catalogue page.\n\n%s: stop speech.\n\n%s on controller reads; %s toggles speech." % [_display_binding("toggle_read","F6"),_display_binding("read","F2"),_display_binding("read_catalogue","F7"),_display_binding("stop_read","F4"),_pad_label("read"),_pad_label("toggle_read")]
+        keyboard_speech_help.text = "%s / PAD %s: toggle speech (also at title).\n%s / PAD %s: read focus.\n%s: read current catalogue.\n%s: stop speech." % [_display_binding("toggle_read","F6"),_pad_label("toggle_read"),_display_binding("read","F2"),_pad_label("read"),_display_binding("read_catalogue","F7"),_display_binding("stop_read","F4")]
     if help_guide_text != null:
         var old_text: String = help_guide_text.text
         var start: int = old_text.find("KEYBOARD AND MOUSE")
@@ -11828,7 +11864,7 @@ func _capture_keyboard_binding(event: InputEvent) -> bool:
 func _refresh_accessibility_buttons() -> void:
     if accessibility_buttons.size() != 7:
         return
-    # Pictogram + short, predictable state. Long explanations live in tooltips.
+    # Pictogram + short predictable state; explanations stay in the detail lane.
     var feature_names := ["LARGE TYPE", "CONTRAST", "LESS MOTION", "PICTURE HINTS", "SMALL HUD", "CALM CAMERA", "SOFT LIGHT"]
     var feature_states := [large_text, high_contrast, reduced_motion, picture_guides, compact_hud, gentle_camera, soft_lighting]
     var feature_details := [
@@ -11839,14 +11875,14 @@ func _refresh_accessibility_buttons() -> void:
     ]
     for i in range(accessibility_buttons.size()):
         accessibility_buttons[i].text = "%s     %s" % [feature_names[i], "ON" if feature_states[i] else "OFF"]
-        accessibility_buttons[i].tooltip_text = feature_details[i]
+        _set_settings_detail(accessibility_buttons[i],feature_details[i])
     if mouse_speed_button != null:
         mouse_speed_button.text = "MOUSE LOOK SPEED:  " + str(LOOK_SPEED_LABELS[mouse_speed_mode])
 
 func _refresh_font_button() -> void:
     if font_style_button != null:
         font_style_button.text = "TYPEFACE: " + ("CLEAR" if font_mode == 1 else "STANDARD")
-        font_style_button.tooltip_text = "CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. The default font is retained if a font resource is unavailable."
+        _set_settings_detail(font_style_button,"CLEAR uses Atkinson Hyperlegible Next. STANDARD uses Inter. The default font is retained if a font resource is unavailable.")
 
 func _toggle_ui_font(qa_ui_only: bool = false) -> void:
     font_mode = 1 - font_mode
@@ -11871,17 +11907,17 @@ func _cycle_narration_pitch() -> void:
 func _refresh_voice_button() -> void:
     if narration_rate_button != null:
         narration_rate_button.text = "SPEECH SPEED: %s" % ["SLOW", "NORMAL", "FAST", "FASTER"][narration_rate_index]
-        narration_rate_button.tooltip_text = "Change narration speed. Enter cycles through four speeds."
+        _set_settings_detail(narration_rate_button,"Change narration speed. Enter cycles through four speeds.")
     if narration_pitch_button != null:
         narration_pitch_button.text = "SPEECH PITCH: %s" % ["LOW", "NORMAL", "HIGH"][narration_pitch_index]
-        narration_pitch_button.tooltip_text = "Change narration pitch. Enter cycles through three pitches."
+        _set_settings_detail(narration_pitch_button,"Change narration pitch. Enter cycles through three pitches.")
     if voice_button != null:
         var voice_available: bool = _system_english_voice_available()
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
-        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. %s repeats focused information. %s stops narration." % [_display_binding("read","F2"),_display_binding("stop_read","F4")]
+        _set_settings_detail(voice_button,"Optional English system voice. Turn off anytime. %s repeats focused information. %s stops narration." % [_display_binding("read","F2"),_display_binding("stop_read","F4")])
         if not voice_available and not qa_mode and DisplayServer.get_name() != "headless":
             voice_button.text += " · NO SYSTEM VOICE"
-            voice_button.tooltip_text = "No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available."
+            _set_settings_detail(voice_button,"No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available.")
 
 func _system_english_voice_available() -> bool:
     if qa_mode or DisplayServer.get_name() == "headless":
@@ -11908,6 +11944,8 @@ func _refresh_narration_volume() -> void:
         narration_volume_label.text = "VOLUME  ·  %d%%" % roundi(narration_volume * 100.0)
     if narration_volume_slider != null:
         narration_volume_slider.set_value_no_signal(narration_volume)
+        if settings_detail_owner == narration_volume_slider:
+            _show_settings_detail(narration_volume_slider)
 
 func _change_narration_volume(value: float) -> void:
     narration_volume = clampf(value,0.0,1.0)
@@ -11967,7 +12005,7 @@ func _accessible_range_description(control: Range) -> String:
         return ""
     var title: String = str(control.get_meta("read_aloud_label", "ADJUSTMENT"))
     var percent: int = roundi(control.value * 100.0)
-    return "%s: %d percent. Use the left and right arrow keys to adjust." % [title, percent]
+    return "%s: %d percent. Use left or right arrows or the directional pad to adjust." % [title, percent]
 
 func _desk_accessible_context() -> String:
     var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
@@ -13182,6 +13220,8 @@ func _change_volume(index: int, value: float) -> void:
         return
     var labels := ["MASTER", "MUSIC", "SOUNDS", "VOICES", "UI SOUNDS"]
     volume_labels[index].text = "%s  ·  %d%%" % [labels[index], roundi(value*100.0)]
+    if settings_detail_owner == volume_sliders[index]:
+        _show_settings_detail(volume_sliders[index])
     _apply_audio()
     _save_audio_settings()
     if index == 0 and _effective_narration_volume() == 0 and _system_english_voice_available():

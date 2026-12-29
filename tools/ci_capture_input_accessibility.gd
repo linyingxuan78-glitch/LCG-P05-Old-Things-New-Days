@@ -75,6 +75,12 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             if control.is_visible_in_tree() and not Rect2(Vector2.ZERO, panel.size).encloses(control.get_rect()):
                 push_error("VISUAL QA FAILED: responsive control outside panel: %s %s %s" % [label, control.name, control.get_rect()])
                 return false
+    if panel == shop.get("settings_ui"):
+        var guidance: Label = shop.get("keyboard_speech_help") as Label
+        var detail: Label = shop.get("settings_detail_label") as Label
+        if guidance.position.y+maxf(guidance.size.y,guidance.get_combined_minimum_size().y) > 357.0 or detail.position.y+maxf(detail.size.y,detail.get_combined_minimum_size().y) > 588.0:
+            push_error("SETTINGS DETAILS QA: explanation overlaps next control")
+            return false
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
         var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")
         for entry in rows.values():
@@ -173,6 +179,8 @@ func _run_capture() -> void:
     (sliders[5] as HSlider).grab_focus()
     ok = (await _shot(shop,"slider_mid_comfort",normal,"settings_ui")) and ok
     (sliders[2] as HSlider).grab_focus()
+    (sliders[3] as HSlider).mouse_entered.emit()
+    ok = (sliders[3] as HSlider).tooltip_text.is_empty() and (shop.get("settings_detail_label") as Label).text.contains("VOICES") and ok
     ok = (await _shot(shop,"slider_mid_comfort",large,"settings_ui")) and ok
     for i in range(sliders.size()):
         (sliders[i] as HSlider).value = 0.0 if i % 2 == 0 else 1.0

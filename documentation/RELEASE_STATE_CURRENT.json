@@ -51,9 +51,23 @@
     }
   },
   "shelf_visual_review": {
-    "status": "OWNER_CONCERN_CONFIRMED_FROM_ACTUAL_BASELINE_RENDERS; TARGETED_REVIEW_OPEN",
+    "status": "BOUNDED_FINAL_POLISH_CANDIDATE_SUBMITTED_PENDING_CI",
     "artifact": 17345096135,
     "scripted_tour": "CI_REQUESTED_NOT_TESTED",
-    "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md"
-  }
+    "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md",
+    "previous_tour": {
+      "run": 52443868823,
+      "artifact": 18111489720,
+      "status": "SUCCESS"
+    },
+    "previous_native": {
+      "run": 52443868815,
+      "status": "FAIL_STATIC_GENERATED_OUTPUT_PATH"
+    },
+    "candidate_scope": "compact book/toy scale; accurate shelf labels; truthful featured rails; clothing notice; reserve rack signs; generated output path correction"
+  },
+  "appearance_configured_cases": 182,
+  "appearance_fully_visually_verified": false,
+  "live_theme_count": 4,
+  "readonly_decor_catalogue_count": 8
 }

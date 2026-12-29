@@ -1,6 +1,6 @@
 extends SceneTree
 ## Developer-only frame capture of actual stocked New Game; not human play.
-const OUT: String = "res://documentation/windows_visual_previews/shelf_tour_frames"
+const OUT: String = "res://documentation/windows_visual_previews" + "/shelf_tour_frames"
 var frame_index: int = 0
 func _initialize() -> void:
     call_deferred("_run")

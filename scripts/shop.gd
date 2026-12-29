@@ -61,7 +61,7 @@ const BULK_DISCOUNT: float = 0.90
 # Existing nine goods retain their original category order; new finds extend the six groups.
 const CATEGORY_NAMES = ["Vintage Tech", "Home & Books", "Kitchen Finds", "Clothes & Travel", "Toys & Collectibles", "Small Furniture"]
 const PRODUCT_CATEGORIES = [0, 1, 1, 0, 1, 2, 2, 0, 2, 0, 1, 1, 0, 1, 2, 5, 3, 2, 0, 4, 1, 0, 1, 5, 5, 3, 1]
-const SHELF_LABELS = ["TECH", "BOOKS & TOYS", "LAMPS", "SCREENS", "HOME DECOR", "MIXED FINDS", "FURNITURE / COFFEE", "TRAVEL / CLOTHES", "HOME / KITCHEN"]
+const SHELF_LABELS = ["TECH", "BOOKS & TOYS", "LAMPS", "SCREENS", "HOME DECOR", "KITCHEN / HALL", "FURNITURE / COFFEE", "TRAVEL / CLOTHES", "KITCHEN / RUGS"]
 # Presentation profiles preserve legacy SKU mapping, interaction and capacity.
 const SHELF_FIXTURE_PROFILES = ["tech_bench","collectibles_case","open_display","tech_bench","bookcase","open_display","open_display","textile_counter","open_display"]
 # Fit larger original GLB models to six small shelf slots instead of letting
@@ -70,7 +70,7 @@ const SHELF_FIXTURE_PROFILES = ["tech_bench","collectibles_case","open_display",
 const DISPLAY_FIT_FACTORS = {0:0.78, 2:0.84, 3:0.74, 4:0.87, 5:0.93, 6:0.74, 7:0.87, 8:0.90, 18:0.87, 20:0.87, 21:0.87, 23:0.53, 24:0.93}
 # TR-16: bounded shelf-only emphasis for undersized compact stock.
 # Keep uniform proportions, slot clearance, actual units and held sizes.
-const SHELF_COMPACT_SCALE_CAPS = {1:1.20,4:1.35,10:1.20,13:1.35,19:1.25}
+const SHELF_COMPACT_SCALE_CAPS = {1:1.30,4:1.35,10:1.30,13:1.35,19:1.35}
 const SHELF_COMPACT_FORWARD_MAX: float=0.12
 const PRODUCT_PICTURE_TEXTURES = [
     preload("res://assets/product_previews_v0162/product_00.png"),
@@ -6241,14 +6241,14 @@ func _create_clothing_sample_rack(body: Node3D) -> void:
     _add_textile_contact_shadow(rack,Vector3(0,0.012,0),Vector2(0.84,0.49))
     # Mount the sample notice above the existing rack rail on a small sign.
     _box(body,Vector3(1.90,0.78,-1.10),Vector3(0.075,0.24,0.07),Color("756c5b"),"SampleSignSupport")
-    _box(body,Vector3(1.90,0.99,-1.05),Vector3(1.45,0.30,0.065),Color("25302c"),"SampleSignBacking")
+    _box(body,Vector3(1.90,0.99,-1.05),Vector3(1.45,0.30,0.065),Color("962d31"),"SampleSignBacking")
     clothing_rack_label = Label3D.new()
     clothing_rack_label.name = "ClothingSampleCount"
     clothing_rack_label.position = Vector3(1.90,0.99,-1.0)
     clothing_rack_label.font_size = 24
     clothing_rack_label.pixel_size = 0.0028
     clothing_rack_label.outline_size = 0
-    clothing_rack_label.modulate = Color("f6f0d5")
+    clothing_rack_label.modulate = Color("ffffff")
     body.add_child(clothing_rack_label)
     _refresh_clothing_sample_rack()
 
@@ -6542,7 +6542,13 @@ func _create_shelves() -> void:
         # The middle board extends to z=0.97. Mount the price on a
         # physical front rail, not inside the board or in merchandise.
         # Visual-only backing; the existing shelf collider is unchanged.
-        _box(body, Vector3(0, -0.03, 0.985), Vector3(1.62, 0.14, 0.03), Color("3a3028"), "ShelfPriceRail")
+        var rail_holder: Node3D = _box(body, Vector3(0, -0.03, 0.985), Vector3(1.62, 0.14, 0.03), Color("3a3028"), "ShelfPriceRail")
+        var rail_mesh: MeshInstance3D = rail_holder.get_child(0) as MeshInstance3D
+        var original_rail: StandardMaterial3D = rail_mesh.material_override as StandardMaterial3D
+        var featured_rail: StandardMaterial3D = original_rail.duplicate() as StandardMaterial3D
+        featured_rail.albedo_color = Color("962d31")
+        rail_mesh.set_meta("standard_price_rail",original_rail)
+        rail_mesh.set_meta("featured_price_rail",featured_rail)
         var placard := Label3D.new()
         placard.name = "PriceAndStock"
         placard.position = Vector3(0, -0.03, 1.025)
@@ -7198,8 +7204,35 @@ func _refresh_shelf_price_tag(slot: int) -> void:
     else:
         price_tags[slot].text = "%d/%d  ·  FROM $%d" % [total, SHELF_CAPACITY, min_price_at_shelf(slot)]
     price_tags[slot].visible = total > 0
+    _refresh_featured_price_rail(slot)
     _sync_adjustable_fixture(slot)
     _refresh_retail_slot_labels(slot)
+
+# Daily featured merchandise gets an honest red price rail, not a fictitious discount.
+func _refresh_featured_price_rail(slot: int) -> void:
+    if slot<0 or slot>=price_tags.size():
+        return
+    var total: int=_shelf_inventory_count(slot)
+    var featured: bool=total>0
+    for sku in range(PRODUCTS.size()):
+        if _product_shelf(sku)==slot and stock[sku]>0 and not _is_featured_product(sku):
+            featured=false
+    var tag: Label3D=price_tags[slot]
+    var rail: MeshInstance3D=tag.get_parent().get_node("ShelfPriceRail").get_child(0) as MeshInstance3D
+    var desired: Material=rail.get_meta("featured_price_rail") as Material if featured else rail.get_meta("standard_price_rail") as Material
+    if rail.material_override!=desired:
+        rail.material_override=desired
+    tag.set_meta("daily_featured_stock",featured)
+    tag.modulate=Color("ffffff") if featured else Color("f6f0d5")
+    if featured:
+        tag.text="PICK · %d/%d · FROM $%d" % [total,SHELF_CAPACITY,min_price_at_shelf(slot)]
+    elif total==0:
+        tag.text=""
+    elif total==stock[_shelf_focus(slot)] and min_price_at_shelf(slot)==_max_price_at_shelf(slot):
+        tag.text="$%d   |   %d/%d" % [min_price_at_shelf(slot),total,SHELF_CAPACITY]
+    else:
+        tag.text="%d/%d  ·  FROM $%d" % [total,SHELF_CAPACITY,min_price_at_shelf(slot)]
+    tag.font_size=24 if featured else 26
 
 func min_price_at_shelf(slot: int) -> int:
     var lowest: int = 999
@@ -16475,6 +16508,8 @@ func _show_report_save_failure() -> void:
 
 func _advance_day() -> void:
     day += 1
+    for slot in range(price_tags.size()):
+        _refresh_featured_price_rail(slot)
     day_clock = 0.0
     customer_timer = CUSTOMER_OPENING_WAIT
     customer_departure_gap = 0.0

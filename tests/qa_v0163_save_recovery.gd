@@ -2232,7 +2232,7 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     var compact_checked: int=0
     var compact_enlarged: int=0
     var compact_forwarded: int=0
-    var compact_caps: Dictionary={1:1.20,4:1.35,10:1.20,13:1.35,19:1.25}
+    var compact_caps: Dictionary={1:1.30,4:1.35,10:1.30,13:1.35,19:1.35}
     var profiles: Array=shop.get_script().get_script_constant_map()["SHELF_FIXTURE_PROFILES"]
     for slot in range(holders.size()):
         var holder: Node3D=holders[slot]
@@ -2279,6 +2279,20 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         print("TR16 DENSE SHELF QA slot=",slot," stock=",n," tiers=",tier_counts," cells=",cells)
     _expect(compact_checked==8 and compact_enlarged>0 and compact_forwarded>0,"TR16 actual compact opening improvement coverage",problems)
     print("TR16 COMPACT PRESENTATION QA checked=",compact_checked," enlarged=",compact_enlarged," forward=",compact_forwarded)
+    var rail_snapshot: Dictionary=shop.call("_build_save_payload")
+    var rails: Array=shop.get("price_tags")
+    var current_stock: Array=shop.get("stock")
+    for slot in range(rails.size()):
+        shop.call("_refresh_featured_price_rail",slot)
+        var expected_featured: bool=int(shop.call("_shelf_inventory_count",slot))>0
+        for sku in range(current_stock.size()):
+            if int(shop.call("_product_shelf",sku))==slot and int(current_stock[sku])>0 and not bool(shop.call("_is_featured_product",sku)):
+                expected_featured=false
+        var tag: Label3D=rails[slot]
+        _expect(bool(tag.get_meta("daily_featured_stock",false))==expected_featured,"Final merchandising actual featured stock",problems)
+        if expected_featured:
+            _expect(tag.text.begins_with("PICK") and tag.text.ends_with("$%d" % int(shop.call("min_price_at_shelf",slot))) and not tag.text.contains("% OFF"),"Final merchandising truthful price rail",problems)
+    _expect(rail_snapshot==shop.call("_build_save_payload"),"Final merchandising rails do not mutate saved economy",problems)
     _adaptive_row_controls(shop,problems)
     # The clothes shelf now includes two genuine suitcase units. Keep the
     # garment-specific sale/recovery tests and assert unrelated stock survives.

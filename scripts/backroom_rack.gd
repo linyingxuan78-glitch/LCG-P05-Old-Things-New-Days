@@ -64,6 +64,17 @@ static func build(parent: Node3D, rack_index: int, at: Vector3, steel: Color, bo
             cell.visible = false
             cells.append(cell)
             labels.append(label)
+    # Rack identification within the existing frame, no new storage cell.
+    box.call(rack,Vector3(0,2.29,0.38),Vector3(1.84,0.11,0.035),Color("344a44"),"ReserveRackHeader")
+    var header:=Label3D.new()
+    header.name="ReserveRackIdentifier"
+    header.position=Vector3(0,2.29,0.405)
+    header.text="RESERVE %02d · 12 CELLS" % (rack_index+1)
+    header.font_size=26
+    header.pixel_size=0.0025
+    header.outline_size=0
+    header.modulate=Color("ffffff")
+    rack.add_child(header)
     _batch_structure(rack,uprights,"ReserveUprightBatch")
     _batch_structure(rack,shelves,"ReserveShelfBatch")
     return {"rack":rack,"cells":cells,"labels":labels}

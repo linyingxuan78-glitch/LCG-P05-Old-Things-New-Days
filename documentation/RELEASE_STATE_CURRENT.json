@@ -27,6 +27,7 @@
     "documentation_regression": 52439307466
   },
   "pending": [
+    "visual experience guidelines acceptance V01-V06, full accessibility work including 200% text reflow, full remap, nonvisual operation and qualified photosensitivity assessment",
     "bounded shelf visual acceptance and actual scripted tour evidence",
     "physical Windows human playtest and accessibility/audio/performance",
     "final distribution rights/name/logo/platform eligibility",
@@ -114,7 +115,38 @@
   },
   "accessibility_increment": {
     "scope": "F2 current display and condition-adjusted price/count, stockroom/finish/counter context, carried shelf destination and existing desk alternative; independent of picture guidance; no full nonvisual claim",
-    "status": "CANDIDATE_PENDING_NATIVE_RENDER_AND_HUMAN_TEST",
-    "mandatory_gates": "PRESERVED"
+    "status": "8e51099 CI ALL FOUR PASS; W3 TOUR REVIEWED; HUMAN/AT PENDING",
+    "mandatory_gates": "PRESERVED",
+    "candidate": "8e51099ac7f2c4ed50e4c7e5101d0730f2da0af2",
+    "runs": {
+      "linux": 52455763860,
+      "windows": 52455763843,
+      "mat": 52455763950,
+      "w3": 52455763910
+    }
+  },
+  "visual_experience_audit": {
+    "report": "documentation/VISUAL_EXPERIENCE_GUIDELINES_AUDIT_2026-12-29.md",
+    "status": "PARTIAL; MANDATORY GATES REMAIN OPEN",
+    "prior_render_8e51099": {
+      "tour_artifact": 18118185233,
+      "visual_frames_artifact": 18116084796,
+      "sha256": "0ae8c849b0c9a406be65681db5afd6e94deb855411e41895ae54e2ba1763d807",
+      "crc": "PASS",
+      "entries": 709,
+      "review": "Nine fixture classes and 12 targeted UI renders reviewed; header overflow identified in backroom 1080p comfort; photosensitivity triage only, not qualified validation"
+    },
+    "focus_hint": {
+      "candidate": "80212459802596646b6be11ff796dbc602b63dca",
+      "native_run": 52457816017,
+      "windows_run": 52457815990,
+      "status": "CI PASS; exact new rendered and human review pending"
+    },
+    "header_fix": {
+      "candidate": "3ac1055269713e9d18050cb68762d63889afd9ed",
+      "native_run": 52458593429,
+      "windows_run": 52458593449,
+      "status": "CI and render review pending"
+    }
   }
 }

@@ -51,7 +51,7 @@
     }
   },
   "shelf_visual_review": {
-    "status": "REGRESSION_CORRECTION_SUBMITTED_PENDING_CI",
+    "status": "QA_PARSE_CORRECTION_AND_CLOTHING_REFILL_TEST_PENDING_CI",
     "artifact": 17345096135,
     "scripted_tour": "CI_REQUESTED_NOT_TESTED",
     "report": "documentation/FINAL_SHELF_PRESENTATION_REVIEW_2026-12-29.md",
@@ -72,10 +72,21 @@
       "mat": 52450536240,
       "w3": 52450536187,
       "native_result": "22/24; two intentional text contracts not yet updated"
+    },
+    "parse_failure": {
+      "sha": "34adfa38667c7734fef79befb8cce178208faa43",
+      "runs": [
+        52451050203,
+        52451050200,
+        52451050189,
+        52451050202
+      ],
+      "reason": "duplicate local variable total in qa_v0163_save_recovery.gd; all failed at import, no new gameplay result"
     }
   },
   "appearance_configured_cases": 182,
   "appearance_fully_visually_verified": false,
   "live_theme_count": 4,
-  "readonly_decor_catalogue_count": 8
+  "readonly_decor_catalogue_count": 8,
+  "final_player_experience_audit": "documentation/FINAL_PLAYER_EXPERIENCE_AUDIT_2026-12-29.md"
 }

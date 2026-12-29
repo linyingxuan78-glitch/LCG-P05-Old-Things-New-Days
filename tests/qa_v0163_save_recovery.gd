@@ -2291,12 +2291,12 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
         var tag: Label3D=rails[slot]
         _expect(bool(tag.get_meta("daily_featured_stock",false))==expected_featured,"Final merchandising actual featured stock",problems)
         if expected_featured:
-            var total: int=int(shop.call("_shelf_inventory_count",slot))
-            var lowest: int=int(shop.call("min_price_at_shelf",slot))
-            var highest: int=int(shop.call("_max_price_at_shelf",slot))
-            var focus: int=int(shop.call("_shelf_focus",slot))
-            var expected_text: String="PICK · $%d   |   %d/%d" % [lowest,total,6] if total==int(current_stock[focus]) and lowest==highest else "PICK · %d/%d  ·  FROM $%d" % [total,6,lowest]
-            _expect(tag.text==expected_text and not tag.text.contains("% OFF"),"Final merchandising truthful price rail",problems)
+            var rail_total: int=int(shop.call("_shelf_inventory_count",slot))
+            var rail_lowest: int=int(shop.call("min_price_at_shelf",slot))
+            var rail_highest: int=int(shop.call("_max_price_at_shelf",slot))
+            var rail_focus: int=int(shop.call("_shelf_focus",slot))
+            var rail_expected_text: String="PICK · $%d   |   %d/%d" % [rail_lowest,rail_total,6] if rail_total==int(current_stock[rail_focus]) and rail_lowest==rail_highest else "PICK · %d/%d  ·  FROM $%d" % [rail_total,6,rail_lowest]
+            _expect(tag.text==rail_expected_text and not tag.text.contains("% OFF"),"Final merchandising truthful price rail",problems)
     _expect(rail_snapshot==shop.call("_build_save_payload"),"Final merchandising rails do not mutate saved economy",problems)
     _adaptive_row_controls(shop,problems)
     # The clothes shelf now includes two genuine suitcase units. Keep the
@@ -2352,6 +2352,32 @@ func _stocked_opening(shop: Node, problems: Array[String]) -> void:
     _expect(bool(shop.call("_write_save_safely",TEMP_PATH,depleted)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"TR16 depleted durable restore",problems)
     shop.call("_recreate_shelf_views")
     _expect(int((shop.get("stock") as Array)[25])==0 and holder.get_child_count()==2 and int((shop.get("stock") as Array)[16])==2,"TR16 depleted clothing stays empty; suitcase stock preserved",problems)
+    # The sample rail is linked to owned folded bundles, not a second inventory.
+    # Test real paid reserve purchase followed by refill after the three sales.
+    shop.set("tutorial_active",false)
+    shop.set("control_practice_stage",0)
+    var garment_cash_before: int=int(shop.get("cash"))
+    var garment_reserve_before: int=int((shop.get("backroom_stock") as Array)[25])
+    var garment_cost: int=int(shop.call("_supplier_cost",25))
+    var garment_buy_ok: bool=bool(shop.call("_buy_to_backroom",25))
+    _expect(garment_buy_ok,"Final clothing actual paid reserve purchase after sell-out",problems)
+    if garment_buy_ok:
+        _expect(int(shop.get("cash"))==garment_cash_before-garment_cost and int((shop.get("backroom_stock") as Array)[25])==garment_reserve_before+1 and int((shop.get("stock") as Array)[25])==0,"Final clothing reserve purchase does not fill display",problems)
+        for garment_sample in rack:
+            _expect(not garment_sample.visible,"Final clothing reserve-only rack remains empty",problems)
+        var garment_refill_ok: bool=bool(shop.call("_refill_from_backroom",25))
+        _expect(garment_refill_ok,"Final clothing paid reserve refill",problems)
+        if garment_refill_ok:
+            _expect(int((shop.get("stock") as Array)[25])==1 and int((shop.get("backroom_stock") as Array)[25])==garment_reserve_before and int(shop.get("cash"))==garment_cash_before-garment_cost and int((shop.get("stock") as Array)[16])==2,"Final clothing refill stock and cash exact",problems)
+            var garment_refilled_count: int=0
+            for garment_sample in rack:
+                if garment_sample.visible:
+                    garment_refilled_count+=1
+            _expect(garment_refilled_count==1,"Final clothing rack shows one sample after refill",problems)
+            var garment_refilled_save: Dictionary=shop.call("_build_save_payload")
+            _expect(bool(shop.call("_write_save_safely",TEMP_PATH,garment_refilled_save)) and bool(shop.call("_apply_save_payload",shop.call("_read_save_data",TEMP_PATH))),"Final clothing refilled durable reload",problems)
+            shop.call("_recreate_shelf_views")
+            _expect(rack[0].visible and not rack[1].visible and not rack[2].visible and int((shop.get("stock") as Array)[25])==1,"Final clothing rack reload retains exact quantity",problems)
     shop.set("qa_stocked_opening",false)
     print("TR16 STOCKED OPENING QA: 45 owned units, 9 shelves, 5 per shelf, 3 hanging samples; both tiers, distinct cells, no AABB overlap, one spare slot, failed sale, one sale, survivor identity, last sale, reload")
 

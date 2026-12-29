@@ -46,3 +46,15 @@ For any FAIL record: test ID; steps to reproduce; expected result; actual result
 Real Windows test: **NOT TESTED**. Rights/name/store eligibility: **NOT COMPLETE**. Release ready: **NO**.
 Latest source commit observed at preparation: `8ce982c1207dd4585ccf62e3620d55db0b01fbf7`.
 Windows validation workflow 45153165346: successful. Separately, native QA workflow 45153075961 failed on an earlier commit: do not misrepresent all historical workflows as PASS. These results are CI only, not real-player sign-off.
+
+## Focused final UX / accessibility and clothing acceptance (2026-12-29)
+Use the exact subsequent verified build identity, not an unverified replacement. See FINAL_PLAYER_EXPERIENCE_AUDIT_2026-12-29.md. Record PASS/FAIL/NOT TESTED and evidence; these are additions to W01–W12, not replacements or a lowered gate.
+| ID | Task | Result | Evidence |
+|---|---|---|---|
+| UX01 | Fresh player finds Settings, chooses comfort options, starts/optionally skips or replays tutorial, completes first sale without developer coaching. Record confusing steps. | NOT TESTED | |
+| UX02 | At normal and large text / high contrast inspect title, catalog, price tags, shelf/stockroom signage, customer requests, checkout, restoration, ledger, event, decoration and day-end; essential content legible and reachable. | NOT TESTED | |
+| UX03 | Keyboard/mouse and supported controller across settings, menus and world; cancel/back, focus return, remap/presets, optional speech and silent alternative. Note unsupported input paths. | NOT TESTED | |
+| UX04 | Sell three actual folded bundles, empty rail remains, buy into reserve (rail remains empty), refill (one sample returns), quit/continue, verify suitcase unaffected and no duplicate stock. Mannequin remains decorative. | NOT TESTED | |
+| UX05 | Try relaxed day, repair/inspection, customer aid and ordinary sale, optional events, theme preview/cancel/apply; no time-pressure or currency loss from ordinary accessibility settings; assess clear feedback, freedom and pacing. | NOT TESTED | |
+| UX06 | Review one ordinary day and transitions under normal/comfort, actual sound and OS TTS availability, potential flashing/visual discomfort; do not use sensitive players as safety detectors. Specialist photosensitivity assessment separate. | NOT TESTED | |
+| UX07 | Ask voluntary players, including relevant disabled players where feasible and appropriate consent, what they could complete, what confused them, what was satisfying and repetitive; avoid leading questions. Report actual limits, not universal fun or accessibility. | NOT TESTED | |

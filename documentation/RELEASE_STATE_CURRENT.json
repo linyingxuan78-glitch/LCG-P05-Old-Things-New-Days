@@ -476,13 +476,13 @@
         "w3": 52524283731,
         "target": 52524283771
       },
-      "status": "TARGET VISUAL PASS; LINUX AND WINDOWS NATIVE QA 24/24 PASS; MAT PASS; Windows gated export/standalone PASS; W3 still running at audit snapshot",
+      "status": "ALL FIVE WORKFLOWS SUCCESS (native Linux and Windows QA 24/24, gated Windows export and target visual; W3 success subsequently confirmed)",
       "workflow_snapshot": [
         {
           "id": 52524283731,
           "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52524283771,
@@ -555,5 +555,150 @@
     "audit": "documentation/AUDIO_SLIDER_CONTRAST_AUDIT_2026-12-29.md",
     "mandatory_gates": "PRESERVED",
     "next": "Design and implement true responsive text enlargement with reachable controls and one-axis scrolling, then check 100% and 200% rendered sizes and nonvisual workflow. Existing global large-type multiplier is 1.12, not 2.0."
+  },
+  "settings_text_reflow_increment": {
+    "scope": "Independent SETTINGS 200% option in Audio & Accessibility only. Existing global Large Type 1.12 preference retained. Native controls reparented into one vertical scrolling column, fixed title/control description and zoom/Done footer. Exact 2x font sizes, doubled button icon maxima and slider grips; restored compact layout, preserved controls and signals, focus cycle, D-pad and narration; settings preference persisted separately.",
+    "reference": [
+      "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-101-text-display",
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/112",
+      "https://docs.godotengine.org/en/4.4/classes/class_scrollcontainer.html"
+    ],
+    "initial": {
+      "commit": "f5afb9d70c4d93e443d165917f9d6d41cf730e95",
+      "target_visual": {
+        "run": 52530174242,
+        "artifact": 18146908861,
+        "sha256": "82ed6ef2c14dd53816b02b605033d4f29aae50da28933ecae2435febae9a3f02",
+        "crc": "PASS",
+        "screenshots": 26,
+        "status": "SUCCESS (geometry, 200% fonts, prior slider contrast checks); artifact review found slider label offscreen on top return"
+      },
+      "linux": {
+        "run": 52530174216,
+        "artifact": 18147809291,
+        "sha256": "f662f77e69c24e662192f9264a684ab4e0b8751161778bede10169d023af2934",
+        "crc": "PASS",
+        "suites": "23/24",
+        "status": "FAIL: Zoom explanation overlaps footer (anonymous Button node in QA output)"
+      },
+      "windows": {
+        "run": 52530174232,
+        "artifact": 18147109212,
+        "sha256": "a76fd4efcf1fe981f5842e36fa75d3159975b005dace9a324c4716304dae4927",
+        "crc": "PASS",
+        "suites": "23/24",
+        "status": "FAIL: same explanation bounds failure; gated export not certified"
+      },
+      "mat": {
+        "run": 52530174272,
+        "status": "SUCCESS"
+      },
+      "w3": {
+        "run": 52530174344,
+        "status": "IN PROGRESS at observation"
+      }
+    },
+    "correction": {
+      "commit": "b219a799c24c57b8b7a908752df10eacd88b4d1b",
+      "description": "Widen explanation from 390 to 460 logical pixels, narrower single vertical scroll column 630px, retain unavailable-speech message meaning, explicitly theme wider scrollbar, ensure focused slider and value heading fit together, new regression assertion on return from bottom.",
+      "workflow_snapshot": [
+        {
+          "id": 52530893063,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52530892937,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52530893070,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52530893000,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52530893081,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "local_probe": {
+        "engine": "Godot 4.8 only, extracted layout and test scripts; not target full-game certification",
+        "focus_controls": 24,
+        "focus_failures": 0,
+        "initial_reversible": true,
+        "corrected_pair_visible": true,
+        "detail_sample_font_sizes": 32,
+        "actual_bundled_fonts": [
+          "Atkinson Hyperlegible Next",
+          "Inter"
+        ],
+        "max_sample_detail_min_height": 291,
+        "footer_limit_height": 465
+      },
+      "status": "TARGET VISUAL SUCCESS; LINUX/WINDOWS NATIVE 24/24 PASS; MAT SUCCESS; Windows gated export and W3 in progress at audit snapshot",
+      "target_visual": {
+        "run": 52530893081,
+        "artifact": 18148657015,
+        "bytes": 4164111,
+        "sha256": "a66680f10f0831c784a4c5c469eff7cbbd56ec42b9aea2abc1c59aaedc5a3456",
+        "crc": "PASS",
+        "screenshots": 26,
+        "zoom_screenshots": 7,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS",
+        "manual_review": "All seven zoom thumbnails; full 1280 top/bottom/standard and 960 top. MASTER label visible in all top screenshots. Simultaneous pointer-hover and focus may still highlight two controls and show the hovered detail, e.g. VOICES at 960; no overlap. Distinct focus/hover precedence remains unaddressed."
+      },
+      "native_linux": {
+        "run": 52530893000,
+        "artifact": 18148638729,
+        "sha256": "ba3a87ac9dc9584db0d5ac3813a40575eef176fddf9bddd530b80c55e20365de",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS"
+      },
+      "native_windows": {
+        "run": 52530892937,
+        "artifact": 18149061292,
+        "sha256": "f549a8fd873613ea83df78e1406c1e65301e3491a865a15fef22aff7e3d92c84",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS"
+      },
+      "mat": {
+        "run": 52530893070,
+        "status": "SUCCESS"
+      }
+    },
+    "limitations": "Not global 200% or full XAG101/112 conformance. Not all states/resolutions/assistive tech or physical devices checked. User must be able to use existing 112% outside settings until those panels individually reflow; captions, HUD, tutorial, shop desk, ledger and other menus require further work. Full nonvisual workflow, qualified photosensitivity, human and hardware validation remain release gates. Hover and keyboard focus still share the track highlight, and hover can override fixed details even when a different control has focus.",
+    "audit": "documentation/SETTINGS_TEXT_REFLOW_AUDIT_2026-12-29.md",
+    "mandatory_gates": "PRESERVED",
+    "next": "Apply the same reflow principles to the shop desk/catalogue and business transaction controls, then verify keyboard, controller and speech navigation. Keep existing 112% global large-type preference until individual screens support 200%. Resolve hover vs focus information precedence and validate other visual states."
   }
 }

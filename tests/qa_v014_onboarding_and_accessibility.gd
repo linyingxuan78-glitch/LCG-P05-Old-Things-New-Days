@@ -629,6 +629,7 @@ func _run() -> void:
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
+    await _qa_desk_zoom(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -1023,3 +1024,100 @@ func _qa_settings_zoom(shop: Node, problems: Array[String]) -> void:
     _check(master.get_theme_icon("grabber").get_size() == Vector2(18,18),"Compact slider grip did not restore",problems)
     done.pressed.emit()
     _check(not panel.visible,"Settings Done no longer closes the menu",problems)
+
+# Exercise real existing purchase/stock/price/reserve callbacks in an enlarged
+# catalogue. The fixture uses deterministic tutorial and unlocked reserve state.
+func _qa_desk_zoom(shop: Node, problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    shop.call("_new_game")
+    var desk: Control = shop.get("desk_ui") as Control
+    if not desk.visible:
+        shop.call("_toggle_desk")
+    var zoom: Button = shop.get("desk_zoom_button") as Button
+    var scroll: ScrollContainer = shop.get("desk_zoom_scroll") as ScrollContainer
+    var content: Control = shop.get("desk_zoom_content") as Control
+    var rows: Array = shop.get("desk_rows")
+    var first: Dictionary = rows[0]
+    var start_cash: int = int(shop.get("cash"))
+    var start_stock: int = int((shop.get("stock") as Array)[0])
+    var start_page: int = int(shop.get("desk_page"))
+    var compact_pos: Vector2 = (first["card"] as Control).position
+    zoom.pressed.emit()
+    await process_frame
+    await process_frame
+    _check(bool(shop.get("desk_zoom_200")) and desk.size.is_equal_approx(Vector2(1160,690)), "Desk 200% not enabled",problems)
+    _check(scroll.visible and scroll.follow_focus and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and content.size.x <= scroll.size.x and scroll.get_v_scroll_bar().max_value > scroll.size.y,"Desk zoom must scroll vertically only",problems)
+    _check(int(shop.get("cash")) == start_cash and int((shop.get("stock") as Array)[0]) == start_stock and int(shop.get("desk_page")) == start_page,"Zoom toggle changed transaction or page state",problems)
+    var buy: Button = first["buy"] as Button
+    buy.grab_focus()
+    await process_frame
+    await process_frame
+    _check(scroll.get_global_rect().grow(1.5).encloses((first["card"] as Control).get_global_rect()),"First zoomed card not wholly visible with focused BUY",problems)
+    _check(str(shop.call("_focused_readout")).contains(str((first["name"] as Label).text).strip_edges().trim_prefix("* ").trim_suffix(" *")) or str(shop.call("_focused_readout")).contains("Supplier price"),"Zoomed BUY lost readout",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int(shop.get("cash")) < start_cash and int(shop.get("carrying")) == 0,"Zoomed BUY did not use real purchase",problems)
+    var stock_button: Button = first["stock"] as Button
+    stock_button.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int((shop.get("stock") as Array)[0]) == start_stock+1 and int(shop.get("carrying")) == -1,"Zoomed STOCK did not place paid item",problems)
+    var plus: Button = first["plus"] as Button
+    var before_price: int = int((shop.get("prices") as Array)[0])
+    plus.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int((shop.get("prices") as Array)[0]) == before_price+1,"Zoomed PRICE did not adjust one dollar",problems)
+    # Test all nine cards, including the end of the scroll, in a controlled
+    # unlocked fixture. Gameplay is tested through normal action callbacks.
+    shop.set("tutorial_active",false)
+    shop.set("total_sales",100)
+    shop.set("cash",999)
+    shop.set("desk_show_all",true)
+    shop.set("desk_advanced",true)
+    shop.call("_refresh_ui")
+    shop.call("_focus_menu_controls",desk,"",true)
+    await process_frame
+    for row in rows:
+        var card: Control = row["card"] as Control
+        _check(card.visible and card.get_parent() == content,"All 9 zoomed cards not reachable",problems)
+        for field in ["name","price","label","supplier","picture","icon","buy","stock","minus","plus","bulk"]:
+            var control: Control = row[field] as Control
+            if control.visible:
+                _check(card.get_rect().grow(1.0).encloses(control.get_rect()),"Zoom card overlaps other card: %s / %s / %s" % [(row["name"] as Label).text,field,control.get_rect()],problems)
+            if control.has_meta("ui_original_font_size"):
+                _check(control.get_theme_font_size("font_size") == 2*int(control.get_meta("ui_original_font_size")),"Desk card text not doubled: " + field,problems)
+    var last: Dictionary = rows[8]
+    var last_plus: Button = last["plus"] as Button
+    last_plus.grab_focus()
+    await process_frame
+    await process_frame
+    _check(scroll.get_global_rect().grow(1.5).encloses((last["card"] as Control).get_global_rect()),"Last zoomed card focus did not scroll into view",problems)
+    var next_focus: Control = last_plus.find_next_valid_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_DOWN))
+    _check(root.gui_get_focus_owner() == next_focus,"Desk zoom D-pad focus order changed",problems)
+    shop.call("_change_catalog_page",1)
+    _check(int(shop.get("desk_page")) == start_page+1,"Zoomed page navigation failed",problems)
+    shop.call("_change_catalog_page",-1)
+    shop.call("_toggle_backroom_desk")
+    _check(bool(shop.get("desk_backroom_mode")) and buy.text == "BUY IN","Zoomed reserve catalogue did not switch",problems)
+    var before_reserve: int = int((shop.get("backroom_stock") as Array)[0])
+    start_cash = int(shop.get("cash"))
+    buy.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int((shop.get("backroom_stock") as Array)[0]) == before_reserve+1 and int(shop.get("cash")) < start_cash,"Zoomed reserve BUY IN failed",problems)
+    start_cash = int(shop.get("cash"))
+    start_stock = int((shop.get("stock") as Array)[0])
+    stock_button.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int((shop.get("backroom_stock") as Array)[0]) == before_reserve and int((shop.get("stock") as Array)[0]) == start_stock+1 and int(shop.get("cash")) == start_cash,"Zoomed REFILL changed payment or stock incorrectly",problems)
+    shop.call("_message","Zoomed transaction notice stays readable.")
+    shop.set("message_time",0.0)
+    shop.call("_sync_desk_hud")
+    var notice: ScrollContainer = shop.get("desk_zoom_notice_scroll") as ScrollContainer
+    _check(notice.visible and (shop.get("desk_notice_label") as Label).text.contains("Zoomed transaction"),"Zoomed notice timed out or disappeared",problems)
+    shop.call("_toggle_backroom_desk")
+    zoom.pressed.emit()
+    await process_frame
+    await process_frame
+    _check(not bool(shop.get("desk_zoom_200")) and not scroll.visible and desk.size.is_equal_approx(Vector2(942,690)) and (first["card"] as Control).position.is_equal_approx(compact_pos) and buy.get_parent() == desk,"Compact desk did not restore",problems)
+    _check(not notice.visible and not bool(shop.get("settings_zoom_200")),"Desk preference interfered with settings or notice",problems)
+    shop.call("_toggle_desk")

@@ -738,6 +738,19 @@ var ui_layer: CanvasLayer
 var title_ui: Panel
 var hud_ui: Control
 var desk_ui: Panel
+# Independent 200% catalogue preference, separate from settings and global type.
+var desk_zoom_200: bool = false
+var desk_zoom_active: bool = false
+var desk_zoom_title: Label
+var desk_zoom_button: Button
+var desk_zoom_scroll: ScrollContainer
+var desk_zoom_content: Control
+var desk_zoom_notice_scroll: ScrollContainer
+var desk_zoom_notice_content: VBoxContainer
+var desk_zoom_originals: Dictionary = {}
+var desk_zoom_top: Array[Button] = []
+var desk_zoom_bottom: Array[Button] = []
+var desk_zoom_focus_order: Array[Control] = []
 var report_ui: Panel
 var settings_ui: Panel
 # Independent enlarged settings view. Global legacy large-text stays reversible.
@@ -8685,21 +8698,22 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         _set_title_extras(true)
     var focusables: Array[Control] = []
     var reflowed_settings: bool = menu == settings_ui and settings_zoom_layout_active
-    var candidates: Array = settings_zoom_items.duplicate() if reflowed_settings else menu.get_children()
+    var reflowed_desk: bool = menu == desk_ui and desk_zoom_active
+    var candidates: Array = desk_zoom_focus_order.duplicate() if reflowed_desk else (settings_zoom_items.duplicate() if reflowed_settings else menu.get_children())
     if reflowed_settings:
         candidates.append(settings_zoom_button)
         candidates.append(settings_done_button)
     for item in candidates:
         if item is Control:
             var control: Control = item as Control
-            if not control.visible or control.focus_mode == Control.FOCUS_NONE:
+            if not control.visible or (reflowed_desk and not control.is_visible_in_tree()) or control.focus_mode == Control.FOCUS_NONE:
                 continue
             if control is BaseButton and (control as BaseButton).disabled:
                 continue
             focusables.append(control)
     if focusables.is_empty():
         return
-    if not reflowed_settings:
+    if not reflowed_settings and not reflowed_desk:
         focusables.sort_custom(func(a: Control, b: Control) -> bool:
             if absf(a.position.y - b.position.y) <= 8.0:
                 return a.position.x < b.position.x
@@ -8709,10 +8723,13 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
-        if menu == settings_ui:
+        if menu == settings_ui or reflowed_desk:
             # Explicit vertical neighbors follow the same order as Tab / D-pad.
             control.focus_neighbor_top = control.focus_previous
             control.focus_neighbor_bottom = control.focus_next
+        elif menu == desk_ui:
+            control.focus_neighbor_top = NodePath("")
+            control.focus_neighbor_bottom = NodePath("")
     var target: Control = focusables[0]
     var current: Control = get_viewport().gui_get_focus_owner()
     if preserve_focus and current in focusables:
@@ -8824,6 +8841,13 @@ func _create_desk_ui(parent: Node) -> void:
     var title := _text(desk_ui, Vector2(24, 16), Vector2(86, 38), 23, COZY_PALETTE[0])
     title.text = "SHOP"
     title.size.x = 68.0
+    desk_zoom_title = title
+    # The compact header's old static SHOP marker becomes an actionable control.
+    desk_zoom_title.hide()
+    desk_zoom_button = _button(desk_ui,"200%",Vector2(24,17),Vector2(65,39),_toggle_desk_zoom,"navigation")
+    desk_zoom_button.add_theme_font_size_override("font_size",14)
+    desk_zoom_button.set_meta("ui_original_font_size",14)
+    desk_zoom_button.tooltip_text = "Shop catalogue: switch to 200% text and vertical scrolling."
     # Reserve extra width for LOCAL OFFER and COMMUNITY DAY at the existing
     # large-type scale; keep actual button rectangles separate from CLOSE.
     story_entry_button = _button(desk_ui, "SORT -", Vector2(201, 17), Vector2(116, 39), func(): secondhand_events.call("open"))
@@ -8842,7 +8866,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_show_all_button.add_theme_font_size_override("font_size", 14)
     desk_show_all_button.set_meta("ui_original_font_size", 14)
     desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
-    _button(desk_ui, "LEDGER", Vector2(532, 17), Vector2(94, 39), _open_ledger)
+    var ledger_button := _button(desk_ui, "LEDGER", Vector2(532, 17), Vector2(94, 39), _open_ledger)
     community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(630, 17), Vector2(176, 39), _open_community_finale)
     desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(813, 17), Vector2(116, 39), _toggle_desk, "navigation")
     desk_stats = _text(desk_ui, Vector2(24, 65), Vector2(490, 40), 19, COZY_PALETTE[0])
@@ -8992,8 +9016,8 @@ func _create_desk_ui(parent: Node) -> void:
     desk_advanced_button = _button(desk_ui, "MORE", Vector2(194, 585), Vector2(145, 48), _toggle_desk_advanced)
     desk_advanced_button.tooltip_text = "Show selling-price controls and 3-item supplier bundles only when needed."
     desk_consignment_button = _button(desk_ui, "CONSIGNMENT", Vector2(355, 585), Vector2(175, 48), _request_consignment)
-    _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day, "caution")
-    _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu, "navigation")
+    var close_day_button := _button(desk_ui, "CLOSE DAY", Vector2(547, 585), Vector2(174, 48), _request_finish_day, "caution")
+    var main_menu_button := _button(desk_ui, "MAIN MENU", Vector2(736, 585), Vector2(174, 48), _back_to_menu, "navigation")
     # Desk-local status keeps transaction feedback clear of the world HUD.
     desk_notice_label = _text(desk_ui, Vector2(24, 642), Vector2(890, 40), 15, COZY_PALETTE[13])
     desk_notice_label.autowrap_mode = TextServer.AUTOWRAP_OFF
@@ -9005,6 +9029,9 @@ func _create_desk_ui(parent: Node) -> void:
     desk_notice_label.grow_vertical = Control.GROW_DIRECTION_END
     _layout_desk_notice()
     desk_notice_label.visible = false
+    desk_zoom_top.assign([desk_backroom_button,desk_show_all_button,desk_advanced_button])
+    desk_zoom_bottom.assign([desk_upgrade_button,desk_consignment_button,ledger_button,story_entry_button,resident_button,community_finale_access,close_day_button,main_menu_button])
+    _prepare_desk_zoom()
     # Reserve the bottom margin BELOW the notice. Footer buttons may grow
     # beyond their nominal 48px height due to font minimum sizes.
     # The notice ends at y=682; the accent occupies y=684..688 within 690.
@@ -9012,6 +9039,238 @@ func _create_desk_ui(parent: Node) -> void:
     ui_vfx.call("configure_accent", desk_ui, "confetti", Vector2(6, 155), Vector2(14, 240))
     ui_vfx.call("configure_accent", desk_rows[0]["card"], "border", Vector2.ZERO, Vector2(286, 144))
     desk_ui.visible = false
+
+# A reversible layout of the live desk controls. No duplicate transaction
+# callbacks or second inventory model. Page size and focus-mode rules persist.
+func _remember_desk_zoom_control(control: Control) -> void:
+    var spec: Dictionary = {"parent":control.get_parent(),"position":control.position,"size":control.size,"minimum":control.custom_minimum_size,"pivot":control.pivot_offset}
+    if control is Label:
+        spec["wrap"] = control.autowrap_mode
+        spec["clip"] = control.clip_text
+        spec["overrun"] = control.text_overrun_behavior
+    if control is Button and control.icon != null:
+        spec["icon_width"] = control.get_theme_constant("icon_max_width")
+    desk_zoom_originals[control] = spec
+
+func _make_desk_zoom_scroll(at: Vector2, dimensions: Vector2, focusable: bool) -> ScrollContainer:
+    var scroll := ScrollContainer.new()
+    scroll.position = at
+    scroll.size = dimensions
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    scroll.follow_focus = not focusable
+    scroll.focus_mode = Control.FOCUS_ALL if focusable else Control.FOCUS_NONE
+    scroll.draw_focus_border = focusable
+    desk_ui.add_child(scroll)
+    scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_desk_zoom_scroll_theme(scroll)
+    scroll.hide()
+    return scroll
+
+func _apply_desk_zoom_scroll_theme(scroll: ScrollContainer) -> void:
+    var bar: VScrollBar = scroll.get_v_scroll_bar()
+    bar.add_theme_stylebox_override("scroll",_settings_zoom_scroll_style(Color("333333")))
+    bar.add_theme_stylebox_override("grabber",_settings_zoom_scroll_style(Color("b8b8b8") if high_contrast else Color("9baa9f")))
+    bar.add_theme_stylebox_override("grabber_highlight",_settings_zoom_scroll_style(UI_FOCUS_CONTRAST_COLOR))
+    bar.add_theme_stylebox_override("grabber_pressed",_settings_zoom_scroll_style(Color.WHITE))
+    var ring := StyleBoxFlat.new()
+    ring.bg_color = Color.TRANSPARENT
+    ring.border_color = UI_FOCUS_CONTRAST_COLOR
+    ring.set_border_width_all(3)
+    scroll.add_theme_stylebox_override("focus",ring)
+
+func _prepare_desk_zoom() -> void:
+    for child in desk_ui.get_children():
+        if child is Control:
+            _remember_desk_zoom_control(child as Control)
+    _remember_desk_zoom_control(desk_feature_picture)
+    _remember_desk_zoom_control(desk_feature_caption)
+    desk_zoom_scroll = _make_desk_zoom_scroll(Vector2(24,82),Vector2(1112,500),false)
+    desk_zoom_content = Control.new()
+    desk_zoom_content.custom_minimum_size = Vector2(1094,500)
+    desk_zoom_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    desk_zoom_scroll.add_child(desk_zoom_content)
+    desk_zoom_notice_scroll = _make_desk_zoom_scroll(Vector2(24,594),Vector2(1112,84),true)
+    desk_zoom_notice_content = VBoxContainer.new()
+    desk_zoom_notice_content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    desk_zoom_notice_scroll.add_child(desk_zoom_notice_content)
+    for row in desk_rows:
+        for action in ["buy","stock","minus","plus","bulk"]:
+            var button: Button = row[action] as Button
+            button.focus_entered.connect(_queue_desk_zoom_card.bind(button,row["card"] as Control))
+
+func _toggle_desk_zoom() -> void:
+    if not desk_ui.is_visible_in_tree() or _world_ui_blocks_gameplay():
+        return
+    desk_zoom_200 = not desk_zoom_200
+    _layout_desk_zoom()
+    _apply_accessibility_node(desk_ui)
+    _refresh_ui()
+    _focus_menu_controls(desk_ui,desk_zoom_button.text)
+    _save_audio_settings()
+
+func _layout_desk_zoom() -> void:
+    if desk_zoom_scroll == null or desk_zoom_200 == desk_zoom_active:
+        return
+    desk_zoom_active = desk_zoom_200
+    var dimensions := Vector2(1160,690) if desk_zoom_active else Vector2(942,690)
+    desk_ui.custom_minimum_size = dimensions
+    desk_ui.size = dimensions
+    _center_panel(desk_ui)
+    if desk_zoom_active:
+        var fixed: Array[Control] = [desk_zoom_title,desk_zoom_button,desk_close_button,desk_page_label,desk_prev_button,desk_next_button]
+        for item in desk_zoom_originals:
+            var control: Control = item as Control
+            var spec: Dictionary = desk_zoom_originals[control]
+            if control == desk_notice_label:
+                control.reparent(desk_zoom_notice_content,false)
+            elif spec["parent"] == desk_ui and not control in fixed:
+                control.reparent(desk_zoom_content,false)
+            if control is Label:
+                control.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+                control.clip_text = false
+                control.text_overrun_behavior = TextServer.OVERRUN_NO_TRIMMING
+            if control is Button and spec.has("icon_width"):
+                control.add_theme_constant_override("icon_max_width",2*int(spec["icon_width"]))
+        desk_zoom_title.show()
+        desk_zoom_button.text = "200%: ON"
+        desk_zoom_button.tooltip_text = "Restore the compact shop catalogue."
+        desk_zoom_scroll.show()
+        desk_zoom_notice_scroll.visible = desk_notice_label.visible
+        _apply_accessibility_node(desk_ui)
+        _layout_desk_zoom_content()
+        ui_vfx.call("cancel_recommendation")
+        ui_vfx.call("cancel_confetti")
+        ui_vfx.call("cancel_stock_dust")
+        ui_vfx.call("cancel_notice_slide")
+    else:
+        desk_zoom_scroll.hide()
+        desk_zoom_notice_scroll.hide()
+        for item in desk_zoom_originals:
+            var control: Control = item as Control
+            var spec: Dictionary = desk_zoom_originals[control]
+            if control.get_parent() != spec["parent"]:
+                control.reparent(spec["parent"],false)
+            if control is Label:
+                control.autowrap_mode = spec["wrap"]
+                control.clip_text = spec["clip"]
+                control.text_overrun_behavior = spec["overrun"]
+            if control is Button and spec.has("icon_width"):
+                control.add_theme_constant_override("icon_max_width",int(spec["icon_width"]))
+        desk_zoom_title.hide()
+        desk_zoom_button.text = "200%"
+        desk_zoom_button.tooltip_text = "Shop catalogue: switch to 200% text and vertical scrolling."
+        _apply_accessibility_node(desk_ui)
+        for item in desk_zoom_originals:
+            var control: Control = item as Control
+            var spec: Dictionary = desk_zoom_originals[control]
+            control.custom_minimum_size = spec["minimum"]
+            control.position = spec["position"]
+            control.size = spec["size"]
+            control.pivot_offset = spec["pivot"]
+        desk_zoom_scroll.set_deferred("scroll_vertical",0)
+        desk_zoom_notice_scroll.set_deferred("scroll_vertical",0)
+        desk_zoom_focus_order.clear()
+
+func _desk_zoom_rect(control: Control, at: Vector2, dimensions: Vector2) -> void:
+    control.custom_minimum_size = Vector2.ZERO
+    control.position = at
+    control.size = dimensions
+    if control is Button:
+        control.custom_minimum_size = dimensions
+        control.pivot_offset = control.size * 0.5
+
+func _desk_zoom_label(label: Label, at: Vector2, width: float, min_height: float = 0.0) -> float:
+    _desk_zoom_rect(label,at,Vector2(width,0))
+    var h: float = maxf(min_height,label.get_combined_minimum_size().y)
+    label.size = Vector2(width,h)
+    return label.size.y
+
+func _desk_zoom_button_grid(buttons: Array[Button], y: float) -> float:
+    var visible_index: int = 0
+    for button in buttons:
+        if not button.visible:
+            continue
+        var at := Vector2(float(visible_index%3)*368.0,y+float(visible_index/3)*68.0)
+        _desk_zoom_rect(button,at,Vector2(358,58))
+        desk_zoom_focus_order.append(button)
+        visible_index+=1
+    return y+ceilf(float(visible_index)/3.0)*68.0
+
+func _layout_desk_zoom_card(row: Dictionary, y: float) -> float:
+    var card: Panel = row["card"] as Panel
+    var origin := Vector2(0,y)
+    var heading_height: float = _desk_zoom_label(row["name"] as Label,origin+Vector2(16,8),1020,42)
+    _desk_zoom_rect(row["icon"] as Control,origin+Vector2(1042,10),Vector2(36,36))
+    var body_y: float = heading_height+18.0
+    _desk_zoom_rect(row["picture"] as Control,origin+Vector2(16,body_y),Vector2(152,90))
+    var money_height: float = _desk_zoom_label(row["price"] as Label,origin+Vector2(188,body_y),410,40)
+    var stock_height: float = _desk_zoom_label(row["label"] as Label,origin+Vector2(610,body_y),466,40)
+    var supplier_top: float = body_y+maxf(money_height,stock_height)+8.0
+    var supplier_height: float = _desk_zoom_label(row["supplier"] as Label,origin+Vector2(188,supplier_top),888,30)
+    var action_top: float = maxf(body_y+90.0,supplier_top+supplier_height)+12.0
+    var actions: Array[String] = ["buy","stock","minus","plus","bulk"]
+    for i in range(actions.size()):
+        var button: Button = row[actions[i]] as Button
+        _desk_zoom_rect(button,origin+Vector2(16+float(i)*214.0,action_top),Vector2(204,60))
+        if button.visible:
+            desk_zoom_focus_order.append(button)
+    var height: float = action_top+72.0
+    _desk_zoom_rect(card,origin,Vector2(1094,height))
+    return y+height+12.0
+
+func _layout_desk_zoom_content() -> void:
+    if not desk_zoom_active:
+        return
+    _desk_zoom_label(desk_zoom_title,Vector2(24,12),150,56)
+    _desk_zoom_label(desk_page_label,Vector2(180,18),190,44)
+    _desk_zoom_rect(desk_prev_button,Vector2(380,12),Vector2(125,58))
+    _desk_zoom_rect(desk_next_button,Vector2(515,12),Vector2(125,58))
+    _desk_zoom_rect(desk_zoom_button,Vector2(650,12),Vector2(230,58))
+    _desk_zoom_rect(desk_close_button,Vector2(890,12),Vector2(246,58))
+    desk_zoom_focus_order.assign([desk_prev_button,desk_next_button,desk_zoom_button,desk_close_button])
+    var y: float = 0.0
+    y+=_desk_zoom_label(desk_stats,Vector2(0,y),1094,52)+6.0
+    y+=_desk_zoom_label(desk_price_legend,Vector2(0,y),1094,42)+8.0
+    y=_desk_zoom_button_grid(desk_zoom_top,y)
+    y+=_desk_zoom_label(desk_tutorial_label,Vector2(0,y),1094,42)+6.0
+    if desk_find_request.visible:
+        _desk_zoom_rect(desk_find_request,Vector2(0,y),Vector2(358,58))
+        desk_zoom_focus_order.append(desk_find_request)
+        y+=68.0
+    for row in desk_rows:
+        if (row["card"] as Control).visible:
+            y=_layout_desk_zoom_card(row,y)
+    if desk_feature_panel.visible:
+        _desk_zoom_rect(desk_feature_picture,Vector2(24,20),Vector2(238,220))
+        var feature_height: float = _desk_zoom_label(desk_feature_caption,Vector2(285,20),780,220)+40.0
+        _desk_zoom_rect(desk_feature_panel,Vector2(0,y),Vector2(1094,maxf(260.0,feature_height)))
+        y+=desk_feature_panel.size.y+12.0
+        if desk_assist_button.visible:
+            _desk_zoom_rect(desk_assist_button,Vector2(0,y),Vector2(536,64))
+            desk_zoom_focus_order.append(desk_assist_button)
+        if desk_next_alternative.visible:
+            _desk_zoom_rect(desk_next_alternative,Vector2(548,y),Vector2(546,64))
+            desk_zoom_focus_order.append(desk_next_alternative)
+        if desk_assist_button.visible or desk_next_alternative.visible:
+            y+=74.0
+    y=_desk_zoom_button_grid(desk_zoom_bottom,y)
+    desk_zoom_content.custom_minimum_size = Vector2(1094,maxf(500.0,y))
+    desk_zoom_content.size = desk_zoom_content.custom_minimum_size
+    desk_zoom_focus_order.append(desk_zoom_notice_scroll)
+
+func _queue_desk_zoom_card(button: Button, card: Control) -> void:
+    if desk_zoom_active:
+        _reveal_desk_zoom_card.call_deferred(button,card)
+
+func _reveal_desk_zoom_card(button: Button, card: Control) -> void:
+    if not desk_zoom_active or not desk_zoom_scroll.is_visible_in_tree() or not button.has_focus():
+        return
+    if card.size.y <= desk_zoom_scroll.size.y:
+        desk_zoom_scroll.ensure_control_visible(card)
+    else:
+        desk_zoom_scroll.ensure_control_visible(button)
 
 func _jump_to_customer_request() -> void:
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or customer_phase != "needs_help" or customer_target < 0 or customer_target >= PRODUCTS.size():
@@ -9341,7 +9600,7 @@ func _advance_community_finale() -> void:
     _message("Community Day complete. Your shop stays open; carry on whenever you like.")
     _request_ui_cue("achievement" if first_completion else "confirm")
     # The saved completion flag prevents repeat celebration on replays.
-    if first_completion and ui_vfx != null and playing and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
+    if first_completion and ui_vfx != null and playing and desk_ui.is_visible_in_tree() and not desk_zoom_active and not _world_ui_blocks_gameplay():
         ui_vfx.call("play_accent", "confetti")
 
 func _close_community_finale() -> void:
@@ -11451,6 +11710,8 @@ func _settings_zoom_guide_focus(focused: bool) -> void:
 func _settings_scale_for(node: Node) -> float:
     if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
         return 2.0
+    if desk_zoom_200 and desk_ui != null and desk_ui.is_ancestor_of(node):
+        return 2.0
     return UI_LARGE_TEXT_FACTOR if large_text else 1.0
 
 func _toggle_settings_zoom() -> void:
@@ -12318,6 +12579,8 @@ func _focused_readout(focused: Control = null) -> String:
         focused = null
     if splash_ui != null and splash_ui.visible:
         return "Old Things, New Days. Enter skips the opening. %s toggles read aloud." % _display_binding("toggle_read","F6")
+    if focused == desk_zoom_notice_scroll and focused != null:
+        return "Latest shop notice. " + desk_notice_label.text
     if focused == keyboard_speech_help and focused != null:
         return keyboard_speech_help.text
     if focused == help_guide_scroll and focused != null and help_guide_text != null:
@@ -12411,7 +12674,7 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
 
 func _speak_button_focus(button: Button) -> void:
     if spoken_ui and button != null and button.is_visible_in_tree():
-        _speak_short(_accessible_button_description(button) if desk_ui != null and desk_ui.visible and button.get_parent() == desk_ui else button.text)
+        _speak_short(_accessible_button_description(button) if desk_ui != null and desk_ui.visible and desk_ui.is_ancestor_of(button) else button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()
@@ -13250,6 +13513,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     if ui_layer == null:
         return
     _layout_settings_zoom()
+    _layout_desk_zoom()
     _apply_accessibility_node(ui_layer)
     if hud_crosshair != null:
         hud_crosshair.size = Vector2(28,28).max(hud_crosshair.get_combined_minimum_size())
@@ -13286,6 +13550,8 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     for row in desk_rows:
         _layout_catalogue_card(row,advanced)
     _layout_desk_notice()
+    if desk_zoom_active:
+        _layout_desk_zoom_content()
     tutorial_layout_key.clear()
     _layout_tutorial_panel()
     # The transfer destinations remain distinct even when both surfaces are black.
@@ -13389,6 +13655,8 @@ func _apply_accessibility_node(node: Node) -> void:
         _apply_volume_slider_theme(node as HSlider)
     elif node == settings_zoom_scroll:
         _apply_settings_zoom_scroll_theme()
+    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll:
+        _apply_desk_zoom_scroll_theme(node as ScrollContainer)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
         var flat: StyleBoxFlat = (panel.get_theme_stylebox("panel") as StyleBoxFlat).duplicate() as StyleBoxFlat
@@ -13973,6 +14241,10 @@ func _tutorial_event(action: String) -> void:
 func _layout_desk_notice() -> void:
     if desk_notice_label == null:
         return
+    if desk_zoom_active:
+        desk_notice_label.custom_minimum_size = Vector2.ZERO
+        desk_notice_label.size = Vector2(1094,0)
+        return
     # Labels can retain their previous rectangle after a text/font change.
     # Re-apply geometry AFTER clipping, font and content have been configured.
     # The 9px gap after the 48px action row also leaves room for focus scaling.
@@ -14113,7 +14385,9 @@ func _sync_desk_hud() -> void:
         var recommendation: Control = ui_vfx.get("recommendation_accent") as Control
         if is_instance_valid(recommendation) and bool(recommendation.get("active")):
             ui_vfx.call("cancel_recommendation")
-    var notice_visible: bool = desk_open and message_time > 0.0 and not last_status_message.is_empty()
+    var notice_visible: bool = desk_open and (message_time > 0.0 or desk_zoom_active) and not last_status_message.is_empty()
+    if desk_zoom_active and desk_zoom_notice_scroll != null:
+        desk_zoom_notice_scroll.visible = notice_visible
     if desk_notice_label.visible != notice_visible:
         desk_notice_label.visible = notice_visible
     if notice_visible:
@@ -14122,6 +14396,8 @@ func _sync_desk_hud() -> void:
             desk_notice_label.text = one_line
             desk_notice_label.tooltip_text = last_status_message + "\n\nFull history: LEDGER > NOTICES."
             _layout_desk_notice()
+            if desk_zoom_active:
+                desk_zoom_notice_scroll.set_deferred("scroll_vertical",0)
 
 func _refresh_tutorial_ui() -> void:
     _sync_desk_hud()
@@ -14640,7 +14916,8 @@ func _message(message_text: String) -> void:
     # Play once for a new readable notice, not on refresh, replay, or modal.
     if fresh_notice and ui_vfx != null and playing and desk_ui != null and not _world_ui_blocks_gameplay():
         if desk_ui.is_visible_in_tree():
-            ui_vfx.call("play_notice_slide", desk_ui, Vector2(918, 646))
+            if not desk_zoom_active:
+                ui_vfx.call("play_notice_slide", desk_ui, Vector2(918, 646))
         elif hud_bottom_panel != null and hud_bottom_panel.is_visible_in_tree():
             ui_vfx.call("play_notice_slide", hud_bottom_panel, Vector2(649, 9))
 
@@ -15081,7 +15358,8 @@ func _stock_from_desk(index: int) -> void:
     _play_stock_sound()
     if ui_vfx != null and playing and not _world_ui_blocks_gameplay():
         if desk_ui.visible:
-            ui_vfx.call("play_stock_dust", desk_ui, Vector2(8, 642))
+            if not desk_zoom_active:
+                ui_vfx.call("play_stock_dust", desk_ui, Vector2(8, 642))
         elif _world_guides_available():
             ui_vfx.call("play_stock_dust", hud_bottom_panel, Vector2(1, 5))
     if desk_ui.visible:
@@ -15200,7 +15478,8 @@ func _buy_display_upgrade() -> void:
         _speak_short(last_status_message)
     _refresh_ui()
     if ui_vfx != null and desk_ui.visible and not _world_ui_blocks_gameplay():
-        ui_vfx.call("play_accent", "sweep")
+        if not desk_zoom_active:
+            ui_vfx.call("play_accent", "sweep")
 
 func _recreate_shelf_views() -> void:
     _sync_showroom_layout()
@@ -15237,7 +15516,7 @@ func _backroom_header_text() -> String:
     return "LV%d | RESERVE %d/%d | %d FREE" % [backroom_layout_level+1,used,capacity,capacity-used]
 
 func _layout_desk_header() -> void:
-    if desk_stats == null or desk_price_legend == null:
+    if desk_stats == null or desk_price_legend == null or desk_zoom_active:
         return
     # Separate financial status and the price key horizontally so font
     # metrics cannot push the price key into the tutorial/navigation row.
@@ -15271,6 +15550,8 @@ func _sync_catalogue_card_style(card: Panel, tint: Color, border_width: int, bor
         qa_catalogue_style_changes+=1
 
 func _layout_catalogue_card(row: Dictionary, show_advanced: bool) -> void:
+    if desk_zoom_active:
+        return
     if qa_mode:
         qa_catalogue_layout_calls+=1
     var origin: Vector2 = (row["card"] as Panel).position
@@ -15320,7 +15601,7 @@ func _refresh_catalogue_recommendation() -> void:
     if ui_vfx == null:
         return
     # Do not compete with tutorials, customer assistance, or stocking.
-    if desk_backroom_mode:
+    if desk_backroom_mode or desk_zoom_active:
         ui_vfx.call("cancel_recommendation")
         return
     if not playing or not desk_ui.visible or _world_ui_blocks_gameplay() or tutorial_active or control_practice_stage > 0 or customer_phase == "needs_help" or carrying >= 0:
@@ -15442,7 +15723,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         desk_backroom_button.text = "SALES" if desk_backroom_mode else "BACKROOM"
         desk_backroom_button.disabled = tutorial_active or control_practice_stage > 0
         desk_backroom_button.tooltip_text = "Return to the ordinary sales catalogue." if desk_backroom_mode else "Backroom %d/%d. Manage paid reserve stock. Customers only purchase items on sales displays." % [_backroom_total(),_active_backroom_capacity()]
-        desk_price_legend.text = _backroom_header_text() if desk_backroom_mode else "CARD PRICES: COST > ASKING PRICE"
+        desk_price_legend.text = _backroom_header_text() if desk_backroom_mode else ("COST = SUPPLIER  ·  ASK = BASE PRICE  ·  NEXT = ACTUAL ASK" if desk_zoom_active else "CARD PRICES: COST > ASKING PRICE")
         desk_price_legend.tooltip_text = ("Choose TIERS to view expansion requirements. Reserve stock remains separate from sales displays." if _backroom_upgrade_permission() else "Warehouse tiers are a preview only. Reserve stock remains separate from sales displays.") if desk_backroom_mode else "Card prices: supplier cost > asking price."
     if desk_advanced_button != null:
         desk_advanced_button.text = ("CAPACITY" if desk_backroom_preview else "TIERS") if desk_backroom_mode else ("LESS" if desk_advanced else "MORE")
@@ -15457,7 +15738,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if desk_find_request != null:
         var has_request: bool = customer_phase == "needs_help" and customer_target >= 0 and customer_target < PRODUCTS.size()
         desk_find_request.visible = has_request
-        desk_tutorial_label.size.x = 395.0 if has_request else 565.0
+        if not desk_zoom_active:
+            desk_tutorial_label.size.x = 395.0 if has_request else 565.0
         var on_request_page: bool = has_request and desk_page == floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
         desk_find_request.text = "BACK TO HELP" if desk_show_all and on_request_page else "FIND ITEM"
         desk_find_request.tooltip_text = "Return to the illustrated shopper choices." if desk_show_all and on_request_page else "Show the requested product in the catalogue."
@@ -15473,9 +15755,9 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         var condition: String = str(PRODUCTS[i].get("condition", "Good"))
         var shared_count: int = _shelf_inventory_count(_product_shelf(i))
         var product_title: String = str(PRODUCTS[i]["name"])
-        (row["price"] as Label).text = "$%d > $%d" % [_supplier_cost(i), prices[i]]
+        (row["price"] as Label).text = ("COST $%d · ASK $%d" % [_supplier_cost(i), prices[i]] + ("\nNEXT $%d" % _next_unit_price(i) if stock[i]>0 else "")) if desk_zoom_active else "$%d > $%d" % [_supplier_cost(i),prices[i]]
         if not desk_backroom_mode:
-            (row["label"] as Label).text = "%d IN · SHELF %d/6" % [stock[i], shared_count]
+            (row["label"] as Label).text = ("%d ON SALE · SHELF %d/6" if desk_zoom_active else "%d IN · SHELF %d/6") % [stock[i], shared_count]
         var buy_block: String = _catalogue_buy_block(i)
         var buy_explanation: String = _catalogue_buy_explanation(i, buy_block)
         if not desk_backroom_mode:
@@ -15542,7 +15824,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             buy_button.text = "BUY IN"
             buy_button.disabled = not reserve_block.is_empty()
             buy_button.tooltip_text = _backroom_explanation(i,reserve_block)
-            (row["label"] as Label).text = "%d RES · %d ON SALE" % [backroom_stock[i],stock[i]]
+            (row["label"] as Label).text = ("%d RESERVE · %d ON SALE" if desk_zoom_active else "%d RES · %d ON SALE") % [backroom_stock[i],stock[i]]
             (row["label"] as Label).tooltip_text = "%d paid reserve units; %d on sale; shared display %d/%d." % [backroom_stock[i],stock[i],shared_count,SHELF_CAPACITY]
             var short_status: String = str({"invalid":"UNAVAILABLE","tutorial":"GUIDE FIRST","locked":"LOCKED","supply":"NO SUPPLY","storage_full":"ROOM FULL","carrying":"ITEM IN HAND","cash":"LOW CASH"}.get(reserve_block,"UNAVAILABLE"))
             (row["supplier"] as Label).text = "STORE HELD ITEM" if carrying == i else ("SUPPLY %d" % supplier_remaining[i] if reserve_block.is_empty() else short_status)
@@ -15635,6 +15917,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             desk_upgrade_button.text = "DISPLAY MAX"
             desk_upgrade_button.tooltip_text = "All three display upgrades installed. No further upgrade charge."
             desk_upgrade_button.disabled = true
+    if desk_zoom_active:
+        _layout_desk_zoom_content()
 
 func _query_view_collider() -> Object:
     if ray == null:
@@ -18213,7 +18497,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"settings_zoom_200":settings_zoom_200,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"settings_zoom_200":settings_zoom_200,"desk_zoom_200":desk_zoom_200,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -18245,6 +18529,7 @@ func _load_audio_settings() -> void:
     hover_sounds = _hover_preference(prefs)
     large_text = bool(prefs.get("large_text", false))
     settings_zoom_200 = bool(prefs.get("settings_zoom_200", false))
+    desk_zoom_200 = bool(prefs.get("desk_zoom_200", false))
     high_contrast = bool(prefs.get("high_contrast", false))
     reduced_motion = bool(prefs.get("reduced_motion", false))
     picture_guides = bool(prefs.get("picture_guides", true))

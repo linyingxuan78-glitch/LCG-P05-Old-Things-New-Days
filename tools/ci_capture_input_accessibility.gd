@@ -102,6 +102,32 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         elif guidance.position.y+maxf(guidance.size.y,guidance.get_combined_minimum_size().y) > 357.0 or detail.position.y+maxf(detail.size.y,detail.get_combined_minimum_size().y) > 588.0:
             push_error("SETTINGS DETAILS QA: explanation overlaps next control")
             return false
+    if panel == shop.get("desk_ui") and bool(shop.get("desk_zoom_200")):
+        var desk_scroll: ScrollContainer = shop.get("desk_zoom_scroll") as ScrollContainer
+        var desk_content: Control = shop.get("desk_zoom_content") as Control
+        var focus: Control = root.gui_get_focus_owner()
+        if not desk_scroll.visible or desk_scroll.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or desk_content.size.x > desk_scroll.size.x or focus == null or not desk_scroll.get_global_rect().grow(1.5).encloses(focus.get_global_rect()):
+            push_error("DESK ZOOM QA: focus, scroll or horizontal bounds invalid")
+            return false
+        for row in shop.get("desk_rows"):
+            var card: Control = row["card"] as Control
+            if not card.visible:
+                continue
+            if card.position.x < 0 or card.position.x+card.size.x > desk_content.size.x+0.5:
+                push_error("DESK ZOOM QA: card outside content width")
+                return false
+            for field in ["name","price","label","supplier","picture","icon","buy","stock","minus","plus","bulk"]:
+                var control: Control = row[field] as Control
+                if control.visible and not card.get_rect().grow(1.0).encloses(control.get_rect()):
+                    push_error("DESK ZOOM QA: card field overflow %s / %s" % [field,control.name])
+                    return false
+                if control.has_meta("ui_original_font_size") and control.get_theme_font_size("font_size") != 2*int(control.get_meta("ui_original_font_size")):
+                    push_error("DESK ZOOM QA: card type not doubled")
+                    return false
+                if control == focus and not desk_scroll.get_global_rect().grow(1.5).encloses(card.get_global_rect()):
+                    push_error("DESK ZOOM QA: selected card is partially hidden")
+                    return false
+        print("DESK ZOOM QA: single-axis, card bounds, doubled fonts and whole focused card")
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
         var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")
         for entry in rows.values():
@@ -248,8 +274,47 @@ func _run_capture() -> void:
     ok = (await _shot(shop,"settings_zoom_standard",normal,"settings_ui")) and ok
     shop.call("_toggle_settings_zoom")
     shop.call("_close_settings")
+    # Real desk controls, deterministic state for visual coverage.
+    shop.call("_new_game")
+    shop.call("_toggle_desk")
+    var desk_rows: Array = shop.get("desk_rows")
+    var first: Dictionary = desk_rows[0]
+    (shop.get("desk_zoom_button") as Button).pressed.emit()
+    await process_frame
+    await process_frame
+    (first["buy"] as Button).grab_focus()
+    await process_frame
+    await process_frame
+    ok = (await _shot(shop,"desk_zoom_standard",normal,"desk_ui")) and ok
+    shop.set("tutorial_active",false)
+    shop.set("total_sales",100)
+    shop.set("cash",999)
+    shop.set("desk_show_all",true)
+    shop.set("desk_advanced",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    shop.call("_refresh_ui")
+    shop.call("_focus_menu_controls",shop.get("desk_ui"),"",true)
+    for res in [compact,normal,large]:
+        var index: int = 8 if res == normal else 0
+        (desk_rows[index]["plus"] as Button).grab_focus()
+        await process_frame
+        await process_frame
+        ok = (await _shot(shop,"desk_zoom_sales",res,"desk_ui")) and ok
+    shop.call("_toggle_backroom_desk")
+    (shop.get("backroom_stock") as Array)[0]=1
+    shop.call("_refresh_ui")
+    shop.call("_focus_menu_controls",shop.get("desk_ui"),"",true)
+    shop.call("_message","One paid reserve item ready. Refill at no additional charge.")
+    for res in [compact,normal,large]:
+        (first["stock"] as Button).grab_focus()
+        await process_frame
+        await process_frame
+        ok = (await _shot(shop,"desk_zoom_reserve",res,"desk_ui")) and ok
+    shop.call("_toggle_desk_zoom")
+    shop.call("_toggle_desk")
     if ok:
-        print("INPUT VISUAL QA PASS: 26 target frames; panel bounds, 200% settings reflow and sampled volume track contrast")
+        print("INPUT VISUAL QA PASS: 33 target frames; panel bounds, 200% settings and desk reflow and sampled volume track contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

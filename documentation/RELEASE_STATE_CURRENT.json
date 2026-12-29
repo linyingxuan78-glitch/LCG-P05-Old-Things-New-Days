@@ -175,7 +175,7 @@
       "regression": "c1fe444fa8d5240dd7f16e1c87ba769a1fde4e0a",
       "linux": 52474706750,
       "windows": 52474706655,
-      "status": "LINUX AND WINDOWS WORKFLOWS SUCCESS; actual new HUD render pending",
+      "status": "LINUX AND WINDOWS WORKFLOWS SUCCESS; exact W3 capture reviewed in three targeted cases",
       "previous_windows_failure": {
         "runs": [
           52474127748,
@@ -185,13 +185,24 @@
       },
       "render_capture": "94fffa79ab454a8c2f68b1d1a45547a2199c1718",
       "w3": 52474606599,
-      "render_status": "PENDING",
+      "render_status": "SUCCESS: 720p normal and comfort, 1080p comfort inspected; no overlap or visible clipped text in three long-notice/focused-shelf scenes; not 200% or full coverage",
       "baseline_pixel_samples": {
         "artifact_id": 18118084366,
         "file": "shop_1920x1080.png",
         "status_ratio": 12.84,
         "notice_ratio": 9.68,
         "scope": "representative prior rendered pixel pairs only; not whole-game worst-case contrast"
+      },
+      "render_review": {
+        "artifact_id": 18126705071,
+        "sha256": "1c4c5bb59986537d277087a4c8f6d11b54bc1b9aff03adde65c70da382c3d965",
+        "entries": 716,
+        "crc": "PASS",
+        "files": [
+          "hud_readable_normal_1280x720.png",
+          "hud_readable_comfort_1280x720.png",
+          "hud_readable_comfort_1920x1080.png"
+        ]
       }
     },
     "photosensitivity_preflight": {
@@ -247,7 +258,27 @@
       "linux": 52475207064,
       "windows": 52475207073,
       "w3": 52475178287,
-      "status": "PENDING"
+      "status": "SOURCE LINUX WINDOWS MAT SUCCESS; TEST LINUX WINDOWS SUCCESS; W3 pending"
     }
+  },
+  "nonvisual_business_increment": {
+    "source": "39f96c1585499aaebfb5a0ea2579df7a99faa529",
+    "scope": "F6 startup toggle and saved enabled splash bypass; F7 complete current catalogue page including disabled/hidden items, costs, current unit pricing and stock/reserve capacity; independent narration slider; modal context, focused value and current notices; safe close-day focus/restoration",
+    "source_runs": {
+      "linux": 52476539311,
+      "windows": 52476539281,
+      "mat": 52476539269,
+      "w3": 52476539265,
+      "status": "LINUX WINDOWS MAIN MAT SUCCESS; W3 running"
+    },
+    "test": "7832bd7ea8c5af283aca706c1f588fc2e8fe2504",
+    "test_runs": {
+      "linux": 52476958001,
+      "windows": 52476957896,
+      "status": "LINUX SUCCESS 24/24 including qa_v014_onboarding_and_accessibility; WINDOWS RUNNING"
+    },
+    "limitations": "QA records requested speech text, not real playback. English OS TTS voice required; not all menus, real shopper/help/bargaining, reserve, accessibility technology, controller, startup and save/reload covered with human participant. F6/F7 currently fixed; original keyboard defaults remain active.",
+    "audit": "documentation/NONVISUAL_BUSINESS_ACCESS_AUDIT_2026-12-29.md",
+    "acceptance": "OPEN; full nonvisual business and all other mandatory gates remain"
   }
 }

@@ -94,7 +94,47 @@ func _check_button_roles(shop: Node, problems: Array[String]) -> void:
     shop.set("high_contrast", original_contrast)
     shop.call("_apply_accessibility")
 
+# Verify real and intrinsic target rectangles. The previous large-text
+# Community Day / Close and Local Offer / All controls visibly overlapped.
+func _check_desk_header_targets(shop: Node, problems: Array[String]) -> void:
+    var desk: Control = shop.get("desk_ui") as Control
+    var community: Button = shop.get("community_finale_access") as Button
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_text: String = community.text
+    for font_choice in [0,1]:
+        for enlarged in [false,true]:
+            shop.set("font_mode",font_choice)
+            shop.set("large_text",enlarged)
+            shop.set("high_contrast",enlarged)
+            shop.call("_apply_accessibility",true)
+            for finale_text in ["COMMUNITY DAY","REPLAY FINALE"]:
+                community.text = finale_text
+                var rectangles: Array[Rect2] = []
+                var count: int = 0
+                for child in desk.get_children():
+                    if not child is Button or child.position.y != 17.0:
+                        continue
+                    var b: Button = child as Button
+                    var rect: Rect2 = Rect2(b.position, b.size.max(b.get_combined_minimum_size()))
+                    if rect.end.x > desk.size.x or rect.position.x < 0:
+                        problems.append("Desk header outside panel: " + b.text)
+                    for other in rectangles:
+                        if rect.grow(1.99).intersects(other):
+                            problems.append("Desk header overlap: " + b.text + " font=" + str(font_choice) + " large=" + str(enlarged) + " finale=" + finale_text)
+                    rectangles.append(rect)
+                    count += 1
+                if count != 7:
+                    problems.append("Desk header must retain all seven action targets")
+    community.text = old_text
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.call("_apply_accessibility",true)
+
 func _check_type_and_focus_tokens(shop: Node, problems: Array[String]) -> void:
+    _check_desk_header_targets(shop,problems)
     var original_large: bool = bool(shop.get("large_text"))
     var original_contrast: bool = bool(shop.get("high_contrast"))
     var headings: Array[Label] = [

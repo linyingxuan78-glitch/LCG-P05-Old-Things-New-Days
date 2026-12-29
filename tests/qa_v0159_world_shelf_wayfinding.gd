@@ -135,6 +135,34 @@ func _run() -> void:
         _check(not guide.visible and not card.visible, "Optional picture guides OFF must hide both overlays", issues)
         var spoken_without_pictures: String=str(shop.call("_spoken_world_target",null))
         _check(spoken_without_pictures.contains("Target shelf 2") and spoken_without_pictures.contains("Stock without aiming"),"Spoken destination and desk alternative independent of picture setting",issues)
+        # Current shelf state must be readable in screen space, without the
+        # optional pictograms or a permanent expanded HUD. No save mutation.
+        shop.set("carrying",-1)
+        shop.set("tutorial_active",false)
+        shop.set("compact_hud",true)
+        var visual_snapshot: Dictionary = shop.call("_build_save_payload")
+        var visual_hint: String = str(shop.call("_visual_shelf_hint",0))
+        _check(visual_hint.contains("Shelf 1:") and visual_hint.contains("Retro Radio") and visual_hint.contains("%d in stock" % int(quantities[0])) and visual_hint.contains("Next $%d" % int(shop.call("_next_unit_price",0))), "Focused visual hint shows shared shelf and exact selected SKU quantity and next price",issues)
+        _check(bool(shop.call("_world_hud_hint_visible",0,false,false,false,false,false)), "Focused shelf text stays available with compact HUD and pictures off",issues)
+        _check(bool(shop.call("_world_hud_hint_visible",-1,true,false,false,false,false)), "Counter text remains available with pictures off",issues)
+        _check(visual_snapshot==shop.call("_build_save_payload"),"Visual summary does not change save or economy",issues)
+        var status_hint: Label = shop.get("hud_hint") as Label
+        var status_panel: Panel = shop.get("hud_help_panel") as Panel
+        status_hint.text = visual_hint
+        shop.call("_layout_world_hint")
+        _check(status_panel.size.y >= status_hint.size.y+16.0 and status_panel.size.y > 58.0,"Four-line shelf text expands the panel instead of clipping",issues)
+        var normal_hint_height: float = status_panel.size.y
+        status_hint.add_theme_font_size_override("font_size", 20)
+        shop.call("_layout_world_hint")
+        _check(status_panel.size.y >= normal_hint_height,"Larger font does not shrink the shelf hint panel",issues)
+        var before_empty: Array = quantities.duplicate()
+        for sku in range(quantities.size()):
+            if int(shop.call("_product_shelf",sku)) == 0:
+                quantities[sku] = 0
+        var empty_hint: String = str(shop.call("_visual_shelf_hint",0))
+        _check(empty_hint.contains("0/6 EMPTY") and empty_hint.contains("0 in stock") and empty_hint.contains("Asking $") and not empty_hint.contains("Next $"),"Empty shelf clearly distinguished from a stock unit available for purchase",issues)
+        for sku in range(quantities.size()):
+            quantities[sku] = before_empty[sku]
     if issues.is_empty():
         print("QA 0159 PASSED: 3D location sign, no remote stock, forgiving E placement, visual cues, opt-out")
         quit(0)

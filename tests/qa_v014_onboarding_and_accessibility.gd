@@ -378,10 +378,12 @@ func _run() -> void:
     var prior_panel_visibility: bool = keys_panel.visible
     keys_panel.visible = true
     shop.call("_choose_keyboard_key","price_up")
+    _check((shop.get("keyboard_status") as Label).text.contains("EDIT PRICE UP") and root.gui_get_focus_owner() == key_buttons["price_up"], "Capture must identify and focus the selected action", problems)
     var binding_snapshot: Dictionary = (shop.get("alternate_keys") as Dictionary).duplicate()
     extra_event.keycode = KEY_B # Existing back key must be rejected as duplicate, not close the panel.
     shop.call("_input",extra_event)
     _check(keys_panel.visible and str(shop.get("keyboard_pending")) == "price_up" and shop.get("alternate_keys") == binding_snapshot, "Capture escaped or changed an existing mapping", problems)
+    _check((shop.get("keyboard_status") as Label).text.contains("EDIT PRICE UP"), "Conflict feedback lost the current action label", problems)
     extra_event.keycode = KEY_F5 # Unsupported default action key during capture.
     shop.call("_input",extra_event)
     _check(str(shop.get("keyboard_pending")) == "price_up" and shop.get("alternate_keys") == binding_snapshot, "F5 must not escape capture", problems)

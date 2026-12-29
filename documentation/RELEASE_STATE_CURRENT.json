@@ -389,7 +389,7 @@
         "w3": 52516962192,
         "target": 52516962107
       },
-      "status": "TARGETED WINDOWS VISUAL PASS; all thirteen frames independently inspected; prior dense labels and popup issues absent in the reviewed cases. Full native regression pending.",
+      "status": "All five workflows passed; targeted screenshot review and downloaded native Linux/Windows logs verified 24/24 each.",
       "target_review": {
         "run": 52516962107,
         "artifact": 18141144775,
@@ -399,10 +399,23 @@
         "review": "All 13 540p/720p/1080p cases viewed. Controller picker and mapping labels fit; 1080p pointer detail in fixed status lane, no popup obstructing adjacent keys. Settings and sticks also reviewed; not comprehensive accessibility."
       },
       "target_status": "success",
-      "linux_status": "in_progress",
-      "w3_status": "in_progress",
-      "windows_status": "in_progress",
-      "mat_status": "success"
+      "linux_status": "success",
+      "w3_status": "success",
+      "windows_status": "success",
+      "mat_status": "success",
+      "native_log_review": {
+        "linux": {
+          "artifact": 18141944598,
+          "sha256": "4f0b26d1cb1379e82c66439d27d5e1d4dca74effc0fdd34c2a5e2fe476e2bac6",
+          "suites": "24/24"
+        },
+        "windows": {
+          "artifact": 18143450954,
+          "sha256": "4c1335853b69f673ae0225558349140725db94860542557dc60589ca298f7848",
+          "suites": "24/24"
+        },
+        "crc": "PASS"
+      }
     },
     "limitations": "No physical controller or assistive device tests. Standard digital mapping, not arbitrary analog triggers/mouse or every hardware profile. Fixed editor recovery inputs remain. 200% reflow, full nonvisual loop, independent photosensitivity checks and user tests remain open.",
     "audit": "documentation/CONTROLLER_ACCESS_AUDIT_2026-12-29.md",
@@ -424,7 +437,123 @@
         "filled_panel_ratio": 4.14,
         "thumb_panel_ratio": 11.51
       },
-      "status": "OPEN: low contrast unfilled slider track sampled; prioritize track clarity and focus state, not a whole-game assessment."
+      "status": "RESOLVED for sampled audio settings slider states; other contrast, focus and usability checks remain open (see audio_slider_contrast_increment)."
     }
+  },
+  "audio_slider_contrast_increment": {
+    "scope": "Six native audio HSliders in standard and high-contrast themes; bright track segments, dark-core thumb, shape-plus-color highlight, unchanged range/5% step; fixed settings explanation region replacing obstructing pointer popups; responsive rendered pixel tests. Normal track colors #9baa9f/#f7e9c8; high-contrast #b8b8b8/#ffffff.",
+    "reference": "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-102-contrast",
+    "prior_defect": {
+      "unfilled_panel_sample_ratio": 1.08,
+      "source": "controller accessibility audit 720p sample"
+    },
+    "initial": {
+      "commit": "06db321539423235224535789b3b561a0b947469",
+      "runs": {
+        "linux": 52523438713,
+        "windows": 52523438214,
+        "mat": 52523438208,
+        "w3": 52523438488,
+        "target": 52523438287
+      },
+      "native_linux": "SUCCESS",
+      "native_windows": "SUCCESS",
+      "target": "FAILED because tooltip over adjacent UI SOUNDS track at 1080p",
+      "artifact": 18146045897,
+      "sha256": "d49b0fc835239a27e607ab47631fc6aa41addd03007fe2906b7e8ab1fac0d41e",
+      "png_count": 19,
+      "crc": "PASS",
+      "unobstructed_normal_min": 7.08,
+      "unobstructed_high_min": 10.22,
+      "obstructed_high_min": 3.08
+    },
+    "correction": {
+      "commit": "5fb124753284868282c5614dd3ef0df406d77c0c",
+      "runs": {
+        "linux": 52524283744,
+        "windows": 52524283705,
+        "mat": 52524283734,
+        "w3": 52524283731,
+        "target": 52524283771
+      },
+      "status": "TARGET VISUAL PASS; LINUX AND WINDOWS NATIVE QA 24/24 PASS; MAT PASS; Windows gated export/standalone PASS; W3 still running at audit snapshot",
+      "workflow_snapshot": [
+        {
+          "id": 52524283731,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52524283771,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52524283744,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52524283734,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52524283705,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "target_visual": {
+        "artifact": 18145622523,
+        "bytes": 3038810,
+        "sha256": "8a0bfafe8b092841c826e9f0327e9e86fab1d53fb56208c4cc714f05e16942c4",
+        "crc": "PASS",
+        "png_count": 19,
+        "contrast_samples": 72,
+        "focus_samples": 4,
+        "normal_min": 7.08,
+        "high_contrast_min": 10.22,
+        "normal_max": 14.39,
+        "high_max": 20.28,
+        "manual_review": "19-frame thumbnail contact sheet and resized 1080p high-contrast settings; previously obstructed row now unobstructed. Not human playtest."
+      },
+      "native_linux": {
+        "artifact": 18145942205,
+        "sha256": "60136784b49e3e6373c26217173fbe18a8a7d8efbcb95af5ae7606c8c07ee166",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS"
+      },
+      "native_windows": {
+        "artifact": 18146297299,
+        "sha256": "39f90074fe1dad902d9561254b3ae8e275269678bfc8fa3223ded3cb92afadfd",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS"
+      },
+      "standalone": {
+        "artifact": 18146512356,
+        "archive_sha256": "a90aab59dbd0f133775702d56c2edc844d0ab735bdd427f07c0951be5ddd1c44",
+        "crc": "PASS",
+        "status": "PASS (headless, source-free Windows runner)",
+        "exe_sha256_reported": "b0e8cdacef3bfe51018e46b642dfcdb2086ab33ea7922ce883f003e67f3965c9",
+        "exe_bytes_reported": 109400128,
+        "internal_package_artifact": 18145019429,
+        "package_zip_bytes_reported": 39388895,
+        "package_downloaded": false
+      }
+    },
+    "limitations": "Sampled rendered track segments and focus marks only, not all pixels, states, scaling or UI. Native UI highlight may show pointer-hover as well as focus. Actual hearing and assistive devices not verified; full text reflow, complete nonvisual, photosensitivity and human testing remain open.",
+    "audit": "documentation/AUDIO_SLIDER_CONTRAST_AUDIT_2026-12-29.md",
+    "mandatory_gates": "PRESERVED",
+    "next": "Design and implement true responsive text enlargement with reachable controls and one-axis scrolling, then check 100% and 200% rendered sizes and nonvisual workflow. Existing global large-type multiplier is 1.12, not 2.0."
   }
 }

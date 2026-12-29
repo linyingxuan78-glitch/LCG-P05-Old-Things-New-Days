@@ -337,10 +337,29 @@ const KEYBOARD_ACTIONS = [
     ["desk","SHOP DESK","TAB"], ["end_day","END DAY","N"], ["back","PAUSE / BACK","ESC"],
     ["price_up","PRICE UP","+ / ="], ["price_down","PRICE DOWN","−"], ["page_prev","PREV PAGE","PAGE UP"],
     ["page_next","NEXT PAGE","PAGE DOWN"], ["help","HELP","F1"], ["read","READ ALOUD","F2"],
-    ["memory","LAST KEEPSAKE","F3"], ["stop_read","STOP SPEECH","F4"], ["notice","REPLAY NOTICE","F5"]
+    ["memory","LAST KEEPSAKE","F3"], ["stop_read","STOP SPEECH","F4"], ["notice","REPLAY NOTICE","F5"],
+    ["toggle_read","TOGGLE SPEECH","F6"], ["read_catalogue","READ CATALOGUE","F7"]
 ]
 const EXTRA_KEY_DEFAULT_EVENTS = {"back":KEY_ESCAPE,"price_up":KEY_EQUAL,"price_down":KEY_MINUS,"help":KEY_F1,"memory":KEY_F3,"stop_read":KEY_F4,"notice":KEY_F5}
-var alternate_keys: Dictionary = {} # Optional additional bindings; defaults stay available.
+# Replacement mode disables only the defaults of actions with a valid custom key.
+const KEYBOARD_DEFAULTS = {
+    "forward":[KEY_W,KEY_UP],"backward":[KEY_S,KEY_DOWN],"left":[KEY_A,KEY_LEFT],"right":[KEY_D,KEY_RIGHT],
+    "turn_left":[KEY_J],"turn_right":[KEY_L],"look_up":[KEY_I],"look_down":[KEY_K],
+    "interact":[KEY_E],"desk":[KEY_TAB],"end_day":[KEY_N],"back":[KEY_ESCAPE],
+    "price_up":[KEY_EQUAL,KEY_KP_ADD],"price_down":[KEY_MINUS,KEY_KP_SUBTRACT],
+    "page_prev":[KEY_PAGEUP],"page_next":[KEY_PAGEDOWN],"help":[KEY_F1],"read":[KEY_F2],
+    "memory":[KEY_F3],"stop_read":[KEY_F4],"notice":[KEY_F5],"toggle_read":[KEY_F6],"read_catalogue":[KEY_F7]
+}
+var alternate_keys: Dictionary = {}
+var replace_original_keys: bool = false
+var keyboard_mode_button: Button
+var keyboard_title_hint: Label
+var keyboard_speech_help: Label
+var keyboard_splash_hint: Label
+var keyboard_day_cancel: Button
+var keyboard_reno_back: Button
+var keyboard_title_help: Button
+var keyboard_help_heading: Label
 var sfx_volume: float = 0.70
 var ui_volume: float = 0.70
 var hover_sounds: bool = false
@@ -7388,10 +7407,10 @@ func _handle_desk_page_shortcut(event: InputEvent) -> bool:
         return false
     if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
         return false
-    if event.keycode == KEY_PAGEUP or _alternate_pressed("page_prev",event.keycode):
+    if _keyboard_action_matches("page_prev",event.keycode):
         _change_catalog_page(-1)
         return true
-    if event.keycode == KEY_PAGEDOWN or _alternate_pressed("page_next",event.keycode):
+    if _keyboard_action_matches("page_next",event.keycode):
         _change_catalog_page(1)
         return true
     return false
@@ -8089,6 +8108,7 @@ func _create_ui() -> void:
     _create_tutorial_ui(ui_root)
     _create_new_game_confirm_ui(ui_root)
     _create_splash_ui(ui_root)
+    _refresh_keyboard_guidance()
     healthy_play = HEALTHY_PLAY_SCRIPT.new() as Control
     healthy_play.call("configure", self)
     ui_root.add_child(healthy_play)
@@ -8635,7 +8655,7 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         return
     # Returning from Safety, Play Time or Credits must restore the page that
     # actually contains the requested control. Never focus an invisible button.
-    if menu == title_ui and preferred_text in ["CREDITS / LICENCES", "HOW TO PLAY  (F1)", "PLAY TIME", "SAFETY", "QUIT GAME"]:
+    if menu == title_ui and preferred_text in ["CREDITS / LICENCES", "HOW TO PLAY", "HOW TO PLAY  (F1)", "PLAY TIME", "SAFETY", "QUIT GAME"]:
         _set_title_extras(true)
     var focusables: Array[Control] = []
     for item in menu.get_children():
@@ -8714,7 +8734,8 @@ func _create_title_ui(parent: Node) -> void:
     internal_mark.text = "OLD THINGS,\nNEW DAYS"
     var access_hint := _text(title_ui,Vector2(70,179),Vector2(430,25),15,COZY_PALETTE[0])
     access_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    access_hint.text = "F6: READ ALOUD  ·  F2: READ FOCUS"
+    keyboard_title_hint = access_hint
+    access_hint.text = "%s: READ ALOUD  ·  %s: READ FOCUS" % [_display_binding("toggle_read","F6"),_display_binding("read","F2")]
     var headline := _text(title_ui, Vector2(56, 204), Vector2(468, 70), 27, Color("f4eee1"))
     headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     headline.text = "A COZY SECONDHAND SHOP"
@@ -8747,7 +8768,8 @@ func _create_title_ui(parent: Node) -> void:
     title_primary_buttons.append(_button(title_ui, "OPTIONS  ⚙", Vector2(144, 438), Vector2(283, 48), _open_settings_menu))
 
     title_extra_buttons.append(_button(title_ui, "CREDITS / LICENCES", Vector2(144, 325), Vector2(283, 45), _show_credits))
-    title_extra_buttons.append(_button(title_ui, "HOW TO PLAY  (F1)", Vector2(144, 379), Vector2(283, 45), _open_help))
+    keyboard_title_help = _button(title_ui, "HOW TO PLAY  (F1)", Vector2(144, 379), Vector2(283, 45), _open_help)
+    title_extra_buttons.append(keyboard_title_help)
     title_extra_buttons.append(_button(title_ui, "PLAY TIME", Vector2(144, 433), Vector2(136, 45), _open_healthy_play))
     var safety_entry: Button = _button(title_ui, "SAFETY", Vector2(291, 433), Vector2(136, 45), _open_privacy_safety)
     safety_entry.tooltip_text = "Privacy, family safety and local save controls"
@@ -9312,7 +9334,7 @@ func _create_day_end_confirm_ui(parent: Node) -> void:
     close_day_confirm_ui.add_child(picture)
     var hint := _text(close_day_confirm_ui, Vector2(130, 104), Vector2(396, 94), UI_FONT_BODY, Color("f3e7d0"))
     hint.text = "Finish today's trading and view your day report.\nYou can return now without losing progress."
-    _button(close_day_confirm_ui, "KEEP SHOPPING / ESC", Vector2(26, 230), Vector2(242, 52), _cancel_finish_day, "primary")
+    keyboard_day_cancel = _button(close_day_confirm_ui, "KEEP SHOPPING / ESC", Vector2(26, 230), Vector2(242, 52), _cancel_finish_day, "primary")
     _button(close_day_confirm_ui, "YES, CLOSE DAY", Vector2(285, 230), Vector2(248, 52), _confirm_finish_day, "caution")
     close_day_confirm_ui.visible = false
 
@@ -9326,7 +9348,7 @@ func _request_finish_day() -> void:
     close_day_confirm_ui.visible = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _refresh_tutorial_ui()
-    _focus_menu_controls(close_day_confirm_ui,"KEEP SHOPPING / ESC")
+    _focus_menu_controls(close_day_confirm_ui,keyboard_day_cancel.text)
 
 func _cancel_finish_day() -> void:
     if close_day_confirm_ui == null or not close_day_confirm_ui.visible:
@@ -9414,6 +9436,7 @@ func _create_renovation_catalog_ui(parent: Node) -> void:
     renovation_owned_button = _button(renovation_catalog_ui, "OWNED ITEMS", Vector2(550, 17), Vector2(222, 46), _toggle_renovation_owned_mode, "navigation")
     renovation_owned_button.tooltip_text = ""
     var back := _button(renovation_catalog_ui, "BACK / ESC", Vector2(788, 17), Vector2(148, 46), _close_renovation_catalog, "navigation")
+    keyboard_reno_back = back
     back.tooltip_text = ""
     var titles: Array[String] = ["ALL","LIGHTING","FURNITURE","TABLETOP","GREENERY"]
     for index in range(RenovationCatalog.CATEGORIES.size()):
@@ -11271,8 +11294,8 @@ func _create_settings_ui(parent: Node) -> void:
     narration_volume_slider.focus_entered.connect(_speak_range_focus.bind(narration_volume_slider))
     narration_volume_slider.value_changed.connect(_change_narration_volume)
     _refresh_narration_volume()
-    var speech_help := _text(settings_ui, Vector2(565, 154), Vector2(230, 360), 16, COZY_PALETTE[0])
-    speech_help.text = "F6: toggle read aloud, including at the title.\n\nF2: read focused information.\n\nF7: read all items on the current shop catalogue page.\n\nF4: stop speech.\n\nY on controller reads the focused control."
+    keyboard_speech_help = _text(settings_ui, Vector2(565, 154), Vector2(230, 360), 16, COZY_PALETTE[0])
+    _refresh_keyboard_guidance()
     settings_ui.visible = false
     _refresh_accessibility_buttons()
     _refresh_voice_button()
@@ -11286,13 +11309,13 @@ func _create_keyboard_ui(parent: Node) -> void:
     var header := _text(keyboard_ui, Vector2(24, 15), Vector2(880, 49), 27, COZY_PALETTE[0])
     header.text = "KEYBOARD SHORTCUTS"
     keyboard_status = _text(keyboard_ui, Vector2(28, 67), Vector2(871, 53), 17, COZY_PALETTE[13])
-    keyboard_status.text = "Choose an action, then a free letter or number. Original keys remain active."
+    keyboard_status.text = _keyboard_mode_description()
     for i in range(KEYBOARD_ACTIONS.size()):
         var key_name: String = str(KEYBOARD_ACTIONS[i][0])
         var key_text: String = str(KEYBOARD_ACTIONS[i][1])
         var col: int = i % 3
         var rr: int = int(i / 3)
-        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 300, 128 + rr * 58), Vector2(282, 48), _choose_keyboard_key.bind(key_name))
+        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 300, 120 + rr * 48), Vector2(282, 44), _choose_keyboard_key.bind(key_name))
         new_key.icon = load("res://assets/ui_accessibility/keys.svg")
         new_key.add_theme_constant_override("icon_max_width", 22)
         new_key.add_theme_font_size_override("font_size", 16)
@@ -11300,6 +11323,7 @@ func _create_keyboard_ui(parent: Node) -> void:
         new_key.set_meta("key_display", key_text)
         new_key.set_meta("default_display",str(KEYBOARD_ACTIONS[i][2]))
         keyboard_buttons[key_name] = new_key
+    keyboard_mode_button = _button(keyboard_ui, "", Vector2(24, 507), Vector2(882, 36), _toggle_keyboard_replacement)
     _button(keyboard_ui, "LEFT HAND", Vector2(24, 546), Vector2(431, 42), _apply_keyboard_preset.bind("left"))
     _button(keyboard_ui, "RIGHT HAND", Vector2(475, 546), Vector2(431, 42), _apply_keyboard_preset.bind("right"))
     _button(keyboard_ui, "RESET", Vector2(24, 599), Vector2(431, 42), _reset_keyboard_keys)
@@ -11314,13 +11338,18 @@ func _refresh_keyboard_keys() -> void:
         var defaults: String = str(button.get_meta("default_display"))
         var custom: String = _alternate_key_label(number) if _is_supported_alternate_key(number) else ""
         button.text = "%s   %s" % [str(button.get_meta("key_display")), (custom if not custom.is_empty() else defaults)]
-        button.tooltip_text = "%s. Original: %s. %s" % [str(button.get_meta("key_display")),defaults,("Extra: "+custom if not custom.is_empty() else "No extra binding.")]
+        var description: String = "Default active." if custom.is_empty() else ("Replacement: "+custom if replace_original_keys else "Extra: "+custom)
+        button.tooltip_text = "%s. Original: %s. %s" % [str(button.get_meta("key_display")),defaults,description]
+    if keyboard_mode_button != null:
+        keyboard_mode_button.text = "MODE: REPLACE ORIGINALS" if replace_original_keys else "MODE: KEEP ORIGINALS"
+        keyboard_mode_button.tooltip_text = "Replace removes original gameplay keys only for actions with a custom key. Tab, Enter and arrows still navigate menus. Reset restores all defaults."
+    _refresh_keyboard_guidance()
 
 func _open_keyboard_ui() -> void:
     keyboard_pending = ""
     settings_ui.visible = false
     keyboard_ui.visible = true
-    keyboard_status.text = "Choose an action, then a free letter or number. Original keys remain active."
+    keyboard_status.text = _keyboard_mode_description()
     _refresh_keyboard_keys()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(keyboard_ui, "BACK")
@@ -11337,10 +11366,10 @@ func _choose_keyboard_key(action_name: String) -> void:
     keyboard_pending = action_name
     var selected: Button = keyboard_buttons[action_name] as Button
     var action_label: String = str(selected.get_meta("key_display"))
-    keyboard_status.text = "EDIT " + action_label + " · LETTER / NUMBER · DEL CLEAR · ESC CANCEL"
+    keyboard_status.text = "EDIT " + action_label + " · FREE KEY · DEL CLEAR · ESC CANCEL"
     selected.grab_focus()
     if spoken_ui:
-        _speak_short("Choose an unused letter or number for " + action_label + ". Delete removes the extra key. Escape cancels.")
+        _speak_short("Choose an unused key for " + action_label + ". Delete restores the default if free. Escape cancels.")
 
 # Presets change only optional shortcuts, never mandatory menu navigation.
 func _apply_keyboard_preset(side: String) -> bool:
@@ -11368,41 +11397,141 @@ func _apply_keyboard_preset(side: String) -> bool:
 
 func _reset_keyboard_keys() -> void:
     alternate_keys.clear()
+    replace_original_keys = false
     keyboard_pending = ""
     _refresh_keyboard_keys()
     keyboard_status.text = "Original controls restored."
     _save_audio_settings()
 
 func _is_supported_alternate_key(code: int) -> bool:
-    return (code >= KEY_A and code <= KEY_Z) or (code >= KEY_0 and code <= KEY_9) or (code >= KEY_KP_0 and code <= KEY_KP_9)
+    # Native menu focus and capture recovery keys remain reserved.
+    return (code >= KEY_A and code <= KEY_Z) or (code >= KEY_0 and code <= KEY_9) or (code >= KEY_KP_0 and code <= KEY_KP_9) or (code >= KEY_F1 and code <= KEY_F12) or code in [KEY_COMMA,KEY_PERIOD,KEY_SEMICOLON,KEY_APOSTROPHE,KEY_SLASH,KEY_BACKSLASH,KEY_BRACKETLEFT,KEY_BRACKETRIGHT,KEY_MINUS,KEY_EQUAL,KEY_KP_ADD,KEY_KP_SUBTRACT,KEY_PAGEUP,KEY_PAGEDOWN,KEY_HOME,KEY_END,KEY_INSERT]
 
 func _alternate_key_label(code: int) -> String:
     if code >= KEY_KP_0 and code <= KEY_KP_9:
         return "NUM " + str(code - KEY_KP_0)
     return OS.get_keycode_string(code)
 
-func _clear_alternate_key(action_name: String) -> bool:
-    if not keyboard_buttons.has(action_name):
+func _keyboard_controls_guide() -> String:
+    return "KEYBOARD AND MOUSE\nWalk: %s, %s, %s, %s.\nLook: mouse or %s, %s, %s, %s.\n%s: desk. %s: use. %s: end day. %s: pause / back.\n%s / %s: price. %s / %s: catalogue pages.\n%s: help. %s: read. %s: stop speech. %s: keepsake. %s: repeat notice.\n%s: toggle speech. %s: read catalogue.\nOpen the desk without walking. Buy, stock and price items; close the desk to let customers shop.\nTab and Shift+Tab: move menu focus. Enter: select. Custom move and interact keys also work in supported menus." % [_display_binding("forward","W / UP"),_display_binding("backward","S / DOWN"),_display_binding("left","A / LEFT"),_display_binding("right","D / RIGHT"),_display_binding("turn_left","J"),_display_binding("turn_right","L"),_display_binding("look_up","I"),_display_binding("look_down","K"),_display_binding("desk","TAB"),_display_binding("interact","E"),_display_binding("end_day","N"),_display_binding("back","ESC"),_display_binding("price_up","+ / ="),_display_binding("price_down","-"),_display_binding("page_prev","PAGE UP"),_display_binding("page_next","PAGE DOWN"),_display_binding("help","F1"),_display_binding("read","F2"),_display_binding("stop_read","F4"),_display_binding("memory","F3"),_display_binding("notice","F5"),_display_binding("toggle_read","F6"),_display_binding("read_catalogue","F7")]
+
+func _refresh_keyboard_guidance() -> void:
+    if keyboard_title_hint != null:
+        keyboard_title_hint.text = "%s: READ ALOUD  ·  %s: READ FOCUS" % [_display_binding("toggle_read","F6"),_display_binding("read","F2")]
+    if keyboard_splash_hint != null:
+        keyboard_splash_hint.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY\nPress %s to enable read aloud." % _display_binding("toggle_read","F6")
+    if keyboard_speech_help != null:
+        keyboard_speech_help.text = "%s: toggle read aloud, including at the title.\n\n%s: read focused information.\n\n%s: read all items on the current shop catalogue page.\n\n%s: stop speech.\n\nY on controller reads the focused control." % [_display_binding("toggle_read","F6"),_display_binding("read","F2"),_display_binding("read_catalogue","F7"),_display_binding("stop_read","F4")]
+    if help_guide_text != null:
+        var old_text: String = help_guide_text.text
+        var start: int = old_text.find("KEYBOARD AND MOUSE")
+        var finish: int = old_text.find("\n\nCONTROLLER",start)
+        if start >= 0 and finish > start:
+            help_guide_text.text = old_text.substr(0,start) + _keyboard_controls_guide() + old_text.substr(finish)
+    if desk_close_button != null:
+        desk_close_button.text = "CLOSE" if alternate_keys.has("desk") else "CLOSE / TAB"
+        desk_close_button.tooltip_text = "Close the desk. Desk key: " + _display_binding("desk","TAB")
+    if keyboard_day_cancel != null:
+        keyboard_day_cancel.text = "KEEP SHOPPING" if alternate_keys.has("back") else "KEEP SHOPPING / ESC"
+        keyboard_day_cancel.tooltip_text = "Cancel day closure. Back key: " + _display_binding("back","ESC")
+    if keyboard_reno_back != null:
+        keyboard_reno_back.text = "BACK" if alternate_keys.has("back") else "BACK / ESC"
+        keyboard_reno_back.tooltip_text = "Return. Back key: " + _display_binding("back","ESC")
+    if keyboard_title_help != null:
+        keyboard_title_help.text = "HOW TO PLAY" if alternate_keys.has("help") else "HOW TO PLAY  (F1)"
+    if keyboard_help_heading != null:
+        keyboard_help_heading.text = "HOW TO PLAY · CONTROLS  (%s)" % _display_binding("help","F1")
+    if voice_button != null:
+        _refresh_voice_button()
+
+func _keyboard_mode_description() -> String:
+    return "Custom keys replace defaults. Tab and Enter still navigate menus." if replace_original_keys else "Custom keys are extra shortcuts. Original keys remain active."
+
+func _valid_keyboard_configuration(bindings: Dictionary, replacing: bool) -> bool:
+    for action_name in bindings:
+        if not KEYBOARD_DEFAULTS.has(action_name) or not _is_supported_alternate_key(int(bindings[action_name])):
+            return false
+    var used: Dictionary = {}
+    for action_name in KEYBOARD_DEFAULTS:
+        var codes: Array = []
+        if not replacing or not bindings.has(action_name):
+            codes.append_array(KEYBOARD_DEFAULTS[action_name])
+        if bindings.has(action_name):
+            codes.append(int(bindings[action_name]))
+        for code in codes:
+            if used.has(code) and used[code] != action_name:
+                return false
+            used[code] = action_name
+    return true
+
+func _toggle_keyboard_replacement() -> bool:
+    var next_mode: bool = not replace_original_keys
+    if not _valid_keyboard_configuration(alternate_keys, next_mode):
+        keyboard_status.text = "Conflict: restore the reused keys first, or Reset all."
+        if spoken_ui:
+            _speak_short(keyboard_status.text)
         return false
-    alternate_keys.erase(action_name)
+    replace_original_keys = next_mode
+    _refresh_keyboard_keys()
+    keyboard_status.text = _keyboard_mode_description()
+    _save_audio_settings()
+    if spoken_ui:
+        _speak_short(keyboard_status.text)
+    return true
+
+func _clear_alternate_key(action_name: String) -> bool:
+    if not KEYBOARD_DEFAULTS.has(action_name):
+        return false
+    var candidate: Dictionary = alternate_keys.duplicate()
+    candidate.erase(action_name)
+    if not _valid_keyboard_configuration(candidate, replace_original_keys):
+        return false
+    alternate_keys = candidate
     return true
 
 func _assign_keyboard_key(action_name: String, new_code: int) -> bool:
-    var valid_action: bool = false
-    for entry in KEYBOARD_ACTIONS:
-        if str(entry[0]) == action_name:
-            valid_action = true
-            break
-    if not valid_action or not _is_supported_alternate_key(new_code):
+    if not KEYBOARD_DEFAULTS.has(action_name) or not _is_supported_alternate_key(new_code):
         return false
-    # Prevent clashes with mandatory defaults and already assigned shortcuts.
-    if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N,KEY_I,KEY_J,KEY_K,KEY_L]:
+    var candidate: Dictionary = alternate_keys.duplicate()
+    candidate[action_name] = new_code
+    if not _valid_keyboard_configuration(candidate, replace_original_keys):
         return false
-    for other_action in alternate_keys.keys():
-        if other_action != action_name and int(alternate_keys[other_action]) == new_code:
-            return false
-    alternate_keys[action_name] = new_code
+    alternate_keys = candidate
     return true
+
+func _keyboard_action_matches(action_name: String, code: int) -> bool:
+    if _alternate_pressed(action_name, code):
+        return true
+    if replace_original_keys and alternate_keys.has(action_name):
+        return false
+    return code in KEYBOARD_DEFAULTS.get(action_name, [])
+
+func _keyboard_action_down(action_name: String) -> bool:
+    if _alternate_down(action_name):
+        return true
+    if replace_original_keys and alternate_keys.has(action_name):
+        return false
+    for code in KEYBOARD_DEFAULTS.get(action_name, []):
+        if Input.is_key_pressed(int(code)):
+            return true
+    return false
+
+# Validate the complete set, not insertion order. In replacement mode a
+# retired default can legitimately be assigned to another action.
+func _restore_keyboard_preferences(prefs: Dictionary) -> void:
+    var stored: Variant = prefs.get("alternate_keys", {})
+    var replacing: bool = prefs.get("replace_original_keys", false) == true
+    var candidate: Dictionary = {}
+    if stored is Dictionary:
+        for action_name in stored:
+            if stored[action_name] is int or stored[action_name] is float:
+                candidate[str(action_name)] = int(stored[action_name])
+    if _valid_keyboard_configuration(candidate,replacing):
+        alternate_keys = candidate
+        replace_original_keys = replacing
+    else:
+        alternate_keys.clear()
+        replace_original_keys = false
 
 func _alternate_pressed(action_name: String, event_code: int) -> bool:
     return int(alternate_keys.get(action_name, 0)) == event_code and event_code > 0
@@ -11415,9 +11544,8 @@ func _display_binding(action_name: String, original: String) -> String:
     var custom: int = int(alternate_keys.get(action_name,0))
     return _alternate_key_label(custom) if _is_supported_alternate_key(custom) else original
 
-# Resolve the additional event-only shortcuts to the original action key. This
-# deliberately reuses the existing modal and transaction guards; no alternate
-# path can bypass a price check, pause state, or confirmation.
+# Legacy shortcut lookup for diagnostics/compatibility. Runtime dispatch now
+# matches the action directly so an original key can be disabled safely.
 func _resolved_extra_key(event: InputEventKey) -> int:
     if not event.pressed or event.echo or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
         return event.keycode
@@ -11437,16 +11565,18 @@ func _capture_keyboard_binding(event: InputEvent) -> bool:
         keyboard_pending = ""
         keyboard_status.text = "Changed nothing."
     elif event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE:
-        _clear_alternate_key(keyboard_pending)
-        keyboard_status.text = "Extra key removed. Original keys still work."
-        keyboard_pending = ""
-        _save_audio_settings()
+        if _clear_alternate_key(keyboard_pending):
+            keyboard_status.text = "Default restored."
+            keyboard_pending = ""
+            _save_audio_settings()
+        else:
+            keyboard_status.text = "EDIT " + str(keyboard_buttons[keyboard_pending].get_meta("key_display")) + " · DEFAULT IN USE · RESET OR REBIND FIRST"
     elif not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed) and _assign_keyboard_key(keyboard_pending,event.keycode):
-        keyboard_status.text = "Saved shortcut. Original keys still work."
+        keyboard_status.text = "Saved replacement." if replace_original_keys else "Saved extra shortcut."
         keyboard_pending = ""
         _save_audio_settings()
     else:
-        keyboard_status.text = "EDIT " + str(keyboard_buttons[keyboard_pending].get_meta("key_display")) + " · USE A FREE LETTER / NUMBER WITHOUT MODIFIERS"
+        keyboard_status.text = "EDIT " + str(keyboard_buttons[keyboard_pending].get_meta("key_display")) + " · KEY IN USE OR RESERVED · TRY ANOTHER"
     _refresh_keyboard_keys()
     return true
 
@@ -11503,7 +11633,7 @@ func _refresh_voice_button() -> void:
     if voice_button != null:
         var voice_available: bool = _system_english_voice_available()
         voice_button.text = "READ ALOUD    %s" % ("ON" if spoken_ui else "OFF")
-        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. F2 repeats the focused information. F4 stops narration."
+        voice_button.tooltip_text = "Optional English system voice. Turn off anytime. %s repeats focused information. %s stops narration." % [_display_binding("read","F2"),_display_binding("stop_read","F4")]
         if not voice_available and not qa_mode and DisplayServer.get_name() != "headless":
             voice_button.text += " · NO SYSTEM VOICE"
             voice_button.tooltip_text = "No English system voice found. Install an English voice in your operating system to use speech. Pictures and captions remain available."
@@ -11523,7 +11653,7 @@ func _toggle_spoken_ui() -> void:
     _save_audio_settings()
     narration_context_menu = null
     if spoken_ui:
-        _speak_short("Read aloud on. F2 reads focused information. F7 reads the shop catalogue. F4 stops speech. F6 turns read aloud off.")
+        _speak_short("Read aloud on. %s reads focused information. %s reads the shop catalogue. %s stops speech. %s turns read aloud off." % [_display_binding("read","F2"),_display_binding("read_catalogue","F7"),_display_binding("stop_read","F4"),_display_binding("toggle_read","F6")])
 
 func _effective_narration_volume() -> int:
     return roundi(65.0 * clampf(master_volume,0.0,1.0) * clampf(narration_volume,0.0,1.0))
@@ -11605,7 +11735,7 @@ func _desk_accessible_context() -> String:
             context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         context += " " + _tutorial_instruction(true)
-    context += " F7 reads all nine items on this page. Page Up and Page Down change page. All 9 reveals every action on the page. Close the desk to let shoppers continue."
+    context += " %s reads all nine items on this page. %s and %s change page. All 9 reveals every action on the page. Close the desk to let shoppers continue." % [_display_binding("read_catalogue","F7"),_display_binding("page_prev","Page Up"),_display_binding("page_next","Page Down")]
     return context
 
 # A focus-independent catalogue description includes products whose disabled
@@ -11689,13 +11819,13 @@ func _menu_context_text(menu: Control) -> String:
             return renovation_confirmation_item.text + ". " + renovation_confirmation_amounts.text + ". " + renovation_confirmation_note.text
         return renovation_catalog_status.text + ". " + renovation_preview_caption.text
     if menu == settings_ui:
-        return "Audio and accessibility settings. Use Tab to move between controls. F6 toggles read aloud; F2 reads the selected value; F4 stops speech."
+        return "Audio and accessibility settings. Use Tab to move between controls. %s toggles read aloud; %s reads the selected value; %s stops speech." % [_display_binding("toggle_read","F6"),_display_binding("read","F2"),_display_binding("stop_read","F4")]
     if menu == keyboard_ui:
         return "Keyboard shortcuts. " + keyboard_status.text
     if menu == help_ui:
-        return "How to play. Select the guide and press F2 or controller Y to read its instructions."
+        return "How to play. Select the guide and press %s or controller Y to read its instructions." % _display_binding("read","F2")
     if menu == title_ui:
-        return "Old Things, New Days. Main menu. " + title_status.text + ". F6 toggles read aloud. Tab moves focus, Enter selects."
+        return "Old Things, New Days. Main menu. " + title_status.text + ". %s toggles read aloud. Tab moves focus, Enter selects." % _display_binding("toggle_read","F6")
     var fields: PackedStringArray = []
     for item in menu.get_children():
         if item is Label and (item as Label).is_visible_in_tree():
@@ -11715,7 +11845,7 @@ func _focused_readout(focused: Control = null) -> String:
     if focused != null and (not focused.is_visible_in_tree() or (active != null and not active.is_ancestor_of(focused))):
         focused = null
     if splash_ui != null and splash_ui.visible:
-        return "Old Things, New Days. Enter skips the opening. F6 toggles read aloud."
+        return "Old Things, New Days. Enter skips the opening. %s toggles read aloud." % _display_binding("toggle_read","F6")
     if focused == help_guide_scroll and focused != null and help_guide_text != null:
         return help_guide_text.text
     if focused == keepsake_album_scroll and focused != null and keepsake_album_caption != null:
@@ -11748,10 +11878,10 @@ func _focused_readout(focused: Control = null) -> String:
         if not last_status_message.is_empty():
             status += " Latest notice: " + last_status_message
         if memory_card != null and memory_card.visible:
-            status += " A keepsake is available. Press F3 to read or dismiss it."
-        status += " Press Tab or controller X to open the shop desk without walking."
+            status += " A keepsake is available. Press %s to read or dismiss it." % _display_binding("memory","F3")
+        status += " Press %s or controller X to open the shop desk without walking." % _display_binding("desk","Tab")
         return status
-    return "Old Things, New Days. F6 toggles read aloud. Tab moves focus."
+    return "Old Things, New Days. %s toggles read aloud. Tab moves focus." % _display_binding("toggle_read","F6")
 
 func _read_focused_control() -> void:
     if show_me_active and help_ui.visible:
@@ -11769,12 +11899,12 @@ func _handle_accessible_global_hotkey(event: InputEvent) -> bool:
         return false
     if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
         return false
-    if event.keycode == KEY_F6:
+    if _keyboard_action_matches("toggle_read",event.keycode):
         _toggle_spoken_ui()
         if spoken_ui and splash_ui != null and splash_ui.visible:
             _skip_splash()
         return true
-    if event.keycode == KEY_F7 and playing and desk_ui != null and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
+    if _keyboard_action_matches("read_catalogue",event.keycode) and playing and desk_ui != null and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
         _speak_short(_desk_catalogue_readout())
         return true
     return false
@@ -11783,12 +11913,12 @@ func _handle_accessible_global_hotkey(event: InputEvent) -> bool:
 # in the shop but silently failed in Help, bargaining, confirmation dialogs and
 # the keyboard-shortcut panel. It must remain reachable inside all these UIs.
 func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
-    if event is InputEventKey and event.pressed and not event.echo:
-        if event.keycode == KEY_F2 or (_alternate_pressed("read", event.keycode) and (keyboard_ui == null or not keyboard_ui.visible)):
+    if event is InputEventKey and event.pressed and not event.echo and not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed):
+        if _keyboard_action_matches("read", event.keycode):
             _read_focused_control()
             get_viewport().set_input_as_handled()
             return true
-        if event.keycode == KEY_F5 and playing:
+        if _keyboard_action_matches("notice",event.keycode) and playing:
             if not last_status_message.is_empty():
                 if hud_message != null:
                     hud_message.text = last_status_message
@@ -11798,7 +11928,7 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
                     _speak_short(last_status_message)
             get_viewport().set_input_as_handled()
             return true
-        if event.keycode == KEY_F4:
+        if _keyboard_action_matches("stop_read",event.keycode):
             if _system_english_voice_available():
                 DisplayServer.tts_stop()
             get_viewport().set_input_as_handled()
@@ -12846,7 +12976,8 @@ func _create_help_ui(parent: Node) -> void:
     help_ui = _panel(parent, Vector2(225, 82), Vector2(830, 555), Color(0.045,0.115,0.105,0.99))
     _center_panel(help_ui)
     var heading := _text(help_ui, Vector2(29, 19), Vector2(760, 57), UI_FONT_PAGE, Color("faf4e5"))
-    heading.text = "HOW TO PLAY · CONTROLS  (F1)"
+    keyboard_help_heading = heading
+    heading.text = "HOW TO PLAY · CONTROLS  (%s)" % _display_binding("help","F1")
     var guide_scroll := ScrollContainer.new()
     guide_scroll.position = Vector2(26, 80)
     guide_scroll.size = Vector2(780, 326)
@@ -12857,7 +12988,7 @@ func _create_help_ui(parent: Node) -> void:
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
     guide.custom_minimum_size = Vector2(748, 900)
     help_guide_text = guide
-    guide.text = "FIRST SALE\nOpen the desk. Buy an item. Put it on a shelf. Set a price. Let a customer pay.\n\nLEARN AT YOUR PACE\nSHOW ME: watch an example. PRACTISE CONTROLS: try walking and looking in your shop.\n\nKEYBOARD AND MOUSE\nWASD or arrows: walk. Mouse or I/J/K/L: look.\nTAB: desk. E: use. N: end day. ESC: pause.\nF2: read. F4: stop reading. F3: keepsake. F5: repeat notice.\nF6: toggle read aloud. F7: read the whole shop catalogue page.\nOpen the desk without walking. Buy, stock and price items; close the desk to let customers shop.\nTab and Shift+Tab: move focus. Enter: select.\n\nCONTROLLER\nLeft stick: walk. Right stick: look. X: desk. A: use or select. Y: read. Start: pause. B: back.\nD-pad: move menu focus. Left/right: scroll this guide.\n\nMORE HELP\nSuppliers may run out of stock. Consignment can help when cash is low. Community Day is an optional story after Day 4."
+    guide.text = "FIRST SALE\nOpen the desk. Buy an item. Put it on a shelf. Set a price. Let a customer pay.\n\nLEARN AT YOUR PACE\nSHOW ME: watch an example. PRACTISE CONTROLS: try walking and looking in your shop.\n\n" + _keyboard_controls_guide() + "\n\nCONTROLLER\nLeft stick: walk. Right stick: look. X: desk. A: use or select. Y: read. Start: pause. B: back.\nD-pad: move menu focus. Left/right: scroll this guide.\n\nMORE HELP\nSuppliers may run out of stock. Consignment can help when cash is low. Community Day is an optional story after Day 4."
     help_practice_button = _button(help_ui, "PRACTISE CONTROLS", Vector2(29, 415), Vector2(380, 44), _start_control_practice)
     help_practice_button.tooltip_text = "Practise walking and looking. Trading pauses. No money or tutorial progress changes."
     help_practice_button.visible = false
@@ -13005,7 +13136,7 @@ func _refresh_show_me() -> void:
     _stop_show_me_motion()
     var stage: int = floori(float(show_me_frame) / 2.0)
     var after: bool = show_me_frame % 2 == 1
-    var open_key: String = "X" if tutorial_uses_controller else "TAB"
+    var open_key: String = "X" if tutorial_uses_controller else _display_binding("desk","TAB")
     var actions: Array[String] = [open_key, "BUY", "STOCK", "+", "CHECKOUT"]
     var results: Array[String] = ["SHOP DESK OPEN", "ITEM IN HAND", "ITEM ON SHELF", "PRICE SET", "SALE COMPLETE"]
     var before_states: Array[String] = ["Cash $80", "Cash $80 · Cost $7", "Cash $73 · Carrying 1", "Cash $73 · Stock 1\nSelling price $18", "Cash $73 · Stock 1\nSelling price $19"]
@@ -13136,8 +13267,8 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
     if tutorial_step < 0 or tutorial_step >= TUTORIAL_ACTIONS.size():
         return ""
     var in_desk: bool = desk_ui != null and desk_ui.visible
-    var desk_key: String = "X" if tutorial_uses_controller else "Tab"
-    var interact_key: String = "A" if tutorial_uses_controller else "E"
+    var desk_key: String = "X" if tutorial_uses_controller else _display_binding("desk","Tab")
+    var interact_key: String = "A" if tutorial_uses_controller else _display_binding("interact","E")
     var recovery: String = _tutorial_recovery_instruction()
     if not recovery.is_empty():
         if not in_desk:
@@ -13157,7 +13288,7 @@ func _tutorial_instruction(for_speech: bool = false) -> String:
         return str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step])
     if not for_speech:
         if tutorial_step == 0:
-            return "Open the desk.\nStart > Help to practise." if tutorial_uses_controller else "Open the desk.\nF1: practise controls."
+            return "Open the desk.\nStart > Help to practise." if tutorial_uses_controller else "Open the desk.\n%s: practise controls." % _display_binding("help","F1")
         return str(TUTORIAL_INSTRUCTIONS[tutorial_step])
     match tutorial_step:
         0: return "Press %s to open the shop desk." % desk_key
@@ -13174,7 +13305,12 @@ func _tutorial_keycap_text() -> String:
     if not recovery.is_empty():
         if _tutorial_recovery_action() == "sell":
             return "WATCH CHECKOUT"
-        return "X" if tutorial_uses_controller else "TAB"
+        return "X" if tutorial_uses_controller else _display_binding("desk","TAB")
+    if not tutorial_uses_controller:
+        if tutorial_step in [0,1,3]:
+            return _display_binding("desk","TAB")
+        if tutorial_step == 2:
+            return "%s / %s" % [_display_binding("interact","E"),_display_binding("desk","TAB")]
     return str(TUTORIAL_CONTROLLER_KEYCAPS[tutorial_step] if tutorial_uses_controller else TUTORIAL_KEYCAPS[tutorial_step])
 
 func _track_tutorial_input(event: InputEvent) -> void:
@@ -13224,14 +13360,14 @@ func _start_control_practice() -> void:
         _speak_short(_practice_instruction(true))
 
 func _practice_instruction(for_speech: bool = false) -> String:
-    var exit_hint: String = " Press X to leave practice." if tutorial_uses_controller else " Press Tab to leave practice."
+    var exit_hint: String = " Press X to leave practice." if tutorial_uses_controller else " Press %s to leave practice." % _display_binding("desk","Tab")
     if control_practice_stage == 1:
         if for_speech:
-            return ("Move a little using the left stick." if tutorial_uses_controller else "Press W, A, S, D, or an arrow key to move a little.") + exit_hint
+            return ("Move a little using the left stick." if tutorial_uses_controller else "Press %s, %s, %s or %s to move a little." % [_display_binding("forward","W / UP"),_display_binding("left","A / LEFT"),_display_binding("backward","S / DOWN"),_display_binding("right","D / RIGHT")]) + exit_hint
         return "Move a little. Take your time."
     if control_practice_stage == 2:
         if for_speech:
-            return ("Move the right stick to look around." if tutorial_uses_controller else "Move the mouse, or press I, J, K or L to look around.") + exit_hint
+            return ("Move the right stick to look around." if tutorial_uses_controller else "Move the mouse, or press %s, %s, %s or %s to look around." % [_display_binding("look_up","I"),_display_binding("turn_left","J"),_display_binding("look_down","K"),_display_binding("turn_right","L")]) + exit_hint
         return "Look around. Any direction is fine."
     return ""
 
@@ -13279,7 +13415,7 @@ func _skip_tutorial() -> void:
     tutorial_step = TUTORIAL_ACTIONS.size()
     _save_game()
     _refresh_tutorial_ui()
-    _message("Free play! F1 for help.")
+    _message("Free play! %s for help." % _display_binding("help","F1"))
 
 func _skip_tutorial_from_help() -> void:
     _skip_tutorial()
@@ -13467,15 +13603,15 @@ func _refresh_tutorial_ui() -> void:
     tutorial_panel.visible = show_tip
     if tutorial_world_arrow != null:
         tutorial_world_arrow.visible = show_tip and control_practice_stage == 0 and tutorial_step == 0
-        tutorial_world_arrow.text = "▼  X" if tutorial_uses_controller else "▼  TAB"
+        tutorial_world_arrow.text = "▼  X" if tutorial_uses_controller else "▼  " + _display_binding("desk","TAB")
     # Onboarding uses one action at a time, not four competing HUD boxes.
     if pictogram_panel != null:
         pictogram_panel.visible = _world_guides_available() and picture_guides and carrying >= 0 and not tutorial_active and control_practice_stage == 0
     tutorial_skip_button.text = "EXIT" if control_practice_stage > 0 else "SKIP ✕"
-    tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
+    tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · " + _display_binding("read","F2")
     if control_practice_stage > 0:
         tutorial_heading.text = "PRACTICE   %d / 2" % control_practice_stage
-        tutorial_body.text = _practice_instruction() + ("\nX: leave practice" if tutorial_uses_controller else "\nTab: leave practice")
+        tutorial_body.text = _practice_instruction() + ("\nX: leave practice" if tutorial_uses_controller else "\n%s: leave practice" % _display_binding("desk","Tab"))
         _set_guide_texture(tutorial_icon, "res://assets/ui_accessibility/keys.svg" if control_practice_stage == 1 else "res://assets/ui_accessibility/motion.svg")
         if control_practice_stage == 1:
             tutorial_keycap.text = "LEFT STICK" if tutorial_uses_controller else "WASD / ARROWS"
@@ -13493,7 +13629,7 @@ func _refresh_tutorial_ui() -> void:
         var recovery: String = _tutorial_recovery_instruction()
         var desk_instruction: String = recovery if not recovery.is_empty() else ("Stock your carried item first." if tutorial_step == 1 and carrying >= 0 else str(TUTORIAL_DESK_INSTRUCTIONS[tutorial_step]))
         desk_tutorial_label.text = "%d/%d  %s" % [tutorial_step + 1,TUTORIAL_ACTIONS.size(),desk_instruction]
-        tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · F2"
+        tutorial_hear_button.text = "HEAR · Y" if tutorial_uses_controller else "HEAR · " + _display_binding("read","F2")
         _layout_tutorial_panel()
     else:
         if _community_finale_unlocked():
@@ -13538,7 +13674,7 @@ func _close_help() -> void:
     elif help_source == "desk":
         _focus_menu_controls(desk_ui, "HELP")
     elif help_source == "title":
-        _focus_menu_controls(title_ui, "HOW TO PLAY  (F1)")
+        _focus_menu_controls(title_ui, keyboard_title_help.text)
 
 func _restart_tutorial() -> void:
     if not playing:
@@ -13569,7 +13705,8 @@ func _create_splash_ui(parent: Node) -> void:
     splash_logo = studio_logo
     var lab := _text(splash_ui, Vector2(95, 410), Vector2(520, 64), 19, Color("e7c993"))
     lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    lab.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY\nPress F6 to enable read aloud."
+    keyboard_splash_hint = lab
+    lab.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY\nPress %s to enable read aloud." % _display_binding("toggle_read","F6")
     _button(splash_ui, "SKIP", Vector2(285, 492), Vector2(140, 40), _skip_splash)
 
 func _show_splash() -> void:
@@ -13814,7 +13951,7 @@ func _show_about_game() -> void:
     _set_credits_body("OLD THINGS, NEW DAYS\nLittle Cozy Games\n\nOriginal game concept and production direction: Little Cozy Games. Development assisted by AI; see asset credits and production notices for actual sources.\n\nCopyright 2026 Little Cozy Games, for its own rights in original contributions only. Third-party works retain their respective ownership and licence terms. No claim of trademark registration or official accessibility certification.\n\nOffline Windows game. Internal testing only until release approval.\nOfficial studio page: https://itch.io/profile/little-cozy-games")
 
 func _show_player_support() -> void:
-    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nTAB opens the shop desk. Keyboard movement: WASD or arrows. IJKL turns the camera. F2 reads supported information when read-aloud is enabled; F4 stops speech and F5 repeats the latest notice. Settings, Keys offers left-hand and right-hand keypad shortcut presets; Reset restores defaults. Original keys remain active. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. The alternate look-left key returns from supported menus (Q in the left-hand preset, Num 7 in the right-hand preset). Escape remains available. Standard mapped controllers: left stick walks, right stick looks, A interacts or selects, B returns from supported menus, X opens the desk, Y reads, Start pauses in the world. D-pad moves menu focus; left/right adjust sliders or scroll a focused document. Physical controller compatibility is not yet verified. Offers and end-of-day reports require their explicit choices. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
+    _set_credits_body("PLAYER HELP AND ACCESSIBILITY\n\nDefault keyboard controls: TAB opens the shop desk. WASD or arrows move; IJKL turns the camera. F2 reads supported information, F4 stops speech and F5 repeats the latest notice with default bindings. Settings, Keys offers left-hand and right-hand keypad presets, an extra shortcut mode and a replacement mode. Reset restores defaults. Check the current keyboard controls in How to Play; replacement mode disables original gameplay keys for assigned actions. With an alternate movement key assigned, forward and backward move menu focus, and the alternate interact key activates the selected button. The alternate look-left key returns from supported menus (Q in the left-hand preset, Num 7 in the right-hand preset). Tab, Enter and arrow keys remain available for menu navigation; Escape cancels key capture. Standard mapped controllers: left stick walks, right stick looks, A interacts or selects, B returns from supported menus, X opens the desk, Y reads, Start pauses in the world. D-pad moves menu focus; left/right adjust sliders or scroll a focused document. Physical controller compatibility is not yet verified. Offers and end-of-day reports require their explicit choices. Open the Business Ledger and choose Notices to review recent messages without a deadline. N ends the day by default.\n\nSettings offers larger text, contrast, reduced motion, separate audio levels and relaxed play without an automatic day deadline. Built-in English narration requires a compatible system voice. Full nonvisual play, external screen readers and assistive devices have not yet been verified.\n\nSave before leaving. Reinstalling does not guarantee recovery of deleted local saves. If Continue cannot read a save, the game retains the original files; do not start a new game over important progress. If the executable cannot launch, obtain a fresh complete download from the original purchase page. No internet connection is needed for normal gameplay.")
 
 func _set_credits_body(content: String) -> void:
     if credits_legal_label == null:
@@ -14457,7 +14594,7 @@ func _change_price(index: int, delta: int) -> void:
     _play_click()
     _refresh_ui()
     if tutorial_active and tutorial_step == 4 and desk_ui.visible:
-        _focus_menu_controls(desk_ui, "CLOSE / TAB")
+        _focus_menu_controls(desk_ui, desk_close_button.text)
     if spoken_ui:
         _speak_short("%s selling price %d dollars." % [str(PRODUCTS[index]["name"]), prices[index]])
 
@@ -15058,7 +15195,7 @@ func _interact_shelf() -> void:
         _stock_from_desk(carrying)
         return
     if idx < 0:
-        _message("Move closer to your marked shelf, or point at the checkout desk and press E. TAB opens the desk.")
+        _message("Move closer to your marked shelf, or point at the checkout desk and press %s. %s opens the desk." % [_display_binding("interact","E"),_display_binding("desk","TAB")])
     elif carrying == idx:
         _stock_from_desk(idx)
     elif carrying >= 0:
@@ -15267,7 +15404,7 @@ func _input(event: InputEvent) -> void:
     if _capture_keyboard_binding(event):
         get_viewport().set_input_as_handled()
         return
-    if _handle_accessible_global_hotkey(event):
+    if _handle_accessible_global_hotkey(event) or _handle_read_aloud_hotkey(event):
         get_viewport().set_input_as_handled()
         return
     _track_tutorial_input(event)
@@ -15278,17 +15415,11 @@ func _unhandled_input(event: InputEvent) -> void:
     if _capture_keyboard_binding(event):
         get_viewport().set_input_as_handled()
         return
-    if event is InputEventKey:
-        var resolved: int = _resolved_extra_key(event)
-        if resolved != event.keycode:
-            var translated: InputEventKey = event.duplicate() as InputEventKey
-            translated.keycode = resolved
-            event = translated
-    if _handle_read_aloud_hotkey(event):
+    if _handle_accessible_global_hotkey(event) or _handle_read_aloud_hotkey(event):
         return
     if keyboard_ui != null and keyboard_ui.visible:
         if event is InputEventKey and event.pressed and not event.echo:
-            if event.keycode == KEY_ESCAPE:
+            if event.keycode == KEY_ESCAPE or _keyboard_action_matches("back",event.keycode):
                 _close_keyboard_ui()
             get_viewport().set_input_as_handled()
         return
@@ -15297,7 +15428,7 @@ func _unhandled_input(event: InputEvent) -> void:
     if splash_ui != null and splash_ui.visible:
         var skip_now: bool = false
         if event is InputEventKey and event.pressed and not event.echo:
-            skip_now = event.keycode == KEY_ESCAPE or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or event.keycode == KEY_SPACE
+            skip_now = event.keycode == KEY_ESCAPE or _keyboard_action_matches("back",event.keycode) or event.keycode == KEY_ENTER or event.keycode == KEY_KP_ENTER or event.keycode == KEY_SPACE
         elif event is InputEventMouseButton and event.pressed:
             skip_now = event.button_index == MOUSE_BUTTON_LEFT
         elif event is InputEventScreenTouch and event.pressed:
@@ -15306,63 +15437,65 @@ func _unhandled_input(event: InputEvent) -> void:
             _skip_splash()
             get_viewport().set_input_as_handled()
         return
+    if event is InputEventKey and (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed):
+        return
     if close_day_confirm_ui != null and close_day_confirm_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _cancel_finish_day()
             get_viewport().set_input_as_handled()
         return
     if privacy_safety != null and bool(privacy_safety.call("is_open")):
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             privacy_safety.call("close_or_cancel")
             get_viewport().set_input_as_handled()
         return
     if healthy_play != null and bool(healthy_play.call("is_open")):
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             healthy_play.call("close_panel")
             get_viewport().set_input_as_handled()
         return
     if customer_bargain_ui != null and customer_bargain_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _decline_customer_bargain()
             get_viewport().set_input_as_handled()
         return
     if secondhand_events != null and bool(secondhand_events.call("is_open")):
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             secondhand_events.call("_close")
             get_viewport().set_input_as_handled()
         return
     if resident_offer_ui != null and resident_offer_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _close_resident_offer()
             get_viewport().set_input_as_handled()
         return
     if community_finale_ui != null and community_finale_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _close_community_finale()
             get_viewport().set_input_as_handled()
         return
     if help_ui != null and help_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and (event.keycode == KEY_ESCAPE or event.keycode == KEY_F1):
+        if event is InputEventKey and event.pressed and not event.echo and (_keyboard_action_matches("back",event.keycode) or _keyboard_action_matches("help",event.keycode)):
             _close_help()
             get_viewport().set_input_as_handled()
         return
     if new_game_confirm_ui != null and new_game_confirm_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _cancel_new_game()
             get_viewport().set_input_as_handled()
         return
     if renovation_catalog_ui != null and renovation_catalog_ui.visible:
-        if event is InputEventKey and event.pressed and not event.echo and event.keycode == KEY_ESCAPE:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
             _close_renovation_catalog()
         get_viewport().set_input_as_handled()
         return
     if not playing or settings_ui.visible:
         return
     if event is InputEventKey and event.pressed and not event.echo:
-        if event.keycode == KEY_F1:
+        if _keyboard_action_matches("help",event.keycode):
             _open_help()
             get_viewport().set_input_as_handled()
-        elif event.keycode == KEY_F3 and last_keepsake_index >= 0:
+        elif _keyboard_action_matches("memory",event.keycode) and last_keepsake_index >= 0:
             if memory_card != null and memory_card.visible:
                 memory_card.visible = false
                 memory_card_remaining = 0.0
@@ -15371,10 +15504,10 @@ func _unhandled_input(event: InputEvent) -> void:
                 if spoken_ui:
                     _speak_short(memory_card_caption.text)
             get_viewport().set_input_as_handled()
-        elif event.keycode == KEY_TAB or _alternate_pressed("desk", event.keycode):
+        elif _keyboard_action_matches("desk",event.keycode):
             _toggle_desk()
             get_viewport().set_input_as_handled()
-        elif event.keycode == KEY_ESCAPE:
+        elif _keyboard_action_matches("back",event.keycode):
             if ledger_ui.visible:
                 _close_ledger()
             elif pause_ui.visible:
@@ -15386,13 +15519,13 @@ func _unhandled_input(event: InputEvent) -> void:
             else:
                 _open_pause()
         elif not desk_ui.visible and not report_ui.visible and not pause_ui.visible and not ledger_ui.visible:
-            if event.keycode == KEY_E or _alternate_pressed("interact", event.keycode):
+            if _keyboard_action_matches("interact",event.keycode):
                 _interact_shelf()
-            elif event.keycode == KEY_N or _alternate_pressed("end_day", event.keycode):
+            elif _keyboard_action_matches("end_day",event.keycode):
                 _request_finish_day()
-            elif event.keycode == KEY_EQUAL or event.keycode == KEY_KP_ADD:
+            elif _keyboard_action_matches("price_up",event.keycode):
                 _change_price(_looked_shelf(), 1)
-            elif event.keycode == KEY_MINUS or event.keycode == KEY_KP_SUBTRACT:
+            elif _keyboard_action_matches("price_down",event.keycode):
                 _change_price(_looked_shelf(), -1)
     elif event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED and not desk_ui.visible and not report_ui.visible and not paused and not ledger_ui.visible:
         var sensitivity: float = LOOK_SENSITIVITY * (0.78 if gentle_camera else 1.0) * float(LOOK_SPEED_MULTIPLIERS[mouse_speed_mode])
@@ -15425,8 +15558,8 @@ func _physics_process(delta: float) -> void:
     if not playing or desk_ui.visible or _world_ui_blocks_gameplay() or not DisplayServer.window_is_focused():
         return
     # Digital camera controls provide an alternative to mouse aiming.
-    var turn: float = float(int(Input.is_key_pressed(KEY_J) or _alternate_down("turn_left"))) - float(int(Input.is_key_pressed(KEY_L) or _alternate_down("turn_right")))
-    var tilt: float = float(int(Input.is_key_pressed(KEY_I) or _alternate_down("look_up"))) - float(int(Input.is_key_pressed(KEY_K) or _alternate_down("look_down")))
+    var turn: float = float(int(_keyboard_action_down("turn_left"))) - float(int(_keyboard_action_down("turn_right")))
+    var tilt: float = float(int(_keyboard_action_down("look_up"))) - float(int(_keyboard_action_down("look_down")))
     var stick_move := Vector2.ZERO
     var joypads: Array[int] = Input.get_connected_joypads()
     if not joypads.is_empty():
@@ -15438,13 +15571,13 @@ func _physics_process(delta: float) -> void:
     player.rotate_y(turn * delta * 1.25)
     head.rotation.x = clampf(head.rotation.x + tilt * delta * 1.0, -1.12, 1.12)
     var motion := Vector3.ZERO
-    if Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_UP) or _alternate_down("forward"):
+    if _keyboard_action_down("forward"):
         motion.z -= 1
-    if Input.is_key_pressed(KEY_S) or Input.is_key_pressed(KEY_DOWN) or _alternate_down("backward"):
+    if _keyboard_action_down("backward"):
         motion.z += 1
-    if Input.is_key_pressed(KEY_A) or Input.is_key_pressed(KEY_LEFT) or _alternate_down("left"):
+    if _keyboard_action_down("left"):
         motion.x -= 1
-    if Input.is_key_pressed(KEY_D) or Input.is_key_pressed(KEY_RIGHT) or _alternate_down("right"):
+    if _keyboard_action_down("right"):
         motion.x += 1
     if motion.length_squared() > 0.0:
         motion = motion.normalized()
@@ -16115,7 +16248,7 @@ func _start_customer_help() -> void:
     if shopper_speech != null:
         shopper_speech.text = "Could you help me?"
     _play_customer_animation("idle")
-    var help_notice: String = _customer_request_summary() + (" Shopper needs help. Press X to restock, adjust price or suggest an item." if tutorial_uses_controller else " Shopper needs help. Press TAB to restock, adjust price or suggest an item.")
+    var help_notice: String = _customer_request_summary() + (" Shopper needs help. Press X to restock, adjust price or suggest an item." if tutorial_uses_controller else " Shopper needs help. Press %s to restock, adjust price or suggest an item." % _display_binding("desk","TAB"))
     _message(help_notice)
     if spoken_ui:
         _speak_short(help_notice, false)
@@ -17470,7 +17603,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -17494,11 +17627,7 @@ func _load_audio_settings() -> void:
     narration_rate_index = clampi(int(prefs.get("narration_rate_index", 1)), 0, NARRATION_RATES.size() - 1)
     narration_pitch_index = clampi(int(prefs.get("narration_pitch_index", 1)), 0, NARRATION_PITCHES.size() - 1)
     narration_volume = clampf(float(prefs.get("narration_volume",1.0)),0.0,1.0)
-    alternate_keys.clear()
-    var stored_keys: Variant = prefs.get("alternate_keys", {})
-    if stored_keys is Dictionary:
-        for action_name in stored_keys.keys():
-            _assign_keyboard_key(str(action_name), int(stored_keys[action_name]))
+    _restore_keyboard_preferences(prefs)
     sfx_volume = clampf(float(prefs.get("sfx",0.70)),0.0,1.0)
     # Existing saves retain their previous effects loudness/mute preference.
     ui_volume = clampf(float(prefs.get("ui",sfx_volume)),0.0,1.0)

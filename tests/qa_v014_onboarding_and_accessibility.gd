@@ -345,7 +345,7 @@ func _run() -> void:
     var extra_bindings: Dictionary = {"back":KEY_B,"price_up":KEY_C,"price_down":KEY_F,"page_prev":KEY_G,"page_next":KEY_H,"help":KEY_M,"memory":KEY_O,"stop_read":KEY_P,"notice":KEY_Q}
     var extra_defaults: Dictionary = {"back":KEY_ESCAPE,"price_up":KEY_EQUAL,"price_down":KEY_MINUS,"help":KEY_F1,"memory":KEY_F3,"stop_read":KEY_F4,"notice":KEY_F5}
     var key_buttons: Dictionary = shop.get("keyboard_buttons")
-    _check(key_buttons.size() == 21, "All 21 keyboard actions must have settings buttons", problems)
+    _check(key_buttons.size() == 23, "All 23 keyboard actions must have settings buttons", problems)
     var extra_event := InputEventKey.new()
     extra_event.pressed = true
     for action_name in extra_bindings:
@@ -617,6 +617,7 @@ func _run() -> void:
     _check(bool(shop.call("_apply_save_payload", payload)) and (shop.get("notice_history") as Array).is_empty(), "Legacy save retained unrelated notices", problems)
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     _qa_nonvisual_business(shop, problems)
+    _qa_keyboard_replacement(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -743,3 +744,66 @@ func _qa_nonvisual_business(shop: Node, problems: Array[String]) -> void:
     var final_stock: Array = (shop.get("stock") as Array).duplicate()
     shop.call("_reset_model")
     _check(bool(shop.call("_apply_save_payload", payload)) and int(shop.get("day")) == 2 and int(shop.get("cash")) == final_cash and shop.get("stock") == final_stock, "Nonvisual business state did not survive save payload restore", problems)
+
+# Real input handlers plus atomic preference validation. Native GUI navigation
+# remains a recovery channel, not proof of full keyboard/controller remapping.
+func _qa_keyboard_replacement(shop: Node, problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.set("spoken_ui", false)
+    shop.set("reduced_motion", true)
+    shop.call("_new_game")
+    var desk: Control = shop.get("desk_ui")
+    var mode: Button = shop.get("keyboard_mode_button")
+    _check(mode != null and mode.text.contains("KEEP ORIGINALS"), "Missing default additive mode", problems)
+    _check(bool(shop.call("_assign_keyboard_key", "desk", KEY_F8)), "Free function key could not be assigned", problems)
+    _check(bool(shop.call("_keyboard_action_matches","desk",KEY_TAB)) and bool(shop.call("_keyboard_action_matches","desk",KEY_F8)), "Additive mode lost a default", problems)
+    _check(bool(shop.call("_toggle_keyboard_replacement")), "Replacement mode unavailable", problems)
+    _check(mode.text.contains("REPLACE") and not bool(shop.call("_keyboard_action_matches","desk",KEY_TAB)), "Replacement mode retained original desk key", problems)
+    var mapped: Dictionary = {"forward":KEY_Q,"interact":KEY_W,"toggle_read":KEY_F10,"read_catalogue":KEY_F9,"page_next":KEY_H,"back":KEY_B,"end_day":KEY_V,"help":KEY_M,"read":KEY_R}
+    for action_name in mapped:
+        _check(bool(shop.call("_assign_keyboard_key", action_name, int(mapped[action_name]))), "Replacement assignment rejected: " + str(action_name), problems)
+    _check(not bool(shop.call("_keyboard_action_matches","forward",KEY_W)) and not bool(shop.call("_keyboard_action_matches","forward",KEY_UP)) and bool(shop.call("_keyboard_action_matches","interact",KEY_W)), "Retired movement key could not be reused without conflict", problems)
+    _check(not bool(shop.call("_clear_alternate_key","forward")), "Clearing a reused original created a collision", problems)
+    _check(not bool(shop.call("_toggle_keyboard_replacement")) and bool(shop.get("replace_original_keys")), "Switch to additive mode introduced a collision", problems)
+    shop.call("_refresh_keyboard_keys")
+    var configured: Dictionary = (shop.get("alternate_keys") as Dictionary).duplicate()
+    shop.call("_restore_keyboard_preferences", {"alternate_keys":configured,"replace_original_keys":true})
+    _check(shop.get("alternate_keys") == configured and bool(shop.get("replace_original_keys")), "Valid replacement preference failed round trip", problems)
+    shop.call("_restore_keyboard_preferences", {"alternate_keys":{"forward":KEY_Q,"interact":KEY_Q},"replace_original_keys":true})
+    _check((shop.get("alternate_keys") as Dictionary).is_empty() and not bool(shop.get("replace_original_keys")), "Corrupt preferences did not recover safe defaults", problems)
+    shop.call("_restore_keyboard_preferences", {"alternate_keys":configured,"replace_original_keys":true})
+    shop.call("_refresh_keyboard_keys")
+    _check((shop.get("keyboard_title_hint") as Label).text.contains("F10") and (shop.get("keyboard_speech_help") as Label).text.contains("F9") and str(shop.call("_tutorial_keycap_text")).contains("F8"), "Visible keycap or narration guidance was not updated", problems)
+    # Original global keys must do nothing after replacement; new keys work.
+    var before_requests: int = int(shop.get("qa_narration_requests"))
+    shop.call("_input",_qa_key(KEY_F6))
+    _check(not bool(shop.get("spoken_ui")), "Old narration toggle still active", problems)
+    shop.call("_input",_qa_key(KEY_F10))
+    _check(bool(shop.get("spoken_ui")), "Replacement narration toggle failed", problems)
+    shop.call("_unhandled_input",_qa_key(KEY_TAB))
+    _check(not desk.visible, "Old desk key still opens shop desk", problems)
+    shop.call("_unhandled_input",_qa_key(KEY_F8))
+    _check(desk.visible, "Replacement desk key did not open shop desk", problems)
+    var page: int = int(shop.get("desk_page"))
+    _check(not bool(shop.call("_handle_desk_page_shortcut",_qa_key(KEY_PAGEDOWN"))) and int(shop.get("desk_page")) == page, "Retired page key remained active", problems)
+    _check(bool(shop.call("_handle_desk_page_shortcut",_qa_key(KEY_H"))) and int(shop.get("desk_page")) == page+1, "Replacement page key did not navigate", problems)
+    before_requests = int(shop.get("qa_narration_requests"))
+    _check(not bool(shop.call("_handle_accessible_global_hotkey",_qa_key(KEY_F7))), "Old catalogue shortcut still reads", problems)
+    _check(bool(shop.call("_handle_accessible_global_hotkey",_qa_key(KEY_F9))) and int(shop.get("qa_narration_requests")) > before_requests and str(shop.get("last_narration_text")).contains("Catalogue page"), "Replacement catalogue read failed", problems)
+    var help: Control = shop.get("help_ui")
+    shop.call("_open_help")
+    shop.call("_unhandled_input",_qa_key(KEY_ESCAPE))
+    _check(help.visible, "Retired Escape still closes Help", problems)
+    shop.call("_unhandled_input",_qa_key(KEY_B))
+    _check(not help.visible, "Replacement back did not close Help", problems)
+    if desk.visible:
+        shop.call("_toggle_desk")
+    shop.call("_unhandled_input",_qa_key(KEY_N))
+    var confirmation: Control = shop.get("close_day_confirm_ui")
+    _check(not confirmation.visible, "Retired end-day key triggered confirmation", problems)
+    shop.call("_unhandled_input",_qa_key(KEY_V))
+    _check(confirmation.visible, "Replacement end-day key did not open safe confirmation", problems)
+    shop.call("_unhandled_input",_qa_key(KEY_B))
+    _check(not confirmation.visible and int(shop.get("day")) == 1, "Replacement back failed safe cancellation", problems)
+    shop.call("_reset_keyboard_keys")
+    _check(not bool(shop.get("replace_original_keys")) and bool(shop.call("_keyboard_action_matches","desk",KEY_TAB)) and bool(shop.call("_keyboard_action_matches","toggle_read",KEY_F6)), "Reset did not restore original bindings", problems)

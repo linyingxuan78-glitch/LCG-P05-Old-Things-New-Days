@@ -269,7 +269,7 @@
       "windows": 52476539281,
       "mat": 52476539269,
       "w3": 52476539265,
-      "status": "LINUX WINDOWS MAIN MAT SUCCESS; W3 running"
+      "status": "LINUX WINDOWS MAIN MAT W3 SUCCESS"
     },
     "test": "7832bd7ea8c5af283aca706c1f588fc2e8fe2504",
     "test_runs": {
@@ -277,13 +277,54 @@
       "windows": 52476957896,
       "status": "LINUX AND WINDOWS SUCCESS 24/24 including explicit qa_v014_onboarding_and_accessibility PASS in both; Windows internal build and source-free smoke PASS"
     },
-    "limitations": "QA records requested speech text, not real playback. English OS TTS voice required; not all menus, real shopper/help/bargaining, reserve, accessibility technology, controller, startup and save/reload covered with human participant. F6/F7 currently fixed; original keyboard defaults remain active.",
+    "limitations": "QA records requested speech text, not real playback. English OS TTS voice required; not all menus, real shopper/help/bargaining, reserve, accessibility technology, controller, startup and save/reload covered with human participant. F6/F7 were fixed in that increment; superseded by keyboard replacement increment below. Real OS speech and human validation remain pending.",
     "audit": "documentation/NONVISUAL_BUSINESS_ACCESS_AUDIT_2026-12-29.md",
     "acceptance": "OPEN; full nonvisual business and all other mandatory gates remain",
     "internal_export": {
       "artifact": 18126775393,
       "zip_bytes_reported": 39365598,
       "status": "CI uploaded; not independently downloaded/hash-checked; INTERNAL ONLY"
+    },
+    "visual_review": {
+      "run": 52476539265,
+      "artifact": 18126872556,
+      "bytes": 104780705,
+      "sha256": "e74f753d25dae4d62335a12a2bc6358de14da0fa3dc8e7a3eda0183522cb5e62",
+      "entries": 716,
+      "crc": "PASS",
+      "files": [
+        "settings_default_1280x720.png",
+        "settings_large_contrast_1280x720.png",
+        "settings_large_responsive_960x540.png"
+      ],
+      "status": "THREE ACTUAL SETTINGS RENDERS REVIEWED; NO OBVIOUS OVERLAP OR CLIPPING; NOT WHOLE-GAME OR 200% VALIDATION"
     }
+  },
+  "keyboard_replacement_increment": {
+    "source": "b87fb5a57f42204cfff2b1f9592e13005a08a2d7",
+    "source_and_test_correction": "b7d2ae165d2f15f55cee72612f2685b77429edf3",
+    "scope": "23 registered keyboard actions including F6/F7. Optional replace mode retires assigned original gameplay keys, supports reuse, validates conflicts, persists settings and restores defaults safely. Main dynamic guidance updated.",
+    "initial_failure": {
+      "linux": 52478872218,
+      "windows": 52478872305,
+      "w3": 52478872261,
+      "mat": 52478872269,
+      "reason": "New QA had two stray quotes on key literals; initial checks failed, corrected. No initial engine pass."
+    },
+    "tests": {
+      "linux": 52479010279,
+      "windows": 52479010224,
+      "linux_status": "24/24 PASS, explicit qa_v014_onboarding_and_accessibility PASS",
+      "windows_status": "24-script native verification step SUCCESS; export and standalone smoke running"
+    },
+    "visual_capture": {
+      "source": "ce6c9f6e449eae77b03a7bf71264ec2cd20cfce7",
+      "w3": 52479268548,
+      "linux": 52479268607,
+      "status": "LINUX SUCCESS; W3 RUNNING, replacement screenshots at 540p, 720p, 1080p pending independent inspection"
+    },
+    "limitations": "Native menu recovery controls, controller, mouse, modifiers, all secondary world prompts, physical devices and human sessions not fully remapped or tested.",
+    "audit": "documentation/KEYBOARD_REPLACEMENT_ACCESS_AUDIT_2026-12-29.md",
+    "mandatory_gates": "PRESERVED"
   }
 }

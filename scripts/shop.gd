@@ -327,7 +327,20 @@ var audio_shop_room: AudioStreamPlayer
 var audio_outdoors: AudioStreamPlayer
 var audio_wrap: AudioStreamPlayer
 var sidecar_audio_cache: Dictionary = {}
-var alternate_keys: Dictionary = {} # Custom A-Z extra shortcuts, defaults never removed.
+# Additive keyboard bindings preserve a recovery route even if a preference is invalid.
+# Keep action definitions and labels in one registry so the settings UI, validation
+# and loading cannot disagree about which shortcut is supported.
+const KEYBOARD_ACTIONS = [
+    ["forward","MOVE UP","W / UP"], ["backward","MOVE DOWN","S / DOWN"], ["left","MOVE LEFT","A / LEFT"],
+    ["right","MOVE RIGHT","D / RIGHT"], ["turn_left","LOOK LEFT","J"], ["turn_right","LOOK RIGHT","L"],
+    ["look_up","LOOK UP","I"], ["look_down","LOOK DOWN","K"], ["interact","INTERACT","E"],
+    ["desk","SHOP DESK","TAB"], ["end_day","END DAY","N"], ["back","PAUSE / BACK","ESC"],
+    ["price_up","PRICE UP","+ / ="], ["price_down","PRICE DOWN","−"], ["page_prev","PREV PAGE","PAGE UP"],
+    ["page_next","NEXT PAGE","PAGE DOWN"], ["help","HELP","F1"], ["read","READ ALOUD","F2"],
+    ["memory","LAST KEEPSAKE","F3"], ["stop_read","STOP SPEECH","F4"], ["notice","REPLAY NOTICE","F5"]
+]
+const EXTRA_KEY_DEFAULT_EVENTS = {"back":KEY_ESCAPE,"price_up":KEY_EQUAL,"price_down":KEY_MINUS,"help":KEY_F1,"memory":KEY_F3,"stop_read":KEY_F4,"notice":KEY_F5}
+var alternate_keys: Dictionary = {} # Optional additional bindings; defaults stay available.
 var sfx_volume: float = 0.70
 var ui_volume: float = 0.70
 var hover_sounds: bool = false
@@ -7368,10 +7381,10 @@ func _handle_desk_page_shortcut(event: InputEvent) -> bool:
         return false
     if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
         return false
-    if event.keycode == KEY_PAGEUP:
+    if event.keycode == KEY_PAGEUP or _alternate_pressed("page_prev",event.keycode):
         _change_catalog_page(-1)
         return true
-    if event.keycode == KEY_PAGEDOWN:
+    if event.keycode == KEY_PAGEDOWN or _alternate_pressed("page_next",event.keycode):
         _change_catalog_page(1)
         return true
     return false
@@ -11225,34 +11238,29 @@ func _create_settings_ui(parent: Node) -> void:
 # keyboard layout. Essential original controls and arrow movement remain.
 # No mouse precision is required to use the mapping panel.
 func _create_keyboard_ui(parent: Node) -> void:
-    keyboard_ui = _panel(parent, Vector2(335, 30), Vector2(610, 660), Color("594232"))
+    keyboard_ui = _panel(parent, Vector2(175, 30), Vector2(930, 660), Color("594232"))
     _center_panel(keyboard_ui)
-    var header := _text(keyboard_ui, Vector2(24, 15), Vector2(560, 49), 27, COZY_PALETTE[0])
+    var header := _text(keyboard_ui, Vector2(24, 15), Vector2(880, 49), 27, COZY_PALETTE[0])
     header.text = "KEYBOARD SHORTCUTS"
-    keyboard_status = _text(keyboard_ui, Vector2(28, 67), Vector2(555, 53), 17, COZY_PALETTE[13])
-    keyboard_status.text = "Choose an action, then a free letter or number."
-    var controls := [
-        ["forward","MOVE UP"], ["backward","MOVE DOWN"],
-        ["left","MOVE LEFT"], ["right","MOVE RIGHT"],
-        ["interact","INTERACT"], ["desk","SHOP DESK"], ["end_day","END DAY"],
-        ["turn_left","LOOK LEFT"], ["turn_right","LOOK RIGHT"], ["look_up","LOOK UP"], ["look_down","LOOK DOWN"], ["read","READ ALOUD"]
-    ]
-    for i in range(controls.size()):
-        var key_name: String = str(controls[i][0])
-        var key_text: String = str(controls[i][1])
-        var col: int = i % 2
-        var rr: int = int(i / 2)
-        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 293, 128 + rr * 70), Vector2(272, 52), _choose_keyboard_key.bind(key_name))
+    keyboard_status = _text(keyboard_ui, Vector2(28, 67), Vector2(871, 53), 17, COZY_PALETTE[13])
+    keyboard_status.text = "Choose an action, then a free letter or number. Original keys remain active."
+    for i in range(KEYBOARD_ACTIONS.size()):
+        var key_name: String = str(KEYBOARD_ACTIONS[i][0])
+        var key_text: String = str(KEYBOARD_ACTIONS[i][1])
+        var col: int = i % 3
+        var rr: int = int(i / 3)
+        var new_key := _button(keyboard_ui, "", Vector2(24 + col * 300, 128 + rr * 58), Vector2(282, 48), _choose_keyboard_key.bind(key_name))
         new_key.icon = load("res://assets/ui_accessibility/keys.svg")
         new_key.add_theme_constant_override("icon_max_width", 22)
         new_key.add_theme_font_size_override("font_size", 16)
         new_key.set_meta("ui_original_font_size", 16)
         new_key.set_meta("key_display", key_text)
+        new_key.set_meta("default_display",str(KEYBOARD_ACTIONS[i][2]))
         keyboard_buttons[key_name] = new_key
-    _button(keyboard_ui, "LEFT HAND", Vector2(24, 546), Vector2(272, 42), _apply_keyboard_preset.bind("left"))
-    _button(keyboard_ui, "RIGHT HAND", Vector2(317, 546), Vector2(270, 42), _apply_keyboard_preset.bind("right"))
-    _button(keyboard_ui, "RESET", Vector2(24, 599), Vector2(270, 42), _reset_keyboard_keys)
-    _button(keyboard_ui, "BACK", Vector2(317, 599), Vector2(270, 42), _close_keyboard_ui)
+    _button(keyboard_ui, "LEFT HAND", Vector2(24, 546), Vector2(431, 42), _apply_keyboard_preset.bind("left"))
+    _button(keyboard_ui, "RIGHT HAND", Vector2(475, 546), Vector2(431, 42), _apply_keyboard_preset.bind("right"))
+    _button(keyboard_ui, "RESET", Vector2(24, 599), Vector2(431, 42), _reset_keyboard_keys)
+    _button(keyboard_ui, "BACK", Vector2(475, 599), Vector2(431, 42), _close_keyboard_ui)
     _refresh_keyboard_keys()
     keyboard_ui.visible = false
 
@@ -11260,14 +11268,16 @@ func _refresh_keyboard_keys() -> void:
     for action_name in keyboard_buttons.keys():
         var button: Button = keyboard_buttons[action_name] as Button
         var number: int = int(alternate_keys.get(action_name, 0))
-        var defaults: Dictionary = {"forward":"W / UP","backward":"S / DOWN","left":"A / LEFT","right":"D / RIGHT","interact":"E","desk":"TAB","end_day":"N","turn_left":"J","turn_right":"L","look_up":"I","look_down":"K","read":"F2"}
-        button.text = "%s   %s" % [str(button.get_meta("key_display")), (_alternate_key_label(number) if _is_supported_alternate_key(number) else str(defaults.get(action_name, "DEFAULT")))]
+        var defaults: String = str(button.get_meta("default_display"))
+        var custom: String = _alternate_key_label(number) if _is_supported_alternate_key(number) else ""
+        button.text = "%s   %s" % [str(button.get_meta("key_display")), (custom if not custom.is_empty() else defaults)]
+        button.tooltip_text = "%s. Original: %s. %s" % [str(button.get_meta("key_display")),defaults,("Extra: "+custom if not custom.is_empty() else "No extra binding.")]
 
 func _open_keyboard_ui() -> void:
     keyboard_pending = ""
     settings_ui.visible = false
     keyboard_ui.visible = true
-    keyboard_status.text = "Choose an action, then a free letter or number."
+    keyboard_status.text = "Choose an action, then a free letter or number. Original keys remain active."
     _refresh_keyboard_keys()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(keyboard_ui, "BACK")
@@ -11330,8 +11340,12 @@ func _clear_alternate_key(action_name: String) -> bool:
     return true
 
 func _assign_keyboard_key(action_name: String, new_code: int) -> bool:
-    var valid_actions := ["forward","backward","left","right","interact","desk","end_day","turn_left","turn_right","look_up","look_down","read"]
-    if action_name not in valid_actions or not _is_supported_alternate_key(new_code):
+    var valid_action: bool = false
+    for entry in KEYBOARD_ACTIONS:
+        if str(entry[0]) == action_name:
+            valid_action = true
+            break
+    if not valid_action or not _is_supported_alternate_key(new_code):
         return false
     # Prevent clashes with mandatory defaults and already assigned shortcuts.
     if new_code in [KEY_W,KEY_A,KEY_S,KEY_D,KEY_E,KEY_N,KEY_I,KEY_J,KEY_K,KEY_L]:
@@ -11348,6 +11362,45 @@ func _alternate_pressed(action_name: String, event_code: int) -> bool:
 func _alternate_down(action_name: String) -> bool:
     var code: int = int(alternate_keys.get(action_name, 0))
     return code > 0 and Input.is_key_pressed(code)
+
+func _display_binding(action_name: String, original: String) -> String:
+    var custom: int = int(alternate_keys.get(action_name,0))
+    return _alternate_key_label(custom) if _is_supported_alternate_key(custom) else original
+
+# Resolve the additional event-only shortcuts to the original action key. This
+# deliberately reuses the existing modal and transaction guards; no alternate
+# path can bypass a price check, pause state, or confirmation.
+func _resolved_extra_key(event: InputEventKey) -> int:
+    if not event.pressed or event.echo or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return event.keycode
+    for action_name in EXTRA_KEY_DEFAULT_EVENTS:
+        if _alternate_pressed(str(action_name),event.keycode):
+            return int(EXTRA_KEY_DEFAULT_EVENTS[action_name])
+    return event.keycode
+
+# Capture before normal GUI or gameplay dispatch. A rejected key or a key
+# already bound to another action must not activate that action during editing.
+func _capture_keyboard_binding(event: InputEvent) -> bool:
+    if keyboard_ui == null or not keyboard_ui.visible or keyboard_pending.is_empty() or not event is InputEventKey:
+        return false
+    if not event.pressed or event.echo:
+        return true
+    if event.keycode == KEY_ESCAPE:
+        keyboard_pending = ""
+        keyboard_status.text = "Changed nothing."
+    elif event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE:
+        _clear_alternate_key(keyboard_pending)
+        keyboard_status.text = "Extra key removed. Original keys still work."
+        keyboard_pending = ""
+        _save_audio_settings()
+    elif not (event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed) and _assign_keyboard_key(keyboard_pending,event.keycode):
+        keyboard_status.text = "Saved shortcut. Original keys still work."
+        keyboard_pending = ""
+        _save_audio_settings()
+    else:
+        keyboard_status.text = "Choose a free letter, number or keypad digit without modifiers."
+    _refresh_keyboard_keys()
+    return true
 
 func _refresh_accessibility_buttons() -> void:
     if accessibility_buttons.size() != 7:
@@ -11488,8 +11541,8 @@ func _spoken_shelf_summary(slot: int) -> String:
 func _spoken_world_target(collider: Object) -> String:
     var result: String=""
     var finish_action: String=_finish_control_action(collider)
-    var use_key: String="A" if tutorial_uses_controller else "E"
-    var desk_key: String="X" if tutorial_uses_controller else "Tab"
+    var use_key: String="A" if tutorial_uses_controller else _display_binding("interact","E")
+    var desk_key: String="X" if tutorial_uses_controller else _display_binding("desk","Tab")
     if not finish_action.is_empty():
         result="Decoration station. %s. %s. Press %s to interact." % [finish_action,_decoration_control_hint(finish_action),use_key]
     elif _backroom_from_collider(collider) and not tutorial_active:
@@ -14437,9 +14490,9 @@ func _visual_shelf_hint(sku: int) -> String:
     var total: int = _shelf_inventory_count(slot)
     var state: String = "EMPTY" if total == 0 else ("FULL" if total >= SHELF_CAPACITY else "occupied")
     var price_text: String = "Next $%d" % _next_unit_price(sku) if stock[sku] > 0 else "Asking $%d" % prices[sku]
-    var price_action: String = "X: Price at desk" if tutorial_uses_controller else "+ / −: Change price"
+    var price_action: String = "X: Price at desk" if tutorial_uses_controller else "%s / %s: Change price" % [_display_binding("price_up","+"),_display_binding("price_down","−")]
     if _can_adjust_empty_fixture(slot):
-        price_action = ("A" if tutorial_uses_controller else "E") + ": Adjust empty shelf"
+        price_action = ("A" if tutorial_uses_controller else _display_binding("interact","E")) + ": Adjust empty shelf"
     return "Shelf %d: %d/%d %s\n%s\n%d in stock · %s\n%s" % [slot+1,total,SHELF_CAPACITY,state,str(PRODUCTS[sku]["name"]),stock[sku],price_text,price_action]
 
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
@@ -14864,6 +14917,8 @@ func _active_alternate_menu() -> Control:
 func _handle_alternate_menu_input(event: InputEvent) -> bool:
     if not event is InputEventKey or not event.pressed or event.echo:
         return false
+    if event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
     if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
         return false
     if splash_ui != null and splash_ui.visible:
@@ -14880,7 +14935,7 @@ func _handle_alternate_menu_input(event: InputEvent) -> bool:
     if focused is LineEdit or focused is TextEdit:
         return false
     var key: int = event.keycode
-    if _alternate_pressed("turn_left", key) and _alternate_menu_back():
+    if (_alternate_pressed("turn_left", key) or _alternate_pressed("back",key)) and _alternate_menu_back():
         return true
     if _alternate_pressed("forward", key) or _alternate_pressed("backward", key):
         var target: Control = focused.find_prev_valid_focus() if _alternate_pressed("forward", key) else focused.find_next_valid_focus()
@@ -15007,34 +15062,29 @@ func _handle_joypad_button(event: InputEvent) -> bool:
     return true
 
 func _input(event: InputEvent) -> void:
+    if _capture_keyboard_binding(event):
+        get_viewport().set_input_as_handled()
+        return
     _track_tutorial_input(event)
     if _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
+    if _capture_keyboard_binding(event):
+        get_viewport().set_input_as_handled()
+        return
+    if event is InputEventKey:
+        var resolved: int = _resolved_extra_key(event)
+        if resolved != event.keycode:
+            var translated: InputEventKey = event.duplicate() as InputEventKey
+            translated.keycode = resolved
+            event = translated
     if _handle_read_aloud_hotkey(event):
         return
     if keyboard_ui != null and keyboard_ui.visible:
         if event is InputEventKey and event.pressed and not event.echo:
             if event.keycode == KEY_ESCAPE:
-                if keyboard_pending.is_empty():
-                    _close_keyboard_ui()
-                else:
-                    keyboard_pending = ""
-                    keyboard_status.text = "Changed nothing."
-            elif not keyboard_pending.is_empty():
-                if event.keycode == KEY_DELETE or event.keycode == KEY_BACKSPACE:
-                    _clear_alternate_key(keyboard_pending)
-                    keyboard_status.text = "Extra key removed. Original keys still work."
-                    keyboard_pending = ""
-                    _save_audio_settings()
-                elif _assign_keyboard_key(keyboard_pending, event.keycode):
-                    keyboard_status.text = "Saved shortcut. Original keys still work."
-                    keyboard_pending = ""
-                    _save_audio_settings()
-                else:
-                    keyboard_status.text = "Choose a free letter, number or keypad digit."
-                _refresh_keyboard_keys()
+                _close_keyboard_ui()
             get_viewport().set_input_as_handled()
         return
     # One press skips the studio ident. It never forces the player to sit through

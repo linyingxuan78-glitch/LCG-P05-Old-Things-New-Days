@@ -258,7 +258,7 @@
       "linux": 52475207064,
       "windows": 52475207073,
       "w3": 52475178287,
-      "status": "SOURCE LINUX WINDOWS MAT SUCCESS; TEST LINUX WINDOWS SUCCESS; W3 pending"
+      "status": "SOURCE LINUX WINDOWS MAT W3 SUCCESS; TEST LINUX WINDOWS SUCCESS; target W3 image inspection not yet repeated"
     }
   },
   "nonvisual_business_increment": {
@@ -275,10 +275,15 @@
     "test_runs": {
       "linux": 52476958001,
       "windows": 52476957896,
-      "status": "LINUX SUCCESS 24/24 including qa_v014_onboarding_and_accessibility; WINDOWS RUNNING"
+      "status": "LINUX AND WINDOWS SUCCESS 24/24 including explicit qa_v014_onboarding_and_accessibility PASS in both; Windows internal build and source-free smoke PASS"
     },
     "limitations": "QA records requested speech text, not real playback. English OS TTS voice required; not all menus, real shopper/help/bargaining, reserve, accessibility technology, controller, startup and save/reload covered with human participant. F6/F7 currently fixed; original keyboard defaults remain active.",
     "audit": "documentation/NONVISUAL_BUSINESS_ACCESS_AUDIT_2026-12-29.md",
-    "acceptance": "OPEN; full nonvisual business and all other mandatory gates remain"
+    "acceptance": "OPEN; full nonvisual business and all other mandatory gates remain",
+    "internal_export": {
+      "artifact": 18126775393,
+      "zip_bytes_reported": 39365598,
+      "status": "CI uploaded; not independently downloaded/hash-checked; INTERNAL ONLY"
+    }
   }
 }

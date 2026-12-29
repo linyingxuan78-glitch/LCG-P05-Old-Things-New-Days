@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fails closed when commercial distribution checks have not been documented.
+"""Fails closed when public distribution checks (including free release) have not been documented.
 This is a reminder/enforcement in the build process, not legal permission.
 Private developer QA exports use a different path and are not blocked here.
 """
@@ -15,7 +15,7 @@ for item in access['requirements']:
  if item['status']!='PASS' or not item['evidence']:
   issues.append('Accessibility: '+item['id']+' — '+item['name'])
 if issues:
- print('PUBLIC COMMERCIAL RELEASE: BLOCKED (this is expected for v0.16.6)')
+ print('PUBLIC RELEASE (FREE OR PAID): BLOCKED — documented review required')
  for x in issues: print('- '+x)
  sys.exit(2)
 print('Administrative documentary gates marked complete; this script is not a legal opinion or tested-game certification.')

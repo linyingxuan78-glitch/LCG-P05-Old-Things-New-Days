@@ -1,3 +1,5 @@
+> **2026-12-29 — OWNER DECISION / 当前有效：FREE RELEASE FINALIZATION.** Feature development is frozen; the game is planned for free Windows distribution, no donations/payment requirement, ads, subscriptions, microtransactions or mandatory accounts. The 2026-12-20 tested commit is the baseline; public release remains HOLD until release gates pass. See [current authoritative release plan](documentation/FREE_RELEASE_FINALIZATION_2026-12-29.md). Earlier paid-release directions, roadmap expansion obligations, and historical pending-CI statuses below are superseded where inconsistent; preserve them as historical evidence.
+
 # Little Cozy Games · LCG-P05 · Agent development guardrails
 
 This is the *internal* Godot 4 project for **Old Things, New Days**. Do not equate source ZIPs or static QA with a playable Windows executable.
@@ -5,9 +7,9 @@ This is the *internal* Godot 4 project for **Old Things, New Days**. Do not equa
 ## Before any edit
 
 - Treat `project.godot`, `main.tscn`, `scripts/`, `assets/`, `licenses/`, `tests/`, and `export_presets.cfg` as one project. Do not create a new unrelated game.
-- Do not overwrite or publish a newer canonical Google Drive file without checking its metadata and contents. Preserve the one-latest-file workflow.
+- GitHub ui-vfx/stock-dust is canonical; do not overwrite Drive or publish stale main/Drive builds. Preserve history and exact candidate hashes.
 - Do not add undocumented third-party media or SDKs. `licenses/USED_ASSET_PROVENANCE.csv` is the traceability source of truth; any new asset needs author, license, URL, original source, SHA-256 and verification status.
-- This remains a private prototype. No public release, storefront upload, or registration/trademark claim without separate approvals.
+- The owner has approved free-release preparation, not a waiver of release gates. The repository is public; the game binary remains internal until all evidence-based public distribution gates pass. No storefront upload or trademark claim before clearance.
 
 ## Tests and evidence
 

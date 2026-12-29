@@ -1,7 +1,7 @@
 {
   "build": "v0.16.6",
   "status": "HOLD_PLATFORM_LEGAL_NATIVE_QA",
-  "scope": "Commercial public release only. Internal source archival and private QA may continue.",
+  "scope": "All public distribution, including free release; internal QA exports may continue. No fee does not waive rights or accessibility requirements.",
   "requirements": {
     "official_game_title_search_evidence": "WORKING_NAME_OLD_THINGS_NEW_DAYS_EXACT_WEB_SEARCH_NO_OBVIOUS_SAME_TITLE_OFFICIAL_TRADEMARK_PENDING",
     "studio_name_rights_and_marketplace_identity": "USER_CONFIRMED_OWNER_OF_ITCH_PROFILE_FOUR_MATCHING_GAMES_MARK_SEARCH_PENDING",
@@ -12,5 +12,6 @@
     "age_rating_and_platform_distribution_review": "PENDING",
     "final_real_player_quality_and_accessibility_checks": "PENDING"
   },
-  "disclaimer": "Existing studio identity and AI-assisted logo origin are owner-affirmed, not outsider conflicts. Full trademark registration/similarity and final QA remain pending. Online search is not legal clearance."
+  "disclaimer": "Existing studio identity and AI-assisted logo origin are owner-affirmed, not outsider conflicts. Full trademark registration/similarity and final QA remain pending. Online search is not legal clearance.",
+  "owner_decision": "2026-12-29 FREE RELEASE FINALIZATION; see FREE_RELEASE_FINALIZATION_2026-12-29.md. No requirements marked passed without human evidence."
 }

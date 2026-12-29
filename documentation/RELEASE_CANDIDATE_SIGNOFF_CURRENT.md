@@ -1,3 +1,8 @@
+> **2026-12-29 — OWNER DECISION / 当前有效：FREE RELEASE FINALIZATION.** Feature development is frozen; the game is planned for free Windows distribution, no donations/payment requirement, ads, subscriptions, microtransactions or mandatory accounts. The 2026-12-20 tested commit is the baseline; public release remains HOLD until release gates pass. See [current authoritative release plan](FREE_RELEASE_FINALIZATION_2026-12-29.md). Earlier paid-release directions, roadmap expansion obligations, and historical pending-CI statuses below are superseded where inconsistent; preserve them as historical evidence.
+
+## 2026-12-29 — FREE RELEASE / CURRENT
+Owner approves ending feature expansion and free distribution. Baseline 2fa9e7a, Linux/Windows native 24 suites, W3 and MAT workflows SUCCESS (links in [finalization plan](FREE_RELEASE_FINALIZATION_2026-12-29.md)). Windows internal EXE built and isolated smoke PASS; historical artifact download returned 404 today. Public release remains HOLD. Human play, rights/name, exact final package and marketplace eligibility are open. Older entries below are historical and do not reopen feature-development scope.
+
 # LCG-P05《Old Things, New Days》发行前验收总表（当前有效）
 ## 2026-12-09 UI 专项精修第二轮：实机复验及经营桌视觉层级（当前）
 - 稳定基线 `660f379e9c4104949569c3ec0aa0e8a3a330fe64`：Native 48231417154、Windows 48231417066 均 SUCCESS。Windows artifact 16250132559；ZIP 38,760,869 bytes，本地 CRC 无错误，SHA-256 `5ae0836466f0b109e7c467322de50c976da16ca29a448927f9da7b43938716b6` 与 artifact digest 及 Drive 读回一致。原文件 ID `1DU1toHcscDcYNDzj4szfH8afHkTuE1I8` 已于 2026-12-09 12:57 MYT 原位更新，名称及目录不变。

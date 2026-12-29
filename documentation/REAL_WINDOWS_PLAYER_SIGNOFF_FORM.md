@@ -1,10 +1,10 @@
 # LCG-P05 — Real Windows Player Acceptance Form (unverified until filled)
-Date prepared: 2026-11-23. For the current **INTERNAL TEST ONLY** ZIP. This is **not** a retail release authorization.
+Updated 2026-12-29 for verified artifact 18110363489. For the current **INTERNAL TEST ONLY** ZIP. This is **not** a retail release authorization.
 
 ## Build identity and evidence
-- Tested ZIP filename:
-- Download origin / link:
-- SHA-256 of ZIP (optional but recommended):
+- Tested ZIP filename: LCG-P05_INTERNAL_TEST_ONLY_2026-12-29.zip (confirm actual file)
+- Download origin / link: https://github.com/linyingxuan78-glitch/LCG-P05-Old-Things-New-Days/actions/runs/50573154372/artifacts/18110363489
+- SHA-256 of ZIP: fbe4667353afaf29d3c48c3b4bac964d9e10eea92c1555ef6c292738b85ba2b8
 - Actual Windows version:
 - CPU / GPU / RAM:
 - Display size and Windows scaling:
@@ -13,7 +13,7 @@ Date prepared: 2026-11-23. For the current **INTERNAL TEST ONLY** ZIP. This is *
 - Did Windows Defender or antivirus warn? Describe exactly:
 - Crash/error log path and contents if any:
 
-**How to complete:** Download the current Windows internal-test ZIP from the existing Google Drive LATEST link or the successful GitHub Windows validation artifact. Extract it to an ordinary local folder, not inside a source-code directory. Do not use important existing saves. Enter PASS, FAIL or NOT TESTED for every row; only PASS if physically observed. Never mark PASS on the basis of CI or AI text alone.
+**How to complete:** Use the exact verified 2026-12-29 internal ZIP above, not the older Drive version. Extract it to an ordinary local folder, not inside a source-code directory. Do not use important existing saves. Enter PASS, FAIL or NOT TESTED for every row; only PASS if physically observed. Never mark PASS on the basis of CI or AI text alone.
 
 | ID | Real actions / objective acceptance | Result (PASS/FAIL/NOT TESTED) | Screenshot or notes |
 |---|---|---|---|
@@ -33,12 +33,12 @@ Date prepared: 2026-11-23. For the current **INTERNAL TEST ONLY** ZIP. This is *
 ## Defect recording
 For any FAIL record: test ID; steps to reproduce; expected result; actual result; frequency; screenshot/video; severity; machine specs. Severity **BLOCKER** = cannot start, play or reliably save; **HIGH** = severe control, audio, display or progression problem; **MEDIUM/LOW** = manageable visual/usability issue. Retest the exact fix and rerun automated regression before changing status.
 
-## Commercial release gates (separate from local testing)
+## Free public release gates (separate from local testing)
 - [ ] W01–W10 and W12 complete without unresolved BLOCKER/HIGH defects; W11 has appropriate evidence before claiming low-literacy accessibility.
 - [ ] Performance and minimum specs supported by real GPU measurements, not Basic Render Driver CI numbers.
 - [ ] Rights ledger covers every shipped asset; final title and studio name cleared for target markets (manual/legal verification).
-- [ ] Publisher account, age/guardian consent where required, payment provider, identity and tax requirements met.
-- [ ] Accurate store page, price, refund/support contact, content/age disclosure, and optional accessibility labels reviewed.
+- [ ] Eligible publisher account, age/guardian consent where required, and platform obligations verified; no payments enabled.
+- [ ] Accurate free store page, support contact, content/age and AI-use disclosure, and accessibility limitations reviewed.
 - [ ] Final retail ZIP built from the **same reviewed commit**; no INTERNAL TEST ONLY markers; hash and smoke-check retail upload.
 - [ ] Release owner gives explicit approval before any paid listing or public publishing.
 

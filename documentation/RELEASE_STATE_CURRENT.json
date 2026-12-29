@@ -21,15 +21,27 @@
     "mat": 50573154366,
     "status": "SUCCESS at pinned baseline only",
     "native_suites": 24,
-    "internal_export": "BUILT_AND_SOURCE_FREE_SMOKE_PASS",
-    "artifact_download": "404 on 2026-12-29; recovery/rebuild required"
+    "internal_export": "REBUILT_AND_SOURCE_FREE_SMOKE_PASS_2026-12-29",
+    "artifact_download": "VERIFIED: 18110363489",
+    "windows_attempt": 2,
+    "documentation_regression": 52439307466
   },
   "pending": [
     "physical Windows human playtest and accessibility/audio/performance",
     "final distribution rights/name/logo/platform eligibility",
-    "recover and verify internal package; final public export and sign-off",
+    "durable private archive and final public export with notices; sign-off",
     "storefront upload and publication"
   ],
   "historical_state": "See Git history at pinned baseline. Existing runtime version and schema unchanged.",
-  "plan": "documentation/FREE_RELEASE_FINALIZATION_2026-12-29.md"
+  "plan": "documentation/FREE_RELEASE_FINALIZATION_2026-12-29.md",
+  "internal_package": {
+    "artifact_id": 18110363489,
+    "zip_bytes": 39351838,
+    "zip_sha256": "fbe4667353afaf29d3c48c3b4bac964d9e10eea92c1555ef6c292738b85ba2b8",
+    "exe_bytes": 109363632,
+    "exe_sha256": "feb512b11a6468f47b430268eb11e09db4743ca594e2b762837429832bce8b78",
+    "crc": "PASS",
+    "expires_at": "2027-01-05T03:18:35Z",
+    "distribution": "INTERNAL_ONLY"
+  }
 }

@@ -13,5 +13,12 @@
     "final_real_player_quality_and_accessibility_checks": "PENDING"
   },
   "disclaimer": "Existing studio identity and AI-assisted logo origin are owner-affirmed, not outsider conflicts. Full trademark registration/similarity and final QA remain pending. Online search is not legal clearance.",
-  "owner_decision": "2026-12-29 FREE RELEASE FINALIZATION; see FREE_RELEASE_FINALIZATION_2026-12-29.md. No requirements marked passed without human evidence."
+  "owner_decision": "2026-12-29 FREE RELEASE FINALIZATION; see FREE_RELEASE_FINALIZATION_2026-12-29.md. No requirements marked passed without human evidence.",
+  "latest_evidence": {
+    "date": "2026-12-29",
+    "runtime": "Windows candidate native 24/24, standalone smoke and actual download hash matched; human and official final sign-off not completed",
+    "music": "Four upstream original hashes match current ledger; historical evidence 2026-11-23",
+    "branding": "Two warnings open",
+    "platform": "No payments option verified; publisher eligibility not verified"
+  }
 }

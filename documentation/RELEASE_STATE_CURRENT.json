@@ -168,6 +168,44 @@
           "finding": "LOCAL OFFER / ALL 9 and COMMUNITY DAY / CLOSE separated; bounded rendered review only"
         }
       }
+    },
+    "hud_increment": {
+      "source": "30aab9938ca6d2cd612593e2923c560b7b12b851",
+      "center_reticle": "19ad7301da87da0458b24451d9812050d58af589",
+      "regression": "c1fe444fa8d5240dd7f16e1c87ba769a1fde4e0a",
+      "linux": 52474706750,
+      "windows": 52474706655,
+      "status": "LINUX AND WINDOWS WORKFLOWS SUCCESS; actual new HUD render pending",
+      "previous_windows_failure": {
+        "runs": [
+          52474127748,
+          52474362319
+        ],
+        "reason": "old test compared differing notice content rectangles; corrected prelay same text and retain no movement/overlap plus separate long reflow tests"
+      },
+      "render_capture": "94fffa79ab454a8c2f68b1d1a45547a2199c1718",
+      "w3": 52474606599,
+      "render_status": "PENDING",
+      "baseline_pixel_samples": {
+        "artifact_id": 18118084366,
+        "file": "shop_1920x1080.png",
+        "status_ratio": 12.84,
+        "notice_ratio": 9.68,
+        "scope": "representative prior rendered pixel pairs only; not whole-game worst-case contrast"
+      }
+    },
+    "photosensitivity_preflight": {
+      "tool": "tools/visual_safety_preflight.py",
+      "commit": "39cddb20975e0e79272a25658029790b1decd216",
+      "prior_tour_sha256": "4c53ea90156f1f8c1b782c9db54d73463f40947a9c1da62cb3b0b361a4e4f248",
+      "frame_pairs": 239,
+      "large_luma_pairs": 9,
+      "large_red_pairs_approx": 0,
+      "max_luma_area_fraction": 0.5264420572916667,
+      "max_red_area_fraction_approx": 0.000009765625,
+      "verified_fps": null,
+      "pattern_assessment": "NOT_PERFORMED",
+      "status": "TRIAGE_ONLY_NOT_A_SAFETY_PASS; full real-time capture, validated analyser and independent qualified review pending"
     }
   },
   "keyboard_accessibility_increment": {
@@ -184,7 +222,7 @@
     "test_runs": {
       "linux": 52472665984,
       "windows": 52472666235,
-      "status": "LINUX 24/24 PASS INCLUDING qa_v014_onboarding_and_accessibility; Windows pending"
+      "status": "LINUX AND WINDOWS SUCCESS (24 native suites; gated Windows internal EXE run passed)"
     },
     "visual_capture": {
       "commit": "32035080572a03c6c193f11deeab65a1aaa85a55",
@@ -192,9 +230,24 @@
       "w3": 52473224066,
       "verification_commit": "c7921273be1869f65e66c66b02e8ec87e40a64a5",
       "verification_w3": 52473242936,
-      "status": "CI pending; four additional 720p/1080p and 960x540 keyboard renders required"
+      "status": "W3 c792127 52473242936 SUCCESS; all four PNGs independently inspected; no obvious clipping or overlap at 720p/1080p/960x540; capture target not named in prior screens",
+      "review": {
+        "artifact_id": 18124458100,
+        "sha256": "97a7982ff588166f6be5f51594093cc79de3d83ae6789e52cbe3856621ccaf75",
+        "entries": 713,
+        "crc": "PASS",
+        "scope": "four actual screenshots only; 200% text and all interaction states remain pending"
+      }
     },
     "full_remap": "NOT COMPLETE; replacing originals, controller/mouse/analog reconfigure, all dynamic prompts and physical testing remain",
-    "mandatory_gates": "PRESERVED"
+    "mandatory_gates": "PRESERVED",
+    "capture_target_followup": {
+      "source": "366b53e1b02f4179e1cbdfe27aa710237cc9c191",
+      "test": "bb0586c0371e1ab2af58536fcf107290d669009f",
+      "linux": 52475207064,
+      "windows": 52475207073,
+      "w3": 52475178287,
+      "status": "PENDING"
+    }
   }
 }

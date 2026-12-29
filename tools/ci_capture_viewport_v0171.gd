@@ -3579,7 +3579,7 @@ func _run_capture() -> void:
     shop.call("_open_settings_menu")
     await create_timer(0.4).timeout
     var settings_ok: bool = await _capture("settings_default_1280x720", Vector2i(1280, 720))
-    # Render the actual 21-action keyboard panel before and during editing.
+    # Render the actual 23-action keyboard panel before and during editing.
     shop.call("_open_keyboard_ui")
     await create_timer(0.3).timeout
     settings_ok = (await _capture("keyboard_bindings_normal_1280x720", Vector2i(1280, 720))) and settings_ok
@@ -3601,6 +3601,23 @@ func _run_capture() -> void:
     await create_timer(0.55).timeout
     settings_large_ok = (await _capture("keyboard_bindings_capture_comfort_1920x1080", Vector2i(1920, 1080))) and settings_large_ok
     root.size = Vector2i(1280, 720)
+    # Capture actual replacement mode after leaving the active capture target.
+    var cancel_capture := InputEventKey.new()
+    cancel_capture.keycode = KEY_ESCAPE
+    cancel_capture.pressed = true
+    shop.call("_capture_keyboard_binding",cancel_capture)
+    settings_large_ok = bool(shop.call("_toggle_keyboard_replacement")) and settings_large_ok
+    var sample_mapping: Dictionary = {"desk":KEY_F8,"toggle_read":KEY_F10,"read_catalogue":KEY_F9,"back":KEY_B,"forward":KEY_Q,"interact":KEY_W}
+    for action_name in sample_mapping:
+        settings_large_ok = bool(shop.call("_assign_keyboard_key",action_name,int(sample_mapping[action_name]))) and settings_large_ok
+    shop.call("_refresh_keyboard_keys")
+    await create_timer(0.35).timeout
+    settings_large_ok = (await _capture("keyboard_replacement_comfort_1280x720",Vector2i(1280,720))) and settings_large_ok
+    settings_large_ok = (await _responsive_capture(shop,"keyboard_replacement_comfort_960x540",Vector2i(960,540),shop.get("keyboard_ui") as Control)) and settings_large_ok
+    root.size = Vector2i(1920,1080)
+    await create_timer(0.55).timeout
+    settings_large_ok = (await _capture("keyboard_replacement_comfort_1920x1080",Vector2i(1920,1080))) and settings_large_ok
+    root.size = Vector2i(1280,720)
     shop.call("_reset_keyboard_keys")
     shop.call("_close_keyboard_ui")
     await create_timer(0.4).timeout

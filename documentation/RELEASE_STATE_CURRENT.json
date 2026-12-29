@@ -315,7 +315,14 @@
       "linux": 52479010279,
       "windows": 52479010224,
       "linux_status": "24/24 PASS, explicit qa_v014_onboarding_and_accessibility PASS",
-      "windows_status": "24-script native verification step SUCCESS; export and standalone smoke running"
+      "windows_status": "24/24 PASS; clean import and startup; internal export plus standalone source-free Windows EXE smoke PASS",
+      "windows_downloaded_logs": {
+        "artifact": 18127820727,
+        "entries": 29,
+        "crc": "PASS",
+        "sha256": "1a4cc6f533062e8fc11decad4813f71e014da12eecd4c9b29e83c7bc2e8288cf",
+        "explicit_suite": "qa_v014_onboarding_and_accessibility PASS; all 24 suites and zero skipped"
+      }
     },
     "visual_capture": {
       "source": "ce6c9f6e449eae77b03a7bf71264ec2cd20cfce7",
@@ -325,6 +332,11 @@
     },
     "limitations": "Native menu recovery controls, controller, mouse, modifiers, all secondary world prompts, physical devices and human sessions not fully remapped or tested.",
     "audit": "documentation/KEYBOARD_REPLACEMENT_ACCESS_AUDIT_2026-12-29.md",
-    "mandatory_gates": "PRESERVED"
+    "mandatory_gates": "PRESERVED",
+    "internal_export": {
+      "artifact": 18128015620,
+      "reported_zip_bytes": 39370715,
+      "status": "CI internal-only package and standalone smoke PASS; package not independently downloaded/hash-checked"
+    }
   }
 }

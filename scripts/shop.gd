@@ -8732,26 +8732,28 @@ func _create_desk_ui(parent: Node) -> void:
     _center_panel(desk_ui)
     var title := _text(desk_ui, Vector2(24, 16), Vector2(86, 38), 23, COZY_PALETTE[0])
     title.text = "SHOP"
-    title.size.x = 86.0
-    story_entry_button = _button(desk_ui, "SORT -", Vector2(218, 17), Vector2(116, 39), func(): secondhand_events.call("open"))
+    title.size.x = 68.0
+    # Reserve extra width for LOCAL OFFER and COMMUNITY DAY at the existing
+    # large-type scale; keep actual button rectangles separate from CLOSE.
+    story_entry_button = _button(desk_ui, "SORT -", Vector2(201, 17), Vector2(116, 39), func(): secondhand_events.call("open"))
     story_entry_button.icon = preload("res://assets/ui_story_icons/sort.svg")
     story_entry_button.add_theme_constant_override("icon_max_width", 31)
     story_entry_button.add_theme_constant_override("h_separation", 3)
     story_entry_button.add_theme_font_size_override("font_size", 15)
     story_entry_button.set_meta("ui_original_font_size", 15)
     story_entry_button.tooltip_text = "Picture-first, optional shop sorting activity"
-    var resident_button := _button(desk_ui, "LOCAL OFFER", Vector2(341, 17), Vector2(105, 39), _open_resident_offer)
+    var resident_button := _button(desk_ui, "LOCAL OFFER", Vector2(323, 17), Vector2(116, 39), _open_resident_offer)
     resident_button.add_theme_font_size_override("font_size", 15)
     resident_button.set_meta("ui_original_font_size", 15)
     # F1 remains Help. Focus mode limits the initial desk view to three
     # large product cards; the complete nine remain one click away.
-    desk_show_all_button = _button(desk_ui, "ALL 9", Vector2(451, 17), Vector2(87, 39), _toggle_desk_show_all)
+    desk_show_all_button = _button(desk_ui, "ALL 9", Vector2(445, 17), Vector2(83, 39), _toggle_desk_show_all)
     desk_show_all_button.add_theme_font_size_override("font_size", 14)
     desk_show_all_button.set_meta("ui_original_font_size", 14)
     desk_show_all_button.tooltip_text = "Show all nine items on this page. F1 for help."
-    _button(desk_ui, "LEDGER", Vector2(544, 17), Vector2(97, 39), _open_ledger)
-    community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(647, 17), Vector2(150, 39), _open_community_finale)
-    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(804, 17), Vector2(116, 39), _toggle_desk, "navigation")
+    _button(desk_ui, "LEDGER", Vector2(534, 17), Vector2(94, 39), _open_ledger)
+    community_finale_access = _button(desk_ui, "COMMUNITY DAY", Vector2(634, 17), Vector2(170, 39), _open_community_finale)
+    desk_close_button = _button(desk_ui, "CLOSE / TAB", Vector2(810, 17), Vector2(116, 39), _toggle_desk, "navigation")
     desk_stats = _text(desk_ui, Vector2(24, 65), Vector2(490, 40), 19, COZY_PALETTE[0])
     desk_stats.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
     desk_price_legend = _text(desk_ui, Vector2(530, 65), Vector2(390, 40), 15, COZY_PALETTE[0])
@@ -8760,7 +8762,7 @@ func _create_desk_ui(parent: Node) -> void:
     desk_stats.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     desk_price_legend.text = "CARD PRICES: COST > ASKING PRICE"
     desk_price_legend.tooltip_text = "Card prices: supplier cost > asking price."
-    desk_backroom_button = _button(desk_ui,"BACKROOM",Vector2(112,17),Vector2(100,39),_toggle_backroom_desk)
+    desk_backroom_button = _button(desk_ui,"BACKROOM",Vector2(95,17),Vector2(100,39),_toggle_backroom_desk)
     desk_backroom_button.add_theme_font_size_override("font_size",12)
     desk_backroom_button.set_meta("ui_original_font_size",12)
     desk_backroom_button.add_theme_constant_override("outline_size",0)
@@ -14321,7 +14323,7 @@ func _layout_desk_header() -> void:
     desk_price_legend.position = Vector2(530, 60)
     desk_price_legend.size = Vector2(390, 48)
     if desk_backroom_button != null:
-        desk_backroom_button.position = Vector2(112,17)
+        desk_backroom_button.position = Vector2(95,17)
         desk_backroom_button.size = Vector2(100,39)
 
 func _catalogue_category_texture(category: int) -> Texture2D:

@@ -11296,10 +11296,15 @@ func _close_keyboard_ui() -> void:
     _focus_menu_controls(settings_ui, "KEYS")
 
 func _choose_keyboard_key(action_name: String) -> void:
+    if not keyboard_buttons.has(action_name):
+        return
     keyboard_pending = action_name
-    keyboard_status.text = "LETTER / NUMBER · DEL CLEAR · ESC CANCEL"
+    var selected: Button = keyboard_buttons[action_name] as Button
+    var action_label: String = str(selected.get_meta("key_display"))
+    keyboard_status.text = "EDIT " + action_label + " · LETTER / NUMBER · DEL CLEAR · ESC CANCEL"
+    selected.grab_focus()
     if spoken_ui:
-        _speak_short("Choose an unused letter or number for " + str(keyboard_buttons[action_name].get_meta("key_display")) + ". Delete removes the extra key. Escape cancels.")
+        _speak_short("Choose an unused letter or number for " + action_label + ". Delete removes the extra key. Escape cancels.")
 
 # Presets change only optional shortcuts, never mandatory menu navigation.
 func _apply_keyboard_preset(side: String) -> bool:
@@ -11405,7 +11410,7 @@ func _capture_keyboard_binding(event: InputEvent) -> bool:
         keyboard_pending = ""
         _save_audio_settings()
     else:
-        keyboard_status.text = "Choose a free letter, number or keypad digit without modifiers."
+        keyboard_status.text = "EDIT " + str(keyboard_buttons[keyboard_pending].get_meta("key_display")) + " · USE A FREE LETTER / NUMBER WITHOUT MODIFIERS"
     _refresh_keyboard_keys()
     return true
 

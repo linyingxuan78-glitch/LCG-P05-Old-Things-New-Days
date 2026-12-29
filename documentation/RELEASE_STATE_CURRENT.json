@@ -605,14 +605,14 @@
         {
           "id": 52530893063,
           "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52530892937,
           "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52530893070,
@@ -647,7 +647,7 @@
         "max_sample_detail_min_height": 291,
         "footer_limit_height": 465
       },
-      "status": "TARGET VISUAL SUCCESS; LINUX/WINDOWS NATIVE 24/24 PASS; MAT SUCCESS; Windows gated export and W3 in progress at audit snapshot",
+      "status": "ALL FIVE WORKFLOWS SUCCESS; target 26 frames and native Linux/Windows 24/24 verified in prior audit; gate export and W3 subsequently success",
       "target_visual": {
         "run": 52530893081,
         "artifact": 18148657015,
@@ -700,5 +700,147 @@
     "audit": "documentation/SETTINGS_TEXT_REFLOW_AUDIT_2026-12-29.md",
     "mandatory_gates": "PRESERVED",
     "next": "Apply the same reflow principles to the shop desk/catalogue and business transaction controls, then verify keyboard, controller and speech navigation. Keep existing 112% global large-type preference until individual screens support 200%. Resolve hover vs focus information precedence and validate other visual states."
+  },
+  "desk_text_reflow_increment": {
+    "scope": "Independent saved desk 200% toggle, nine original catalogue row controls reparented into one vertical scroll lane; fixed page, zoom and exit controls, separately vertically scrollable persistent notice footer. Same inventory, original transactions, page/show-all, advanced, reserve modes; explicit cost, base ask, next-unit actual asking price and stock labels. Larger icons and cards; compact layout restoration. No new game mechanics.",
+    "basis": [
+      "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-101-text-display",
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/112"
+    ],
+    "initial": {
+      "commit": "b14dc69b0291f84b7f339beaf6000b9393a8108d",
+      "workflow_snapshot": [
+        {
+          "id": 52535828711,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52535828926,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52535828579,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52535828833,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52535828569,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ],
+      "local_probe": {
+        "engine": "4.8 isolated extracted layout and test syntax only, not target game",
+        "fonts": [
+          "Atkinson Hyperlegible Next",
+          "Inter"
+        ],
+        "cards": 9,
+        "geometry_failures": 0,
+        "whole_focused_final_card": true,
+        "compact_restoration": true
+      },
+      "target_visual": {
+        "run": 52535828579,
+        "artifact": 18151031518,
+        "bytes": 5244475,
+        "sha256": "f17b37956853a3473cde2308600a7cfdd13363e325d3e914fb9ad2179c3a9d1a",
+        "crc": "PASS",
+        "screenshots": 33,
+        "zoom_screenshots": 7,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS",
+        "review": "Seven desk screenshots reviewed as contact sheet; fixed paging/zoom/close header, vertically scrolling cards, separate persistent notice. Some prior/offscreen cards are naturally clipped at viewport edges. No claim of whole-game or human acceptance."
+      },
+      "native_linux": {
+        "run": 52535828569,
+        "artifact": 18149889568,
+        "sha256": "042bd675df79dcc9452a3f1e6dea3ca1fa8e58fecb970b5ef25181f52abc93d2",
+        "crc": "PASS",
+        "suites": "23/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "new_zoom_qa": "PASS",
+        "status": "FAIL: old header count assertion still expected seven controls"
+      },
+      "native_windows": {
+        "run": 52535828833,
+        "artifact": 18151291119,
+        "sha256": "a38d384bafb6aa88f9e240dedf4eef59ca256020f6f40de3c45f983cf0a4c695",
+        "crc": "PASS",
+        "suites": "23/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "new_zoom_qa": "PASS",
+        "status": "FAIL: old header count; gated export not certified"
+      }
+    },
+    "pending": "Whole-game 200% reflow, physical controller and assistive technology, full nonvisual operation, independent photosensitivity, human testing, public release gates remain open. Existing tooltip behavior and pointer/focus ambiguity remain.",
+    "audit": "documentation/DESK_TEXT_REFLOW_AUDIT_2026-12-29.md",
+    "mandatory_gates": "PRESERVED",
+    "correction": {
+      "commit": "9f9b8743a66562d7c5e03666e083b2535f3dcc6c",
+      "description": "Tests only: maintain pairwise rectangle overlap and bounds tests for seven original targets and the new compact 200% button; additionally assert the new target's identity, parent, position and label. No runtime change.",
+      "workflow_snapshot": [
+        {
+          "id": 52536847505,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52536847485,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "native_linux": {
+        "run": 52536847485,
+        "artifact": 18152360416,
+        "sha256": "f5bbe62974508d5d8c6fe32b649556362dd385e541e6eef94e122948cc7e71e0",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS"
+      },
+      "native_windows": {
+        "run": 52536847505,
+        "artifact": 18151303493,
+        "sha256": "ea24290c04be6da4d1bb3d3e4fc670104dbad80bd90267a9e0a0bab7c9c06ec1",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "internal_export": "IN_PROGRESS at observation"
+      },
+      "status": "Both native suites passed 24/24, log archives verified; Windows gated EXE and initial W3 capture still running at audit snapshot. No new EXE promoted."
+    },
+    "next": "Address pointer/focus distinction and tooltip information precedence, extend 200% reflow to ledger, HUD and remaining required panels; complete the full operation and accessibility acceptance matrix."
   }
 }

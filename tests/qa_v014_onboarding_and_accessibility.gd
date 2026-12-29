@@ -1,4 +1,5 @@
 extends SceneTree
+const PAD_PROFILE_TEST = preload("res://scripts/controller_profile.gd")
 ## Requires Godot 4.x with editor imports complete.
 ## godot --headless --path . --script res://tests/qa_v014_onboarding_and_accessibility.gd
 ## Test mode: no gameplay / audio-preference saves written to user's files.
@@ -618,6 +619,7 @@ func _run() -> void:
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     _qa_nonvisual_business(shop, problems)
     _qa_keyboard_replacement(shop, problems)
+    _qa_controller_profile(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -807,3 +809,98 @@ func _qa_keyboard_replacement(shop: Node, problems: Array[String]) -> void:
     _check(not confirmation.visible and int(shop.get("day")) == 1, "Replacement back failed safe cancellation", problems)
     shop.call("_reset_keyboard_keys")
     _check(not bool(shop.get("replace_original_keys")) and bool(shop.call("_keyboard_action_matches","desk",KEY_TAB)) and bool(shop.call("_keyboard_action_matches","toggle_read",KEY_F6)), "Reset did not restore original bindings", problems)
+
+func _qa_pad(button: int) -> InputEventJoypadButton:
+    var event := InputEventJoypadButton.new()
+    event.button_index = button
+    event.pressed = true
+    return event
+
+func _qa_controller_profile(shop: Node, problems: Array[String]) -> void:
+    var defaults: Dictionary = PAD_PROFILE_TEST.defaults()
+    var bindings: Dictionary = defaults["bindings"]
+    _check(bindings.size() == 22 and PAD_PROFILE_TEST.valid_bindings(bindings),"Controller action registry invalid",problems)
+    _check(PAD_PROFILE_TEST.rebind(bindings,"back",-1).is_empty(),"Required Back can be unbound",problems)
+    _check(PAD_PROFILE_TEST.rebind(bindings,"end_day",JOY_BUTTON_A).is_empty(),"Optional binding orphaned required Select",problems)
+    var swapped: Dictionary = PAD_PROFILE_TEST.rebind(bindings,"use",JOY_BUTTON_Y)
+    _check(not swapped.is_empty() and swapped.get("use") == JOY_BUTTON_Y and swapped.get("read") == JOY_BUTTON_A,"Controller swap failed",problems)
+    var bad: Dictionary = bindings.duplicate()
+    bad["use"] = JOY_BUTTON_B
+    _check(PAD_PROFILE_TEST.restore({"bindings":bad})["bindings"] == bindings,"Controller duplicate did not recover defaults",problems)
+    var transformed: Dictionary = PAD_PROFILE_TEST.transform(Vector2(0.1,0.1),Vector2(0.625,0),defaults)
+    _check((transformed["move"] as Vector2).is_zero_approx() and is_equal_approx((transformed["look"] as Vector2).x,0.5),"Default controller response changed",problems)
+    var axes: Dictionary = PAD_PROFILE_TEST.restore({"bindings":swapped,"swap_sticks":true,"move_invert_x":true,"move_invert_y":true,"look_invert_x":true,"look_invert_y":true,"look_speed":0,"deadzone":2})
+    transformed = PAD_PROFILE_TEST.transform(Vector2(1,0),Vector2(0,1),axes)
+    _check((transformed["move"] as Vector2).is_equal_approx(Vector2(0,-1)) and (transformed["look"] as Vector2).is_equal_approx(Vector2(-0.65,0)),"Stick swap/inversion/speed not applied",problems)
+    axes["deadzone"] = 2
+    transformed = PAD_PROFILE_TEST.transform(Vector2(0.3,0),Vector2.ZERO,axes)
+    _check((transformed["look"] as Vector2).is_zero_approx(),"Selected dead zone ignored",problems)
+    shop.call("_reset_controller_profile")
+    shop.set("spoken_ui",false)
+    shop.set("reduced_motion",true)
+    shop.call("_new_game")
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_X))
+    var desk: Control = shop.get("desk_ui")
+    _check(desk.visible,"Default controller desk failed",problems)
+    shop.call("_open_settings_menu")
+    shop.call("_open_controller_ui")
+    var editor: Control = shop.get("controller_ui")
+    var keys: Dictionary = shop.get("controller_action_buttons")
+    _check(editor.visible and keys.size() == 22 and bool(shop.call("_world_ui_blocks_gameplay")),"Controller editor not isolated",problems)
+    (keys["use"] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    var picker: Control = shop.get("controller_pick_ui")
+    var choices: Dictionary = shop.get("controller_choice_buttons")
+    _check(picker.visible and not editor.visible,"Fixed editor navigation did not open picker",problems)
+    (choices[JOY_BUTTON_Y] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(editor.visible and not picker.visible and str(shop.call("_pad_label","use")) == "Y" and str(shop.call("_pad_label","read")) == "A","Actual picker did not apply valid swap",problems)
+    # A remains editor Select even after live Select moved to Y.
+    (keys["desk"] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(picker.visible,"Editing recovery navigation changed with live Select",problems)
+    (choices[JOY_BUTTON_RIGHT_STICK] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    var changes: Dictionary = {"page_next":JOY_BUTTON_X,"back":JOY_BUTTON_RIGHT_SHOULDER,"end_day":JOY_BUTTON_LEFT_STICK,"read_catalogue":JOY_BUTTON_B}
+    for action in changes:
+        shop.call("_open_controller_picker",action)
+        _check(bool(shop.call("_choose_controller_button",int(changes[action]))),"Controller action could not be rebound: "+str(action),problems)
+    var saved: Dictionary = (shop.get("controller_profile") as Dictionary).duplicate(true)
+    _check(PAD_PROFILE_TEST.restore(saved) == saved,"Controller preferences lost remaps",problems)
+    shop.call("_open_controller_sticks")
+    var stick_panel: Control = shop.get("controller_sticks_ui")
+    var stick_buttons: Dictionary = shop.get("controller_axis_buttons")
+    _check(stick_panel.visible and stick_buttons.size() == 7,"Controller axis options missing",problems)
+    (stick_buttons["swap_sticks"] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    (stick_buttons["look_invert_y"] as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    shop.set("tutorial_uses_controller",true)
+    _check(str(shop.call("_pad_stick_name",true)) == "RIGHT STICK" and bool((shop.get("controller_profile") as Dictionary)["look_invert_y"]),"Controller axis UI did not update profile",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_B))
+    _check(editor.visible and not stick_panel.visible,"Fixed editor Back could not close axis panel",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_B))
+    _check((shop.get("settings_ui") as Control).visible and not editor.visible,"Fixed editor Back could not exit after rebinding B",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_RIGHT_SHOULDER))
+    _check(desk.visible,"Replacement Back did not return from settings",problems)
+    var page: int = int(shop.get("desk_page"))
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_X))
+    _check(desk.visible and int(shop.get("desk_page")) == page+1,"Retired desk button did not execute its new page action",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_RIGHT_STICK))
+    _check(not desk.visible,"Replacement desk button did not close it",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_X))
+    _check(not desk.visible,"Retired desk button opened world desk",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_BACK))
+    _check(bool(shop.get("spoken_ui")),"Controller speech toggle route failed",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_RIGHT_STICK))
+    _check(desk.visible and str(shop.call("_tutorial_keycap_text")).contains("R3"),"Custom controller keycap or desk route failed",problems)
+    var speech_count: int = int(shop.get("qa_narration_requests"))
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_B))
+    _check(desk.visible and int(shop.get("qa_narration_requests")) > speech_count and str(shop.get("last_narration_text")).contains("Catalogue page"),"Mapped controller catalogue narration failed",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_LEFT_STICK))
+    var confirm: Control = shop.get("close_day_confirm_ui")
+    _check(confirm.visible and int(shop.get("day")) == 1,"End-day button bypassed confirmation",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_RIGHT_SHOULDER))
+    _check(not confirm.visible and desk.visible and int(shop.get("day")) == 1,"Remapped back did not safely cancel day closure",problems)
+    shop.call("_reset_controller_profile")
+    _check(str(shop.call("_pad_label","use")) == "A" and str(shop.call("_pad_label","desk")) == "X" and str(shop.call("_pad_stick_name",true)) == "LEFT STICK","Controller reset did not restore defaults",problems)

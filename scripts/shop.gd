@@ -730,6 +730,13 @@ var narration_rate_button: Button
 var narration_pitch_button: Button
 var narration_rate_index: int = 1
 var narration_pitch_index: int = 1
+var narration_volume: float = 1.0
+var narration_volume_slider: HSlider
+var narration_volume_label: Label
+var narration_context_menu: Control
+var narration_generation: int = 0
+var last_narration_text: String = ""
+var qa_narration_requests: int = 0 # Requested text only; no physical audio in QA.
 const NARRATION_RATES: Array[float] = [0.70, 0.91, 1.20, 1.50]
 const NARRATION_PITCHES: Array[float] = [0.85, 1.0, 1.15]
 var close_day_confirm_ui: Panel
@@ -8661,6 +8668,9 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
                 break
     if target != current:
         target.grab_focus()
+    if spoken_ui and narration_context_menu != menu:
+        narration_context_menu = menu
+        _speak_short(_focused_readout(target))
 
 func _center_panel(panel: Panel) -> void:
     # Center modal menus independently from screen resolution or aspect ratio.
@@ -8702,6 +8712,9 @@ func _create_title_ui(parent: Node) -> void:
     internal_mark.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     internal_mark.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
     internal_mark.text = "OLD THINGS,\nNEW DAYS"
+    var access_hint := _text(title_ui,Vector2(70,179),Vector2(430,25),15,COZY_PALETTE[0])
+    access_hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+    access_hint.text = "F6: READ ALOUD  ·  F2: READ FOCUS"
     var headline := _text(title_ui, Vector2(56, 204), Vector2(468, 70), 27, Color("f4eee1"))
     headline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
     headline.text = "A COZY SECONDHAND SHOP"
@@ -9313,6 +9326,7 @@ func _request_finish_day() -> void:
     close_day_confirm_ui.visible = true
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _refresh_tutorial_ui()
+    _focus_menu_controls(close_day_confirm_ui,"KEEP SHOPPING / ESC")
 
 func _cancel_finish_day() -> void:
     if close_day_confirm_ui == null or not close_day_confirm_ui.visible:
@@ -9323,6 +9337,8 @@ func _cancel_finish_day() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE if close_day_return_to_desk else Input.MOUSE_MODE_CAPTURED
     _refresh_tutorial_ui()
     _refresh_ui()
+    if desk_ui.visible:
+        _focus_menu_controls(desk_ui,"CLOSE DAY")
 
 func _confirm_finish_day() -> void:
     if close_day_confirm_ui == null or not close_day_confirm_ui.visible:
@@ -11171,7 +11187,7 @@ func _create_credits_ui(parent: Node) -> void:
     credits_ui.visible = false
 
 func _create_settings_ui(parent: Node) -> void:
-    settings_ui = _panel(parent, Vector2(360, 20), Vector2(560, 680), Color(0.06,0.125,0.115,0.99))
+    settings_ui = _panel(parent, Vector2(230, 20), Vector2(820, 680), Color(0.06,0.125,0.115,0.99))
     _center_panel(settings_ui)
     var title := _text(settings_ui, Vector2(30, 16), Vector2(500, 47), 29, Color("f4e6cf"))
     title.text = "AUDIO & ACCESSIBILITY"
@@ -11193,6 +11209,7 @@ func _create_settings_ui(parent: Node) -> void:
         slider.tooltip_text = "%s volume. Left or right arrow changes by five percent." % descriptions[i]
         settings_ui.add_child(slider)
         slider.value_changed.connect(func(value: float): _change_volume(index,value))
+        slider.focus_entered.connect(_speak_range_focus.bind(slider))
         volume_sliders.append(slider)
     voice_button = _button(settings_ui, "", Vector2(35, 284), Vector2(475, 27), _toggle_spoken_ui)
     voice_button.icon = load("res://assets/ui_accessibility/sound.svg")
@@ -11237,6 +11254,25 @@ func _create_settings_ui(parent: Node) -> void:
     hover_sound_button.set_meta("ui_original_font_size", 14)
     _refresh_hover_sound_button()
     _button(settings_ui, "DONE", Vector2(282, 628), Vector2(242, 43), _close_settings)
+    # Independent speech channel; direct child uses the same focus loop.
+    var speech_heading := _text(settings_ui, Vector2(565, 23), Vector2(230, 35), 21, COZY_PALETTE[0])
+    speech_heading.text = "NARRATION"
+    narration_volume_label = _text(settings_ui, Vector2(565, 68), Vector2(230, 29), 16, COZY_PALETTE[0])
+    narration_volume_slider = HSlider.new()
+    narration_volume_slider.position = Vector2(565, 104)
+    narration_volume_slider.size = Vector2(222, 24)
+    narration_volume_slider.min_value = 0.0
+    narration_volume_slider.max_value = 1.0
+    narration_volume_slider.step = 0.05
+    narration_volume_slider.value = narration_volume
+    narration_volume_slider.set_meta("read_aloud_label","NARRATION VOLUME")
+    narration_volume_slider.tooltip_text = "System speech volume; independent of recorded voices, music and effects. Left or right changes five percent."
+    settings_ui.add_child(narration_volume_slider)
+    narration_volume_slider.focus_entered.connect(_speak_range_focus.bind(narration_volume_slider))
+    narration_volume_slider.value_changed.connect(_change_narration_volume)
+    _refresh_narration_volume()
+    var speech_help := _text(settings_ui, Vector2(565, 154), Vector2(230, 360), 16, COZY_PALETTE[0])
+    speech_help.text = "F6: toggle read aloud, including at the title.\n\nF2: read focused information.\n\nF7: read all items on the current shop catalogue page.\n\nF4: stop speech.\n\nY on controller reads the focused control."
     settings_ui.visible = false
     _refresh_accessibility_buttons()
     _refresh_voice_button()
@@ -11485,15 +11521,57 @@ func _toggle_spoken_ui() -> void:
     if not spoken_ui and not qa_mode and DisplayServer.get_name() != "headless" and DisplayServer.has_feature(DisplayServer.FEATURE_TEXT_TO_SPEECH):
         DisplayServer.tts_stop()
     _save_audio_settings()
-    # Do not force speech; enabling simply permits future focused/menu messages.
+    narration_context_menu = null
+    if spoken_ui:
+        _speak_short("Read aloud on. F2 reads focused information. F7 reads the shop catalogue. F4 stops speech. F6 turns read aloud off.")
+
+func _effective_narration_volume() -> int:
+    return roundi(65.0 * clampf(master_volume,0.0,1.0) * clampf(narration_volume,0.0,1.0))
+
+func _refresh_narration_volume() -> void:
+    if narration_volume_label != null:
+        narration_volume_label.text = "VOLUME  ·  %d%%" % roundi(narration_volume * 100.0)
+    if narration_volume_slider != null:
+        narration_volume_slider.set_value_no_signal(narration_volume)
+
+func _change_narration_volume(value: float) -> void:
+    narration_volume = clampf(value,0.0,1.0)
+    _refresh_narration_volume()
+    _save_audio_settings()
+    if _effective_narration_volume() == 0:
+        if _system_english_voice_available():
+            DisplayServer.tts_stop()
+    elif spoken_ui and narration_volume_slider != null:
+        _speak_short(_accessible_range_description(narration_volume_slider))
+
+func _speak_range_focus(control: Range) -> void:
+    if spoken_ui and control != null and control.is_visible_in_tree():
+        _speak_short(_accessible_range_description(control))
 
 func _speak_short(text_to_read: String, interrupt: bool = true) -> void:
-    if text_to_read.is_empty() or not _system_english_voice_available():
+    var loudness: int = _effective_narration_volume()
+    if text_to_read.is_empty() or loudness <= 0:
+        return
+    narration_generation += 1
+    last_narration_text = text_to_read
+    if qa_mode:
+        qa_narration_requests += 1
+        return
+    if not _system_english_voice_available():
         return
     var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
     if voices.is_empty():
         return
-    DisplayServer.tts_speak(text_to_read, voices[0], roundi(65.0 * master_volume), NARRATION_PITCHES[narration_pitch_index], NARRATION_RATES[narration_rate_index], 0, interrupt)
+    DisplayServer.tts_speak(text_to_read, voices[0], loudness, NARRATION_PITCHES[narration_pitch_index], NARRATION_RATES[narration_rate_index], 0, interrupt)
+
+func _announce_latest_notice(text_to_read: String, prior_generation: int) -> void:
+    if not spoken_ui or not playing or text_to_read.is_empty() or last_status_message != text_to_read:
+        return
+    # Explicit transaction narration may already have spoken the exact notice.
+    # Otherwise queue the latest update after synchronous focus changes.
+    if narration_generation != prior_generation and last_narration_text == text_to_read:
+        return
+    _speak_short(text_to_read, false)
 
 func _accessible_button_description(button: Button) -> String:
     # Explicit F2 gives both the short visible label and its purpose. Automatic
@@ -11518,15 +11596,35 @@ func _accessible_range_description(control: Range) -> String:
 
 func _desk_accessible_context() -> String:
     var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
+    context += " Sales catalogue." if not desk_backroom_mode else " Reserve catalogue. %d of %d paid reserve spaces occupied." % [_backroom_total(),_active_backroom_capacity()]
     if carrying >= 0:
-        context += " Carrying %s. Choose Stock to place it." % str(PRODUCTS[carrying]["name"])
+        context += " Carrying %s. Choose Stock to place it or Store in the reserve catalogue." % str(PRODUCTS[carrying]["name"])
     if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "place_basket", "pay"]:
         context += " " + _customer_request_summary()
         if customer_phase == "needs_help":
             context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
         context += " " + _tutorial_instruction(true)
+    context += " F7 reads all nine items on this page. Page Up and Page Down change page. All 9 reveals every action on the page. Close the desk to let shoppers continue."
     return context
+
+# A focus-independent catalogue description includes products whose disabled
+# actions cannot receive keyboard focus. No transaction, time or camera change.
+func _desk_catalogue_readout() -> String:
+    var result: PackedStringArray = []
+    result.append(_desk_accessible_context())
+    for row_index in range(CATALOG_PAGE_SIZE):
+        var i: int = _catalog_index(row_index)
+        if i < 0 or i >= PRODUCTS.size():
+            continue
+        var name: String = str(PRODUCTS[i]["name"])
+        var price_text: String = "Next unit %d dollars" % _next_unit_price(i) if stock[i] > 0 else "No unit on sale; asking price %d dollars" % prices[i]
+        var available: String = "Buy: " + _backroom_explanation(i,_backroom_buy_block(i)) if desk_backroom_mode else "Buy: " + _catalogue_buy_explanation(i,_catalogue_buy_block(i))
+        var item: String = "%d. %s. Cost %d dollars. %s. %d on display, %d in reserve. Shared display %d of %d. %s" % [row_index+1,name,_supplier_cost(i),price_text,stock[i],backroom_stock[i],_shelf_inventory_count(_product_shelf(i)),SHELF_CAPACITY,available]
+        if not desk_show_all and row_index >= 3:
+            item += " Reveal with All 9."
+        result.append(item)
+    return "\n".join(result)
 
 # On-demand spoken world information, independent of picture-guide visibility.
 # Read actual sale quantities and condition-adjusted prices without changing
@@ -11577,6 +11675,84 @@ func _spoken_world_target(collider: Object) -> String:
         result="No display in view. Press %s for the shop desk." % desk_key
     return result.strip_edges()
 
+# Direct visible labels, rather than the focused action alone, explain
+# confirmations and other dialogs. Specific dense panels use readable summaries.
+func _menu_context_text(menu: Control) -> String:
+    if menu == null:
+        return ""
+    if menu == desk_ui:
+        return _desk_accessible_context()
+    if menu == ledger_ui:
+        return (keepsake_album_caption.text if keepsake_album_mode else ledger_text.text)
+    if menu == renovation_catalog_ui:
+        if renovation_confirmation_active:
+            return renovation_confirmation_item.text + ". " + renovation_confirmation_amounts.text + ". " + renovation_confirmation_note.text
+        return renovation_catalog_status.text + ". " + renovation_preview_caption.text
+    if menu == settings_ui:
+        return "Audio and accessibility settings. Use Tab to move between controls. F6 toggles read aloud; F2 reads the selected value; F4 stops speech."
+    if menu == keyboard_ui:
+        return "Keyboard shortcuts. " + keyboard_status.text
+    if menu == help_ui:
+        return "How to play. Select the guide and press F2 or controller Y to read its instructions."
+    if menu == title_ui:
+        return "Old Things, New Days. Main menu. " + title_status.text + ". F6 toggles read aloud. Tab moves focus, Enter selects."
+    var fields: PackedStringArray = []
+    for item in menu.get_children():
+        if item is Label and (item as Label).is_visible_in_tree():
+            var content: String = (item as Label).text.strip_edges()
+            if not content.is_empty():
+                fields.append(content)
+        elif item is RichTextLabel and item.is_visible_in_tree():
+            var content: String = (item as RichTextLabel).get_parsed_text().strip_edges()
+            if not content.is_empty():
+                fields.append(content)
+    return ". ".join(fields)
+
+func _focused_readout(focused: Control = null) -> String:
+    var active: Control = _active_controller_menu()
+    if focused == null:
+        focused = get_viewport().gui_get_focus_owner()
+    if focused != null and (not focused.is_visible_in_tree() or (active != null and not active.is_ancestor_of(focused))):
+        focused = null
+    if splash_ui != null and splash_ui.visible:
+        return "Old Things, New Days. Enter skips the opening. F6 toggles read aloud."
+    if focused == help_guide_scroll and focused != null and help_guide_text != null:
+        return help_guide_text.text
+    if focused == keepsake_album_scroll and focused != null and keepsake_album_caption != null:
+        return keepsake_album_caption.text + ". Left or right scrolls the story. Tab or up and down changes focus."
+    if focused is Range:
+        return _accessible_range_description(focused as Range)
+    if active == desk_ui and (focused == desk_page_label or focused == desk_show_all_button or focused == desk_prev_button or focused == desk_next_button):
+        var action: String = _accessible_button_description(focused as Button) if focused is Button else ""
+        return _desk_catalogue_readout() + ". " + action
+    if active != null:
+        var context: String = _menu_context_text(active)
+        if focused is Button:
+            var button_info: String = _accessible_button_description(focused as Button)
+            return (context + ". " if not context.is_empty() else "") + "Selected: " + button_info
+        return context + ". Use Tab or the directional pad to select a control."
+    if focused is Button:
+        return _accessible_button_description(focused as Button)
+    if playing:
+        var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
+        if customer_target >= 0 and customer_phase != "idle":
+            status += " " + _customer_request_summary()
+            if last_customer_appearance >= 0:
+                status += " " + _shopper_story(last_customer_appearance)
+        if carrying >= 0:
+            status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
+        if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
+            status += " " + _tutorial_instruction(true)
+        elif _world_guides_available():
+            status += " " + _spoken_world_target(_query_view_collider())
+        if not last_status_message.is_empty():
+            status += " Latest notice: " + last_status_message
+        if memory_card != null and memory_card.visible:
+            status += " A keepsake is available. Press F3 to read or dismiss it."
+        status += " Press Tab or controller X to open the shop desk without walking."
+        return status
+    return "Old Things, New Days. F6 toggles read aloud. Tab moves focus."
+
 func _read_focused_control() -> void:
     if show_me_active and help_ui.visible:
         _read_show_me()
@@ -11584,57 +11760,24 @@ func _read_focused_control() -> void:
     if control_practice_stage > 0 and _world_guides_available():
         _speak_tutorial_step()
         return
-    var focused: Control = get_viewport().gui_get_focus_owner()
-    # When entering the 3D world the hidden title menu may still own the
-    # last keyboard focus. Never read a hidden button instead of the real
-    # onboarding instruction or current shop status.
-    if focused != null and not focused.is_visible_in_tree():
-        focused = null
-    if focused is Button:
-        var context: String = ""
-        if renovation_catalog_ui != null and renovation_catalog_ui.visible:
-            if renovation_confirmation_active:
-                context = renovation_confirmation_item.text + ". " + renovation_confirmation_amounts.text + ". " + renovation_confirmation_note.text + ". "
-            else:
-                context = renovation_catalog_status.text + ". " + renovation_preview_caption.text + ". "
-        elif customer_bargain_ui.visible:
-            context = customer_bargain_description.text + ". "
-        elif resident_offer_ui.visible:
-            context = resident_offer_description.text + ". "
-        elif report_ui.visible:
-            context = report_title.text + ". " + report_text.text + ". "
-            if report_tomorrow != null:
-                context += report_tomorrow.text + ". "
-        elif ledger_ui.visible:
-            context = (keepsake_album_caption.text if keepsake_album_mode else ledger_text.text) + ". "
-        elif credits_ui.visible:
-            context = credits_legal_label.text + ". "
-        elif desk_ui.visible:
-            context = _desk_accessible_context() + ". "
-        _speak_short(context + _accessible_button_description(focused as Button))
-    elif focused == help_guide_scroll and help_guide_text != null:
-        _speak_short(help_guide_text.text)
-    elif focused == keepsake_album_scroll and keepsake_album_caption != null:
-        _speak_short(keepsake_album_caption.text + ". Left or right scrolls the story. Tab or up and down changes focus.")
-    elif focused is Range:
-        _speak_short(_accessible_range_description(focused as Range))
-    elif memory_card != null and memory_card.visible and playing:
-        _speak_short(memory_card_caption.text)
-    elif tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
-        _speak_short(_tutorial_instruction(true))
-    elif playing:
-        var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
-        if customer_target >= 0 and customer_phase != "idle":
-            status += " %s wants %s. Budget %d dollars." % [str(SHOPPER_NAMES[clampi(last_customer_appearance, 0, SHOPPER_NAMES.size() - 1)]), str(PRODUCTS[customer_target]["name"]), customer_budget]
-            if last_customer_appearance >= 0:
-                status += " " + _shopper_story(last_customer_appearance)
-        if carrying >= 0:
-            status += " Carrying %s." % str(PRODUCTS[carrying]["name"])
-        if _world_guides_available():
-            status += " " + _spoken_world_target(_query_view_collider())
-        if not last_status_message.is_empty():
-            status += " Latest notice: " + last_status_message
-        _speak_short(status)
+    _speak_short(_focused_readout())
+
+# F6 also works at launch and before normal GUI navigation. F7 is read-only
+# and only valid for the actual open shop catalogue, never an obscured modal.
+func _handle_accessible_global_hotkey(event: InputEvent) -> bool:
+    if not event is InputEventKey or not event.pressed or event.echo or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
+    if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
+        return false
+    if event.keycode == KEY_F6:
+        _toggle_spoken_ui()
+        if spoken_ui and splash_ui != null and splash_ui.visible:
+            _skip_splash()
+        return true
+    if event.keycode == KEY_F7 and playing and desk_ui != null and desk_ui.is_visible_in_tree() and not _world_ui_blocks_gameplay():
+        _speak_short(_desk_catalogue_readout())
+        return true
+    return false
 
 # Process F2 before modal-specific early returns. Previously read-aloud worked
 # in the shop but silently failed in Help, bargaining, confirmation dialogs and
@@ -12621,6 +12764,10 @@ func _change_volume(index: int, value: float) -> void:
     volume_labels[index].text = "%s  ·  %d%%" % [labels[index], roundi(value*100.0)]
     _apply_audio()
     _save_audio_settings()
+    if index == 0 and _effective_narration_volume() == 0 and _system_english_voice_available():
+        DisplayServer.tts_stop()
+    elif spoken_ui and index < volume_sliders.size() and volume_sliders[index].has_focus():
+        _speak_short(_accessible_range_description(volume_sliders[index]))
 
 func _open_settings_menu() -> void:
     if paused:
@@ -12640,6 +12787,7 @@ func _open_settings_menu() -> void:
         volume_labels[i].text = "%s  ·  %d%%" % [labels[i], roundi(volume*100.0)]
     _refresh_tutorial_ui()
     _refresh_voice_button()
+    _refresh_narration_volume()
     _refresh_font_button()
     _refresh_hover_sound_button()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -12707,9 +12855,9 @@ func _create_help_ui(parent: Node) -> void:
     help_guide_scroll = guide_scroll
     help_ui.add_child(guide_scroll)
     var guide := _text(guide_scroll, Vector2.ZERO, Vector2(748, 750), 19, Color("f6eee2"))
-    guide.custom_minimum_size = Vector2(748, 750)
+    guide.custom_minimum_size = Vector2(748, 900)
     help_guide_text = guide
-    guide.text = "FIRST SALE\nOpen the desk. Buy an item. Put it on a shelf. Set a price. Let a customer pay.\n\nLEARN AT YOUR PACE\nSHOW ME: watch an example. PRACTISE CONTROLS: try walking and looking in your shop.\n\nKEYBOARD AND MOUSE\nWASD or arrows: walk. Mouse or I/J/K/L: look.\nTAB: desk. E: use. N: end day. ESC: pause.\nF2: read. F4: stop reading. F3: keepsake. F5: repeat notice.\nTab and Shift+Tab: move focus. Enter: select.\n\nCONTROLLER\nLeft stick: walk. Right stick: look. X: desk. A: use or select. Y: read. Start: pause. B: back.\nD-pad: move menu focus. Left/right: scroll this guide.\n\nMORE HELP\nSuppliers may run out of stock. Consignment can help when cash is low. Community Day is an optional story after Day 4."
+    guide.text = "FIRST SALE\nOpen the desk. Buy an item. Put it on a shelf. Set a price. Let a customer pay.\n\nLEARN AT YOUR PACE\nSHOW ME: watch an example. PRACTISE CONTROLS: try walking and looking in your shop.\n\nKEYBOARD AND MOUSE\nWASD or arrows: walk. Mouse or I/J/K/L: look.\nTAB: desk. E: use. N: end day. ESC: pause.\nF2: read. F4: stop reading. F3: keepsake. F5: repeat notice.\nF6: toggle read aloud. F7: read the whole shop catalogue page.\nOpen the desk without walking. Buy, stock and price items; close the desk to let customers shop.\nTab and Shift+Tab: move focus. Enter: select.\n\nCONTROLLER\nLeft stick: walk. Right stick: look. X: desk. A: use or select. Y: read. Start: pause. B: back.\nD-pad: move menu focus. Left/right: scroll this guide.\n\nMORE HELP\nSuppliers may run out of stock. Consignment can help when cash is low. Community Day is an optional story after Day 4."
     help_practice_button = _button(help_ui, "PRACTISE CONTROLS", Vector2(29, 415), Vector2(380, 44), _start_control_practice)
     help_practice_button.tooltip_text = "Practise walking and looking. Trading pauses. No money or tutorial progress changes."
     help_practice_button.visible = false
@@ -13264,6 +13412,8 @@ func _sync_desk_hud() -> void:
     # trading dialogs keep their existing error/notice route.
     var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or (report_ui != null and report_ui.visible) or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
     var world_visible: bool = playing and not desk_open and not reading_modal
+    if _world_guides_available():
+        narration_context_menu = null
     # The ledger obscures the centre of the world; its status and notices
     # remain available, but there is no aiming interaction while it is open.
     if hud_crosshair != null:
@@ -13419,7 +13569,7 @@ func _create_splash_ui(parent: Node) -> void:
     splash_logo = studio_logo
     var lab := _text(splash_ui, Vector2(95, 410), Vector2(520, 64), 19, Color("e7c993"))
     lab.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-    lab.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY"
+    lab.text = "OLD THINGS, NEW DAYS · INTERNAL PLAYTEST ONLY\nPress F6 to enable read aloud."
     _button(splash_ui, "SKIP", Vector2(285, 492), Vector2(140, 40), _skip_splash)
 
 func _show_splash() -> void:
@@ -13445,7 +13595,7 @@ func _show_splash() -> void:
         splash_logo.modulate.a = 0.0
         splash_logo.position = Vector2(130, 46)
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-    if reduced_motion:
+    if reduced_motion or spoken_ui:
         _skip_splash()
     elif audio_brand != null and not qa_mode and DisplayServer.get_name() != "headless" and master_volume > 0.001 and sfx_volume > 0.001:
         audio_brand.play()
@@ -13817,6 +13967,8 @@ func _message(message_text: String) -> void:
         _layout_world_notice()
     message_time = 60.0 if relaxed_mode or spoken_ui else 6.0
     _sync_desk_hud()
+    if spoken_ui and fresh_notice:
+        call_deferred("_announce_latest_notice",message_text,narration_generation)
     # Play once for a new readable notice, not on refresh, replay, or modal.
     if fresh_notice and ui_vfx != null and playing and desk_ui != null and not _world_ui_blocks_gameplay():
         if desk_ui.is_visible_in_tree():
@@ -15113,6 +15265,9 @@ func _handle_joypad_button(event: InputEvent) -> bool:
 
 func _input(event: InputEvent) -> void:
     if _capture_keyboard_binding(event):
+        get_viewport().set_input_as_handled()
+        return
+    if _handle_accessible_global_hotkey(event):
         get_viewport().set_input_as_handled()
         return
     _track_tutorial_input(event)
@@ -17315,7 +17470,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"large_text":large_text,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -17338,6 +17493,7 @@ func _load_audio_settings() -> void:
     spoken_ui = bool(prefs.get("spoken_ui", false))
     narration_rate_index = clampi(int(prefs.get("narration_rate_index", 1)), 0, NARRATION_RATES.size() - 1)
     narration_pitch_index = clampi(int(prefs.get("narration_pitch_index", 1)), 0, NARRATION_PITCHES.size() - 1)
+    narration_volume = clampf(float(prefs.get("narration_volume",1.0)),0.0,1.0)
     alternate_keys.clear()
     var stored_keys: Variant = prefs.get("alternate_keys", {})
     if stored_keys is Dictionary:

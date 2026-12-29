@@ -341,6 +341,90 @@ func _run() -> void:
     _check((shop.get("alternate_keys") as Dictionary).size() == 12, "Invalid preset changed existing keys", problems)
     shop.call("_reset_keyboard_keys")
     _check((shop.get("alternate_keys") as Dictionary).is_empty(), "Preset reset failed", problems)
+    # Expanded keys retain the original actions and take the same guarded path.
+    var extra_bindings: Dictionary = {"back":KEY_B,"price_up":KEY_C,"price_down":KEY_F,"page_prev":KEY_G,"page_next":KEY_H,"help":KEY_M,"memory":KEY_O,"stop_read":KEY_P,"notice":KEY_Q}
+    var extra_defaults: Dictionary = {"back":KEY_ESCAPE,"price_up":KEY_EQUAL,"price_down":KEY_MINUS,"help":KEY_F1,"memory":KEY_F3,"stop_read":KEY_F4,"notice":KEY_F5}
+    var key_buttons: Dictionary = shop.get("keyboard_buttons")
+    _check(key_buttons.size() == 21, "All 21 keyboard actions must have settings buttons", problems)
+    var extra_event := InputEventKey.new()
+    extra_event.pressed = true
+    for action_name in extra_bindings:
+        _check(key_buttons.has(action_name) and bool(shop.call("_assign_keyboard_key",action_name,int(extra_bindings[action_name]))), "Extra shortcut assignment failed: "+str(action_name), problems)
+        extra_event.keycode = int(extra_bindings[action_name])
+        if extra_defaults.has(action_name):
+            _check(int(shop.call("_resolved_extra_key",extra_event)) == int(extra_defaults[action_name]), "Extra shortcut did not resolve to original action: "+str(action_name), problems)
+            extra_event.ctrl_pressed = true
+            _check(int(shop.call("_resolved_extra_key",extra_event)) == extra_event.keycode, "Modifier chord must not trigger an extra shortcut", problems)
+            extra_event.ctrl_pressed = false
+            extra_event.echo = true
+            _check(int(shop.call("_resolved_extra_key",extra_event)) == extra_event.keycode, "Held key repeat must not trigger an extra action", problems)
+            extra_event.echo = false
+    _check(not bool(shop.call("_assign_keyboard_key","read",KEY_Q)), "Duplicate expanded shortcut accepted", problems)
+    shop.call("_refresh_keyboard_keys")
+    _check((key_buttons["price_up"] as Button).text.contains("C") and (key_buttons["price_up"] as Button).tooltip_text.contains("Original"), "Remap button does not expose original and custom mapping", problems)
+    _check(str(shop.call("_display_binding","price_up","+")) == "C", "Visible price prompt does not reflect mapping", problems)
+    var old_page: int = int(shop.get("desk_page"))
+    shop.call("_change_catalog_page",-old_page)
+    extra_event.keycode = KEY_H
+    _check(bool(shop.call("_handle_desk_page_shortcut",extra_event)) and int(shop.get("desk_page")) == 1, "Mapped next page did not change catalogue", problems)
+    extra_event.keycode = KEY_G
+    _check(bool(shop.call("_handle_desk_page_shortcut",extra_event)) and int(shop.get("desk_page")) == 0, "Mapped previous page did not change catalogue", problems)
+    shop.call("_change_catalog_page",old_page)
+    shop.call("_open_help")
+    extra_event.keycode = KEY_B
+    shop.call("_unhandled_input",extra_event)
+    _check(not (shop.get("help_ui") as Control).visible, "Mapped back must use the normal Escape path", problems)
+    var keys_panel: Control = shop.get("keyboard_ui")
+    var prior_panel_visibility: bool = keys_panel.visible
+    keys_panel.visible = true
+    shop.call("_choose_keyboard_key","price_up")
+    var binding_snapshot: Dictionary = (shop.get("alternate_keys") as Dictionary).duplicate()
+    extra_event.keycode = KEY_B # Existing back key must be rejected as duplicate, not close the panel.
+    shop.call("_input",extra_event)
+    _check(keys_panel.visible and str(shop.get("keyboard_pending")) == "price_up" and shop.get("alternate_keys") == binding_snapshot, "Capture escaped or changed an existing mapping", problems)
+    extra_event.keycode = KEY_F5 # Unsupported default action key during capture.
+    shop.call("_input",extra_event)
+    _check(str(shop.get("keyboard_pending")) == "price_up" and shop.get("alternate_keys") == binding_snapshot, "F5 must not escape capture", problems)
+    extra_event.keycode = KEY_Z
+    extra_event.ctrl_pressed = true
+    shop.call("_input",extra_event)
+    _check(str(shop.get("keyboard_pending")) == "price_up" and shop.get("alternate_keys") == binding_snapshot, "Modified key accepted during capture", problems)
+    extra_event.ctrl_pressed = false
+    shop.call("_input",extra_event)
+    _check(str(shop.get("keyboard_pending")).is_empty() and bool(shop.call("_alternate_pressed","price_up",KEY_Z)), "Capture did not save a free key", problems)
+    shop.call("_choose_keyboard_key","price_up")
+    extra_event.keycode = KEY_ESCAPE
+    shop.call("_input",extra_event)
+    _check(keys_panel.visible and str(shop.get("keyboard_pending")).is_empty() and bool(shop.call("_alternate_pressed","price_up",KEY_Z)), "Escape must cancel capture without losing binding", problems)
+    shop.call("_choose_keyboard_key","price_up")
+    extra_event.keycode = KEY_DELETE
+    shop.call("_input",extra_event)
+    _check(not bool(shop.call("_alternate_pressed","price_up",KEY_Z)) and str(shop.call("_display_binding","price_up","+")) == "+", "Delete must restore default action", problems)
+    keys_panel.visible = prior_panel_visibility
+    shop.call("_reset_keyboard_keys")
+    # Test actual control rectangles rather than only planned geometry.
+    var former_font: int = int(shop.get("font_mode"))
+    var former_large: bool = bool(shop.get("large_text"))
+    var former_contrast: bool = bool(shop.get("high_contrast"))
+    for key_font in [0,1]:
+        for key_large in [false,true]:
+            shop.set("font_mode",key_font)
+            shop.set("large_text",key_large)
+            shop.set("high_contrast",key_large)
+            shop.call("_apply_accessibility",true)
+            var key_rects: Array[Rect2] = []
+            for key_button in key_buttons.values():
+                var kb: Button = key_button as Button
+                var kr := Rect2(kb.position,kb.size.max(kb.get_combined_minimum_size()))
+                _check(kr.position.x >= 0 and kr.end.x <= keys_panel.size.x and kr.end.y < 546.0, "Keyboard action overflows panel: "+kb.text, problems)
+                for other_rect in key_rects:
+                    _check(not kr.grow(1.9).intersects(other_rect),"Keyboard actions overlap: "+kb.text,problems)
+                key_rects.append(kr)
+    shop.set("font_mode",former_font)
+    shop.set("large_text",former_large)
+    shop.set("high_contrast",former_contrast)
+    shop.call("_apply_accessibility",true)
+    _check(int(shop.get("cash")) == 92, "Binding capture or page change altered cash", problems)
     # Test the actual menu input handler on a controlled focus chain.
     var menu_probe: Control = shop.get("desk_ui")
     var first := Button.new()

@@ -627,6 +627,7 @@ func _run() -> void:
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     _qa_nonvisual_business(shop, problems)
     _qa_nonvisual_reserve(shop, problems)
+    _qa_nonvisual_customer(shop, problems)
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
@@ -834,6 +835,111 @@ func _qa_nonvisual_reserve(shop: Node, problems: Array[String]) -> void:
     shop.call("_reset_model")
     _check(bool(shop.call("_apply_save_payload",payload)) and int(shop.get("cash")) == paid_cash and shop.get("stock") == expected_stock and shop.get("backroom_stock") == expected_reserve,"Reserve workflow lost stock or cash on save restore",problems)
     print("RESERVE NONVISUAL: item=%s, keyboard BUY IN/REFILL, controller REFILL/STORE, focus and save checked" % item_name)
+
+# Exercise the nonvisual customer control paths and the real checkout commit.
+# The fixture fixes shopper intent and skips walking time, not payment rules.
+func _qa_nonvisual_customer(shop: Node, problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    shop.set("alternate_keys", {"backward":KEY_T,"interact":KEY_B})
+    shop.set("spoken_ui",true)
+    shop.set("picture_guides",false)
+    shop.call("_change_narration_volume",1.0)
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",2)
+    var stock: Array = shop.get("stock")
+    stock[1]=1
+    stock[2]=1
+    shop.call("_spawn_customer")
+    shop.set("customer_target",1)
+    shop.set("customer_budget",100)
+    shop.call("_start_customer_help")
+    var desk: Control = shop.get("desk_ui")
+    if not desk.visible:
+        shop.call("_unhandled_input",_qa_key(KEY_TAB))
+    var other: Button = shop.get("desk_next_alternative")
+    var assist: Button = shop.get("desk_assist_button")
+    var before_cash: int = int(shop.get("cash"))
+    var before_sales: int = int(shop.get("total_sales"))
+    shop.call("_handle_accessible_global_hotkey",_qa_key(KEY_F7))
+    var readout: String = str(shop.get("last_narration_text"))
+    _check(readout.contains("2 available choices") and readout.contains("Selected: Old Book Set") and readout.contains("No time limit"),"F7 omitted selected help choice or request deadline",problems)
+    if not _qa_activate_by_focus(shop,other):
+        problems.append("Keyboard could not cycle shopper choices")
+        return
+    _check(int(shop.get("desk_alternative_index"))==2 and other.tooltip_text.contains("Table Lamp"),"Other Item did not identify the selected replacement",problems)
+    shop.call("_handle_read_aloud_hotkey",_qa_key(KEY_F2))
+    readout = str(shop.get("last_narration_text"))
+    _check(readout.contains("Selected: Table Lamp") and readout.contains("2 available choices"),"F2 omitted selected substitute",problems)
+    if not _qa_activate_by_focus(shop,assist):
+        problems.append("Keyboard could not activate Help Shopper")
+        return
+    _check(int(shop.get("customer_target"))==2 and int(shop.get("cash"))==before_cash and int(shop.get("total_sales"))==before_sales and int(stock[2])==1,"Customer help prematurely settled or changed selected product",problems)
+    if not _qa_activate_by_focus(shop,shop.get("desk_close_button")):
+        problems.append("Keyboard could not close desk after help")
+        return
+    shop.call("_route_customer_to_checkout")
+    var quote: int = int(shop.call("_customer_checkout_price"))
+    shop.call("_begin_checkout_payment")
+    readout = str(shop.get("last_narration_text"))
+    _check(readout.contains("Checkout pending: Table Lamp") and readout.contains("%d dollars" % quote) and readout.contains("No payment yet"),"Checkout arrival omitted pending quote",problems)
+    _check(int(shop.get("cash"))==before_cash and int(stock[2])==1,"Checkout announcement changed economy",problems)
+    shop.call("_update_customer",1.0)
+    _check(int(shop.get("cash"))==before_cash+quote and int(stock[2])==0 and int(shop.get("total_sales"))==before_sales+1,"Help checkout did not settle exactly once",problems)
+    _check(str(shop.call("_customer_accessible_summary")).contains("Purchased Table Lamp"),"Completed checkout readout lost purchase outcome",problems)
+    # A second real visit opens a deterministic bargain. Accepting the quote
+    # must not change cash until the actual locked basket pays.
+    shop.call("_dismiss_customer")
+    stock[0]=1
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    var asking: int = int(shop.call("_next_unit_price",0))
+    var offer: int = asking-1
+    shop.set("customer_budget",offer)
+    shop.call("_open_customer_bargain")
+    var bargain: Control = shop.get("customer_bargain_ui")
+    var accept: Button = shop.get("customer_bargain_accept")
+    var keep: Control = root.gui_get_focus_owner()
+    _check(bargain.visible and keep is Button and (keep as Button).text=="KEEP ORIGINAL PRICE","Bargaining did not start with safe decline focus",problems)
+    _check(keep is Button and str(shop.call("_accessible_button_description",keep)).contains("without a purchase"),"Decline bargain lacks no-sale consequence",problems)
+    _check(accept.tooltip_text.contains("Retro Radio") and accept.tooltip_text.contains("%d dollars" % offer) and accept.tooltip_text.contains("No payment until checkout"),"Bargain accept lacks named price and pending payment",problems)
+    before_cash = int(shop.get("cash"))
+    if not _qa_activate_by_focus(shop,accept):
+        problems.append("Keyboard could not accept bargain")
+        return
+    _check(int(shop.get("customer_agreed_price"))==offer and int(shop.get("cash"))==before_cash and int(stock[0])==1,"Bargain acceptance charged before checkout",problems)
+    shop.call("_route_customer_to_checkout")
+    shop.call("_begin_checkout_payment")
+    readout = str(shop.get("last_narration_text"))
+    _check(readout.contains("Retro Radio") and readout.contains("%d dollars" % offer) and readout.contains("No payment yet"),"Agreed price was not announced at checkout",problems)
+    shop.call("_update_customer",1.0)
+    _check(int(shop.get("cash"))==before_cash+offer and int(stock[0])==0,"Bargain checkout did not honor agreed amount",problems)
+    # Fresh daily bargain fixture exercises controller decline and refusal.
+    shop.call("_dismiss_customer")
+    shop.set("day_bargain_offers",0)
+    stock[0]=1
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",int(shop.call("_next_unit_price",0))-1)
+    shop.call("_open_customer_bargain")
+    before_cash = int(shop.get("cash"))
+    before_sales = int(shop.get("total_sales"))
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(not bargain.visible and str(shop.get("customer_phase"))=="decline" and int(shop.get("cash"))==before_cash and int(shop.get("total_sales"))==before_sales and int(stock[0])==1,"Controller decline caused a phantom sale or stock change",problems)
+    _check(str(shop.call("_customer_accessible_summary")).contains("No sale"),"Declined offer lacked spoken outcome",problems)
+    # Check an invalid quote against actual settlement assessment, not a
+    # simulated message. No sale after the price moves over budget.
+    shop.call("_dismiss_customer")
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",1)
+    shop.call("_route_customer_to_checkout")
+    shop.call("_begin_checkout_payment")
+    _check(str(shop.get("last_narration_text")).contains("over budget") and str(shop.get("last_narration_text")).contains("No payment yet"),"Over-budget checkout had no accessible refusal warning",problems)
+    shop.call("_update_customer",1.0)
+    _check(int(shop.get("cash"))==before_cash and int(stock[0])==1 and int(shop.get("total_sales"))==before_sales,"Blocked payment changed cash or inventory",problems)
+    print("CUSTOMER NONVISUAL: F2/F7, keyboard help and bargain, controller decline, real pending and settled checkout checked")
 
 # Real input handlers plus atomic preference validation. Native GUI navigation
 # remains a recovery channel, not proof of full keyboard/controller remapping.

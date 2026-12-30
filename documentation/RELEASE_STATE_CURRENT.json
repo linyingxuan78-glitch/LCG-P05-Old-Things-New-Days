@@ -1818,14 +1818,14 @@
       {
         "id": 52660311202,
         "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-        "status": "in_progress",
-        "conclusion": null
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "id": 52660311215,
         "name": "W3 Windows visual capture 720p and 1080p (internal)",
-        "status": "in_progress",
-        "conclusion": null
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "id": 52660311252,
@@ -1846,6 +1846,42 @@
         "conclusion": "success"
       }
     ],
-    "status": "PASS native Windows and Linux 24/24, MAT and input visual capture; W3 and gated EXE completion pending. HOLD."
+    "status": "PASS all five candidate workflows, including W3 and gated internal EXE; no public release.",
+    "internal_exe": {
+      "run": 52660311202,
+      "artifact": 18203661381,
+      "archive_sha256": "90bcdee26aa5b06d28ba01ff266aac3d9b645ab7ba49db5564f94182cdf1e9e9",
+      "archive_verified": "CI artifact metadata only; not independently downloaded",
+      "standalone": {
+        "artifact": 18202558392,
+        "sha256": "66e3a4508279afc54e28a63699a937d473f945a2117175331525c0e22441f281",
+        "crc": "PASS",
+        "exit_code": 0,
+        "exe_sha256": "c8a23b0243f1cfa169d0baf79dbc8256ece34ed520f47b82b4f12d8c0074baec",
+        "exe_bytes": 109432848,
+        "scope": "Headless source-free Windows runner runtime; no human hardware or audio test."
+      }
+    }
+  },
+  "nonvisual_customer_increment": {
+    "date": "2026-12-30",
+    "scope": "Read-only assistance choices and remaining recovery action in F2/F7, current selection in Other Item, named bargain actions and explicit consequences, pending checkout quote and exact refusal reason, settled visit result. Announce checkout arrival without modifying timing/payment logic.",
+    "audit": "documentation/NONVISUAL_CUSTOMER_AUDIT_2026-12-30.md",
+    "local_red": {
+      "engine": "Godot 4.8, exact production reader/focus/checkout-arrival functions; fixture inventory and quote assessment",
+      "checks": 7,
+      "failures": 7
+    },
+    "local_green": {
+      "engine": "same probe",
+      "checks": 7,
+      "failures": 0
+    },
+    "target_native": "Pending target Godot 4.4.1 automated workflows; new actual game test covers keyboard help, bargaining, controller refusal and locked-basket settlement.",
+    "release_ready": false,
+    "limitations": [
+      "Fixture fixes visitor intent, bypasses walking time; not a human blind-player test.",
+      "No actual OS voice or assistive technology verification; no certification of all gameplay paths."
+    ]
   }
 }

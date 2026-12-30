@@ -9373,7 +9373,8 @@ func _create_customer_bargain_ui(parent: Node) -> void:
     heading.text = "A CUSTOMER MAKES AN OFFER"
     customer_bargain_description = _text(customer_bargain_ui, Vector2(33, 95), Vector2(624, 133), UI_FONT_SECTION, Color("f6efe3"))
     customer_bargain_accept = _button(customer_bargain_ui, "ACCEPT OFFER", Vector2(39, 252), Vector2(294, 53), _accept_customer_bargain)
-    _button(customer_bargain_ui, "KEEP ORIGINAL PRICE", Vector2(353, 252), Vector2(294, 53), _decline_customer_bargain)
+    var decline_button: Button = _button(customer_bargain_ui, "KEEP ORIGINAL PRICE", Vector2(353, 252), Vector2(294, 53), _decline_customer_bargain)
+    decline_button.tooltip_text = "Decline this offer. The visitor leaves without a purchase; no payment or inventory transfer."
     customer_bargain_ui.visible = false
 
 func _can_offer_bargain() -> bool:
@@ -9394,6 +9395,7 @@ func _open_customer_bargain() -> void:
     customer_phase = "negotiating"
     customer_bargain_description.text = "%s\nShelf price: $%d   |   Visitor offers: $%d\n\nYou may accept or politely keep your original price." % [str(PRODUCTS[customer_target]["name"]),_next_unit_price(customer_target),customer_bargain_offer]
     customer_bargain_accept.text = "ACCEPT $%d" % customer_bargain_offer
+    customer_bargain_accept.tooltip_text = "Accept the offer for %s at %d dollars. No payment until checkout." % [str(PRODUCTS[customer_target]["name"]),customer_bargain_offer]
     customer_bargain_ui.visible = true
     _play_customer_animation("idle")
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
@@ -13001,13 +13003,60 @@ func _accessible_range_description(control: Range) -> String:
     var percent: int = roundi(control.value * 100.0)
     return "%s: %d percent. Use left or right arrows or the directional pad to adjust." % [title, percent]
 
+# Read-only customer state for F2/F7 and the checkout arrival announcement.
+# Keep the same pricing and validity rules as the actual settlement.
+func _customer_accessible_summary() -> String:
+    if customer_target < 0 or customer_target >= PRODUCTS.size():
+        return "No current customer request."
+    if customer_phase in ["paid_reaction","decline","exit"]:
+        if is_instance_valid(customer) and customer.has_meta("visit_outcome_text"):
+            return str(customer.get_meta("visit_outcome_text"))
+        return "Shopper is leaving. No completed payment recorded for this visit."
+    if customer_phase in ["face_checkout","place_basket","pay"]:
+        var assessment: Dictionary = _checkout_assessment()
+        var status: String = str(assessment["status"])
+        var text: String = "Checkout pending: %s. " % str(PRODUCTS[customer_target]["name"])
+        match status:
+            "ready":
+                text += "Current payment quote %d dollars, budget %d dollars. " % [int(assessment["price"]),customer_budget]
+            "over_budget":
+                text += "Price %d dollars is over budget of %d dollars. " % [int(assessment["price"]),customer_budget]
+            "supplier_minimum":
+                text += "Price %d dollars is below the supplier settlement minimum. " % int(assessment["price"])
+            "out_of_stock":
+                text += "Requested item is out of stock. "
+            "selection_missing":
+                text += "The selected item is no longer available. "
+            _:
+                text += "Payment cannot be confirmed. "
+        return text + "No payment yet."
+    var summary: String = _customer_request_summary()
+    if customer_phase == "needs_help":
+        var choices: Array[int] = _customer_help_choices()
+        summary += " Shopper needs help. "
+        if choices.is_empty():
+            summary += "No affordable choice available. "
+        else:
+            summary += "%d available choices. " % choices.size()
+            if desk_alternative_index in choices:
+                summary += "Selected: %s, %d dollars. " % [str(PRODUCTS[desk_alternative_index]["name"]),_next_unit_price(desk_alternative_index)]
+            else:
+                summary += "Open the help choices to select an item. "
+        summary += _customer_help_recovery_hint() + ". "
+        summary += "No time limit for this request." if not _customer_help_has_deadline() else "The request has a time limit."
+    elif customer_phase == "checkout":
+        summary += " Shopper is approaching checkout. No payment yet."
+    elif customer_phase == "pickup":
+        summary += " Shopper is collecting the item. No payment yet."
+    return summary
+
 func _desk_accessible_context() -> String:
     var context: String = "Day %d. Cash %d dollars. Sales %d of %d. Catalogue page %d of %d." % [day, cash, day_sales, _daily_sales_target(), desk_page + 1, ceili(float(PRODUCTS.size()) / float(CATALOG_PAGE_SIZE))]
     context += " Sales catalogue." if not desk_backroom_mode else " Reserve catalogue. %d of %d paid reserve spaces occupied." % [_backroom_total(),_active_backroom_capacity()]
     if carrying >= 0:
         context += " Carrying %s. Choose Stock to place it or Store in the reserve catalogue." % str(PRODUCTS[carrying]["name"])
-    if customer_phase in ["enter", "face_shelf", "browse", "needs_help", "pickup", "checkout", "face_checkout", "place_basket", "pay"]:
-        context += " " + _customer_request_summary()
+    if customer_target >= 0 and customer_phase != "idle":
+        context += " " + _customer_accessible_summary()
         if customer_phase == "needs_help":
             context += " Choose Find Item to locate the requested product. Back to Help returns to Help Shopper, Other Item, Use Requested Item, or Let Shopper Go, as available."
     if tutorial_active and tutorial_step >= 0 and tutorial_step < TUTORIAL_INSTRUCTIONS.size():
@@ -13161,7 +13210,7 @@ func _focused_readout(focused: Control = null) -> String:
     if playing:
         var status: String = "Day %d. Cash %d dollars. %d sales today." % [day, cash, day_sales]
         if customer_target >= 0 and customer_phase != "idle":
-            status += " " + _customer_request_summary()
+            status += " " + _customer_accessible_summary()
             if last_customer_appearance >= 0:
                 status += " " + _shopper_story(last_customer_appearance)
         if carrying >= 0:
@@ -13232,7 +13281,9 @@ func _handle_read_aloud_hotkey(event: InputEvent) -> bool:
 
 func _speak_button_focus(button: Button) -> void:
     if spoken_ui and button != null and button.is_visible_in_tree():
-        _speak_short(_accessible_button_description(button) if desk_ui != null and desk_ui.visible and desk_ui.is_ancestor_of(button) else button.text)
+        var in_desk: bool = desk_ui != null and desk_ui.visible and desk_ui.is_ancestor_of(button)
+        var in_bargain: bool = customer_bargain_ui != null and customer_bargain_ui.visible and customer_bargain_ui.is_ancestor_of(button)
+        _speak_short(_accessible_button_description(button) if in_desk or in_bargain else button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()
@@ -16538,6 +16589,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             desk_feature_caption.text = "%s needs help\nBudget $%d\n%s" % [str(PRODUCTS[customer_target]["name"]), customer_budget, choice_text]
             desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else ("HELP SHOPPER" if substitute >= 0 else "LET SHOPPER GO")
             desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), _next_unit_price(substitute), customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
+            if choices.size() > 1 and substitute in choices:
+                desk_next_alternative.tooltip_text = "Cycle through %d available choices. Current: %s, %d dollars. Select the help action to offer it." % [choices.size(),str(PRODUCTS[substitute]["name"]),_next_unit_price(substitute)]
             desk_feature_caption.tooltip_text = _customer_request_summary() + " " + _customer_help_recovery_hint()
     _refresh_tutorial_ui()
     if secondhand_events != null:
@@ -18067,6 +18120,8 @@ func _begin_checkout_payment() -> void:
     _place_checkout_basket_on_counter()
     _refresh_checkout_caption()
     _play_customer_animation("interact-left")
+    if spoken_ui:
+        _speak_short(_customer_accessible_summary(), false)
 
 func _place_checkout_basket_on_counter() -> void:
     if customer == null or not is_instance_valid(customer) or customer_phase != "pay":

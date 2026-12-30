@@ -1,6 +1,6 @@
 {
   "version": "0.16.9",
-  "date": "2026-12-29",
+  "date": "2026-12-30",
   "phase": "RELEASE_FINALIZATION",
   "release_ready": false,
   "public_release": "HOLD",
@@ -717,12 +717,6 @@
           "conclusion": "success"
         },
         {
-          "id": 52535828926,
-          "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
           "id": 52535828579,
           "name": "Input accessibility visual capture (internal)",
           "status": "completed",
@@ -739,6 +733,12 @@
           "name": "LCG P05 native Godot QA",
           "status": "completed",
           "conclusion": "failure"
+        },
+        {
+          "id": 52535828926,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "completed",
+          "conclusion": "success"
         }
       ],
       "local_probe": {
@@ -808,14 +808,14 @@
       "description": "Tests only: maintain pairwise rectangle overlap and bounds tests for seven original targets and the new compact 200% button; additionally assert the new target's identity, parent, position and label. No runtime change.",
       "workflow_snapshot": [
         {
-          "id": 52536847505,
-          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
           "id": 52536847485,
           "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52536847505,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
           "status": "completed",
           "conclusion": "success"
         }
@@ -837,10 +837,113 @@
         "suites": "24/24",
         "import": "PASS",
         "startup": "PASS",
-        "internal_export": "IN_PROGRESS at observation"
+        "internal_export": "SUCCESS: full gated Windows workflow passed, including source-free standalone smoke test; new EXE not downloaded/promoted"
       },
-      "status": "Both native suites passed 24/24, log archives verified; Windows gated EXE and initial W3 capture still running at audit snapshot. No new EXE promoted."
+      "status": "Both native 24/24; W3, MAT, input capture and corrected Windows gated build workflow completed successfully. No new internal ZIP promoted; raw export artifact not independently downloaded in this increment."
     },
     "next": "Address pointer/focus distinction and tooltip information precedence, extend 200% reflow to ledger, HUD and remaining required panels; complete the full operation and accessibility acceptance matrix."
+  },
+  "focus_feedback_increment": {
+    "scope": "Audio & Accessibility six volume sliders have separate focus-only outline; real motion delivered to a native control's GUI input is explicitly labeled pointer preview, focus remains native. Keyboard/controller navigation invalidates preview, passive hover after reflow does not replace focused detail; remapping screens use Focus/Preview lane prefixes and capture/picker instructions preserved. No gameplay change.",
+    "basis": [
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/112",
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/113",
+      "https://docs.godotengine.org/en/4.4/classes/class_slider.html"
+    ],
+    "initial": {
+      "commit": "d080848c19b7c29c179e7c21a0dc9fe89d3c6383",
+      "workflow_snapshot": [
+        {
+          "id": 52644338749,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52644338764,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52644338707,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52644338655,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52644338756,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "local_probe": {
+        "engine": "Godot 4.8 extracted functions (not game or target engine)",
+        "result": "PASS: native focus, mouse-motion GUI signal, pointer preview label, keyboard restore, outline bounds and mouse filter; test/capture script syntax checked",
+        "limitation": "Headless environment cannot verify OS pointer hover; GUI signal synthetic event. Target Windows and Linux native QA pending."
+      },
+      "target_visual": {
+        "run": 52644338749,
+        "artifact": 18197635040,
+        "bytes": 5824496,
+        "sha256": "169f04e460368e382e5dfd93496971598fed21bb66a27e31a6727ac96311205d",
+        "crc": "PASS",
+        "status": "PASS",
+        "screenshots": 36,
+        "added_focus_frames": 3,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "sampled_focus_outline_contrast": {
+          "normal": 11.72,
+          "high_contrast": 17.67
+        },
+        "review": "Reviewed six-frame contact sheet, including all three new frames, normal and high contrast, controller binding. Outline remains on SOUNDS during VOICES preview, on MASTER during MUSIC preview, and detail heading restores. No overlap evident in reviewed cases; not an exhaustive visual census."
+      },
+      "native_linux": {
+        "run": 52644338756,
+        "artifact": 18196307223,
+        "sha256": "ebc931511076abe153081545b0aaee350499ed215c72131b44ab7d1e115e89fd",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "new_focus_qa": "PASS"
+      },
+      "native_windows": {
+        "run": 52644338707,
+        "artifact": 18197600634,
+        "sha256": "e47aee6d06913ac3e9a8db4cddf08216fc655b59caed338647ef091869c25b2e",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "new_focus_qa": "PASS",
+        "internal_export": "IN_PROGRESS at audit snapshot"
+      },
+      "status": "Native Linux and Windows 24/24, 36 target frames and MAT success verified; W3 and gated Windows internal build still running at audit snapshot. No new EXE promoted."
+    },
+    "mandatory_gates": "PRESERVED",
+    "pending": "Other interfaces and world tooltip behavior, HUD/ledger 200% reflow, real mouse/controller and assistive technology, full nonvisual flow, photosensitivity independent checks, human Windows acceptance.",
+    "audit": "documentation/FOCUS_FEEDBACK_AUDIT_2026-12-30.md",
+    "next": "Continue HUD and ledger readable/reflowing layouts and extend focus/tooltip acceptance to other panels."
   }
 }

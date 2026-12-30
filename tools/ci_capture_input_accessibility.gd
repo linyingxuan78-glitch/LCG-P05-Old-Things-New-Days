@@ -71,6 +71,11 @@ func _volume_pixels(shop: Node3D, img: Image, label: String) -> bool:
 func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, panel: Control) -> bool:
     root.size = window_size
     await create_timer(0.55).timeout
+    if label.contains("hud_reader_notice_end"):
+        var reading_lane: ScrollContainer = shop.get("hud_reader_scroll")
+        reading_lane.scroll_vertical = int(ceil(reading_lane.get_v_scroll_bar().max_value))
+        await process_frame
+        await process_frame
     await RenderingServer.frame_post_draw
     var ui_root: Control = (shop.get("ui_layer") as CanvasLayer).get_child(0) as Control
     if root.size != window_size or root.content_scale_aspect != Window.CONTENT_SCALE_ASPECT_KEEP or not ui_root.size.is_equal_approx(Vector2(1280, 720)):
@@ -190,6 +195,9 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             if item.has_meta("hud_reader_scalable") and item.get_theme_font_size("font_size")!=2*int(item.get_meta("ui_original_font_size")):
                 push_error("HUD READER QA: control not doubled")
                 return false
+        if label.contains("hud_reader_notice_end") and body.get_global_rect().end.y > lane.get_global_rect().end.y-20.0:
+            push_error("HUD READER QA: final text line cannot clear bottom clip edge")
+            return false
         print("HUD READER QA: focused single-axis reader, full notice and all targets fit")
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
         var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")

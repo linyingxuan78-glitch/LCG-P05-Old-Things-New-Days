@@ -1424,6 +1424,10 @@ func _qa_hud_reader(shop: Node, problems: Array[String]) -> void:
     _check(scroll.scroll_vertical>old_scroll,"World reader controller scroll failed",problems)
     old_scroll=scroll.scroll_vertical
     _check(bool(shop.call("_handle_hud_reader_scroll",_qa_key(KEY_PAGEDOWN))) and scroll.scroll_vertical>old_scroll,"World reader keyboard paging failed",problems)
+    scroll.scroll_vertical = int(ceil(scroll.get_v_scroll_bar().max_value))
+    await process_frame
+    await process_frame
+    _check(body.get_global_rect().end.y <= scroll.get_global_rect().end.y-20.0,"World reader final wrapped line cannot scroll clear of bottom clip edge",problems)
     _check(str(shop.call("_focused_readout")).contains("END OF HUD NOTICE"),"World reader F2 text omitted expired notice tail",problems)
     var clock: float = float(shop.get("day_clock"))
     var visit_clock: float = float(shop.get("customer_timer"))

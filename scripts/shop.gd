@@ -9783,7 +9783,14 @@ func _create_hud_reader_ui(parent: Node) -> void:
     hud_reader_body = _text(hud_reader_column,Vector2.ZERO,Vector2(1080,0),19,Color("eee8d8"))
     hud_reader_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     hud_reader_body.clip_text = false
-    hud_reader_body.add_theme_constant_override("line_spacing",18)
+    hud_reader_body.add_theme_constant_override("line_spacing",12)
+    # Keep the final wrapped line clear of the scroll clip/focus edge,
+    # including font fallbacks and resolution changes.
+    var reader_end_padding := Control.new()
+    reader_end_padding.name = "WorldHudReaderEndPadding"
+    reader_end_padding.custom_minimum_size = Vector2(0,72)
+    reader_end_padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    hud_reader_column.add_child(reader_end_padding)
     hud_reader_back = _button(hud_reader_ui,"BACK TO PAUSE",Vector2(24,600),Vector2(540,64),_close_hud_reader,"navigation")
     hud_reader_resume = _button(hud_reader_ui,"RESUME SHOP",Vector2(580,600),Vector2(556,64),_resume_from_hud_reader,"primary")
     hud_reader_back.set_meta("input_detail","Return to pause; trading remains stopped.")

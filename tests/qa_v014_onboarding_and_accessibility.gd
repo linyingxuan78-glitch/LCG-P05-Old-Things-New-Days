@@ -632,6 +632,7 @@ func _run() -> void:
     await _qa_focus_precedence(shop, problems)
     await _qa_desk_zoom(shop, problems)
     await _qa_ledger_zoom(shop, problems)
+    await _qa_hud_reader(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -1333,3 +1334,113 @@ func _qa_ledger_zoom(shop: Node, problems: Array[String]) -> void:
     shop.call("_apply_accessibility",true)
     back.pressed.emit()
     _check(not panel.visible,"Ledger back did not return to game",problems)
+
+# Exact target-engine checks; synthetic keyboard/controller events and
+# deterministic shopper fixture are not physical device or human acceptance.
+func _qa_hud_reader_bounds(shop: Node, problems: Array[String]) -> void:
+    await process_frame
+    await process_frame
+    var panel: Control = shop.get("hud_reader_ui")
+    var scroll: ScrollContainer = shop.get("hud_reader_scroll")
+    var body: Label = shop.get("hud_reader_body")
+    var column: VBoxContainer = shop.get("hud_reader_column")
+    _check(panel.visible and panel.size.is_equal_approx(Vector2(1160,690)) and scroll.size.y>=160 and scroll.horizontal_scroll_mode==ScrollContainer.SCROLL_MODE_DISABLED and column.size.x<=scroll.size.x and not body.clip_text,"World HUD reader viewport invalid",problems)
+    var controls: Array = [shop.get("hud_reader_title"),shop.get("hud_reader_hint"),scroll,shop.get("hud_reader_back"),shop.get("hud_reader_resume")]
+    for i in range(controls.size()):
+        var item: Control = controls[i]
+        var extent := Rect2(item.position,item.size.max(item.get_combined_minimum_size()))
+        _check(Rect2(Vector2.ZERO,panel.size).grow(0.5).encloses(extent),"World reader target outside panel: "+str(item.name),problems)
+        for j in range(i):
+            var other: Control = controls[j]
+            _check(not Rect2(other.position,other.size.max(other.get_combined_minimum_size())).intersects(extent),"World reader targets overlap: %s %s / %s %s" % [item.name,extent,other.name,other.get_rect()],problems)
+        if item.has_meta("hud_reader_scalable"):
+            _check(item.get_theme_font_size("font_size")==2*int(item.get_meta("ui_original_font_size")),"World reader control font not doubled",problems)
+        if item is Button:
+            _check(item.tooltip_text.is_empty() and item.has_meta("input_detail"),"World reader button overlay or description lost",problems)
+    _check(body.get_theme_font_size("font_size")==38 and root.gui_get_focus_owner()!=null and panel.is_ancestor_of(root.gui_get_focus_owner()),"World reader body not doubled or focus escaped",problems)
+
+func _qa_hud_reader(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var old_font: int = int(shop.get("font_mode"))
+    var old_large: bool = bool(shop.get("large_text"))
+    var old_contrast: bool = bool(shop.get("high_contrast"))
+    var old_relaxed: bool = bool(shop.get("relaxed_mode"))
+    shop.set("relaxed_mode",false)
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    # Run existing production transaction functions, with a deterministic checkout.
+    shop.call("_toggle_desk")
+    var opening_cash: int = int(shop.get("cash"))
+    shop.call("_buy_product",0)
+    _check(int(shop.get("cash"))<opening_cash and int(shop.get("carrying"))==0,"HUD reader fixture purchase failed",problems)
+    shop.call("_stock_from_desk",0)
+    shop.call("_change_price",0,1)
+    shop.call("_toggle_desk")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",99)
+    var before_sale: int = int(shop.get("cash"))
+    shop.call("_complete_sale")
+    var cash: int = int(shop.get("cash"))
+    var sales: int = int(shop.get("day_sales"))
+    _check(cash>before_sale and sales==1,"HUD reader fixture checkout failed",problems)
+    var status: Label = shop.get("hud_status")
+    status.text = "STALE QA FIXTURE"
+    shop.call("_open_ledger")
+    _check(status.text.contains("CASH $%d" % cash) and status.text.contains("SALES %d" % sales),"Ledger opened before world status synchronized",problems)
+    shop.call("_close_ledger")
+    shop.call("_toggle_desk")
+    # An expired notice remains available without replay or reading deadline.
+    var long_notice: String = "Checkout completed. "+"Complete transaction details remain available after the world notice expires. ".repeat(28)+"END OF HUD NOTICE"
+    shop.set("last_status_message",long_notice)
+    (shop.get("notice_history") as Array).append(long_notice)
+    shop.set("message_time",0.0)
+    (shop.get("hud_message") as Label).text = ""
+    shop.set("day_clock",30.0)
+    var payload: Dictionary = shop.call("_build_save_payload")
+    var rng_state: int = (shop.get("rng") as RandomNumberGenerator).state
+    shop.call("_open_pause")
+    var entry: Button = shop.get("hud_reader_entry")
+    var body: Label = shop.get("hud_reader_body")
+    var panel: Control = shop.get("hud_reader_ui")
+    var scroll: ScrollContainer = shop.get("hud_reader_scroll")
+    var pause: Control = shop.get("pause_ui")
+    entry.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    await _qa_hud_reader_bounds(shop,problems)
+    _check(panel.visible and not pause.visible and bool(shop.get("paused")) and not (shop.get("hud_ui") as Control).visible and shop.call("_active_controller_menu")==panel,"World reader must own pause, focus and HUD",problems)
+    _check(body.text.contains("Cash $%d" % cash) and body.text.contains("Sales %d /" % sales) and body.text.contains("Trading time left: %d seconds" % int((shop.call("_day_overview_snapshot") as Dictionary)["remaining"])) and body.text.contains("END OF HUD NOTICE") and body.text.contains("World context before pause"),"World reader lost current model data, remaining time or expired notice",problems)
+    _check(root.gui_get_focus_owner()==scroll and scroll.get_v_scroll_bar().max_value>scroll.size.y,"World reader must focus a scrollable complete text",problems)
+    for font_choice in [0,1]:
+        for comfort in [false,true]:
+            shop.set("font_mode",font_choice)
+            shop.set("large_text",comfort)
+            shop.set("high_contrast",comfort)
+            shop.call("_apply_accessibility",true)
+            await _qa_hud_reader_bounds(shop,problems)
+    var old_scroll: int = scroll.scroll_vertical
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_RIGHT))
+    _check(scroll.scroll_vertical>old_scroll,"World reader controller scroll failed",problems)
+    old_scroll=scroll.scroll_vertical
+    _check(bool(shop.call("_handle_hud_reader_scroll",_qa_key(KEY_PAGEDOWN))) and scroll.scroll_vertical>old_scroll,"World reader keyboard paging failed",problems)
+    _check(str(shop.call("_focused_readout")).contains("END OF HUD NOTICE"),"World reader F2 text omitted expired notice tail",problems)
+    var clock: float = float(shop.get("day_clock"))
+    var visit_clock: float = float(shop.get("customer_timer"))
+    shop.call("_process",8.0)
+    _check(float(shop.get("day_clock"))==clock and float(shop.get("customer_timer"))==visit_clock and float(shop.get("message_time"))==0.0,"World reader advanced a time limit",problems)
+    _check(payload==shop.call("_build_save_payload") and rng_state==(shop.get("rng") as RandomNumberGenerator).state,"World reader changed business save or RNG",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_B))
+    _check(not panel.visible and pause.visible and bool(shop.get("paused")) and root.gui_get_focus_owner()==entry,"World reader back did not restore pause/focus",problems)
+    entry.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    await process_frame
+    await process_frame
+    _check(scroll.scroll_vertical==0,"World reader did not restore top of page",problems)
+    (shop.get("hud_reader_resume") as Button).grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(not panel.visible and not pause.visible and not bool(shop.get("paused")) and (shop.get("hud_ui") as Control).visible and (shop.get("hud_crosshair") as Control).visible,"World reader resume did not restore HUD and aim",problems)
+    shop.set("font_mode",old_font)
+    shop.set("large_text",old_large)
+    shop.set("high_contrast",old_contrast)
+    shop.set("relaxed_mode",old_relaxed)
+    shop.call("_apply_accessibility",true)

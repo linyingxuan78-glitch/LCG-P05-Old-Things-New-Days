@@ -946,6 +946,16 @@ var context_action_key: Label
 var context_action_text: Label
 var hud_hint: Label
 var hud_message: Label
+var hud_reader_ui: Panel
+var hud_reader_title: Label
+var hud_reader_hint: Label
+var hud_reader_scroll: ScrollContainer
+var hud_reader_column: VBoxContainer
+var hud_reader_body: Label
+var hud_reader_entry: Button
+var hud_reader_back: Button
+var hud_reader_resume: Button
+var hud_reader_context: String = ""
 # DEV146: read-only theme draft status, separate from business notices.
 var decoration_preview_panel: Panel
 var decoration_preview_title: Label
@@ -8155,6 +8165,7 @@ func _create_ui() -> void:
     _create_community_finale_ui(ui_root)
     _create_ledger_ui(ui_root)
     _create_pause_ui(ui_root)
+    _create_hud_reader_ui(ui_root)
     _create_renovation_catalog_ui(ui_root)
     _create_credits_ui(ui_root)
     _create_settings_ui(ui_root)
@@ -8741,7 +8752,7 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
-        if menu == settings_ui or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
+        if menu == settings_ui or menu == hud_reader_ui or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
             # Explicit vertical neighbors follow the same order as Tab / D-pad.
             control.focus_neighbor_top = control.focus_previous
             control.focus_neighbor_bottom = control.focus_next
@@ -9713,7 +9724,7 @@ func _create_report_ui(parent: Node) -> void:
     report_ui.visible = false
 
 func _create_pause_ui(parent: Node) -> void:
-    pause_ui = _panel(parent, Vector2(383, 95), Vector2(514, 530), Color(0.055, 0.12, 0.11, 0.98))
+    pause_ui = _panel(parent, Vector2(383, 70), Vector2(514, 580), Color(0.055, 0.12, 0.11, 0.98))
     _center_panel(pause_ui)
     var title := _text(pause_ui, Vector2(30, 12), Vector2(460, 49), UI_FONT_PAGE, Color("f4eee1"))
     title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -9736,7 +9747,169 @@ func _create_pause_ui(parent: Node) -> void:
     _button(pause_ui, "SAVE & MAIN MENU", Vector2(120, 421), Vector2(274, 43), _pause_to_menu, "navigation")
     renovation_entry_button = _button(pause_ui, "RENOVATION CATALOG", Vector2(120, 467), Vector2(274, 43), _open_renovation_catalog, "navigation")
     renovation_entry_button.tooltip_text = "Browse decoration models. No purchases or save changes."
+    hud_reader_entry = _button(pause_ui, "HUD DETAILS 200%", Vector2(97, 513), Vector2(320, 45), _open_hud_reader, "navigation")
+    hud_reader_entry.tooltip_text = "Read shop status, current action and latest notice at double text size. Trading stays paused."
     pause_ui.visible = false
+
+# A second visual representation of world information. The live HUD and
+# existing remappable read/notice actions remain unchanged. Pausing first
+# keeps the camera, customer simulation and read time independent.
+func _create_hud_reader_ui(parent: Node) -> void:
+    hud_reader_ui = _panel(parent,Vector2(60,15),Vector2(1160,690),Color(0.055,0.12,0.11,0.98))
+    hud_reader_ui.name = "WorldHudReader"
+    _center_panel(hud_reader_ui)
+    hud_reader_title = _text(hud_reader_ui,Vector2(24,8),Vector2(1112,90),UI_FONT_PAGE,Color("f4eee1"))
+    hud_reader_title.text = "Shop HUD · 200%"
+    hud_reader_title.autowrap_mode = TextServer.AUTOWRAP_OFF
+    hud_reader_hint = _text(hud_reader_ui,Vector2(24,104),Vector2(1112,44),13,Color("eee8d8"))
+    hud_reader_hint.text = "Paused · Focus text · Left/Right or PgUp/PgDn scroll"
+    hud_reader_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+    hud_reader_scroll = ScrollContainer.new()
+    hud_reader_scroll.name = "WorldHudTextScroll"
+    hud_reader_scroll.position = Vector2(24,152)
+    hud_reader_scroll.size = Vector2(1112,420)
+    hud_reader_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    hud_reader_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    hud_reader_scroll.focus_mode = Control.FOCUS_ALL
+    hud_reader_scroll.draw_focus_border = true
+    hud_reader_scroll.clip_contents = true
+    hud_reader_ui.add_child(hud_reader_scroll)
+    hud_reader_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    hud_reader_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_desk_zoom_scroll_theme(hud_reader_scroll)
+    hud_reader_column = VBoxContainer.new()
+    hud_reader_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    hud_reader_scroll.add_child(hud_reader_column)
+    hud_reader_body = _text(hud_reader_column,Vector2.ZERO,Vector2(1080,0),19,Color("eee8d8"))
+    hud_reader_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    hud_reader_body.clip_text = false
+    hud_reader_body.add_theme_constant_override("line_spacing",18)
+    hud_reader_back = _button(hud_reader_ui,"BACK TO PAUSE",Vector2(24,600),Vector2(540,64),_close_hud_reader,"navigation")
+    hud_reader_resume = _button(hud_reader_ui,"RESUME SHOP",Vector2(580,600),Vector2(556,64),_resume_from_hud_reader,"primary")
+    hud_reader_back.set_meta("input_detail","Return to pause; trading remains stopped.")
+    hud_reader_resume.set_meta("input_detail","Resume the shop and restore the live world HUD.")
+    hud_reader_back.tooltip_text = ""
+    hud_reader_resume.tooltip_text = ""
+    for item in [hud_reader_title,hud_reader_hint,hud_reader_body,hud_reader_back,hud_reader_resume]:
+        item.set_meta("hud_reader_scalable",true)
+    hud_reader_ui.hide()
+
+func _layout_hud_reader() -> void:
+    if hud_reader_ui == null:
+        return
+    # Intrinsic font heights rather than fixed baseline assumptions, including
+    # platform fallback metrics. The entire text remains inside one scroll lane.
+    _ledger_zoom_rect(hud_reader_title,Vector2(24,8),Vector2(1112,90))
+    var hint_y: float = maxf(104.0,hud_reader_title.position.y+hud_reader_title.size.y+6.0)
+    _ledger_zoom_rect(hud_reader_hint,Vector2(24,hint_y),Vector2(1112,maxf(44.0,hud_reader_hint.get_minimum_size().y)))
+    var button_height: float = maxf(64.0,maxf(hud_reader_back.get_minimum_size().y,hud_reader_resume.get_minimum_size().y))
+    var footer_y: float = 666.0-button_height
+    _ledger_zoom_rect(hud_reader_back,Vector2(24,footer_y),Vector2(540,button_height))
+    _ledger_zoom_rect(hud_reader_resume,Vector2(580,footer_y),Vector2(556,button_height))
+    var read_y: float = hud_reader_hint.position.y+hud_reader_hint.size.y+8.0
+    _ledger_zoom_rect(hud_reader_scroll,Vector2(24,read_y),Vector2(1112,footer_y-read_y-12.0))
+
+func _capture_hud_reader_context() -> void:
+    # Snapshot view-dependent cues before PAUSED hides the world guides.
+    # Never use this snapshot to approve an actual shelf/stock action.
+    var details: PackedStringArray = []
+    if _world_guides_available():
+        details.append(_spoken_world_target(_query_view_collider()))
+        if control_practice_stage > 0:
+            details.append(_practice_instruction())
+        elif tutorial_active:
+            details.append(_tutorial_instruction(true))
+        if _can_use_sorting_display():
+            details.append("Community sorting is nearby.")
+        if _can_read_community_notes():
+            details.append("Neighbour notes are nearby.")
+        if hud_help_panel.visible and not hud_hint.text.is_empty():
+            details.append(hud_hint.text)
+        if context_action_panel.visible and not context_action_key.text.is_empty():
+            details.append(context_action_key.text + " · " + context_action_text.text)
+        if pictogram_panel.visible:
+            var actions: PackedStringArray = []
+            for item in pictogram_labels:
+                actions.append(item.text.replace("\n"," "))
+            details.append("Action guide: " + ", ".join(actions) + ". " + pictogram_event.text)
+        if decoration_preview_panel != null and decoration_preview_panel.visible:
+            details.append(decoration_preview_title.text + "\n" + decoration_preview_style_text.text + "\n" + decoration_preview_details.text + "\n" + decoration_preview_footer.text)
+        if memory_card != null and memory_card.visible:
+            details.append("Keepsake: " + memory_card_caption.text)
+        if first_sale_panel != null and first_sale_panel.visible:
+            details.append(first_sale_text.text)
+        if hud_credit != null and hud_credit.visible and not hud_credit.text.is_empty():
+            details.append("Last sale feedback: " + hud_credit.text)
+    else:
+        details.append("A menu was open before pausing. Resume the shop to update the world target.")
+    hud_reader_context = "\n".join(details)
+
+func _hud_reader_text() -> String:
+    # Model figures and latest notice are current at page entry (including an
+    # expired live notice or feedback from Save Progress in the pause menu).
+    var sections: PackedStringArray = []
+    sections.append("Day %d   |   Cash $%d   |   Sales %d / %d" % [day,cash,day_sales,_daily_sales_target()])
+    sections.append("Trading is paused. " + ("No closing countdown." if relaxed_mode else "Trading time left: %d seconds." % int(_day_overview_snapshot()["remaining"])))
+    var shopper: String = _customer_request_summary() if customer_phase != "idle" and customer_target >= 0 else "No active shopper request."
+    sections.append("Shopper\n" + shopper)
+    var carried: String = "Nothing in hand."
+    if carrying >= 0 and carrying < PRODUCTS.size():
+        carried = "%s. Target shelf %d: %s." % [str(PRODUCTS[carrying]["name"]),_product_shelf(carrying)+1,SHELF_LABELS[_product_shelf(carrying)]]
+    sections.append("Carrying\n" + carried)
+    sections.append("World context before pause\n" + (hud_reader_context if not hud_reader_context.is_empty() else "Resume the shop to update the world target."))
+    sections.append("Latest notice\n" + (last_status_message if not last_status_message.is_empty() else "No recorded notice."))
+    sections.append("Continue\nResume, then use %s or controller %s to open the shop desk without walking. Full notice history: Ledger > Notices." % [_display_binding("desk","Tab"),_pad_label("desk")])
+    return "\n\n".join(sections)
+
+func _open_hud_reader() -> void:
+    if not playing or not paused or not pause_ui.visible or hud_reader_ui.visible:
+        return
+    hud_reader_body.text = _hud_reader_text()
+    pause_ui.hide()
+    hud_reader_ui.show()
+    _apply_accessibility_node(hud_reader_ui)
+    _layout_hud_reader()
+    if not get_tree().process_frame.is_connected(_layout_hud_reader):
+        get_tree().process_frame.connect(_layout_hud_reader,CONNECT_ONE_SHOT)
+    hud_reader_scroll.scroll_vertical = 0
+    hud_reader_scroll.set_deferred("scroll_vertical",0)
+    _sync_desk_hud()
+    Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
+    _focus_menu_controls(hud_reader_ui)
+
+func _close_hud_reader() -> void:
+    if not hud_reader_ui.visible:
+        return
+    hud_reader_ui.hide()
+    if playing and paused:
+        pause_ui.show()
+        _sync_desk_hud()
+        _focus_menu_controls(pause_ui,hud_reader_entry.text)
+
+func _resume_from_hud_reader() -> void:
+    if not hud_reader_ui.visible:
+        return
+    hud_reader_ui.hide()
+    _resume_pause()
+    _sync_desk_hud()
+
+func _handle_hud_reader_scroll(event: InputEvent) -> bool:
+    if hud_reader_ui == null or not hud_reader_ui.visible or not hud_reader_scroll.has_focus() or _active_controller_menu()!=hud_reader_ui:
+        return false
+    if not event is InputEventKey or not event.pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
+    match event.keycode:
+        KEY_LEFT:
+            hud_reader_scroll.scroll_vertical -= 80
+        KEY_RIGHT:
+            hud_reader_scroll.scroll_vertical += 80
+        KEY_PAGEUP:
+            hud_reader_scroll.scroll_vertical -= maxi(80,int(hud_reader_scroll.size.y)-60)
+        KEY_PAGEDOWN:
+            hud_reader_scroll.scroll_vertical += maxi(80,int(hud_reader_scroll.size.y)-60)
+        _:
+            return false
+    return true
 
 # DEV148: preview-only catalogue reached through the existing paused menu.
 # All controls are direct children so the existing keyboard/controller focus
@@ -10776,6 +10949,7 @@ func _handle_ledger_zoom_scroll(event: InputEvent) -> bool:
 func _open_ledger() -> void:
     if not playing or report_ui.visible or paused:
         return
+    _refresh_world_status()
     var was_visible: bool = ledger_ui.is_visible_in_tree()
     desk_ui.visible = false
     ledger_ui.visible = true
@@ -11671,8 +11845,10 @@ func _refresh_ledger_data() -> void:
     ledger_text.text = summary
 
 func _open_pause() -> void:
-    if not playing or report_ui.visible or settings_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible:
+    if not playing or report_ui.visible or settings_ui.visible or resident_offer_ui.visible or customer_bargain_ui.visible or (hud_reader_ui != null and hud_reader_ui.visible):
         return
+    _refresh_world_status()
+    _capture_hud_reader_context()
     control_practice_stage = 0
     paused = true
     desk_ui.visible = false
@@ -11692,6 +11868,8 @@ func _open_pause() -> void:
 func _resume_pause() -> void:
     if renovation_catalog_ui != null and renovation_catalog_ui.visible:
         return
+    if hud_reader_ui != null:
+        hud_reader_ui.hide()
     paused = false
     pause_ui.visible = false
     if playing:
@@ -11970,6 +12148,8 @@ func _settings_zoom_guide_focus(focused: bool) -> void:
         keyboard_speech_help.remove_theme_stylebox_override("normal")
 
 func _settings_scale_for(node: Node) -> float:
+    if node.has_meta("hud_reader_scalable"):
+        return 2.0
     if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
         return 2.0
     if desk_zoom_200 and desk_ui != null and desk_ui.is_ancestor_of(node):
@@ -12494,7 +12674,7 @@ func _alternate_key_label(code: int) -> String:
     return OS.get_keycode_string(code)
 
 func _keyboard_controls_guide() -> String:
-    return "KEYBOARD AND MOUSE\nWalk: %s, %s, %s, %s.\nLook: mouse or %s, %s, %s, %s.\n%s: desk. %s: use. %s: end day. %s: pause / back.\n%s / %s: price. %s / %s: catalogue pages.\n%s: help. %s: read. %s: stop speech. %s: keepsake. %s: repeat notice.\n%s: toggle speech. %s: read catalogue.\nOpen the desk without walking. Buy, stock and price items; close the desk to let customers shop.\nTab and Shift+Tab: move menu focus. Enter: select. Custom move and interact keys also work in supported menus." % [_display_binding("forward","W / UP"),_display_binding("backward","S / DOWN"),_display_binding("left","A / LEFT"),_display_binding("right","D / RIGHT"),_display_binding("turn_left","J"),_display_binding("turn_right","L"),_display_binding("look_up","I"),_display_binding("look_down","K"),_display_binding("desk","TAB"),_display_binding("interact","E"),_display_binding("end_day","N"),_display_binding("back","ESC"),_display_binding("price_up","+ / ="),_display_binding("price_down","-"),_display_binding("page_prev","PAGE UP"),_display_binding("page_next","PAGE DOWN"),_display_binding("help","F1"),_display_binding("read","F2"),_display_binding("stop_read","F4"),_display_binding("memory","F3"),_display_binding("notice","F5"),_display_binding("toggle_read","F6"),_display_binding("read_catalogue","F7")]
+    return "KEYBOARD AND MOUSE\nWalk: %s, %s, %s, %s.\nLook: mouse or %s, %s, %s, %s.\n%s: desk. %s: use. %s: end day. %s: pause / back.\n%s / %s: price. %s / %s: catalogue pages.\n%s: help. %s: read. %s: stop speech. %s: keepsake. %s: repeat notice.\n%s: toggle speech. %s: read catalogue.\nOpen the desk without walking. Buy, stock and price items; close the desk to let customers shop.\nPause > HUD DETAILS 200%: review status, current information and latest notice without a timer.\nTab and Shift+Tab: move menu focus. Enter: select. Custom move and interact keys also work in supported menus." % [_display_binding("forward","W / UP"),_display_binding("backward","S / DOWN"),_display_binding("left","A / LEFT"),_display_binding("right","D / RIGHT"),_display_binding("turn_left","J"),_display_binding("turn_right","L"),_display_binding("look_up","I"),_display_binding("look_down","K"),_display_binding("desk","TAB"),_display_binding("interact","E"),_display_binding("end_day","N"),_display_binding("back","ESC"),_display_binding("price_up","+ / ="),_display_binding("price_down","-"),_display_binding("page_prev","PAGE UP"),_display_binding("page_next","PAGE DOWN"),_display_binding("help","F1"),_display_binding("read","F2"),_display_binding("stop_read","F4"),_display_binding("memory","F3"),_display_binding("notice","F5"),_display_binding("toggle_read","F6"),_display_binding("read_catalogue","F7")]
 
 func _refresh_keyboard_guidance() -> void:
     if keyboard_title_hint != null:
@@ -12893,6 +13073,8 @@ func _spoken_world_target(collider: Object) -> String:
 func _menu_context_text(menu: Control) -> String:
     if menu == null:
         return ""
+    if menu == hud_reader_ui:
+        return "Shop HUD details. Trading paused. Focus the text to read all information."
     if menu == desk_ui:
         return _desk_accessible_context()
     if menu == ledger_ui:
@@ -12941,6 +13123,8 @@ func _focused_readout(focused: Control = null) -> String:
         return keyboard_speech_help.text
     if focused == help_guide_scroll and focused != null and help_guide_text != null:
         return help_guide_text.text
+    if focused == hud_reader_scroll and focused != null:
+        return hud_reader_body.text + ". Left or right scrolls; Tab or up and down changes focus."
     if focused == ledger_zoom_scroll and focused != null:
         return ledger_zoom_readout.text + ". Left or right scrolls; Tab or up and down changes focus."
     if focused == keepsake_album_scroll and focused != null and keepsake_album_caption != null:
@@ -13897,6 +14081,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     _layout_ledger_products()
     _layout_ledger_analytics_buttons()
     _layout_ledger_zoom_content()
+    _layout_hud_reader()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
@@ -14046,7 +14231,7 @@ func _apply_accessibility_node(node: Node) -> void:
         _apply_volume_slider_theme(node as HSlider)
     elif node == settings_zoom_scroll:
         _apply_settings_zoom_scroll_theme()
-    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll or node == ledger_zoom_scroll:
+    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll or node == ledger_zoom_scroll or node == hud_reader_scroll:
         _apply_desk_zoom_scroll_theme(node as ScrollContainer)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
@@ -14738,7 +14923,7 @@ func _sync_desk_hud() -> void:
     # Do not obscure them with old world notices or the crosshair. Other
     # trading dialogs keep their existing error/notice route.
     var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or _controller_settings_active() or (report_ui != null and report_ui.visible) or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
-    if ledger_ui != null and ledger_ui.visible and ledger_zoom_active:
+    if (ledger_ui != null and ledger_ui.visible and ledger_zoom_active) or (hud_reader_ui != null and hud_reader_ui.visible):
         reading_modal = true
     var world_visible: bool = playing and not desk_open and not reading_modal
     if _world_guides_available():
@@ -14946,6 +15131,9 @@ func _skip_splash() -> void:
     _show_title()
 
 func _show_title() -> void:
+    if hud_reader_ui != null:
+        hud_reader_ui.hide()
+    hud_reader_context = ""
     _hide_renovation_catalog()
     _discard_decoration_preview()
     if ui_vfx != null:
@@ -15055,6 +15243,9 @@ func _continue_game() -> void:
         _focus_menu_controls(title_ui, "NEW GAME")
 
 func _enter_game() -> void:
+    if hud_reader_ui != null:
+        hud_reader_ui.hide()
+    hud_reader_context = ""
     _cancel_stock_object_motion()
     if is_instance_valid(ambient_motes):
         ambient_motes.call("reset_motion")
@@ -16039,6 +16230,15 @@ func _visual_shelf_hint(sku: int) -> String:
         price_action = (_pad_label("use") if tutorial_uses_controller else _display_binding("interact","E")) + ": Adjust empty shelf"
     return "Shelf %d: %d/%d %s\n%s\n%d in stock · %s\n%s" % [slot+1,total,SHELF_CAPACITY,state,str(PRODUCTS[sku]["name"]),stock[sku],price_text,price_action]
 
+func _refresh_world_status() -> void:
+    if hud_status == null:
+        return
+    # Reuse model figures when a modal opens, even before the next world frame.
+    var next_status: String = "DAY %d   ·   CASH $%d   ·   SALES %d" % [day,cash,day_sales]
+    if hud_status.text != next_status:
+        hud_status.text = next_status
+        _layout_cash_hud()
+
 func _refresh_ui(refresh_catalogue: bool = true) -> void:
     if hud_status == null:
         return
@@ -16054,11 +16254,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
         return
     if qa_mode:
         qa_world_hud_refreshes += 1
-    # Only three readable figures by default. Long statistics belong in LEDGER.
-    var next_status: String = "DAY %d   ·   CASH $%d   ·   SALES %d" % [day, cash, day_sales]
-    if hud_status.text != next_status:
-        hud_status.text = next_status
-        _layout_cash_hud()
+    _refresh_world_status()
     # Keep one contextual instruction only when the player needs it.
     var near_sorting: bool = _can_use_sorting_display()
     var near_notes: bool = _can_read_community_notes()
@@ -16449,6 +16645,8 @@ func _alternate_menu_back() -> bool:
         return false
     elif ledger_ui.visible:
         _close_ledger()
+    elif hud_reader_ui != null and hud_reader_ui.visible:
+        _close_hud_reader()
     elif paused and pause_ui.visible:
         _resume_pause()
     elif desk_ui.visible and not _world_ui_blocks_gameplay():
@@ -16462,7 +16660,7 @@ func _alternate_menu_back() -> bool:
 func _active_alternate_menu() -> Control:
     if (privacy_safety != null and bool(privacy_safety.call("is_open"))) or (healthy_play != null and bool(healthy_play.call("is_open"))) or (secondhand_events != null and bool(secondhand_events.call("is_open"))):
         return null
-    for panel in [controller_pick_ui,controller_sticks_ui,controller_ui,renovation_catalog_ui, keyboard_ui, close_day_confirm_ui, new_game_confirm_ui, customer_bargain_ui, resident_offer_ui, community_finale_ui, help_ui, credits_ui, settings_ui, report_ui, ledger_ui, pause_ui, desk_ui, title_ui]:
+    for panel in [controller_pick_ui,controller_sticks_ui,controller_ui,renovation_catalog_ui, keyboard_ui, close_day_confirm_ui, new_game_confirm_ui, customer_bargain_ui, resident_offer_ui, community_finale_ui, help_ui, credits_ui, settings_ui, report_ui, ledger_ui, hud_reader_ui, pause_ui, desk_ui, title_ui]:
         if panel != null and panel.is_visible_in_tree():
             return panel as Control
     return null
@@ -16685,7 +16883,7 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     _track_tutorial_input(event)
-    if _handle_ledger_zoom_scroll(event) or _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
+    if _handle_hud_reader_scroll(event) or _handle_ledger_zoom_scroll(event) or _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -16771,6 +16969,11 @@ func _unhandled_input(event: InputEvent) -> void:
             _close_renovation_catalog()
         get_viewport().set_input_as_handled()
         return
+    if hud_reader_ui != null and hud_reader_ui.visible:
+        if event is InputEventKey and event.pressed and not event.echo and _keyboard_action_matches("back",event.keycode):
+            _close_hud_reader()
+        get_viewport().set_input_as_handled()
+        return
     if not playing or settings_ui.visible:
         return
     if event is InputEventKey and event.pressed and not event.echo:
@@ -16825,6 +17028,7 @@ func _world_ui_blocks_gameplay() -> bool:
         or keyboard_ui.visible
         or _controller_settings_active()
         or paused
+        or (hud_reader_ui != null and hud_reader_ui.visible)
         or ledger_ui.visible
         or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
         or help_ui.visible

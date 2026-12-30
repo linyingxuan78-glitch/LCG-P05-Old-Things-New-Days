@@ -168,6 +168,29 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             push_error("LEDGER ZOOM QA: text bounds or content invalid")
             return false
         print("LEDGER ZOOM QA: single-axis readout and all active controls fit")
+    if panel == shop.get("hud_reader_ui"):
+        var lane: ScrollContainer = shop.get("hud_reader_scroll")
+        var column: VBoxContainer = shop.get("hud_reader_column")
+        var body: Label = shop.get("hud_reader_body")
+        var controls: Array = [shop.get("hud_reader_title"),shop.get("hud_reader_hint"),lane,shop.get("hud_reader_back"),shop.get("hud_reader_resume")]
+        if lane.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or lane.size.y<160 or column.size.x>lane.size.x or body.clip_text or body.get_theme_font_size("font_size")!=38 or not body.text.contains("END OF HUD NOTICE") or (shop.get("hud_ui") as Control).visible:
+            push_error("HUD READER QA: invalid text, world HUD or viewport")
+            return false
+        for i in range(controls.size()):
+            var item: Control = controls[i]
+            var extent := Rect2(item.position,item.size.max(item.get_combined_minimum_size()))
+            if not Rect2(Vector2.ZERO,panel.size).grow(0.5).encloses(extent):
+                push_error("HUD READER QA: target outside panel %s %s" % [item.name,extent])
+                return false
+            for j in range(i):
+                var other: Control = controls[j]
+                if Rect2(other.position,other.size.max(other.get_combined_minimum_size())).intersects(extent):
+                    push_error("HUD READER QA: overlapping targets %s / %s" % [item.name,other.name])
+                    return false
+            if item.has_meta("hud_reader_scalable") and item.get_theme_font_size("font_size")!=2*int(item.get_meta("ui_original_font_size")):
+                push_error("HUD READER QA: control not doubled")
+                return false
+        print("HUD READER QA: focused single-axis reader, full notice and all targets fit")
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
         var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")
         for entry in rows.values():
@@ -435,8 +458,45 @@ func _run_capture() -> void:
     ok = (await _shot(shop,"ledger_zoom_album",normal,"ledger_ui")) and ok
     shop.call("_toggle_ledger_zoom")
     shop.call("_close_ledger")
+    shop.call("_toggle_desk")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    # Use real purchase/placement/price/checkout functions with a deterministic shopper.
+    shop.call("_toggle_desk")
+    shop.call("_buy_product",0)
+    shop.call("_stock_from_desk",0)
+    shop.call("_change_price",0,1)
+    shop.call("_toggle_desk")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",99)
+    shop.call("_complete_sale")
+    var long_hud_notice: String = "Checkout completed. " + "Transaction details remain available after the short world notice expires. ".repeat(22) + "END OF HUD NOTICE"
+    shop.set("last_status_message",long_hud_notice)
+    (shop.get("notice_history") as Array).append(long_hud_notice)
+    shop.set("message_time",0.0)
+    (shop.get("hud_message") as Label).text = ""
+    shop.call("_open_pause")
+    var hud_entry: Button = shop.get("hud_reader_entry")
+    hud_entry.grab_focus()
+    ok = (await _shot(shop,"hud_reader_entry",normal,"pause_ui")) and ok
+    hud_entry.pressed.emit()
+    var world_reader: ScrollContainer = shop.get("hud_reader_scroll")
+    world_reader.grab_focus()
+    ok = (await _shot(shop,"hud_reader_standard",normal,"hud_reader_ui")) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    for res in [compact,large]:
+        ok = (await _shot(shop,"hud_reader_comfort",res,"hud_reader_ui")) and ok
+    world_reader.scroll_vertical = int(world_reader.get_v_scroll_bar().max_value)
+    await process_frame
+    ok = (await _shot(shop,"hud_reader_notice_end",normal,"hud_reader_ui")) and ok
+    shop.call("_resume_from_hud_reader")
     if ok:
-        print("INPUT VISUAL QA PASS: 51 target frames; panel bounds, 200% settings, desk and ledger reflow, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 56 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

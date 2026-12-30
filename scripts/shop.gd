@@ -946,6 +946,7 @@ var context_action_key: Label
 var context_action_text: Label
 var hud_hint: Label
 var hud_message: Label
+var hud_notice_more: Label
 var hud_reader_ui: Panel
 var hud_reader_title: Label
 var hud_reader_hint: Label
@@ -8141,6 +8142,12 @@ func _create_ui() -> void:
     hud_bottom_panel = bottom
     bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
     hud_message = _text(bottom, Vector2(13, 6), Vector2(636, 38), 16, COZY_PALETTE[13])
+    hud_message.max_lines_visible = 4
+    hud_message.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+    hud_notice_more = _text(bottom, Vector2(13, 48), Vector2(636, 22), 15, COZY_PALETTE[13])
+    hud_notice_more.text = "Full notice: Pause > HUD DETAILS 200%"
+    hud_notice_more.autowrap_mode = TextServer.AUTOWRAP_OFF
+    hud_notice_more.hide()
     ui_vfx.call("configure_accent", bottom, "dust", Vector2(1, 5), Vector2(10, 40))
     ui_vfx.call("configure_accent", bottom, "notice_slide", Vector2(649, 9), Vector2(10, 32))
     _create_decoration_preview_hud(hud_ui)
@@ -14883,8 +14890,21 @@ func _wrapped_hud_height(label: Label, width: float, minimum: float) -> float:
 func _layout_world_notice() -> void:
     if hud_message == null or hud_bottom_panel == null:
         return
-    hud_message.size.y = _wrapped_hud_height(hud_message, 636.0, 38.0)
+    # Preserve the complete string for replay, speech and history. Only the
+    # transient world surface is restricted to four wrapped lines.
+    hud_message.size.x = 636.0
+    var font: Font = hud_message.get_theme_font("font")
+    var line_height: float = font.get_height(hud_message.get_theme_font_size("font_size")) + float(hud_message.get_theme_constant("line_spacing"))
+    var line_count: int = maxi(hud_message.get_line_count(), hud_message.text.count("\n")+1)
+    var preview_lines: int = mini(line_count, hud_message.max_lines_visible)
+    hud_message.size.y = maxf(38.0,maxf(hud_message.get_minimum_size().y,ceilf(line_height*float(preview_lines)+4.0)))
     var height: float = hud_message.size.y + 12.0
+    if hud_notice_more != null:
+        hud_notice_more.visible = not hud_message.text.is_empty() and line_count > hud_message.max_lines_visible
+        if hud_notice_more.visible:
+            hud_notice_more.position.y = hud_message.position.y + hud_message.size.y + 4.0
+            hud_notice_more.size = Vector2(636.0,maxf(22.0,hud_notice_more.get_minimum_size().y))
+            height = hud_notice_more.position.y + hud_notice_more.size.y + 6.0
     hud_bottom_panel.size.y = height
     hud_bottom_panel.position.y = 702.0 - height
     _layout_context_action()
@@ -17123,6 +17143,15 @@ func _advance_day_clock(delta: float) -> bool:
     day_clock += maxf(delta, 0.0)
     return day_clock >= DAY_SECONDS
 
+# Called only on the active world simulation clock. Keep the full notice and
+# history after the transient visual preview expires.
+func _advance_world_notice(delta: float) -> void:
+    if message_time > 0.0 and not desk_ui.visible:
+        message_time -= delta
+        if message_time <= 0.0:
+            hud_message.text = ""
+            _layout_world_notice()
+
 func _process(delta: float) -> void:
     _advance_restoration_feedback(delta)
     _sync_desk_hud()
@@ -17156,11 +17185,7 @@ func _process(delta: float) -> void:
         first_sale_remaining = maxf(0.0, first_sale_remaining - delta)
         if first_sale_remaining <= 0.0 and first_sale_panel != null:
             first_sale_panel.visible = false
-    if message_time > 0.0 and not desk_ui.visible:
-        message_time -= delta
-        if message_time <= 0.0:
-            hud_message.text = ""
-            _layout_world_notice()
+    _advance_world_notice(delta)
     if not desk_ui.visible:
         # First-time shoppers learn at their own pace. Keep customer movement
         # running for the first sale, but never close the shop automatically

@@ -92,6 +92,23 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             if control.is_visible_in_tree() and not Rect2(Vector2.ZERO, panel.size).encloses(control.get_rect()):
                 push_error("VISUAL QA FAILED: responsive control outside panel: %s %s %s" % [label, control.name, control.get_rect()])
                 return false
+    if label.contains("notice_live_"):
+        var live: Label = shop.get("hud_message")
+        var more: Label = shop.get("hud_notice_more")
+        var aim: Control = shop.get("hud_crosshair")
+        var context: Control = shop.get("context_action_panel")
+        if panel.size.y>180.0 or not is_equal_approx(panel.get_rect().end.y,702.0) or panel.get_rect().intersects(aim.get_rect()):
+            push_error("LIVE NOTICE QA: world view obscured")
+            return false
+        if label.contains("notice_live_short"):
+            if more.visible or live.get_visible_line_count()!=1 or panel.size.y>60.0:
+                push_error("LIVE NOTICE QA: short notice expanded")
+                return false
+        else:
+            if not more.visible or live.get_visible_line_count()!=4 or live.get_line_count()<=4 or not live.text.ends_with("END OF HUD NOTICE") or not more.text.contains("HUD DETAILS 200%") or more.get_rect().intersects(live.get_rect()) or context.position.y<0 or context.get_rect().intersects(panel.get_rect()):
+                push_error("LIVE NOTICE QA: bounded preview or full reading route invalid")
+                return false
+        print("LIVE NOTICE QA: four-row preview budget and full-reading route verified")
     if panel == shop.get("settings_ui"):
         var guidance: Label = shop.get("keyboard_speech_help") as Label
         var detail: Label = shop.get("settings_detail_label") as Label
@@ -482,10 +499,27 @@ func _run_capture() -> void:
     shop.set("customer_budget",99)
     shop.call("_complete_sale")
     var long_hud_notice: String = "Checkout completed. " + "Transaction details remain available after the short world notice expires. ".repeat(22) + "END OF HUD NOTICE"
-    shop.set("last_status_message",long_hud_notice)
-    (shop.get("notice_history") as Array).append(long_hud_notice)
+    var previous_relaxed: bool = bool(shop.get("relaxed_mode"))
+    shop.set("relaxed_mode",true)
+    shop.call("_message","Checkout completed.")
+    shop.call("_refresh_ui")
+    ok = (await _shot(shop,"notice_live_short",normal,"hud_bottom_panel")) and ok
+    shop.call("_message",long_hud_notice)
+    shop.call("_refresh_ui")
+    ok = (await _shot(shop,"notice_live_long",normal,"hud_bottom_panel")) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    for res in [compact,large]:
+        ok = (await _shot(shop,"notice_live_comfort",res,"hud_bottom_panel")) and ok
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    shop.set("relaxed_mode",previous_relaxed)
     shop.set("message_time",0.0)
     (shop.get("hud_message") as Label).text = ""
+    shop.call("_layout_world_notice")
+    shop.call("_refresh_ui")
     shop.call("_open_pause")
     var hud_entry: Button = shop.get("hud_reader_entry")
     hud_entry.grab_focus()
@@ -504,7 +538,7 @@ func _run_capture() -> void:
     ok = (await _shot(shop,"hud_reader_notice_end",normal,"hud_reader_ui")) and ok
     shop.call("_resume_from_hud_reader")
     if ok:
-        print("INPUT VISUAL QA PASS: 56 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 60 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

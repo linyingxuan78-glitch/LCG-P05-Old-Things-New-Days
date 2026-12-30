@@ -157,11 +157,17 @@ func _build_ui() -> void:
     detail_scroll.clip_contents = true
     detail_scroll.set_meta("trade_offer_scroll",true)
     panel.add_child(detail_scroll)
+    detail_scroll.focus_entered.connect(_announce_detail_focus)
     detail_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
     detail_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
     var column := VBoxContainer.new()
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-    detail_scroll.add_child(column)
+    var inset := MarginContainer.new()
+    inset.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    for side in ["left","right","top","bottom"]:
+        inset.add_theme_constant_override("margin_" + side,12)
+    detail_scroll.add_child(inset)
+    inset.add_child(column)
     # Keep the enlarged heading in the scroll column; wrapping cannot push
     # the fixed READ/zoom row into the title, even with a taller font.
     detail_heading = shop.call("_text",column,Vector2.ZERO,Vector2.ZERO,30,Color("f7ebcf")) as Label
@@ -184,6 +190,10 @@ func _build_ui() -> void:
     panel.set_meta("trade_offer_heading",heading)
     detail_scroll.visible = false
     panel.visible = false
+
+func _announce_detail_focus() -> void:
+    if is_open() and detail_scroll.is_visible_in_tree() and bool(shop.get("spoken_ui")):
+        shop.call("_speak_short",accessible_context_text() + " Left or right scrolls the text. Tab changes focus.")
 
 func _set_event_rect(control: Control, rect: Rect2) -> void:
     control.custom_minimum_size = Vector2.ZERO
@@ -532,19 +542,28 @@ func _choose(option: int) -> void:
     var box_delta: int = backroom_boxes - old_boxes
     var cash_spent: int = old_cash - int(shop.get("cash"))
     var goodwill_delta: int = goodwill - old_goodwill
-    var detail: String = "No change to cash, stored boxes or neighbour goodwill."
-    if kind in ["textile_surplus","backroom_cleanup"] or (cash_spent == 0 and box_delta != 0):
+    # Keep one primary pictogram, but describe every changed resource in
+    # the tooltip, enlarged result and spoken context, including combined fees.
+    var changes: Array[String] = []
+    if box_delta != 0:
+        changes.append("Stored boxes %s by %d." % ["increased" if box_delta > 0 else "decreased",absi(box_delta)])
+    if cash_spent != 0:
+        changes.append("Cash %s by %d %s." % ["decreased" if cash_spent > 0 else "increased",absi(cash_spent),"dollar" if absi(cash_spent) == 1 else "dollars"])
+    if goodwill_delta != 0:
+        changes.append("Neighbour goodwill %s by %d." % ["increased" if goodwill_delta > 0 else "decreased",absi(goodwill_delta)])
+    var boxes_primary: bool = kind in ["textile_surplus","backroom_cleanup"] or (cash_spent == 0 and box_delta != 0)
+    if boxes_primary:
         change = absi(box_delta)
         result_icon = "box"
-        detail = "Stored boxes unchanged." if box_delta == 0 else "Stored boxes %s by %d." % ["increased" if box_delta > 0 else "decreased",change]
     elif cash_spent != 0:
         change = absi(cash_spent)
         result_icon = "cash"
-        detail = "Cash %s by %d %s." % ["decreased" if cash_spent > 0 else "increased",change,"dollar" if change == 1 else "dollars"]
     elif goodwill_delta != 0:
         change = absi(goodwill_delta)
         result_icon = "care"
-        detail = "Neighbour goodwill %s by %d." % ["increased" if goodwill_delta > 0 else "decreased",change]
+    if changes.is_empty():
+        changes.append("Stored boxes unchanged." if boxes_primary else "No change to cash, stored boxes or neighbour goodwill.")
+    var detail: String = " ".join(changes)
     outcome_picture.texture = _icon(result_icon)
     outcome_number.text = str(change)
     outcome_number.tooltip_text = detail
@@ -607,7 +626,7 @@ func _choice_readout(button: Button, case_id: String, option: int) -> String:
         if not reason.is_empty() and not detail.contains(reason):
             detail += " " + reason
     else:
-        detail += ". Available."
+        detail += " Available." if detail.ends_with(".") else ". Available."
     return detail
 
 func accessible_context_text() -> String:
@@ -616,7 +635,7 @@ func accessible_context_text() -> String:
     if panel_choice_consumed:
         var result: String = "Save failed. Check storage. Your choice is already applied. Retry saving without repeating it. " if result_save_pending else "Decision result. "
         var metric: String = outcome_number.tooltip_text if outcome_number != null and outcome_number.visible else ""
-        return result + outcome_summary + ". " + metric + " " + stats + (" Retry save to continue." if result_save_pending else " Continue returns without repeating the choice.")
+        return result + outcome_summary + (" " if outcome_summary.ends_with(".") else ". ") + metric + " " + stats + (" Retry save to continue." if result_save_pending else " Continue returns without repeating the choice.")
     var entry: Dictionary = _current_case()
     var case_id: String = str(entry.get("id",""))
     return "Optional second-hand decision. " + heading.text + ". " + explanation.text + ". " + stats + " First choice: " + _choice_readout(first,case_id,0) + " Second choice: " + _choice_readout(second,case_id,1) + " Back returns without a decision."

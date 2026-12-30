@@ -265,7 +265,13 @@ func _run() -> void:
                 expanded_controls.append(child)
         if incident_scroll.get_v_scroll_bar().max_value<=incident_scroll.get_v_scroll_bar().page:
             issues.append("Long incident text cannot reach its continuation")
+        if incident_text.get_global_rect().position.x < incident_scroll.get_global_rect().position.x + 10 or incident_text.text.contains(".. Available"):
+            issues.append("Incident reading text touches focus border or has duplicate punctuation")
+        var focus_requests: int = int(shop.get("qa_narration_requests"))
         incident_scroll.grab_focus()
+        var auto_read: String = str(shop.get("last_narration_text"))
+        if int(shop.get("qa_narration_requests")) != focus_requests + 1 or not auto_read.contains("Requires 2 dollars in cash") or not auto_read.contains("SET ASIDE") or not auto_read.contains("scrolls the text"):
+            issues.append("Incident reader focus should announce options, blocked reason and scrolling once")
         var incident_scroll_key := InputEventKey.new()
         incident_scroll_key.keycode = KEY_PAGEDOWN
         incident_scroll_key.pressed = true
@@ -321,6 +327,12 @@ func _run() -> void:
         incident_zoom.pressed.emit()
         if incident_scroll.visible or not (sorter.get("outcome") as Label).visible:
             issues.append("Compact pending result was not restored")
+        incident_zoom.pressed.emit()
+        incident_scroll.grab_focus()
+        var auto_retry: String = str(shop.get("last_narration_text"))
+        if not auto_retry.begins_with("Save failed") or not auto_retry.contains("already applied") or auto_retry.contains("First choice:"):
+            issues.append("Incident reader focus did not prioritize the settled save failure")
+        incident_zoom.pressed.emit()
         var cash_after_choice: int = int(shop.get("cash"))
         var cost_after_choice: int = int(shop.get("day_cost"))
         var stock_after_choice: Array = (shop.get("stock") as Array).duplicate()
@@ -371,6 +383,10 @@ func _run() -> void:
         var cash_before_cleanup: int = int(shop.get("cash"))
         shop.set("qa_force_save_failure", true)
         sorter.call("_choose", 1)
+        var cleanup_read: String = str(sorter.call("accessible_context_text"))
+        if not cleanup_read.contains("Stored boxes decreased by 1.") or not cleanup_read.contains("Cash decreased by 1 dollar."):
+            issues.append("Paid cleanup omitted fee or box change from narration")
+        print("INCIDENT FOCUS QA: automatic decision and retry context, paid cleanup fee and storage changes checked")
         sorter.call("_choose", 1)
         sorter.call("_close")
         if int(shop.get("cash")) != cash_before_cleanup - 1 or int(sorter.get("backroom_boxes")) != 1 or not bool(sorter.call("is_open")):

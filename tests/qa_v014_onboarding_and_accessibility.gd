@@ -628,6 +628,7 @@ func _run() -> void:
     _qa_nonvisual_business(shop, problems)
     _qa_nonvisual_reserve(shop, problems)
     _qa_nonvisual_customer(shop, problems)
+    await _qa_trade_offer_zoom(shop, problems)
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
@@ -940,6 +941,95 @@ func _qa_nonvisual_customer(shop: Node, problems: Array[String]) -> void:
     shop.call("_update_customer",1.0)
     _check(int(shop.get("cash"))==before_cash and int(stock[0])==1 and int(shop.get("total_sales"))==before_sales,"Blocked payment changed cash or inventory",problems)
     print("CUSTOMER NONVISUAL: F2/F7, keyboard help and bargain, controller decline, real pending and settled checkout checked")
+
+# Dedicated geometry and interactive zoom regression for the two trade modals.
+func _qa_trade_offer_geometry(shop: Node,panel: Panel,body: Label,problems: Array[String]) -> void:
+    var scroll: ScrollContainer=panel.get_node("TradeOfferText")
+    _check(Rect2(Vector2.ZERO,Vector2(1280,720)).encloses(panel.get_rect()),"Trade offer exceeds logical canvas",problems)
+    var seen: Array[Control]=[]
+    for child in panel.get_children():
+        if child is Control and child.visible:
+            _check(Rect2(Vector2.ZERO,panel.size).grow(1.0).encloses(child.get_rect()),"Trade offer control outside panel: "+str(child.name),problems)
+            for prior in seen:
+                _check(not child.get_rect().intersects(prior.get_rect()),"Trade offer controls overlap: %s / %s" % [child.name,prior.name],problems)
+            seen.append(child)
+    _check(scroll.horizontal_scroll_mode==ScrollContainer.SCROLL_MODE_DISABLED and scroll.size.y>=120 and scroll.is_ancestor_of(body) and not body.clip_text,"Trade offer reading lane unavailable",problems)
+    _check(body.get_theme_font_size("font_size")==2*int(body.get_meta("ui_original_font_size")),"Trade offer body did not double font",problems)
+    _check((panel.get_theme_stylebox("panel") as StyleBoxFlat).bg_color.r<0.03 and body.get_theme_color("font_color")==Color.WHITE,"Trade offer high contrast not applied",problems)
+
+func _qa_trade_offer_zoom(shop: Node,problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    shop.set("alternate_keys",{"backward":KEY_T,"interact":KEY_B})
+    shop.set("spoken_ui",true)
+    shop.set("desk_zoom_200",false)
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",2)
+    shop.call("_apply_accessibility",true)
+    var stock: Array=shop.get("stock")
+    stock[0]=1
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",int(shop.call("_next_unit_price",0))-1)
+    shop.call("_open_customer_bargain")
+    var bargain: Panel=shop.get("customer_bargain_ui")
+    var body: Label=shop.get("customer_bargain_description")
+    var zoom: Button=bargain.get_node("TradeOfferZoom")
+    var cash_before: int=int(shop.get("cash"))
+    var sale_before: int=int(shop.get("total_sales"))
+    var offer_before: int=int(shop.get("customer_bargain_offer"))
+    if not _qa_activate_by_focus(shop,zoom):
+        problems.append("Keyboard could not activate trade offer zoom")
+        return
+    await process_frame
+    await process_frame
+    _qa_trade_offer_geometry(shop,bargain,body,problems)
+    _check(root.gui_get_focus_owner()==zoom and bool(shop.get("desk_zoom_200")) and int(shop.get("customer_bargain_offer"))==offer_before and int(shop.get("cash"))==cash_before and int(stock[0])==1,"Bargain zoom changed offer, transaction or focus",problems)
+    var original: String=body.text
+    body.text=original+"\n"+("Full transaction information stays available. ".repeat(25))+"END OF OFFER"
+    await process_frame
+    await process_frame
+    var scroll: ScrollContainer=bargain.get_node("TradeOfferText")
+    scroll.grab_focus()
+    _check(scroll.get_v_scroll_bar().max_value>scroll.size.y,"Long trade text was not scrollable",problems)
+    _check(bool(shop.call("_handle_trade_offer_scroll",_qa_key(KEY_PAGEDOWN))) and scroll.scroll_vertical>0,"Keyboard could not scroll trade text",problems)
+    shop.call("_handle_read_aloud_hotkey",_qa_key(KEY_F2))
+    _check(str(shop.get("last_narration_text")).contains("END OF OFFER"),"F2 omitted full scrollable offer",problems)
+    body.text=original
+    var decline: Button=null
+    for child in bargain.get_children():
+        if child is Button and child.text=="KEEP ORIGINAL PRICE":
+            decline=child
+    if not _qa_activate_by_focus(shop,decline):
+        problems.append("Zoomed bargain could not be declined")
+        return
+    _check(not bargain.visible and int(shop.get("cash"))==cash_before and int(shop.get("total_sales"))==sale_before,"Zoomed decline caused sale",problems)
+    shop.call("_dismiss_customer")
+    shop.set("resident_offer_index",1)
+    shop.set("resident_offer_cost",5)
+    shop.set("resident_offer_decided",false)
+    shop.call("_open_resident_offer")
+    var resident: Panel=shop.get("resident_offer_ui")
+    var resident_body: Label=shop.get("resident_offer_description")
+    await process_frame
+    await process_frame
+    _qa_trade_offer_geometry(shop,resident,resident_body,problems)
+    _check(root.gui_get_focus_owner() is Button and (root.gui_get_focus_owner() as Button).text=="BACK","Zoomed resident offer lost safe Back focus",problems)
+    var resident_zoom: Button=resident.get_node("TradeOfferZoom")
+    if not _qa_activate_by_focus(shop,resident_zoom):
+        problems.append("Resident offer zoom toggle inaccessible")
+        return
+    await process_frame
+    await process_frame
+    _check(not bool(shop.get("desk_zoom_200")) and resident.size.x==880 and int(shop.get("cash"))==cash_before,"Compact resident restoration changed cash",problems)
+    shop.call("_close_resident_offer")
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility",true)
+    print("TRADE OFFER ZOOM: actual bargain and resident dialogs, 200 percent, scroll, focus and transaction isolation checked")
 
 # Real input handlers plus atomic preference validation. Native GUI navigation
 # remains a recovery channel, not proof of full keyboard/controller remapping.

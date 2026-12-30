@@ -109,6 +109,23 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 push_error("LIVE NOTICE QA: bounded preview or full reading route invalid")
                 return false
         print("LIVE NOTICE QA: up-to-four-row preview budget and full-reading route verified")
+    if panel.has_meta("trade_offer_body"):
+        var scroll: ScrollContainer = panel.get_node("TradeOfferText")
+        var body: Label = panel.get_meta("trade_offer_body")
+        if scroll.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or scroll.size.y<120 or not scroll.is_ancestor_of(body) or body.clip_text:
+            push_error("TRADE OFFER VISUAL QA: unreadable lane")
+            return false
+        if bool(shop.get("desk_zoom_200")) and body.get_theme_font_size("font_size")!=2*int(body.get_meta("ui_original_font_size")):
+            push_error("TRADE OFFER VISUAL QA: font not doubled")
+            return false
+        var seen: Array[Control]=[]
+        for child in panel.get_children():
+            if child is Control and child.visible:
+                for prior in seen:
+                    if child.get_rect().intersects(prior.get_rect()):
+                        push_error("TRADE OFFER VISUAL QA: overlap %s %s" % [child.name,prior.name])
+                        return false
+                seen.append(child)
     if panel == shop.get("settings_ui"):
         var guidance: Label = shop.get("keyboard_speech_help") as Label
         var detail: Label = shop.get("settings_detail_label") as Label
@@ -537,8 +554,51 @@ func _run_capture() -> void:
     await process_frame
     ok = (await _shot(shop,"hud_reader_notice_end",normal,"hud_reader_ui")) and ok
     shop.call("_resume_from_hud_reader")
+    # Actual modal fixtures; fixed intent, original trade logic.
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",2)
+    shop.set("desk_zoom_200",false)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    var offer_stock: Array=shop.get("stock")
+    offer_stock[0]=1
+    shop.call("_spawn_customer")
+    shop.set("customer_target",0)
+    shop.set("customer_budget",int(shop.call("_next_unit_price",0))-1)
+    shop.call("_open_customer_bargain")
+    var bargain: Panel=shop.get("customer_bargain_ui")
+    ok = (await _shot(shop,"bargain_standard",normal,"customer_bargain_ui")) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    (bargain.get_node("TradeOfferZoom") as Button).pressed.emit()
+    shop.call("_focus_menu_controls",bargain,"KEEP ORIGINAL PRICE")
+    for res in [compact,normal,large]:
+        ok = (await _shot(shop,"bargain_zoom",res,"customer_bargain_ui")) and ok
+    shop.call("_decline_customer_bargain")
+    shop.call("_dismiss_customer")
+    shop.set("resident_offer_index",1)
+    shop.set("resident_offer_cost",5)
+    shop.set("resident_offer_decided",false)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.set("desk_zoom_200",false)
+    shop.call("_apply_accessibility")
+    shop.call("_open_resident_offer")
+    var resident: Panel=shop.get("resident_offer_ui")
+    ok = (await _shot(shop,"resident_standard",normal,"resident_offer_ui")) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    (resident.get_node("TradeOfferZoom") as Button).pressed.emit()
+    shop.call("_focus_menu_controls",resident,"BACK")
+    for res in [compact,normal,large]:
+        ok = (await _shot(shop,"resident_zoom",res,"resident_offer_ui")) and ok
+    shop.call("_close_resident_offer")
     if ok:
-        print("INPUT VISUAL QA PASS: 60 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 68 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

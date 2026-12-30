@@ -8759,7 +8759,7 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
-        if menu == settings_ui or menu == hud_reader_ui or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
+        if menu == settings_ui or menu == hud_reader_ui or menu.has_meta("trade_offer_body") or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
             # Explicit vertical neighbors follow the same order as Tab / D-pad.
             control.focus_neighbor_top = control.focus_previous
             control.focus_neighbor_bottom = control.focus_next
@@ -9355,6 +9355,125 @@ func _toggle_desk_show_all() -> void:
     _refresh_ui()
     _focus_menu_controls(desk_ui, "", true)
 
+# Use the existing desk 200% preference for both trade dialogues.
+# A separate reading lane keeps long text away from fixed decision buttons.
+func _prepare_trade_offer(panel: Panel, heading: Label, body: Label, actions: Array[Button]) -> void:
+    var zoom: Button = _button(panel,"200%: OFF",Vector2.ZERO,Vector2(160,52),_toggle_trade_offer_zoom.bind(panel),"navigation")
+    zoom.name = "TradeOfferZoom"
+    zoom.tooltip_text = "Toggle 200 percent text for the catalogue and trade offers."
+    var scroll := ScrollContainer.new()
+    scroll.name = "TradeOfferText"
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    scroll.focus_mode = Control.FOCUS_ALL
+    scroll.draw_focus_border = true
+    scroll.clip_contents = true
+    panel.add_child(scroll)
+    scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_desk_zoom_scroll_theme(scroll)
+    var column := VBoxContainer.new()
+    column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scroll.add_child(column)
+    body.reparent(column,false)
+    body.custom_minimum_size = Vector2.ZERO
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.clip_text = false
+    body.add_theme_constant_override("line_spacing",8)
+    var end_padding := Control.new()
+    end_padding.custom_minimum_size = Vector2(0,24)
+    end_padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(end_padding)
+    for item in [heading,body,zoom]:
+        item.set_meta("trade_offer_scalable",true)
+    for item in actions:
+        item.set_meta("trade_offer_scalable",true)
+    panel.set_meta("trade_offer_heading",heading)
+    panel.set_meta("trade_offer_body",body)
+    panel.set_meta("trade_offer_actions",actions)
+    panel.set_meta("trade_offer_zoom",zoom)
+    scroll.set_meta("trade_offer_scroll",true)
+    scroll.focus_entered.connect(_speak_trade_offer_text.bind(body))
+    _layout_trade_offer(panel)
+
+func _speak_trade_offer_text(body: Label) -> void:
+    if spoken_ui:
+        _speak_short(body.text + ". Left or right scrolls the text. Tab changes focus.")
+
+func _trade_offer_rect(control: Control, at: Vector2, dimensions: Vector2) -> void:
+    control.custom_minimum_size = Vector2.ZERO
+    control.position = at
+    control.size = dimensions
+
+func _layout_trade_offer(panel: Panel) -> void:
+    if panel == null or not panel.has_meta("trade_offer_heading"):
+        return
+    var heading: Label = panel.get_meta("trade_offer_heading")
+    var zoom: Button = panel.get_meta("trade_offer_zoom")
+    var actions: Array[Button] = panel.get_meta("trade_offer_actions")
+    var scroll: ScrollContainer = panel.get_node("TradeOfferText")
+    var expanded: bool = desk_zoom_200
+    var dimensions := Vector2(1160,690) if expanded else Vector2(880,520 if actions.size()==3 else 440)
+    panel.custom_minimum_size = dimensions
+    panel.size = dimensions
+    _center_panel(panel)
+    var margin: float = 24.0
+    var width: float = dimensions.x-2.0*margin
+    var zoom_width: float = 248.0 if expanded else 170.0
+    var gap: float = 12.0
+    zoom.text = "200%: ON" if expanded else "200%: OFF"
+    var row_height: float = 72.0 if expanded else 54.0
+    _trade_offer_rect(zoom,Vector2(dimensions.x-margin-zoom_width,12),Vector2(zoom_width,row_height))
+    var heading_width: float = width-zoom_width-gap
+    heading.size.x = heading_width
+    var heading_height: float = _wrapped_hud_height(heading,heading_width,row_height)
+    _trade_offer_rect(heading,Vector2(margin,12),Vector2(heading_width,heading_height))
+    var read_top: float = maxf(12.0+heading_height,12.0+row_height)+gap
+    var footer_top: float = dimensions.y-margin-row_height
+    var half: float = (width-gap)*0.5
+    if actions.size()==3:
+        # Resident offer: full-width buy, then decline/back side by side.
+        _trade_offer_rect(actions[1],Vector2(margin,footer_top),Vector2(half,row_height))
+        _trade_offer_rect(actions[2],Vector2(margin+half+gap,footer_top),Vector2(half,row_height))
+        footer_top -= row_height+gap
+        _trade_offer_rect(actions[0],Vector2(margin,footer_top),Vector2(width,row_height))
+    else:
+        _trade_offer_rect(actions[0],Vector2(margin,footer_top),Vector2(half,row_height))
+        _trade_offer_rect(actions[1],Vector2(margin+half+gap,footer_top),Vector2(half,row_height))
+    _trade_offer_rect(scroll,Vector2(margin,read_top),Vector2(width,footer_top-gap-read_top))
+
+func _refresh_trade_offer_layouts() -> void:
+    for panel in [resident_offer_ui,customer_bargain_ui]:
+        if panel != null:
+            _apply_accessibility_node(panel)
+            _layout_trade_offer(panel)
+
+func _toggle_trade_offer_zoom(panel: Panel) -> void:
+    if panel == null or not panel.is_visible_in_tree():
+        return
+    desk_zoom_200 = not desk_zoom_200
+    _layout_desk_zoom()
+    if desk_ui != null:
+        _apply_accessibility_node(desk_ui)
+    _refresh_trade_offer_layouts()
+    _focus_menu_controls(panel,"",true)
+    _save_audio_settings()
+
+func _handle_trade_offer_scroll(event: InputEvent) -> bool:
+    var active: Control = _active_controller_menu()
+    if active == null or not active.has_meta("trade_offer_body"):
+        return false
+    var scroll: ScrollContainer = active.get_node("TradeOfferText")
+    if not scroll.has_focus() or not event is InputEventKey or not event.pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
+    match event.keycode:
+        KEY_LEFT: scroll.scroll_vertical -= 80
+        KEY_RIGHT: scroll.scroll_vertical += 80
+        KEY_PAGEUP: scroll.scroll_vertical -= maxi(80,int(scroll.size.y)-60)
+        KEY_PAGEDOWN: scroll.scroll_vertical += maxi(80,int(scroll.size.y)-60)
+        _: return false
+    return true
+
 func _create_resident_offer_ui(parent: Node) -> void:
     resident_offer_ui = _panel(parent, Vector2(294, 163), Vector2(692, 394), Color(0.055, 0.125, 0.105, 0.99))
     _center_panel(resident_offer_ui)
@@ -9363,7 +9482,8 @@ func _create_resident_offer_ui(parent: Node) -> void:
     resident_offer_description = _text(resident_offer_ui, Vector2(35, 91), Vector2(620, 186), 20, Color("eadfcd"))
     resident_offer_accept_button = _button(resident_offer_ui, "BUY FROM RESIDENT", Vector2(34, 288), Vector2(296, 55), _accept_resident_offer)
     resident_offer_decline_button = _button(resident_offer_ui, "DECLINE TODAY", Vector2(346, 288), Vector2(155, 55), _decline_resident_offer)
-    _button(resident_offer_ui, "BACK", Vector2(516, 288), Vector2(139, 55), _close_resident_offer)
+    var back_button: Button = _button(resident_offer_ui, "BACK", Vector2(516, 288), Vector2(139, 55), _close_resident_offer)
+    _prepare_trade_offer(resident_offer_ui,heading,resident_offer_description,[resident_offer_accept_button,resident_offer_decline_button,back_button])
     resident_offer_ui.visible = false
 
 func _create_customer_bargain_ui(parent: Node) -> void:
@@ -9375,6 +9495,7 @@ func _create_customer_bargain_ui(parent: Node) -> void:
     customer_bargain_accept = _button(customer_bargain_ui, "ACCEPT OFFER", Vector2(39, 252), Vector2(294, 53), _accept_customer_bargain)
     var decline_button: Button = _button(customer_bargain_ui, "KEEP ORIGINAL PRICE", Vector2(353, 252), Vector2(294, 53), _decline_customer_bargain)
     decline_button.tooltip_text = "Decline this offer. The visitor leaves without a purchase; no payment or inventory transfer."
+    _prepare_trade_offer(customer_bargain_ui,heading,customer_bargain_description,[customer_bargain_accept,decline_button])
     customer_bargain_ui.visible = false
 
 func _can_offer_bargain() -> bool:
@@ -9397,6 +9518,9 @@ func _open_customer_bargain() -> void:
     customer_bargain_accept.text = "ACCEPT $%d" % customer_bargain_offer
     customer_bargain_accept.tooltip_text = "Accept the offer for %s at %d dollars. No payment until checkout." % [str(PRODUCTS[customer_target]["name"]),customer_bargain_offer]
     customer_bargain_ui.visible = true
+    _apply_accessibility_node(customer_bargain_ui)
+    _layout_trade_offer(customer_bargain_ui)
+    (customer_bargain_ui.get_node("TradeOfferText") as ScrollContainer).scroll_vertical=0
     _play_customer_animation("idle")
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(customer_bargain_ui, "KEEP ORIGINAL PRICE")
@@ -9466,6 +9590,9 @@ func _open_resident_offer() -> void:
     desk_ui.visible = false
     resident_offer_ui.visible = true
     _refresh_resident_offer_ui()
+    _apply_accessibility_node(resident_offer_ui)
+    _layout_trade_offer(resident_offer_ui)
+    (resident_offer_ui.get_node("TradeOfferText") as ScrollContainer).scroll_vertical=0
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(resident_offer_ui, "BACK")
@@ -12168,7 +12295,7 @@ func _settings_scale_for(node: Node) -> float:
         return 2.0
     if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
         return 2.0
-    if desk_zoom_200 and desk_ui != null and desk_ui.is_ancestor_of(node):
+    if desk_zoom_200 and (node.has_meta("trade_offer_scalable") or (desk_ui != null and desk_ui.is_ancestor_of(node))):
         return 2.0
     if ledger_zoom_200 and node.has_meta("ledger_zoom_scalable"):
         return 2.0
@@ -13138,6 +13265,8 @@ func _spoken_world_target(collider: Object) -> String:
 func _menu_context_text(menu: Control) -> String:
     if menu == null:
         return ""
+    if menu.has_meta("trade_offer_body"):
+        return str((menu.get_meta("trade_offer_heading") as Label).text) + ". " + str((menu.get_meta("trade_offer_body") as Label).text)
     if menu == hud_reader_ui:
         return "Shop HUD details. Trading paused. Focus the text to read all information."
     if menu == desk_ui:
@@ -13182,6 +13311,8 @@ func _focused_readout(focused: Control = null) -> String:
         focused = null
     if splash_ui != null and splash_ui.visible:
         return "Old Things, New Days. Enter skips the opening. %s toggles read aloud." % _display_binding("toggle_read","F6")
+    if focused is ScrollContainer and focused.has_meta("trade_offer_scroll") and active != null and active.has_meta("trade_offer_body"):
+        return _menu_context_text(active) + ". Left or right scrolls the text. Tab changes focus."
     if focused == desk_zoom_notice_scroll and focused != null:
         return "Latest shop notice. " + desk_notice_label.text
     if focused == keyboard_speech_help and focused != null:
@@ -13283,7 +13414,8 @@ func _speak_button_focus(button: Button) -> void:
     if spoken_ui and button != null and button.is_visible_in_tree():
         var in_desk: bool = desk_ui != null and desk_ui.visible and desk_ui.is_ancestor_of(button)
         var in_bargain: bool = customer_bargain_ui != null and customer_bargain_ui.visible and customer_bargain_ui.is_ancestor_of(button)
-        _speak_short(_accessible_button_description(button) if in_desk or in_bargain else button.text)
+        var in_resident: bool = resident_offer_ui != null and resident_offer_ui.visible and resident_offer_ui.is_ancestor_of(button)
+        _speak_short(_accessible_button_description(button) if in_desk or in_bargain or in_resident else button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()
@@ -14124,6 +14256,8 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     _layout_settings_zoom()
     _layout_desk_zoom()
     _apply_accessibility_node(ui_layer)
+    _layout_trade_offer(resident_offer_ui)
+    _layout_trade_offer(customer_bargain_ui)
     if hud_crosshair != null:
         hud_crosshair.size = Vector2(28,28).max(hud_crosshair.get_combined_minimum_size())
         hud_crosshair.position = Vector2(640,360) - hud_crosshair.size * 0.5
@@ -14298,7 +14432,7 @@ func _apply_accessibility_node(node: Node) -> void:
         _apply_volume_slider_theme(node as HSlider)
     elif node == settings_zoom_scroll:
         _apply_settings_zoom_scroll_theme()
-    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll or node == ledger_zoom_scroll or node == hud_reader_scroll:
+    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll or node == ledger_zoom_scroll or node == hud_reader_scroll or (node is ScrollContainer and node.has_meta("trade_offer_scroll")):
         _apply_desk_zoom_scroll_theme(node as ScrollContainer)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
@@ -17011,7 +17145,7 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     _track_tutorial_input(event)
-    if _handle_hud_reader_scroll(event) or _handle_ledger_zoom_scroll(event) or _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
+    if _handle_trade_offer_scroll(event) or _handle_hud_reader_scroll(event) or _handle_ledger_zoom_scroll(event) or _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:

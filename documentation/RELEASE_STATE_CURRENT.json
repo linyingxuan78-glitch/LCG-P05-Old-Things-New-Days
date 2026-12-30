@@ -1941,14 +1941,14 @@
       {
         "id": 52663032401,
         "name": "W3 Windows visual capture 720p and 1080p (internal)",
-        "status": "in_progress",
-        "conclusion": null
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "id": 52663032312,
         "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-        "status": "in_progress",
-        "conclusion": null
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "id": 52663032344,
@@ -1963,6 +1963,58 @@
         "conclusion": "success"
       }
     ],
-    "status": "PASS both target native 24/24, MAT and input capture; W3 and gated EXE completion pending. HOLD."
+    "status": "PASS all five candidate workflows; W3 and gated Windows internal EXE complete. Release HOLD.",
+    "internal_exe": {
+      "run": 52663032312,
+      "artifact": 18203938106,
+      "archive_sha256": "1bc256deaa2cfcc06c4d874e2cfa09408e6c774daff63bfc7516e44042312c42",
+      "crc": "PASS",
+      "exe_sha256": "750b9b2bed56cc6fb4585c61d412b4a59961caf77856061205008d504b371b08",
+      "exe_bytes": 109435248,
+      "standalone": {
+        "artifact": 18203788311,
+        "sha256": "287ddf055e953630178ea009c0179ef2b17383acebdcba6ce64ed914dbf4687d",
+        "crc": "PASS",
+        "exit_code": 0,
+        "scope": "source-free headless Windows runner only"
+      }
+    }
+  },
+  "trade_offer_reflow_increment": {
+    "date": "2026-12-30",
+    "scope": "Bargain and resident offer share existing desk 200% preference, accessible scroll text with fixed action footer, high contrast, focus preservation and F2. No game or business-save schema changes.",
+    "audit": "documentation/TRADE_OFFER_REFLOW_AUDIO_AUDIT_2026-12-30.md",
+    "local_red": {
+      "checks": 12,
+      "failures": 12,
+      "engine": "Godot 4.8 isolated exact UI construction/scale functions, 2 panels x 3 fonts"
+    },
+    "local_green": {
+      "failures": 0,
+      "fonts": [
+        "default",
+        "Atkinson",
+        "Inter"
+      ],
+      "panels": 2,
+      "extended": "Long text scrolling, compact restoration and complete content PASS"
+    },
+    "target_native": "Pending",
+    "target_visual": {
+      "expected_frames": 68,
+      "new_targeted_frames": 8,
+      "status": "Pending"
+    },
+    "audio_audit": {
+      "source": "c96196b2fe442e028dddb33a3f7d78e57c6c9cde",
+      "archive_artifact": 18203938106,
+      "pck_directory_entries": 486,
+      "ui_cue_roles_bundled": 10,
+      "expected_recorded_customer_clip_paths_found": 0,
+      "expected_recorded_customer_clip_paths": 12,
+      "narration": "Godot local OS English TTS, not prerecorded. Voice availability and actual output must be verified on physical Windows. No new asset required for this increment.",
+      "static_voice": "Optional sidecar dialogue missing from inspected standalone. Not silently claimed implemented/bundled. Source tree game_media path returns 404; cannot conclude older authorized media packs lack clips."
+    },
+    "release_ready": false
   }
 }

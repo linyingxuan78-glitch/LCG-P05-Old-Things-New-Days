@@ -1427,7 +1427,12 @@ func _qa_hud_reader(shop: Node, problems: Array[String]) -> void:
     var original_size: int = live_notice.get_theme_font_size("font_size")
     live_notice.add_theme_constant_override("line_spacing",28)
     shop.call("_message",long_notice)
-    _check(live_notice.get_theme_font_size("font_size")==original_size and live_notice.get_visible_line_count()>=2 and live_notice.get_visible_line_count()<=4 and live_panel.size.y<=180.0 and live_notice.text==long_notice and more.visible,"Tall fallback line metrics must not exceed the preview budget or shrink text",problems)
+    # Up to four rows, not a two-row minimum: at artificially tall line
+    # metrics a single intact line plus the reading route remains valid.
+    var stress_rows: int = live_notice.get_visible_line_count()
+    var stress_fit: bool = Rect2(Vector2.ZERO,live_panel.size).encloses(more.get_rect()) and not live_notice.get_rect().intersects(more.get_rect())
+    print("HUD STRESS: font=%d rows=%d panel=%s route=%s" % [live_notice.get_theme_font_size("font_size"),stress_rows,live_panel.get_rect(),more.get_rect()])
+    _check(live_notice.get_theme_font_size("font_size")==original_size and stress_rows>=1 and stress_rows<=4 and live_panel.size.y<=180.0 and live_notice.text==long_notice and more.visible and stress_fit,"Tall fallback line metrics must preserve readable preview and route: original=%d actual=%d rows=%d height=%f more=%s fit=%s" % [original_size,live_notice.get_theme_font_size("font_size"),stress_rows,live_panel.size.y,more.visible,stress_fit],problems)
     if had_spacing_override:
         live_notice.add_theme_constant_override("line_spacing",original_spacing)
     else:

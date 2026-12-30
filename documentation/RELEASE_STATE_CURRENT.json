@@ -1875,13 +1875,94 @@
     "local_green": {
       "engine": "same probe",
       "checks": 7,
-      "failures": 0
+      "failures": 0,
+      "extended_checks": 5,
+      "extended_failures": 0
     },
-    "target_native": "Pending target Godot 4.4.1 automated workflows; new actual game test covers keyboard help, bargaining, controller refusal and locked-basket settlement.",
+    "target_native": {
+      "linux": {
+        "run": 52663032344,
+        "artifact": 18204777106,
+        "sha256": "09186c313b00c7289855662b19ce9a4af5b20e5ead95ceaa8e8f95b483800edc",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "clean",
+        "startup": "clean"
+      },
+      "windows": {
+        "run": 52663032312,
+        "artifact": 18205500215,
+        "sha256": "572b3c719b866ba48dc3ecc1d9eb64c403cb7346f18d371462c5fcdceb2f1da2",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "clean",
+        "startup": "clean"
+      },
+      "both_new_suite_log": "CUSTOMER NONVISUAL: F2/F7, keyboard help and bargain, controller decline, real pending and settled checkout checked"
+    },
     "release_ready": false,
     "limitations": [
       "Fixture fixes visitor intent, bypasses walking time; not a human blind-player test.",
       "No actual OS voice or assistive technology verification; no certification of all gameplay paths."
-    ]
+    ],
+    "source": "c96196b2fe442e028dddb33a3f7d78e57c6c9cde",
+    "target_visual": {
+      "run": 52663032323,
+      "artifact": 18204486981,
+      "sha256": "9bb5e3176a243e9025d57e8b9a2c597350252760902fb3cdca287aa349e4b4fb",
+      "crc": "PASS",
+      "frames": 60,
+      "comparison": "All 60 PNG bytes identical to prior reserve source; existing capture suite has no dedicated help/bargain/checkout frames. Not a new dedicated visual usability test."
+    },
+    "guidance": [
+      {
+        "source": "Xbox Accessibility Guideline 106",
+        "url": "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-106-screen-narration",
+        "application": "Announce changes to focus, essential state, and information; provide named action and pending payment."
+      },
+      {
+        "source": "Xbox Accessibility Guideline 112",
+        "url": "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-112-ui-navigation",
+        "application": "Predictable consistent keyboard/controller focus and actual activation."
+      },
+      {
+        "source": "Game Accessibility Guidelines",
+        "url": "https://gameaccessibilityguidelines.com/ensure-screenreader-support-including-menus-installers/",
+        "application": "Game-specific narration is a pathway for low/no vision; does not establish platform screen-reader compatibility."
+      }
+    ],
+    "workflow_snapshot": [
+      {
+        "id": 52663032323,
+        "name": "Input accessibility visual capture (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52663032401,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52663032312,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52663032344,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52663032303,
+        "name": "MAT E01 R01 Windows coverage (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "status": "PASS both target native 24/24, MAT and input capture; W3 and gated EXE completion pending. HOLD."
   }
 }

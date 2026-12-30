@@ -10369,14 +10369,16 @@ func _create_ledger_ui(parent: Node) -> void:
     ledger_ui = _panel(parent, Vector2(255, 76), Vector2(770, 565), Color(0.05, 0.12, 0.115, 0.98))
     _center_panel(ledger_ui)
     ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), UI_FONT_PAGE, Color("f4eee1"))
+    ledger_heading.name = "LedgerHeading"
     ledger_heading.text = "BUSINESS LEDGER"
     ledger_zoom_button = _button(ledger_ui,"200%",Vector2(535,20),Vector2(78,41),_toggle_ledger_zoom,"navigation")
-    ledger_zoom_button.add_theme_font_size_override("font_size",15)
-    ledger_zoom_button.set_meta("ui_original_font_size",15)
+    ledger_zoom_button.add_theme_font_size_override("font_size",18)
+    ledger_zoom_button.set_meta("ui_original_font_size",18)
     ledger_zoom_button.tooltip_text = "Switch to 200% ledger text and vertical scrolling; normal view retains charts."
-    ledger_back_button = _button(ledger_ui, "BACK TO DESK", Vector2(619,20), Vector2(118,41), _close_ledger, "navigation")
-    ledger_back_button.add_theme_font_size_override("font_size",14)
-    ledger_back_button.set_meta("ui_original_font_size",14)
+    ledger_back_button = _button(ledger_ui, "BACK", Vector2(619,20), Vector2(118,41), _close_ledger, "navigation")
+    ledger_back_button.add_theme_font_size_override("font_size",18)
+    ledger_back_button.set_meta("ui_original_font_size",18)
+    ledger_back_button.tooltip_text = "Return to shop desk."
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
     keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
     keepsake_album_picture = TextureRect.new()
@@ -10555,9 +10557,14 @@ func _prepare_ledger_zoom() -> void:
     controls.append_array(ledger_zoom_actions)
     for control in controls:
         ledger_zoom_originals[control] = {"position":control.position,"size":control.size,"minimum":control.custom_minimum_size,"pivot":control.pivot_offset}
+        if control is Button:
+            ledger_zoom_originals[control]["text"] = control.text
+            ledger_zoom_originals[control]["tooltip"] = control.tooltip_text
         control.set_meta("ledger_zoom_scalable",true)
     ledger_zoom_hint = _text(ledger_ui,Vector2(24,84),Vector2(1112,42),13,Color("eee8d8"))
-    ledger_zoom_hint.text = "Text view · Focus text: Left/Right or D-pad scroll · PgUp/PgDn"
+    ledger_zoom_hint.name = "LedgerReaderHint"
+    ledger_zoom_hint.autowrap_mode = TextServer.AUTOWRAP_OFF
+    ledger_zoom_hint.text = "Text view · Focus text · Left/Right or PgUp/PgDn scroll"
     ledger_zoom_hint.set_meta("ledger_zoom_scalable",true)
     ledger_zoom_hint.hide()
     ledger_zoom_scroll = ScrollContainer.new()
@@ -10585,6 +10592,7 @@ func _prepare_ledger_zoom() -> void:
     ledger_zoom_column.add_child(ledger_zoom_picture)
     ledger_zoom_picture.hide()
     ledger_zoom_readout = _text(ledger_zoom_column,Vector2.ZERO,Vector2(1080,0),19,Color("eee8d8"))
+    ledger_zoom_readout.name = "LedgerReaderText"
     ledger_zoom_readout.set_meta("ledger_zoom_scalable",true)
     ledger_zoom_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     ledger_zoom_readout.add_theme_constant_override("line_spacing",8)
@@ -10608,9 +10616,10 @@ func _layout_ledger_zoom_content() -> void:
     # The header always contains the title, zoom and return. Other live
     # actions occupy only the number of rows needed by the active ledger page.
     _ledger_zoom_rect(ledger_heading,Vector2(24,8),Vector2(680,90))
-    _ledger_zoom_rect(ledger_zoom_button,Vector2(710,14),Vector2(178,58))
-    _ledger_zoom_rect(ledger_back_button,Vector2(896,14),Vector2(240,58))
+    _ledger_zoom_rect(ledger_zoom_button,Vector2(710,14),Vector2(190,58))
+    _ledger_zoom_rect(ledger_back_button,Vector2(908,14),Vector2(228,58))
     _ledger_zoom_rect(ledger_zoom_hint,Vector2(24,104),Vector2(1112,44))
+    _ledger_zoom_button_details()
     var visible_actions: Array[Button] = []
     for button in ledger_zoom_actions:
         if button.visible:
@@ -10631,7 +10640,10 @@ func _layout_ledger_zoom() -> void:
         ledger_ui.size = dimensions
         _center_panel(ledger_ui)
         ledger_zoom_button.text = "200%: ON" if ledger_zoom_active else "200%"
-        ledger_zoom_button.tooltip_text = "Restore regular ledger charts." if ledger_zoom_active else "Switch to 200% ledger text and vertical scrolling; normal view retains charts."
+        # Disable wrapping before doubling the heading in the old narrow rectangle.
+        ledger_heading.autowrap_mode = TextServer.AUTOWRAP_OFF if ledger_zoom_active else TextServer.AUTOWRAP_WORD_SMART
+        if ledger_zoom_active:
+            _ledger_zoom_rect(ledger_heading,Vector2(24,8),Vector2(680,90))
         _apply_accessibility_node(ledger_ui)
         if not ledger_zoom_active:
             for item in ledger_zoom_originals:
@@ -10641,6 +10653,10 @@ func _layout_ledger_zoom() -> void:
                 control.position = original["position"]
                 control.size = original["size"]
                 control.pivot_offset = original["pivot"]
+                if control is Button:
+                    control.tooltip_text = original["tooltip"]
+                    if control.has_meta("input_detail"):
+                        control.remove_meta("input_detail")
             ledger_zoom_scroll.hide()
             ledger_zoom_hint.hide()
             # Recompute page-dependent compact positions and visibility.
@@ -10656,7 +10672,30 @@ func _layout_ledger_zoom() -> void:
     ledger_zoom_hint.show()
     ledger_zoom_scroll.show()
     _layout_ledger_zoom_content()
+    # Godot 4.4 defers minimum-size notifications after theme, text and
+    # visibility changes. Reapply geometry when those changes have settled.
+    if not get_tree().process_frame.is_connected(_layout_ledger_zoom_content):
+        get_tree().process_frame.connect(_layout_ledger_zoom_content,CONNECT_ONE_SHOT)
     _refresh_ledger_zoom_data()
+
+func _ledger_zoom_button_details() -> void:
+    # No hover overlay should obscure an enlarged reader or another action.
+    # F2 / Y still reads the exact description of the currently focused button.
+    var buttons: Array[Button] = [ledger_zoom_button,ledger_back_button]
+    buttons.append_array(ledger_zoom_actions)
+    for button in buttons:
+        var original: Dictionary = ledger_zoom_originals[button]
+        var detail: String = str(original["tooltip"]) if button.text == str(original["text"]) else button.text
+        if button == ledger_zoom_button:
+            detail = "Restore regular ledger charts."
+        elif button == keepsake_album_prev or button == keepsake_album_next:
+            detail = ("Previous" if button == keepsake_album_prev else "Next") + (" notice." if notice_history_mode else " album item.")
+        elif button.text == "CASH FLOW":
+            detail = "View completed business days. Cash movement, not accounting profit."
+        elif button.text == "LEDGER" or button.text == "BUSINESS LEDGER":
+            detail = "Return to business ledger."
+        button.set_meta("input_detail",detail)
+        button.tooltip_text = ""
 
 func _ledger_zoom_lines(labels: Array, group_size: int = 0) -> String:
     var lines: PackedStringArray = []
@@ -11336,9 +11375,9 @@ func _toggle_keepsake_album() -> void:
         keepsake_album_index = maxi(0, last_keepsake_index)
     _refresh_keepsake_album()
     _focus_menu_controls(ledger_ui, "", true)
-    if ledger_ui.is_visible_in_tree() and not ledger_zoom_active and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
+    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
         _request_ui_cue("transition")
-        if ui_vfx != null:
+        if ui_vfx != null and not ledger_zoom_active:
             ui_vfx.call("play_accent", "album_fade")
     if spoken_ui and keepsake_album_mode:
         _speak_short(keepsake_album_caption.text)
@@ -11355,9 +11394,9 @@ func _turn_keepsake_page(direction: int) -> void:
     _refresh_keepsake_album()
     # Only an intentional page change to an already discovered story.
     # Ordinary refresh, locked pages and reopening the ledger are quiet.
-    if ledger_ui.is_visible_in_tree() and not ledger_zoom_active and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
+    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
         _request_ui_cue("transition")
-        if ui_vfx != null:
+        if ui_vfx != null and not ledger_zoom_active:
             ui_vfx.call("play_accent", "paper")
     if spoken_ui:
         _speak_short(keepsake_album_caption.text)

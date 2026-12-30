@@ -148,6 +148,9 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         for button in shop.get("ledger_zoom_actions"):
             if button.visible:
                 controls.append(button)
+                if not button.tooltip_text.is_empty() or not button.has_meta("input_detail"):
+                    push_error("LEDGER ZOOM QA: hover tooltip could obscure controls")
+                    return false
                 if button.get_theme_font_size("font_size")!=2*int(button.get_meta("ui_original_font_size")):
                     push_error("LEDGER ZOOM QA: action font not doubled")
                     return false
@@ -159,7 +162,7 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 return false
             for j in range(i):
                 if controls[j].get_rect().intersects(bounds):
-                    push_error("LEDGER ZOOM QA: target overlap " + str(control.name) + " / " + str(controls[j].name))
+                    push_error("LEDGER ZOOM QA: target overlap %s %s / %s %s" % [control.name,bounds,controls[j].name,controls[j].get_rect()])
                     return false
         if lane.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or column.size.x > lane.size.x or body.clip_text or body.get_theme_font_size("font_size") != 2*int(body.get_meta("ui_original_font_size")) or body.text.is_empty() or body.text!=str(shop.call("_ledger_zoom_text")):
             push_error("LEDGER ZOOM QA: text bounds or content invalid")

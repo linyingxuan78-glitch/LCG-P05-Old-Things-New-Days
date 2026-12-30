@@ -1212,6 +1212,7 @@ func _qa_ledger_zoom_bounds(shop: Node, problems: Array[String]) -> void:
     _check(panel.size.is_equal_approx(Vector2(1160,690)) and scroll.visible and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and column.size.x <= scroll.size.x and body.get_parent()==column and not body.clip_text,"Ledger zoom lane invalid: "+title.text,problems)
     _check(body.get_theme_font_size("font_size")==2*int(body.get_meta("ui_original_font_size")) and body.text == str(shop.call("_ledger_zoom_text")) and not body.text.is_empty(),"Ledger zoom text not doubled or missing current snapshot: "+title.text,problems)
     var surfaces: Array = [title,shop.get("ledger_zoom_hint"),scroll,shop.get("ledger_zoom_button"),shop.get("ledger_back_button")]
+    _check(str(shop.call("_accessible_button_description",shop.get("ledger_zoom_button"))).contains("Restore regular ledger charts"),"Zoom action lost its explicit reading detail",problems)
     for button in shop.get("ledger_zoom_actions"):
         if button.visible:
             surfaces.append(button)
@@ -1219,9 +1220,11 @@ func _qa_ledger_zoom_bounds(shop: Node, problems: Array[String]) -> void:
     for i in range(surfaces.size()):
         var item: Control = surfaces[i]
         var extent := Rect2(item.position,item.size.max(item.get_combined_minimum_size()))
+        if item is Button:
+            _check(item.tooltip_text.is_empty() and item.has_meta("input_detail"),"Ledger tooltips must not overlay 200% controls: "+item.text,problems)
         _check(rect.grow(0.5).encloses(extent),"Ledger zoom target outside panel: %s / %s" % [title.text,item.name],problems)
         for j in range(i):
-            _check(not surfaces[j].get_rect().intersects(extent),"Ledger zoom overlap: %s / %s / %s" % [title.text,item.name,surfaces[j].name],problems)
+            _check(not surfaces[j].get_rect().intersects(extent),"Ledger zoom overlap: %s / %s %s / %s %s" % [title.text,item.name,extent,surfaces[j].name,surfaces[j].get_rect()],problems)
     for source in ["ledger_text","ledger_trend_chart","ledger_stock_chart","ledger_market_chart","ledger_customer_chart","ledger_memory_panel","ledger_day_panel","ledger_world_panel","ledger_events_panel","ledger_product_panel","keepsake_album_scroll","keepsake_album_picture"]:
         _check(not (shop.get(source) as Control).visible,"Old fixed data surface visible in zoom: "+source,problems)
     var focused: Control=root.gui_get_focus_owner()
@@ -1321,6 +1324,7 @@ func _qa_ledger_zoom(shop: Node, problems: Array[String]) -> void:
     await process_frame
     _check(not bool(shop.get("ledger_zoom_200")) and panel.size.is_equal_approx(Vector2(770,565)) and not scroll.visible and (shop.get("ledger_trend_chart") as Control).visible and bool(shop.get("ledger_trend_mode")),"Compact chart or page not restored",problems)
     _check(back.position.is_equal_approx(Vector2(619,20)),"Compact return control position changed",problems)
+    _check(back.tooltip_text=="Return to shop desk." and not back.has_meta("input_detail") and zoom.tooltip_text.contains("Switch to 200%"),"Regular tooltips were not restored",problems)
     var after: Dictionary=shop.call("_build_save_payload")
     _check(prior==after and (shop.get("rng") as RandomNumberGenerator).state==rng_before,"Ledger reader modified business save or RNG",problems)
     shop.set("font_mode",original_font)

@@ -54,7 +54,10 @@ jobs:
           $ErrorActionPreference = 'Stop'
           & $env:GODOT_CONSOLE --path . --script res://tools/ci_capture_input_accessibility.gd --audio-driver Dummy --rendering-method gl_compatibility --rendering-driver opengl3 *>&1 |
             Out-File -FilePath 'documentation/windows_visual_previews/input_capture.log' -Encoding utf8
-          if ($LASTEXITCODE -ne 0) { throw 'Input visual capture failed' }
+          if ($LASTEXITCODE -ne 0) {
+            Get-Content 'documentation/windows_visual_previews/input_capture.log' | Select-String 'ERROR:|FAILED|QA:' -Context 0,2 | Select-Object -First 30
+            throw 'Input visual capture failed'
+          }
           $log = Get-Content 'documentation/windows_visual_previews/input_capture.log' -Raw
           if ($log -notmatch 'INPUT VISUAL QA PASS: 86 target frames' -or $log -match '(?im)(^|\s)(ERROR:|SCRIPT ERROR:|Parse Error:)') { throw 'Input visual capture not clean' }
       - name: Check eighty-six PNG headers and exact dimensions

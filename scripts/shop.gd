@@ -9737,10 +9737,31 @@ func _open_community_finale() -> void:
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _request_ui_cue("transition")
 
+# Give a real purchase a place in the story. Prefer a helped visit,
+# and keep the authored scene when a legacy save has no buyer history.
+func _community_purchase_memory() -> String:
+    var buyer: int=-1
+    for i in range(customer_last_purchase.size()):
+        var sku: int=customer_last_purchase[i]
+        if sku<0 or sku>=PRODUCTS.size() or customer_purchase_counts[i]<=0:
+            continue
+        if buyer<0 or (customer_last_purchase_helped[i] and not customer_last_purchase_helped[buyer]) or (customer_last_purchase_helped[i]==customer_last_purchase_helped[buyer] and customer_purchase_counts[i]>customer_purchase_counts[buyer]):
+            buyer=i
+    if buyer<0:
+        return ""
+    var item: String=str(PRODUCTS[customer_last_purchase[buyer]]["name"])
+    var name_text: String=str(SHOPPER_NAMES[buyer])
+    var detail: String="You helped %s find it." % name_text if customer_last_purchase_helped[buyer] else "%s chose it from your shelves." % name_text
+    return "Remember the %s?\n%s\n\n%d finds have gone home with %s." % [item,detail,customer_purchase_counts[buyer],name_text] if customer_purchase_counts[buyer]>1 else "Remember the %s?\n%s\n\nThat was their first find here." % [item,detail]
+
 func _refresh_community_finale_page() -> void:
     var scene_data: Dictionary = COMMUNITY_FINALE_SCENES[community_finale_page]
     community_finale_heading.text = str(scene_data["title"])
     community_finale_body.text = str(scene_data["body"])
+    if community_finale_page==1:
+        var memory: String=_community_purchase_memory()
+        if not memory.is_empty():
+            community_finale_body.text=memory
     community_finale_progress.text = "%d  /  %d" % [community_finale_page + 1, COMMUNITY_FINALE_SCENES.size()]
     community_finale_next.text = "FINISH & KEEP SHOPPING" if community_finale_page == COMMUNITY_FINALE_SCENES.size() - 1 else "NEXT CHAPTER"
 
@@ -11314,6 +11335,9 @@ func _product_recommendation(snap: Dictionary) -> String:
         return "Review price; shoppers exceeded budget."
     if int(snap["oldest"])>=3:
         return "Review stock age; demand is not guaranteed."
+    var interest: String=_project_interest(int(snap["sku"]))
+    if not interest.is_empty() and interest.length()<=50:
+        return interest
     return "Recorded outcomes only; not a demand forecast."
 
 # Scan once on request, not per rendered frame. Only actual missing
@@ -13215,6 +13239,9 @@ func _desk_catalogue_readout() -> String:
             item += " " + _reserve_move_description(i)
         if not desk_show_all and row_index >= 3:
             item += " Reveal with All 9."
+        var interest: String=_project_interest(i)
+        if not interest.is_empty():
+            item+=" "+interest
         result.append(item)
     return "\n".join(result)
 
@@ -16630,6 +16657,9 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             (row["supplier"] as Label).text = _catalogue_card_status(i, buy_block)
         var spoken_item: String = "%s. Supplier price %d dollars. Next unit selling price %d dollars. %d units in stock. Shared shelf %d of %d. %s." % [str(PRODUCTS[i]["name"]), _supplier_cost(i), _next_unit_price(i), stock[i], shared_count, SHELF_CAPACITY, condition]
         var supplier_status: String = "Supplier: %d available." % supplier_remaining[i] if available and in_supplier_stock else ("Supplier: unavailable today." if available else "Unlock after %d completed sales." % int(PRODUCTS[i]["unlock"]))
+        var interest: String=_project_interest(i)
+        if not interest.is_empty():
+            spoken_item+=" "+interest
         (row["buy"] as Button).tooltip_text = spoken_item + " " + supplier_status + " " + buy_explanation
         var stock_explanation: String = "Shared shelf is full. Sell an item to make room." if shared_count >= SHELF_CAPACITY else "Place carried item on shelf."
         (row["stock"] as Button).tooltip_text = spoken_item + " " + stock_explanation
@@ -17497,7 +17527,7 @@ func _customer_candidate_ordinal(sku: int) -> int:
     if sku<0 or sku>=stock.size() or stock[sku]<=0:
         return -1
     var last: int=stock[sku]-1
-    if last==0 or consignment_stock[sku]>0:
+    if last==0 or consignment_stock[sku]>0 or not is_instance_valid(customer):
         return last
     var records: Array=_condition_sequence(condition_shelf,sku,stock[sku])
     var best: int=last
@@ -17633,7 +17663,9 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         return
     var previous_shelf: int = _product_shelf(customer_target)
     customer_target = alternative
-    _mark_visit_assisted()
+    day_assisted_shoppers += 1
+    total_assisted_shoppers += 1
+    customer_helped_this_visit = true
     customer_phase = "enter"
     customer_wait = 0.0
     if shopper_reaction != null:
@@ -17852,6 +17884,17 @@ func _home_project_lead(buyer: int) -> int:
         if stock[sku]>0 or total_sales>=int(PRODUCTS[sku]["unlock"]):
             return sku
     return -1
+
+func _project_interest(sku: int) -> String:
+    if tutorial_active or sku<0 or sku>=PRODUCTS.size():
+        return ""
+    var names: PackedStringArray=[]
+    for buyer in range(customer_last_purchase.size()):
+        if _home_project_lead(buyer)==sku:
+            names.append(str(SHOPPER_NAMES[buyer]))
+    if names.is_empty():
+        return ""
+    return "Possible interest from " + ", ".join(names) + ". No order placed."
 
 func _project_line(previous: int, item: int) -> String:
     if previous<0 or previous>=HOME_PROJECT_PAIRS.size() or item not in HOME_PROJECT_PAIRS[previous]:
@@ -18124,14 +18167,10 @@ func _start_customer_help() -> void:
     if spoken_ui:
         _speak_short(help_notice, false)
 
-func _mark_visit_assisted() -> void:
-    if not customer_helped_this_visit:
-        day_assisted_shoppers += 1
-        total_assisted_shoppers += 1
-        customer_helped_this_visit = true
-
 func _resolve_customer_help_with_original() -> void:
-    _mark_visit_assisted()
+    # Recovered originals count as assisted sales only after payment.
+    # Keep the historic substitute-suggestion counters separate.
+    customer_helped_this_visit = true
     _begin_customer_pickup()
     if shopper_reaction != null:
         shopper_reaction.text = "+"
@@ -18893,7 +18932,9 @@ func _layout_financial_report() -> void:
         report_text.size = Vector2(585, 126)
         report_tomorrow.position = Vector2(35, 277)
         report_tomorrow.size = Vector2(582, 70)
-        report_continue.position = Vector2(181, 362)
+        report_tomorrow.size.y = maxf(70.0, report_tomorrow.get_combined_minimum_size().y)
+        report_continue.position = Vector2(181, maxf(362.0, report_tomorrow.get_rect().end.y+12.0))
+        panel_height = maxf(460.0, report_continue.get_rect().end.y+46.0)
     var dimensions: Vector2 = Vector2(650, panel_height)
     report_ui.custom_minimum_size = dimensions
     report_ui.size = dimensions

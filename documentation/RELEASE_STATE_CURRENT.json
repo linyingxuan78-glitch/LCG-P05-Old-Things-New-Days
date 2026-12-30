@@ -860,18 +860,6 @@
           "conclusion": "success"
         },
         {
-          "id": 52644338764,
-          "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
-          "id": 52644338707,
-          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
           "id": 52644338655,
           "name": "MAT E01 R01 Windows coverage (internal)",
           "status": "completed",
@@ -880,6 +868,18 @@
         {
           "id": 52644338756,
           "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52644338707,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52644338764,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
           "status": "completed",
           "conclusion": "success"
         }
@@ -937,13 +937,303 @@
         "import": "PASS",
         "startup": "PASS",
         "new_focus_qa": "PASS",
-        "internal_export": "IN_PROGRESS at audit snapshot"
+        "internal_export": "SUCCESS: full gated Windows workflow completed, including source-free standalone smoke test; artifact not promoted"
       },
-      "status": "Native Linux and Windows 24/24, 36 target frames and MAT success verified; W3 and gated Windows internal build still running at audit snapshot. No new EXE promoted."
+      "status": "All five workflows SUCCESS, 24/24 native on both platforms and 36 visual frames previously verified; no package promoted."
     },
     "mandatory_gates": "PRESERVED",
     "pending": "Other interfaces and world tooltip behavior, HUD/ledger 200% reflow, real mouse/controller and assistive technology, full nonvisual flow, photosensitivity independent checks, human Windows acceptance.",
     "audit": "documentation/FOCUS_FEEDBACK_AUDIT_2026-12-30.md",
     "next": "Continue HUD and ledger readable/reflowing layouts and extend focus/tooltip acceptance to other panels."
+  },
+  "ledger_text_reflow_increment": {
+    "scope": "Independent saved ledger 200% readable text mode. Original charts and snapshot model preserved; native page/action buttons and mode flags retained. Fixed heading, zoom and return; up to nine original live navigation buttons in dynamic three-column footer. Single focusable vertical reading surface, keyboard/controller scroll and explicit read aloud. Album keeps discovered product illustration, text and page navigation. World HUD hidden only behind enlarged ledger; normal ledger preserved. No new inventory or decoration mechanics.",
+    "basis": [
+      "https://docs.xbox.com/build/game-principles/accessibility/xag-deep-dives/xag-101-text-display",
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/112",
+      "https://learn.microsoft.com/en-us/gaming/accessibility/xbox-accessibility-guidelines/113"
+    ],
+    "initial": {
+      "commit": "982eedbb3f9dccaa36a986be644b57960a69d02c",
+      "workflow_snapshot": [
+        {
+          "id": 52646499486,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52646499577,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52646499409,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52646499501,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52646499447,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "local_probe": {
+        "engine": "Godot 4.8 extracted layout; not target full game",
+        "fonts": [
+          "Atkinson Hyperlegible Next",
+          "Inter"
+        ],
+        "visible_actions": 9,
+        "body_and_scroll": [
+          [
+            1088,
+            4181,
+            1112,
+            304
+          ],
+          [
+            1088,
+            3897,
+            1112,
+            304
+          ]
+        ],
+        "result": "PASS after increasing title / hint spacing; all 12 long title strings measured in both fonts; native tests and capture syntax checked.",
+        "limitations": "Separate compact back-label width probe found Inter 16px text 117px, near prior 118px allocation excluding padding; runtime check remains necessary."
+      },
+      "target_visual": {
+        "run": 52646499486,
+        "artifact": 18197862622,
+        "bytes": 8262048,
+        "sha256": "bb8f86276d74e6309fa08487d99c519061752192b50fb2d229b350fa879dc434",
+        "crc": "PASS",
+        "screenshots": 50,
+        "expected": 51,
+        "status": "FAIL: first compact-to-zoom heading and instruction overlap; remaining frames produced. Review additionally identified hover tooltip obscuring action region."
+      },
+      "native_linux": {
+        "run": 52646499409,
+        "artifact": 18197209809,
+        "sha256": "04ca19cfdeddd3381d5aaacecd94b1718a3cfc92cbd5feb92b33871feb31bc84",
+        "crc": "PASS",
+        "suites": "23/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "status": "FAIL: ledger geometry under actual tested font metrics."
+      },
+      "native_windows": {
+        "run": 52646499577,
+        "artifact": 18197227599,
+        "sha256": "792e5aabc90e70704a52858d289c03e89a2ce7af723f22dbac3561607c5dac4f",
+        "crc": "PASS",
+        "suites": "23/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "status": "FAIL: same ledger geometry failure, internal export gate not passed."
+      }
+    },
+    "mandatory_gates": "PRESERVED",
+    "pending": "World HUD full-size reflow and other panels, globally complete nonvisual flow, real physical input and assistive technology, independent photosensitivity and human Windows test. No whole-game 200% or accessibility certification.",
+    "audit": "documentation/LEDGER_TEXT_REFLOW_AUDIT_2026-12-30.md",
+    "next": "World HUD text hierarchy, reflow and notice accessibility; continuing other menus, independent photosensitivity and human evaluation.",
+    "first_correction": {
+      "commit": "2f326149ed5d259b5bfccdfea0b7707a53fe1a69",
+      "description": "Set enlarged heading and hint nonwrapping before font switch; widened header zoom control; shorter BACK return label; remove enlarged hover tooltips while F2/Y retains input detail; restore compact tooltips and album transition audio; deferred reflow after minimum-size notifications; stronger tooltip and overlap diagnostics.",
+      "workflow_snapshot": [
+        {
+          "id": 52647511683,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52647511669,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52647511640,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52647511727,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52647511642,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ],
+      "target_visual": {
+        "run": 52647511669,
+        "artifact": 18198641448,
+        "bytes": 8342808,
+        "sha256": "66b07eb2dbb81f948ec6ee64cf34f696b3e5988cb83a524b2be500b93ce95cbc",
+        "crc": "PASS",
+        "screenshots": 51,
+        "ledger_screenshots": 15,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS",
+        "review": "All 15 ledger images in contact sheets reviewed. Header and actions separate, tooltips no longer overlay. A line partly visible at the scroll edge is expected. Compact screenshot shows direct test-fixture cash/day in ledger while world HUD still reflects opening state; does not prove real transaction/HUD synchronisation."
+      },
+      "native_linux": {
+        "run": 52647511640,
+        "artifact": 18198441101,
+        "sha256": "0e9f5b48f8aa7ab0b247f3b14950075f6ad3e1ce34ecab14ebaab548621ccec1",
+        "crc": "PASS",
+        "suites": "23/24",
+        "status": "FAIL: native hint height 52 and 74px buttons exceeded fixed 44px and 58px layout assumptions; import/startup clean."
+      },
+      "native_windows": {
+        "run": 52647511642,
+        "artifact": 18198337600,
+        "sha256": "dbe710869aecbd7b1935d5c214f5efcb10513398c1408b09e8b6cc11887ae1fd",
+        "crc": "PASS",
+        "suites": "23/24",
+        "status": "FAIL: same actual minimum height geometry; import/startup clean, internal build not promoted."
+      }
+    },
+    "second_correction": {
+      "commit": "65ed2e0b8a271321b0ed6638f3fd854547581ce0",
+      "description": "Compute actual intrinsic hint and tallest visible action height, plus real header bottom and 8/10/12px spacing. Resize vertical reading lane above actions; strengthen extent-vs-extent pairwise test plus at least 160 logical pixels for scroll surface. No reduced font or clipped action label; no gameplay change.",
+      "workflow_snapshot": [
+        {
+          "id": 52648125091,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52648125215,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52648125030,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52648125070,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52648125025,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "local_probe": {
+        "engine": "Godot 4.8 extracted layout only with artificially enlarged native stylebox margins to exercise taller-than-reported target measurements",
+        "fonts": [
+          "Atkinson Hyperlegible Next",
+          "Inter"
+        ],
+        "actions": 9,
+        "measured_rows": [
+          84,
+          80
+        ],
+        "measured_hints": [
+          59,
+          57
+        ],
+        "measured_scrollers": [
+          207,
+          221
+        ],
+        "result": "PASS: all active controls and enlarged reader fit, single vertical lane; not a target 4.4.1 game certification."
+      },
+      "status": "Linux/Windows native 24/24, target visual 51/51 and MAT success; W3 and Windows export/smoke remain in progress at observation. Release HOLD.",
+      "target_visual": {
+        "run": 52648125030,
+        "artifact": 18199330086,
+        "bytes": 8320663,
+        "sha256": "3559866a0d3d9bb6f2a0bb9696d1ac12f5ef78ae2daba35da10a72395f46762c",
+        "crc": "PASS",
+        "screenshots": 51,
+        "ledger_screenshots": 15,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS",
+        "review": "All 15 exact-source ledger contact-sheet views inspected. No visible overlapping action rows, header/instruction collision or tooltip overlays. Cropped portions at scroll viewport edge are expected. Compact fixture direct cash/day injection does not refresh world HUD; no claim of transaction/HUD synchronisation."
+      },
+      "native_linux": {
+        "run": 52648125070,
+        "artifact": 18198386660,
+        "sha256": "a8d06aee2f071b2af74291a50ebaf3ab677035a8b44ce69487840ba3c00c4b35",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "ledger_qa": "PASS"
+      },
+      "native_windows": {
+        "run": 52648125091,
+        "artifact": 18199140018,
+        "sha256": "1106075db50c4bdcadac956c055c511c7452a0e417600aeb6f3ded8eff2d3be3",
+        "crc": "PASS",
+        "suites": "24/24",
+        "import": "PASS",
+        "startup": "PASS",
+        "ledger_qa": "PASS",
+        "internal_export": "In progress at observation; standalone and final artifact not verified or promoted."
+      },
+      "mat": {
+        "run": 52648125025,
+        "status": "SUCCESS"
+      },
+      "w3": {
+        "run": 52648125215,
+        "status": "IN PROGRESS at observation"
+      }
+    }
   }
 }

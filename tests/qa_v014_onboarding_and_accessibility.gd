@@ -1209,7 +1209,7 @@ func _qa_ledger_zoom_bounds(shop: Node, problems: Array[String]) -> void:
     await process_frame
     await process_frame
     var rect := Rect2(Vector2.ZERO,panel.size)
-    _check(panel.size.is_equal_approx(Vector2(1160,690)) and scroll.visible and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and column.size.x <= scroll.size.x and body.get_parent()==column and not body.clip_text,"Ledger zoom lane invalid: "+title.text,problems)
+    _check(panel.size.is_equal_approx(Vector2(1160,690)) and scroll.visible and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and column.size.x <= scroll.size.x and body.get_parent()==column and not body.clip_text and scroll.size.y>=160.0,"Ledger zoom lane invalid: "+title.text,problems)
     _check(body.get_theme_font_size("font_size")==2*int(body.get_meta("ui_original_font_size")) and body.text == str(shop.call("_ledger_zoom_text")) and not body.text.is_empty(),"Ledger zoom text not doubled or missing current snapshot: "+title.text,problems)
     var surfaces: Array = [title,shop.get("ledger_zoom_hint"),scroll,shop.get("ledger_zoom_button"),shop.get("ledger_back_button")]
     _check(str(shop.call("_accessible_button_description",shop.get("ledger_zoom_button"))).contains("Restore regular ledger charts"),"Zoom action lost its explicit reading detail",problems)
@@ -1224,7 +1224,7 @@ func _qa_ledger_zoom_bounds(shop: Node, problems: Array[String]) -> void:
             _check(item.tooltip_text.is_empty() and item.has_meta("input_detail"),"Ledger tooltips must not overlay 200% controls: "+item.text,problems)
         _check(rect.grow(0.5).encloses(extent),"Ledger zoom target outside panel: %s / %s" % [title.text,item.name],problems)
         for j in range(i):
-            _check(not surfaces[j].get_rect().intersects(extent),"Ledger zoom overlap: %s / %s %s / %s %s" % [title.text,item.name,extent,surfaces[j].name,surfaces[j].get_rect()],problems)
+            _check(not Rect2(surfaces[j].position,surfaces[j].size.max(surfaces[j].get_combined_minimum_size())).intersects(extent),"Ledger zoom overlap: %s / %s %s / %s %s" % [title.text,item.name,extent,surfaces[j].name,surfaces[j].get_rect()],problems)
     for source in ["ledger_text","ledger_trend_chart","ledger_stock_chart","ledger_market_chart","ledger_customer_chart","ledger_memory_panel","ledger_day_panel","ledger_world_panel","ledger_events_panel","ledger_product_panel","keepsake_album_scroll","keepsake_album_picture"]:
         _check(not (shop.get(source) as Control).visible,"Old fixed data surface visible in zoom: "+source,problems)
     var focused: Control=root.gui_get_focus_owner()

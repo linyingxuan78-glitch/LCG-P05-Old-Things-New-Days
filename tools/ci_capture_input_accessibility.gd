@@ -161,10 +161,10 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 push_error("LEDGER ZOOM QA: target outside panel " + str(control.name))
                 return false
             for j in range(i):
-                if controls[j].get_rect().intersects(bounds):
+                if Rect2(controls[j].position,controls[j].size.max(controls[j].get_combined_minimum_size())).intersects(bounds):
                     push_error("LEDGER ZOOM QA: target overlap %s %s / %s %s" % [control.name,bounds,controls[j].name,controls[j].get_rect()])
                     return false
-        if lane.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or column.size.x > lane.size.x or body.clip_text or body.get_theme_font_size("font_size") != 2*int(body.get_meta("ui_original_font_size")) or body.text.is_empty() or body.text!=str(shop.call("_ledger_zoom_text")):
+        if lane.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or lane.size.y < 160.0 or column.size.x > lane.size.x or body.clip_text or body.get_theme_font_size("font_size") != 2*int(body.get_meta("ui_original_font_size")) or body.text.is_empty() or body.text!=str(shop.call("_ledger_zoom_text")):
             push_error("LEDGER ZOOM QA: text bounds or content invalid")
             return false
         print("LEDGER ZOOM QA: single-axis readout and all active controls fit")

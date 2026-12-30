@@ -10613,22 +10613,30 @@ func _ledger_zoom_rect(control: Control, at: Vector2, dimensions: Vector2) -> vo
 func _layout_ledger_zoom_content() -> void:
     if not ledger_zoom_active:
         return
-    # The header always contains the title, zoom and return. Other live
-    # actions occupy only the number of rows needed by the active ledger page.
+    # Keep stable header targets but measure Godot's actual intrinsic
+    # minimums. Fallback fonts and platform font metrics can be taller than
+    # the bundled-font visual capture, even at the same nominal font size.
     _ledger_zoom_rect(ledger_heading,Vector2(24,8),Vector2(680,90))
     _ledger_zoom_rect(ledger_zoom_button,Vector2(710,14),Vector2(190,58))
     _ledger_zoom_rect(ledger_back_button,Vector2(908,14),Vector2(228,58))
-    _ledger_zoom_rect(ledger_zoom_hint,Vector2(24,104),Vector2(1112,44))
+    var header_bottom: float = maxf(ledger_heading.position.y+ledger_heading.size.y,maxf(ledger_zoom_button.position.y+ledger_zoom_button.size.y,ledger_back_button.position.y+ledger_back_button.size.y))
+    var hint_y: float = maxf(104.0,header_bottom+6.0)
+    var hint_height: float = maxf(44.0,ledger_zoom_hint.get_minimum_size().y)
+    _ledger_zoom_rect(ledger_zoom_hint,Vector2(24,hint_y),Vector2(1112,hint_height))
     _ledger_zoom_button_details()
     var visible_actions: Array[Button] = []
+    var row_height: float = 58.0
     for button in ledger_zoom_actions:
         if button.visible:
             visible_actions.append(button)
+            row_height = maxf(row_height,button.get_minimum_size().y)
     var rows: int = ceili(float(visible_actions.size())/3.0)
-    var start: float = 672.0-float(rows)*68.0
-    _ledger_zoom_rect(ledger_zoom_scroll,Vector2(24,152),Vector2(1112,start-164.0))
+    var row_stride: float = row_height+10.0
+    var start: float = 672.0-float(rows)*row_stride
+    var read_y: float = hint_y+ledger_zoom_hint.size.y+8.0
+    _ledger_zoom_rect(ledger_zoom_scroll,Vector2(24,read_y),Vector2(1112,start-read_y-12.0))
     for i in range(visible_actions.size()):
-        _ledger_zoom_rect(visible_actions[i],Vector2(24.0+float(i%3)*374.0,start+float(floori(float(i)/3.0))*68.0),Vector2(364,58))
+        _ledger_zoom_rect(visible_actions[i],Vector2(24.0+float(i%3)*374.0,start+float(floori(float(i)/3.0))*row_stride),Vector2(364,row_height))
 
 func _layout_ledger_zoom() -> void:
     if ledger_zoom_scroll == null:

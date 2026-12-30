@@ -105,10 +105,10 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 push_error("LIVE NOTICE QA: short notice expanded")
                 return false
         else:
-            if not more.visible or live.get_visible_line_count()!=4 or live.get_line_count()<=4 or not live.text.ends_with("END OF HUD NOTICE") or not more.text.contains("HUD DETAILS 200%") or more.get_rect().intersects(live.get_rect()) or context.position.y<0 or context.get_rect().intersects(panel.get_rect()):
+            if not more.visible or live.get_visible_line_count()<2 or live.get_visible_line_count()>4 or live.get_line_count()<=4 or not live.text.ends_with("END OF HUD NOTICE") or not more.text.contains("HUD DETAILS 200%") or more.get_rect().intersects(live.get_rect()) or context.position.y<0 or context.get_rect().intersects(panel.get_rect()):
                 push_error("LIVE NOTICE QA: bounded preview or full reading route invalid")
                 return false
-        print("LIVE NOTICE QA: four-row preview budget and full-reading route verified")
+        print("LIVE NOTICE QA: up-to-four-row preview budget and full-reading route verified")
     if panel == shop.get("settings_ui"):
         var guidance: Label = shop.get("keyboard_speech_help") as Label
         var detail: Label = shop.get("settings_detail_label") as Label

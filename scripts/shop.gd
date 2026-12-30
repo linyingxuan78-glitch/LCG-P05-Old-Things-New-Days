@@ -14888,23 +14888,33 @@ func _wrapped_hud_height(label: Label, width: float, minimum: float) -> float:
     return maxf(minimum, maxf(label.get_combined_minimum_size().y, ceilf(line_height * float(lines) + 4.0)))
 
 func _layout_world_notice() -> void:
-    if hud_message == null or hud_bottom_panel == null:
+    if hud_message == null or hud_bottom_panel == null or hud_notice_more == null:
         return
-    # Preserve the complete string for replay, speech and history. Only the
-    # transient world surface is restricted to four wrapped lines.
+    # Preserve the full string. Fit up to four natural-height lines plus a
+    # reading route within the live HUD budget, even with taller fallback fonts.
     hud_message.size.x = 636.0
+    hud_message.max_lines_visible = 4
     var font: Font = hud_message.get_theme_font("font")
     var line_height: float = font.get_height(hud_message.get_theme_font_size("font_size")) + float(hud_message.get_theme_constant("line_spacing"))
     var line_count: int = maxi(hud_message.get_line_count(), hud_message.text.count("\n")+1)
-    var preview_lines: int = mini(line_count, hud_message.max_lines_visible)
-    hud_message.size.y = maxf(38.0,maxf(hud_message.get_minimum_size().y,ceilf(line_height*float(preview_lines)+4.0)))
-    var height: float = hud_message.size.y + 12.0
-    if hud_notice_more != null:
-        hud_notice_more.visible = not hud_message.text.is_empty() and line_count > hud_message.max_lines_visible
-        if hud_notice_more.visible:
-            hud_notice_more.position.y = hud_message.position.y + hud_message.size.y + 4.0
-            hud_notice_more.size = Vector2(636.0,maxf(22.0,hud_notice_more.get_minimum_size().y))
-            height = hud_notice_more.position.y + hud_notice_more.size.y + 6.0
+    var cue_height: float = maxf(22.0, hud_notice_more.get_minimum_size().y)
+    var preview_lines: int = mini(line_count,4)
+    var body_height: float = 38.0
+    var overflow: bool = false
+    var height: float = 50.0
+    while true:
+        hud_message.max_lines_visible = preview_lines
+        body_height = maxf(38.0,maxf(hud_message.get_minimum_size().y,ceilf(line_height*float(preview_lines)+4.0)))
+        overflow = not hud_message.text.is_empty() and line_count > preview_lines
+        height = body_height + (cue_height + 16.0 if overflow else 12.0)
+        if height <= 180.0 or preview_lines <= 1:
+            break
+        preview_lines -= 1
+    hud_message.size.y = body_height
+    hud_notice_more.visible = overflow
+    if overflow:
+        hud_notice_more.position.y = hud_message.position.y + body_height + 4.0
+        hud_notice_more.size = Vector2(636.0,cue_height)
     hud_bottom_panel.size.y = height
     hud_bottom_panel.position.y = 702.0 - height
     _layout_context_action()
@@ -17147,7 +17157,7 @@ func _advance_day_clock(delta: float) -> bool:
 # history after the transient visual preview expires.
 func _advance_world_notice(delta: float) -> void:
     if message_time > 0.0 and not desk_ui.visible:
-        message_time -= delta
+        message_time = maxf(0.0,message_time-delta)
         if message_time <= 0.0:
             hud_message.text = ""
             _layout_world_notice()

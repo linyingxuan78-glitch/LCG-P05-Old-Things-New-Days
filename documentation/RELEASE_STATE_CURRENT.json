@@ -2186,17 +2186,86 @@
       "failures": 0,
       "extended": "Full shelf, sufficient funds, paid/free choice semantics PASS"
     },
-    "target_native": "PENDING",
+    "target_native": {
+      "source": "3c0ffc46b1ece0c62a48b7cc3216e95e26ee1128",
+      "linux": {
+        "run_id": 52671635838,
+        "artifact_id": 18208387073,
+        "sha256": "6e88a46350fc647344b8117fd76e300743d623323e4ce8f9540fd4baa77081d0",
+        "tests": "24/24",
+        "crc_verified": true,
+        "runner": "configured Xvfb; separate legacy unconfigured runner blocked"
+      },
+      "windows": {
+        "run_id": 52671635883,
+        "artifact_id": 18207669076,
+        "sha256": "f765f69da49f041472f8135779ae7f2f064899e7d24518814b8a4035c829dab5",
+        "tests": "24/24",
+        "crc_verified": true
+      }
+    },
     "target_visual": {
-      "expected_frames": 80,
-      "new_frames": 6,
-      "status": "PENDING"
+      "source": "3c0ffc46b1ece0c62a48b7cc3216e95e26ee1128",
+      "run_id": 52671635842,
+      "artifact_id": 18208985311,
+      "sha256": "b75fb3cff65b826632e78a0b6ff107a690650e815f711409afc855cc2acb0c39",
+      "frames": 80,
+      "crc_verified": true,
+      "reviewed_incident_frames": 6,
+      "status": "AUTOMATION PASS; pixel review identified incorrect outcome counter for appliance Set Aside"
     },
     "release_ready": false,
     "limitations": [
       "OS voice playback and real assistive device/low vision/fully blind play not verified.",
       "No new recorded dialogue or gameplay events.",
       "Incident comfort capture at existing large-text scale, not full 200% incident-specific reflow."
+    ],
+    "workflow_snapshot": [
+      {
+        "id": 52671635867,
+        "name": "MAT E01 R01 Windows coverage (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52671635883,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52671635838,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52671635842,
+        "name": "Input accessibility visual capture (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52671635836,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ]
+  },
+  "incident_metric_correction_increment": {
+    "date": "2026-12-30",
+    "base_source": "3c0ffc46b1ece0c62a48b7cc3216e95e26ee1128",
+    "scope": "Derive single result counter and named tooltip/READ narration from actual deltas; prioritize boxes for cleanup or zero-cash storage change, otherwise cash, then goodwill. No economic, inventory or save mechanics changed.",
+    "local_red": "Godot 4.8 extracted original production presentation block, 0/7 named-delta cases; appliance and private keepsake showed zero instead of one.",
+    "local_green": "Same engine and fixtures, corrected block 7/7, process exit 0. Covers box added (appliance, keepsake), cash spend, goodwill decrease, box removal, zero box change and no metric change.",
+    "target_native": "PENDING; existing 0156 suite asserts real decision state, icon and text",
+    "target_visual": "PENDING; retry capture now asserts actual box count and named delta",
+    "release_ready": false,
+    "limitations": [
+      "Local probe isolates presentation logic, not full native shop or real audio.",
+      "Single primary metric in visual result; current totals and result explanation remain available, no complete multi-metric visual redesign.",
+      "Real OS voice playback, independent nonvisual play, photosensitivity review and other outstanding release gates are not certified."
     ]
   }
 }

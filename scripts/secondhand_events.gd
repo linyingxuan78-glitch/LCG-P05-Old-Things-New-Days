@@ -406,20 +406,29 @@ func _choose(option: int) -> void:
     action_icon.texture = _icon("care" if goodwill > 0 else "check")
     outcome.text = result
     outcome.visible = true
+    # Present the metric that actually changed. A free Set Aside action
+    # can add a box without spending cash.
     var change: int = 0
     var result_icon: String = str((entry["options"] as Array)[option]["icon"])
-    if kind == "textile_surplus" or kind == "backroom_cleanup":
-        change = abs(backroom_boxes - old_boxes)
+    var box_delta: int = backroom_boxes - old_boxes
+    var cash_spent: int = old_cash - int(shop.get("cash"))
+    var goodwill_delta: int = goodwill - old_goodwill
+    var detail: String = "No change to cash, stored boxes or neighbour goodwill."
+    if kind in ["textile_surplus","backroom_cleanup"] or (cash_spent == 0 and box_delta != 0):
+        change = absi(box_delta)
         result_icon = "box"
-    elif kind == "appliance_check" or kind == "mixed_donation" or kind == "furniture_repair":
-        change = abs(int(shop.get("cash")) - old_cash)
-        result_icon = "cash" if change > 0 else result_icon
-    elif kind == "private_keepsake" or kind == "missing_price" or kind == "blocked_aisle":
-        change = abs(goodwill - old_goodwill)
-        result_icon = "care" if change > 0 else result_icon
+        detail = "Stored boxes unchanged." if box_delta == 0 else "Stored boxes %s by %d." % ["increased" if box_delta > 0 else "decreased",change]
+    elif cash_spent != 0:
+        change = absi(cash_spent)
+        result_icon = "cash"
+        detail = "Cash %s by %d %s." % ["decreased" if cash_spent > 0 else "increased",change,"dollar" if change == 1 else "dollars"]
+    elif goodwill_delta != 0:
+        change = absi(goodwill_delta)
+        result_icon = "care"
+        detail = "Neighbour goodwill %s by %d." % ["increased" if goodwill_delta > 0 else "decreased",change]
     outcome_picture.texture = _icon(result_icon)
     outcome_number.text = str(change)
-    outcome_number.tooltip_text = "This is the change in stored boxes, coins spent, or neighbour goodwill shown by the picture"
+    outcome_number.tooltip_text = detail
     outcome_picture.visible = true
     outcome_number.visible = true
     done_button.text = "CONTINUE"
@@ -485,7 +494,8 @@ func accessible_context_text() -> String:
     var stats: String = "Cash: %d %s. Stored boxes: %d of %d. Neighbour goodwill: %d of %d." % [cash_amount,"dollar" if cash_amount==1 else "dollars",backroom_boxes,MAX_BACKROOM,goodwill,MAX_GOODWILL]
     if panel_choice_consumed:
         var result: String = "Save failed. Check storage. Your choice is already applied. Retry saving without repeating it. " if result_save_pending else "Decision result. "
-        return result + outcome_summary + ". " + stats + (" Retry save to continue." if result_save_pending else " Continue returns without repeating the choice.")
+        var metric: String = outcome_number.tooltip_text if outcome_number != null and outcome_number.visible else ""
+        return result + outcome_summary + ". " + metric + " " + stats + (" Retry save to continue." if result_save_pending else " Continue returns without repeating the choice.")
     var entry: Dictionary = _current_case()
     var case_id: String = str(entry.get("id",""))
     return "Optional second-hand decision. " + heading.text + ". " + explanation.text + ". " + stats + " First choice: " + _choice_readout(first,case_id,0) + " Second choice: " + _choice_readout(second,case_id,1) + " Back returns without a decision."

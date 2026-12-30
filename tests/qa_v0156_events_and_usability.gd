@@ -327,6 +327,20 @@ func _run() -> void:
         sorter.call("_close")
         if bool(sorter.call("is_open")) or not (shop.get("desk_ui") as Panel).visible or int(shop.get("cash")) != cash_before_cleanup - 1:
             issues.append("Paid cleanup recovery did not return safely")
+        # Pixel review caught a zero result counter when Set Aside increased
+        # actual stored boxes. Assert named delta, image, and state here.
+        sorter.call("import_state", {"active_id":"appliance_check","handled":false,"boxes":0,"goodwill":0,"outcome":""}, int(shop.get("day")), int(shop.get("total_sales")))
+        sorter.call("open")
+        var appliance_cash: int = int(shop.get("cash"))
+        sorter.call("_choose",1)
+        var appliance_number: Label = sorter.get("outcome_number")
+        var appliance_picture: TextureRect = sorter.get("outcome_picture")
+        if int(sorter.get("backroom_boxes")) != 1 or int(shop.get("cash")) != appliance_cash or appliance_number.text != "1" or not appliance_number.tooltip_text.contains("Stored boxes increased by 1") or appliance_picture.texture == null or not appliance_picture.texture.resource_path.ends_with("box.svg"):
+            issues.append("Appliance Set Aside result did not match actual box delta")
+        if not str(sorter.call("accessible_context_text")).contains("Stored boxes increased by 1"):
+            issues.append("Appliance result delta missing from narration")
+        sorter.call("_close")
+        print("INCIDENT METRIC QA: actual Set Aside added one box, correct icon/count/narration, no cash change")
         # Unpriced and keepsake cases should never sell a privately owned or unchecked item.
         for index in range(1, 7):
             shop.call("_advance_day")

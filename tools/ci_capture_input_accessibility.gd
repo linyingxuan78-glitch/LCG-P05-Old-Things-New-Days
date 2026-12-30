@@ -118,9 +118,11 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         if reader_button.text!="READ" or reader_button.size.x<reader_button.get_combined_minimum_size().x or reader_button.get_rect().intersects(incident_heading.get_rect()) or not back_button.is_visible_in_tree():
             push_error("INCIDENT VISUAL QA: reader label or action clipped")
             return false
-        if label.contains("incident_retry") and back_button.text!="RETRY SAVE":
-            push_error("INCIDENT VISUAL QA: retry action missing")
-            return false
+        if label.contains("incident_retry"):
+            var metric: Label = incident.get("outcome_number")
+            if back_button.text != "RETRY SAVE" or metric.text != "1" or not metric.tooltip_text.contains("Stored boxes increased by 1"):
+                push_error("INCIDENT VISUAL QA: retry action or actual box delta missing")
+                return false
     if panel == shop.get("report_ui"):
         var report_reader: ScrollContainer=panel.get_node("ReportReader")
         var report_body: Label=report_reader.get_node("ReportColumn/ReportReadout")

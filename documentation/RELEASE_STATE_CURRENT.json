@@ -1238,7 +1238,7 @@
   },
   "hud_reader_increment": {
     "date": "2026-12-30",
-    "status": "Final Windows 24/24, visual 56/56, MAT and gated Windows/standalone workflow success; final Linux and W3 in progress at observation. Public release HOLD.",
+    "status": "ALL FIVE workflows completed successfully at pinned HUD reader source c504a9d; Windows and Linux native 24/24, visual 56/56, MAT, W3 and gated Windows/standalone workflow SUCCESS. No public release.",
     "audit": "documentation/HUD_READER_AUDIT_2026-12-30.md",
     "source": "c504a9d211c3c4b57926933723dd21ad72400972",
     "scope": "Paused HUD DETAILS 200% alternate reader; one vertical text lane; latest expired notice and current model plus world context before pause; refreshed world status on ledger/pause entry. No independent inventory, gameplay expansion, save schema change or global 200% claim.",
@@ -1341,24 +1341,6 @@
       "source": "c504a9d211c3c4b57926933723dd21ad72400972",
       "workflow_snapshot": [
         {
-          "id": 52652207595,
-          "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
-          "id": 52652207602,
-          "name": "LCG P05 native Godot QA",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
-          "id": 52652207540,
-          "name": "Input accessibility visual capture (internal)",
-          "status": "completed",
-          "conclusion": "success"
-        },
-        {
           "id": 52652207623,
           "name": "MAT E01 R01 Windows coverage (internal)",
           "status": "completed",
@@ -1367,6 +1349,24 @@
         {
           "id": 52652207597,
           "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52652207540,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52652207602,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52652207595,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
           "status": "completed",
           "conclusion": "success"
         }
@@ -1425,7 +1425,11 @@
       },
       "native_linux": {
         "run": 52652207602,
-        "status": "IN PROGRESS at observation"
+        "artifact": 18201130378,
+        "sha256": "40be98f21fa30931e537c00b5dedaf7cbb8d2de89eeba897fe4351a52758edfb",
+        "crc": "PASS",
+        "suites": "24/24",
+        "status": "PASS: import/startup clean"
       },
       "mat": {
         "run": 52652207623,
@@ -1433,7 +1437,7 @@
       },
       "w3": {
         "run": 52652207595,
-        "status": "IN PROGRESS at observation"
+        "status": "SUCCESS; exact W3 archive not independently re-reviewed in this increment"
       }
     },
     "mandatory_gates": "PRESERVED",
@@ -1444,5 +1448,284 @@
       "independent qualified photosensitivity evaluation; real Windows playtest"
     ],
     "next": "Bound the live notice preview while preserving the full message in the reader and ledger, then advance other mandatory UX/accessibility gaps."
+  },
+  "live_hud_notice_increment": {
+    "date": "2026-12-30",
+    "source": "aec105b49a52cd5b67e962df02e308cec013fce1",
+    "audit": "documentation/LIVE_HUD_NOTICE_AUDIT_2026-12-30.md",
+    "scope": "Live world transient notice max four wrapped lines, engine ellipsis and explicit PAUSE > HUD DETAILS 200% cue when overflow; unchanged complete raw string, history, speech, replay and timer policy. No gameplay expansion or save schema changes.",
+    "local_red": {
+      "engine": "Godot 4.8 isolated actual production layout functions",
+      "cases": 6,
+      "failed": 6,
+      "old_panel_height_range": [
+        683,
+        1287
+      ],
+      "old_context_top_range": [
+        -759,
+        -155
+      ],
+      "reason": "Unbounded content raised panel and context outside viewport."
+    },
+    "local_green": {
+      "engine": "Godot 4.8 isolated actual production layout functions; not a full target game run",
+      "fonts": [
+        "default",
+        "Atkinson Hyperlegible Next",
+        "Inter"
+      ],
+      "sizes": [
+        16,
+        18,
+        20
+      ],
+      "font_size_cases": 9,
+      "heights_range": [
+        134,
+        166
+      ],
+      "short_height": 50,
+      "status": "PASS: four/five line boundary, unbroken Unicode text fixture, expiration, complete raw text, context geometry and short-height restoration."
+    },
+    "mandatory_gates": "PRESERVED",
+    "pending": [
+      "complete nonvisual operation across all essential modes and actual assistive technologies",
+      "broader whole-game 200% access and full controls validation (keyboard, physical controllers, mouse alternatives)",
+      "qualified independent photosensitivity assessment and physical Windows human playtest",
+      "release rights/platform/archive/sign-off"
+    ],
+    "initial_source": "8bff8c46a7182b9a4c5b005eb548a1f42d15c6e5",
+    "initial_workflow_snapshot": [
+      {
+        "id": 52655652167,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52655652200,
+        "name": "Input accessibility visual capture (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52655652316,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "completed",
+        "conclusion": "failure"
+      },
+      {
+        "id": 52655652225,
+        "name": "MAT E01 R01 Windows coverage (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52655652168,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "failure"
+      }
+    ],
+    "initial_native_linux": {
+      "run": 52655652168,
+      "artifact": 18202360280,
+      "sha256": "4ceeba3b1a7450407c84841ca04de7dc9e75dc386596300fb7cd446b08892281",
+      "suites": "23/24",
+      "status": "FAIL: two height assertions, one expired timer assertion. Import/startup clean.",
+      "crc": "PASS"
+    },
+    "initial_native_windows": {
+      "run": 52655652316,
+      "artifact": 18202025592,
+      "sha256": "64e08c6553587d0de84e134a97ed37f3e79192d378d44e53aed00aabefd91e12",
+      "suites": "23/24",
+      "status": "FAIL: same assertions; gated export withheld.",
+      "crc": "PASS"
+    },
+    "initial_target_visual": {
+      "run": 52655652200,
+      "artifact": 18201114155,
+      "bytes": 9899309,
+      "sha256": "97670bd604ea930783caee9710d458072df1b4056cc44f0b9067de20bf4b4d29",
+      "crc": "PASS",
+      "frames": 60,
+      "new_frames_reviewed": 4,
+      "dimensions": [
+        [
+          960,
+          540
+        ],
+        [
+          1280,
+          720
+        ],
+        [
+          1920,
+          1080
+        ]
+      ],
+      "status": "PASS: all four new exact source thumbnails reviewed; clear ellipsis and entire overflow route text in normal and high contrast, short notice stays compact; no central overlap. Not a human test."
+    },
+    "correction": {
+      "description": "Fit the 180 logical-pixel budget by choosing up to four naturally sized rows rather than forcing four on taller font metrics; clamp expired timer to exactly zero; targeted assertions including forced taller spacing and explicit geometry diagnostics.",
+      "local_red_stress": {
+        "sizes": [
+          24,
+          28
+        ],
+        "fonts": [
+          "default",
+          "Atkinson",
+          "Inter"
+        ],
+        "failed_cases": 6,
+        "reason": "All timers below zero on expiration; five of six tall layout cases exceeded 180."
+      },
+      "local_green_stress": {
+        "sizes": [
+          16,
+          18,
+          20,
+          24,
+          28
+        ],
+        "fonts": [
+          "default",
+          "Atkinson",
+          "Inter"
+        ],
+        "cases": 15,
+        "heights_range": [
+          134,
+          174
+        ],
+        "short_range": [
+          50,
+          58
+        ],
+        "status": "PASS, including explicit newline boundaries, unbroken text, full raw source, context geometry, timer zero and return to compact state. Isolated Godot 4.8, not target native.",
+        "forced_line_spacing": {
+          "spacing": 28,
+          "font_size": 18,
+          "fonts": 3,
+          "long_heights": [
+            150,
+            146,
+            144
+          ],
+          "status": "PASS"
+        }
+      },
+      "workflow_snapshot": [
+        {
+          "id": 52656430291,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52656430289,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52656430271,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52656430284,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52656430344,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ],
+      "target_visual": {
+        "run": 52656430271,
+        "artifact": 18201792772,
+        "bytes": 9899314,
+        "sha256": "5c7e1cfae34c835ffe4a4636d41b9669d1fe4731a531901c92f3fb00944ac7d6",
+        "crc": "PASS",
+        "frames": 60,
+        "new_frames_reviewed": 4,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS; exact corrected-source frame thumbnails show ellipsis, full-reader route, compact short notice and no central overlap; comfort visual remains four lines."
+      },
+      "native_linux": {
+        "run": 52656430284,
+        "artifact": 18202675336,
+        "sha256": "efb64ea52c20993dbc180df31410bcac548209adbd13c0d5afc23459351c8963",
+        "suites": "23/24",
+        "status": "FAIL: artificially tall metrics single assertion; earlier screen budget and timer assertions no longer fail; clean import and startup.",
+        "crc": "PASS"
+      },
+      "native_windows": {
+        "run": 52656430344,
+        "artifact": 18202160794,
+        "sha256": "46b4193d490bc048e369f45b728ebe1b1076be99e9bd938313c30d6370066488",
+        "crc": "PASS",
+        "suites": "23/24",
+        "status": "FAIL: same artificial stress assertion; gated EXE withheld."
+      }
+    },
+    "status": "Corrected production visual 60/60 and MAT success; native 23/24 on same source due solely to artificial tall metrics test. Test-only revision rerunning two target native workflows; current 4.4.1 result pending. Release HOLD.",
+    "test_expectation_revision": {
+      "source": "aec105b49a52cd5b67e962df02e308cec013fce1",
+      "changed": "Existing artificial line-spacing test allowed one intact line when 180px budget requires it; retained unmodified font, full raw text, route visible, positive visible row count <=4, bound, and nonoverlap, added diagnostics. Standard real-font tests still require at least two rows and original suite unchanged; production/capture code unchanged from corrected source.",
+      "local_extreme_spacing": {
+        "size": 18,
+        "spacing": 60,
+        "fonts": 3,
+        "visible_rows": [
+          1,
+          1,
+          1
+        ],
+        "panel_heights": [
+          128,
+          126,
+          125
+        ],
+        "status": "PASS: demonstrates one line is legitimate under exaggerated metrics. Actual target failure not yet diagnosed by measured data."
+      },
+      "workflow_snapshot": [
+        {
+          "id": 52657016068,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52657016096,
+          "name": "LCG P05 native Godot QA",
+          "status": "in_progress",
+          "conclusion": null
+        }
+      ]
+    },
+    "production_source": "df2a6e19e44e25d8726515b956b22bf85623ab7e"
   }
 }

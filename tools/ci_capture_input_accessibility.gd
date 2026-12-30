@@ -48,6 +48,18 @@ func _volume_pixels(shop: Node3D, img: Image, label: String) -> bool:
         if not color_ok or left_ratio < limit or right_ratio < limit:
             push_error("VOLUME CONTRAST FAILED %s %s" % [label,slider.get_meta("read_aloud_label")])
             ok = false
+        var outline: Panel = slider.get_node_or_null("InputFocusOutline") as Panel
+        if outline == null or outline.visible != slider.has_focus():
+            push_error("VOLUME FOCUS OUTLINE STATE FAILED " + label)
+            ok = false
+        if slider.has_focus():
+            var outline_pixel: Color = _sample(img,Vector2(rect.position.x+rect.size.x*0.18,rect.position.y+1.5))
+            var expected_outline := Color("fff19a") if high else Color("f4d186")
+            var outline_ratio: float = _contrast(outline_pixel,bg)
+            print("VOLUME FOCUS OUTLINE %s %s ratio=%.2f rgb=%s" % [label,slider.get_meta("read_aloud_label"),outline_ratio,outline_pixel.to_html(false)])
+            if outline_ratio < 3.0 or Vector3(outline_pixel.r,outline_pixel.g,outline_pixel.b).distance_to(Vector3(expected_outline.r,expected_outline.g,expected_outline.b)) > 0.18:
+                push_error("VOLUME FOCUS OUTLINE PIXELS FAILED " + label)
+                ok = false
         if slider.has_focus() and is_equal_approx(slider.value,0.5):
             var grip_mark: Color = _sample(img,rect.get_center())
             print("VOLUME FOCUS MARK %s %s rgb=%s" % [label,slider.get_meta("read_aloud_label"),grip_mark.to_html(false)])
@@ -205,7 +217,7 @@ func _run_capture() -> void:
         ok = bool(shop.call("_choose_controller_button",int(sample[action]))) and ok
     var pad_buttons: Dictionary = shop.get("controller_action_buttons")
     var pad_binding: Button = pad_buttons["desk"] as Button
-    pad_binding.mouse_entered.emit()
+    pad_binding.grab_focus()
     ok = pad_binding.tooltip_text.is_empty() and (shop.get("controller_status") as Label).text.contains("R3") and ok
     ok = (await _shot(shop,"controller_rebound_comfort",compact,"controller_ui")) and ok
     ok = (await _shot(shop,"controller_rebound_comfort",normal,"controller_ui")) and ok
@@ -227,8 +239,22 @@ func _run_capture() -> void:
     ok = (await _shot(shop,"slider_mid_comfort",normal,"settings_ui")) and ok
     (sliders[2] as HSlider).grab_focus()
     (sliders[3] as HSlider).mouse_entered.emit()
-    ok = (sliders[3] as HSlider).tooltip_text.is_empty() and (shop.get("settings_detail_label") as Label).text.contains("VOICES") and ok
+    var detail: Label = shop.get("settings_detail_label") as Label
+    var detail_heading: Label = shop.get("settings_zoom_detail_heading") as Label
+    ok = (sliders[3] as HSlider).tooltip_text.is_empty() and detail.text.begins_with("SOUNDS") and detail_heading.text == "FOCUSED CONTROL" and ok
     ok = (await _shot(shop,"slider_mid_comfort",large,"settings_ui")) and ok
+    var motion := InputEventMouseMotion.new()
+    motion.relative = Vector2(4,2)
+    # Exercise the real connected GUI input signal. This is a synthetic
+    # mouse motion event, not a physical-device usability test.
+    (sliders[3] as HSlider).gui_input.emit(motion)
+    ok = detail.text.begins_with("VOICES") and detail_heading.text == "POINTER PREVIEW" and root.gui_get_focus_owner() == sliders[2] and ok
+    ok = (await _shot(shop,"slider_pointer_preview_comfort",large,"settings_ui")) and ok
+    var key := InputEventKey.new()
+    key.keycode = KEY_RIGHT
+    key.pressed = true
+    shop.call("_track_ui_detail_input",key)
+    ok = detail.text.begins_with("SOUNDS") and detail_heading.text == "FOCUSED CONTROL" and ok
     for i in range(sliders.size()):
         (sliders[i] as HSlider).value = 0.0 if i % 2 == 0 else 1.0
     ok = (await _shot(shop,"slider_limits_comfort",normal,"settings_ui")) and ok
@@ -245,7 +271,7 @@ func _run_capture() -> void:
     shop.call("_refresh_keyboard_keys")
     var keys: Dictionary = shop.get("keyboard_buttons")
     var move_binding: Button = keys["right"] as Button
-    move_binding.mouse_entered.emit()
+    move_binding.grab_focus()
     ok = move_binding.tooltip_text.is_empty() and (shop.get("keyboard_status") as Label).text.contains("Original") and ok
     ok = (await _shot(shop,"keyboard_replacement_comfort",compact,"keyboard_ui")) and ok
     ok = (await _shot(shop,"keyboard_replacement_comfort",normal,"keyboard_ui")) and ok
@@ -266,6 +292,17 @@ func _run_capture() -> void:
         await process_frame
         zoom_scroll.ensure_control_visible(last_setting)
         ok = (await _shot(shop,"settings_zoom_bottom",res,"settings_ui")) and ok
+    root.size = normal
+    await create_timer(0.55).timeout
+    (sliders[0] as HSlider).grab_focus()
+    await process_frame
+    await process_frame
+    (sliders[1] as HSlider).gui_input.emit(motion)
+    ok = detail.text.begins_with("MUSIC") and detail_heading.text == "POINTER PREVIEW" and root.gui_get_focus_owner() == sliders[0] and ok
+    ok = (await _shot(shop,"settings_zoom_preview",normal,"settings_ui")) and ok
+    shop.call("_track_ui_detail_input",key)
+    ok = detail.text.begins_with("MASTER") and detail_heading.text == "FOCUSED CONTROL" and ok
+    ok = (await _shot(shop,"settings_zoom_focus_return",normal,"settings_ui")) and ok
     shop.set("high_contrast",false)
     shop.call("_apply_accessibility")
     (sliders[0] as HSlider).grab_focus()
@@ -314,7 +351,7 @@ func _run_capture() -> void:
     shop.call("_toggle_desk_zoom")
     shop.call("_toggle_desk")
     if ok:
-        print("INPUT VISUAL QA PASS: 33 target frames; panel bounds, 200% settings and desk reflow and sampled volume track contrast")
+        print("INPUT VISUAL QA PASS: 36 target frames; panel bounds, 200% settings and desk reflow, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

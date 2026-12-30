@@ -357,6 +357,11 @@ var keyboard_title_hint: Label
 var keyboard_speech_help: Label
 var settings_detail_label: Label
 var settings_detail_owner: Control
+# Pointer preview follows real movement, not synthetic hover changes when
+# a keyboard/controller selection scrolls the panel.
+var ui_detail_pointer_preview: bool = false
+var ui_detail_preview_control: Control
+var ui_detail_generation: int = 0
 var keyboard_splash_hint: Label
 var keyboard_day_cancel: Button
 var keyboard_reno_back: Button
@@ -11701,7 +11706,7 @@ func _settings_zoom_guide_focus(focused: bool) -> void:
         mark.content_margin_left = 0.0
         mark.content_margin_right = 0.0
         keyboard_speech_help.add_theme_stylebox_override("normal",mark)
-        settings_detail_label.text = "SPEECH SHORTCUTS\nRead these instructions or use the read-focus shortcut. Tab continues to the next setting."
+        _focus_ui_detail(keyboard_speech_help)
         if spoken_ui:
             _speak_short(keyboard_speech_help.text)
     else:
@@ -11719,7 +11724,7 @@ func _toggle_settings_zoom() -> void:
     _layout_settings_zoom()
     _apply_accessibility_node(settings_ui)
     _focus_menu_controls(settings_ui,settings_zoom_button.text)
-    _show_settings_detail(settings_zoom_button)
+    _focus_ui_detail(settings_zoom_button)
     _save_audio_settings()
 
 func _settings_set_rect(control: Control, at: Vector2, dimensions: Vector2) -> void:
@@ -11784,13 +11789,18 @@ func _connect_settings_details() -> void:
         if child is Button or child is HSlider:
             var control: Control = child as Control
             _set_settings_detail(control,str(control.get_meta("input_detail",control.tooltip_text)))
-            control.mouse_entered.connect(_show_settings_detail.bind(control))
-            control.focus_entered.connect(_show_settings_detail.bind(control))
+            control.focus_entered.connect(_focus_ui_detail.bind(control))
+            control.gui_input.connect(_ui_detail_pointer_event.bind(control))
+            control.mouse_exited.connect(_ui_detail_pointer_exit.bind(control))
 
 func _show_settings_detail(control: Control) -> void:
     if settings_detail_label == null or control == null or not control.is_visible_in_tree():
         return
     settings_detail_owner = control
+    settings_zoom_detail_heading.text = "POINTER PREVIEW" if ui_detail_pointer_preview else "FOCUSED CONTROL"
+    if control == keyboard_speech_help:
+        settings_detail_label.text = "SPEECH SHORTCUTS\nRead these instructions or use the read-focus shortcut. Tab continues to the next setting."
+        return
     var detail: String = str(control.get_meta("input_detail",""))
     var label: String = ""
     if control is HSlider:
@@ -11891,21 +11901,108 @@ func _connect_input_details(panel: Control) -> void:
         if child is Button:
             var button: Button = child as Button
             _set_input_detail(button,button.tooltip_text)
-            button.mouse_entered.connect(_show_input_detail.bind(button))
-            button.focus_entered.connect(_show_input_detail.bind(button))
+            button.focus_entered.connect(_focus_ui_detail.bind(button))
+            button.gui_input.connect(_ui_detail_pointer_event.bind(button))
+            button.mouse_exited.connect(_ui_detail_pointer_exit.bind(button))
 
 func _show_input_detail(button: Button) -> void:
     if not button.is_visible_in_tree():
         return
     var detail: String = str(button.get_meta("input_detail",""))
     if detail.is_empty() or detail == button.text:
-        return
+        if ui_detail_pointer_preview:
+            return
+        detail = button.text
+        if button.get_parent() == keyboard_ui:
+            detail += ". " + _keyboard_mode_description()
+        elif button.get_parent() == controller_ui:
+            detail += ". Editor: default A, B and D-pad."
+    var prefix: String = "Preview: " if ui_detail_pointer_preview else "Focus: "
     if button.get_parent() == keyboard_ui and keyboard_pending.is_empty():
-        keyboard_status.text = detail
+        keyboard_status.text = prefix + detail
     elif button.get_parent() == controller_ui:
-        controller_status.text = detail
+        controller_status.text = prefix + detail
     # The picker and sticks retain their fixed instructions; current and
     # occupied choices are labelled, and the read command supplies detail.
+
+# Detail lanes distinguish pointer preview from focus. Never move focus just
+# because a pointer passes over a control; native activation is unchanged.
+func _detail_panel() -> Control:
+    var panel: Control = _active_controller_menu()
+    if panel == keyboard_ui and not keyboard_pending.is_empty():
+        return null
+    return panel if panel != null and panel in [settings_ui,keyboard_ui,controller_ui] else null
+
+func _detail_control_valid(control: Control, panel: Control) -> bool:
+    return is_instance_valid(control) and panel != null and panel.is_ancestor_of(control) and control.is_visible_in_tree() and (control.has_meta("input_detail") or control == keyboard_speech_help)
+
+func _render_ui_detail(control: Control, panel: Control) -> void:
+    if not _detail_control_valid(control,panel):
+        return
+    if panel == settings_ui:
+        _show_settings_detail(control)
+    elif control is Button:
+        _show_input_detail(control)
+
+func _focus_ui_detail(control: Control) -> void:
+    var panel: Control = _detail_panel()
+    if not _detail_control_valid(control,panel):
+        return
+    ui_detail_generation += 1
+    ui_detail_pointer_preview = false
+    ui_detail_preview_control = null
+    _render_ui_detail(control,panel)
+
+func _restore_ui_detail_focus() -> void:
+    # Invalidate earlier previews on navigation. Preserve successful remap
+    # feedback if there was no pointer preview to restore.
+    ui_detail_generation += 1
+    if not ui_detail_pointer_preview:
+        return
+    ui_detail_pointer_preview = false
+    ui_detail_preview_control = null
+    var panel: Control = _detail_panel()
+    var focused: Control = get_viewport().gui_get_focus_owner()
+    if _detail_control_valid(focused,panel):
+        _render_ui_detail(focused,panel)
+    elif panel == settings_ui and panel != null:
+        settings_detail_owner = null
+        settings_zoom_detail_heading.text = "CONTROL DETAILS"
+        settings_detail_label.text = "Select a control to read its purpose."
+
+func _preview_ui_detail(control: Control, generation: int) -> void:
+    if generation != ui_detail_generation:
+        return
+    var panel: Control = _detail_panel()
+    if not _detail_control_valid(control,panel):
+        _restore_ui_detail_focus()
+        return
+    if control == get_viewport().gui_get_focus_owner():
+        _restore_ui_detail_focus()
+        return
+    # Buttons without supplemental descriptions shouldn't replace a
+    # useful remap instruction with a redundant preview.
+    if panel != settings_ui and control is Button and str(control.get_meta("input_detail","")) in ["",control.text]:
+        _restore_ui_detail_focus()
+        return
+    ui_detail_pointer_preview = true
+    ui_detail_preview_control = control
+    _render_ui_detail(control,panel)
+
+func _ui_detail_pointer_event(event: InputEvent, control: Control) -> void:
+    # Actual GUI mouse movement is hit-tested by Godot (including clipping
+    # and modal bounds). A passive mouse_entered signal is not input intent.
+    if event is InputEventMouseMotion and event.relative.length_squared() > 0.0:
+        ui_detail_generation += 1
+        _preview_ui_detail(control,ui_detail_generation)
+
+func _ui_detail_pointer_exit(control: Control) -> void:
+    if ui_detail_pointer_preview and ui_detail_preview_control == control:
+        _restore_ui_detail_focus()
+
+func _track_ui_detail_input(event: InputEvent) -> void:
+    if event is InputEventKey and event.pressed:
+        _restore_ui_detail_focus()
 
 func _hide_controller_settings() -> void:
     for panel in [controller_ui,controller_pick_ui,controller_sticks_ui]:
@@ -13601,6 +13698,38 @@ func _apply_volume_slider_theme(slider: HSlider) -> void:
     slider.add_theme_icon_override("grabber",_volume_slider_grip(rim,false,doubled))
     slider.add_theme_icon_override("grabber_highlight",_volume_slider_grip(UI_FOCUS_CONTRAST_COLOR,true,doubled))
     slider.add_theme_icon_override("grabber_disabled",_volume_slider_grip(Color("b8b8b8"),false,doubled))
+    _apply_slider_focus_outline(slider)
+
+# Godot's highlighted thumb represents either hover or focus. Add a separate
+# high-contrast outline for actual input focus, independent of either thumb
+# state, without changing the slider's target size or consuming pointer input.
+func _apply_slider_focus_outline(slider: HSlider) -> void:
+    var outline: Panel = slider.get_node_or_null("InputFocusOutline") as Panel
+    if outline == null:
+        outline = Panel.new()
+        outline.name = "InputFocusOutline"
+        outline.mouse_filter = Control.MOUSE_FILTER_IGNORE
+        outline.focus_mode = Control.FOCUS_NONE
+        slider.add_child(outline)
+        outline.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+        slider.focus_entered.connect(_sync_slider_focus_outline.bind(slider))
+        slider.focus_exited.connect(_sync_slider_focus_outline.bind(slider))
+    var style := StyleBoxFlat.new()
+    style.bg_color = Color.TRANSPARENT
+    style.set_border_width_all(UI_FOCUS_WIDTH)
+    style.border_color = UI_FOCUS_CONTRAST_COLOR if high_contrast else UI_FOCUS_COLOR
+    style.set_corner_radius_all(4)
+    style.content_margin_left = 0.0
+    style.content_margin_right = 0.0
+    style.content_margin_top = 0.0
+    style.content_margin_bottom = 0.0
+    outline.add_theme_stylebox_override("panel",style)
+    _sync_slider_focus_outline(slider)
+
+func _sync_slider_focus_outline(slider: HSlider) -> void:
+    var outline: Panel = slider.get_node_or_null("InputFocusOutline") as Panel
+    if outline != null:
+        outline.visible = slider.has_focus()
 
 func _apply_accessibility_node(node: Node) -> void:
     if node is Label or node is Button or node is RichTextLabel:
@@ -16167,6 +16296,7 @@ func _handle_joypad_button(event: InputEvent) -> bool:
     var code: int = event.button_index
     if not PAD_PROFILE.supported_button(code):
         return false
+    _restore_ui_detail_focus()
     # Consume supported events even when a physical key is unassigned. Godot
     # default GUI bindings must not activate the retired Select or Back key.
     if keyboard_ui != null and keyboard_ui.visible and not keyboard_pending.is_empty():
@@ -16283,6 +16413,7 @@ func _pad_action_down(device: int, action: String) -> bool:
     return code >= 0 and Input.is_joy_button_pressed(device,code)
 
 func _input(event: InputEvent) -> void:
+    _track_ui_detail_input(event)
     if _capture_keyboard_binding(event):
         get_viewport().set_input_as_handled()
         return

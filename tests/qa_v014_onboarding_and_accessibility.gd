@@ -368,7 +368,7 @@ func _run() -> void:
     var detail_panel: Control = shop.get("keyboard_ui")
     var detail_was_visible: bool = detail_panel.visible
     detail_panel.visible = true
-    price_binding.mouse_entered.emit()
+    price_binding.grab_focus()
     _check((shop.get("keyboard_status") as Label).text.contains("Original") and str(shop.call("_accessible_button_description",price_binding)).contains("Original"), "Remap detail must remain visually and audibly available", problems)
     detail_panel.visible = detail_was_visible
     _check(str(shop.call("_display_binding","price_up","+")) == "C", "Visible price prompt does not reflect mapping", problems)
@@ -629,6 +629,7 @@ func _run() -> void:
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
+    await _qa_focus_precedence(shop, problems)
     await _qa_desk_zoom(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
@@ -1024,6 +1025,80 @@ func _qa_settings_zoom(shop: Node, problems: Array[String]) -> void:
     _check(master.get_theme_icon("grabber").get_size() == Vector2(18,18),"Compact slider grip did not restore",problems)
     done.pressed.emit()
     _check(not panel.visible,"Settings Done no longer closes the menu",problems)
+
+# Separate the real activation target from a pointer preview in both layouts.
+func _qa_focus_precedence(shop: Node, problems: Array[String]) -> void:
+    shop.call("_open_settings_menu")
+    var panel: Control = shop.get("settings_ui")
+    var heading: Label = shop.get("settings_zoom_detail_heading")
+    var detail: Label = shop.get("settings_detail_label")
+    var sliders: Array = (shop.get("volume_sliders") as Array).duplicate()
+    sliders.append(shop.get("narration_volume_slider"))
+    var master: HSlider = sliders[0]
+    var music: HSlider = sliders[1]
+    var sounds: HSlider = sliders[2]
+    var old_master: float = master.value
+    var old_music: float = music.value
+    var prior_contrast: bool = bool(shop.get("high_contrast"))
+    var motion := InputEventMouseMotion.new()
+    motion.relative = Vector2(4,2)
+    for zoom in [false,true]:
+        if zoom != bool(shop.get("settings_zoom_200")):
+            shop.call("_toggle_settings_zoom")
+            await process_frame
+        master.grab_focus()
+        await process_frame
+        await process_frame
+        _check(heading.text == "FOCUSED CONTROL" and detail.text.begins_with("MASTER"),"Focus lane does not identify the real target",problems)
+        var mark: Panel = master.get_node_or_null("InputFocusOutline") as Panel
+        var other: Panel = music.get_node_or_null("InputFocusOutline") as Panel
+        _check(mark != null and other != null and mark.visible and not other.visible and mark.mouse_filter == Control.MOUSE_FILTER_IGNORE and mark.focus_mode == Control.FOCUS_NONE and mark.size.is_equal_approx(master.size),"Focus-only slider marker must not consume input or change geometry",problems)
+        # A stationary cursor can enter a new element when layout scrolls,
+        # but must not overwrite the real selection's details.
+        music.mouse_entered.emit()
+        _check(detail.text.begins_with("MASTER"),"Passive hover overwrote focused slider",problems)
+        music.gui_input.emit(motion)
+        var generation: int = int(shop.get("ui_detail_generation"))
+        _check(root.gui_get_focus_owner() == master and heading.text == "POINTER PREVIEW" and detail.text.begins_with("MUSIC") and mark.visible and not other.visible,"Pointer preview changed the input focus or lost its own label",problems)
+        var value: float = master.value
+        var untouched: float = music.value
+        shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_LEFT if value > 0.0 else JOY_BUTTON_DPAD_RIGHT))
+        _check(not is_equal_approx(master.value,value) and is_equal_approx(music.value,untouched) and heading.text == "FOCUSED CONTROL" and detail.text.begins_with("MASTER"),"D-pad adjustment used preview instead of focus",problems)
+        shop.call("_preview_ui_detail",music,generation)
+        _check(heading.text == "FOCUSED CONTROL" and detail.text.begins_with("MASTER"),"Stale deferred pointer preview replaced new focus",problems)
+        music.gui_input.emit(motion)
+        music.mouse_exited.emit()
+        _check(heading.text == "FOCUSED CONTROL" and detail.text.begins_with("MASTER"),"Pointer exit left an unrelated preview",problems)
+        music.gui_input.emit(motion)
+        shop.call("_track_ui_detail_input",_qa_key(KEY_TAB))
+        _check(heading.text == "FOCUSED CONTROL" and detail.text.begins_with("MASTER"),"Keyboard navigation did not restore focus before GUI dispatch",problems)
+        sounds.grab_focus()
+        _check((sounds.get_node("InputFocusOutline") as Panel).visible and not mark.visible and detail.text.begins_with("SOUNDS"),"Focus outline or detail did not follow selection",problems)
+        for mode in [false,true]:
+            shop.set("high_contrast",mode)
+            shop.call("_apply_accessibility_node",panel)
+            var style: StyleBoxFlat = (sounds.get_node("InputFocusOutline") as Panel).get_theme_stylebox("panel") as StyleBoxFlat
+            _check(style.border_width_left == 3 and style.bg_color.a == 0.0 and style.border_color == (Color("fff19a") if mode else Color("f4d186")),"Slider focus outline style not distinct or reversible",problems)
+    if bool(shop.get("settings_zoom_200")):
+        shop.call("_toggle_settings_zoom")
+    master.value = old_master
+    music.value = old_music
+    shop.set("high_contrast",prior_contrast)
+    shop.call("_apply_accessibility_node",panel)
+    shop.call("_open_controller_ui")
+    var mappings: Dictionary = shop.get("controller_action_buttons")
+    var selected: Button = mappings["use"]
+    var preview: Button = mappings["desk"]
+    selected.grab_focus()
+    var status: Label = shop.get("controller_status")
+    _check(status.text.begins_with("Focus:") and status.text.contains("SELECT"),"Controller focus description absent",problems)
+    preview.gui_input.emit(motion)
+    _check(status.text.begins_with("Preview:") and root.gui_get_focus_owner() == selected,"Controller preview stole selected binding",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check((shop.get("controller_pick_ui") as Control).visible and str(shop.get("controller_pending")) == "use","Controller A selected hovered rather than focused binding",problems)
+    shop.call("_close_controller_picker")
+    shop.call("_close_controller_ui")
+    shop.call("_close_settings")
 
 # Exercise real existing purchase/stock/price/reserve callbacks in an enlarged
 # catalogue. The fixture uses deterministic tutorial and unlocked reserve state.

@@ -204,6 +204,91 @@ func _check_visit_outcomes(shop: Node, failures: Array[String]) -> void:
     shop.call("_new_game")
     print("VISIT OUTCOME QA: distinct reactions, actual insight, refusal ledger protection and exit continuity")
 
+# Full-scene regression: condition diversity, budget, actual shelf target,
+# spoken quote, locked basket, paid reserve and the player's next decision.
+func _check_fun_integration(shop: Node, failures: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var stock: Array=shop.get("stock")
+    var prices: Array=shop.get("prices")
+    stock[0]=2
+    prices[0]=18
+    shop.set("condition_shelf",{"0":[3,5]})
+    shop.call("_refresh_shelf",0)
+    _set_up_visitor(shop,0,18)
+    var actor: Node3D=shop.get("customer")
+    var before: Dictionary=shop.call("_build_save_payload")
+    _assert_true(bool(shop.call("_requested_item_available")),"Mixed-condition budget should allow the original",failures)
+    _assert_true("16 dollars" in str(shop.call("_customer_request_summary")),"Spoken request omitted actual affordable unit price",failures)
+    var holder: Node3D=(shop.get("product_visuals") as Array)[0]
+    var cheap: Node3D=null
+    for visual in holder.get_children():
+        if int(visual.get_meta("stock_sku",-1))==0 and int(visual.get_meta("condition_record",-1))==3:
+            cheap=visual
+            break
+    if cheap!=null:
+        var offset: int=int(cheap.get_meta("fixture_slot",-1))
+        var cell: Vector3=shop.call("_fixture_cell_layout","tech_bench",offset,false)
+        var expected: Vector3=holder.to_global(Vector3(float(cheap.get_meta("fixture_display_x",cell.x)),cell.y+0.15,0.48))
+        _assert_true((shop.call("_customer_merchandise_focus",0) as Vector3).distance_to(expected)<0.002,"Customer did not face affordable unit",failures)
+    else:
+        failures.append("Mixed-grade physical fixture missing")
+    _assert_true(before==shop.call("_build_save_payload"),"Budget browsing mutated commerce",failures)
+    shop.call("_route_customer_to_checkout")
+    var basket: Node3D=actor.get_node_or_null("CheckoutBasket") as Node3D
+    _assert_true(basket!=null and int(basket.get_meta("preview_ordinal",-1))==0 and int(basket.get_meta("preview_condition",-1))==3 and int(basket.get_meta("preview_asking_price",-1))==16,"Basket did not retain affordable physical unit",failures)
+    var quote: Dictionary=shop.call("_checkout_assessment")
+    _assert_true(quote.get("status")=="ready" and quote.get("price")==16,"Checkout disagrees with budget-aware quote",failures)
+    var cash_before: int=shop.get("cash")
+    shop.set("customer_phase","pay")
+    shop.call("_complete_sale")
+    var remaining: Dictionary=shop.get("condition_shelf")
+    _assert_true(stock[0]==1 and remaining.get("0")==[5] and int(shop.get("cash"))==cash_before+16,"Actual settlement must remove affordable unit and retain premium unit",failures)
+    shop.call("_dismiss_customer")
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var reserve: Array=shop.get("backroom_stock")
+    reserve[0]=1
+    shop.set("condition_reserve",{"0":[4]})
+    shop.set("cash",0)
+    _set_up_visitor(shop,0,30)
+    shop.call("_start_customer_help")
+    _assert_true(bool(shop.call("_can_recover_customer_request")) and "refill" in str(shop.call("_customer_help_recovery_hint")).to_lower(),"Paid reserve should help without new spending",failures)
+    shop.call("_toggle_desk")
+    shop.call("_jump_to_customer_request")
+    _assert_true(bool(shop.get("desk_backroom_mode")),"Find Item did not navigate to paid reserve",failures)
+    shop.call("_desk_stock_action",0)
+    _assert_true(int((shop.get("stock") as Array)[0])==1 and reserve[0]==0 and int(shop.get("cash"))==0,"Refill charged twice or moved wrong stock",failures)
+    shop.call("_jump_to_customer_request")
+    _assert_true(not bool(shop.get("desk_backroom_mode")) and bool(shop.call("_requested_item_available")),"Back to Help lost the recovered original",failures)
+    shop.call("_assist_from_desk")
+    _assert_true(bool(shop.get("customer_helped_this_visit")),"Successful paid reserve recovery did not preserve help outcome",failures)
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("day_product_demand",{"0":{"missing":2},"1":{"expensive":1}})
+    _assert_true("Retro Radio" in str(shop.call("_day_coaching_tip",2,1,0)),"Report did not name observed missing item",failures)
+    _assert_true(str(shop.call("_day_coaching_tip",0,0,0)).is_empty(),"Report invented an issue",failures)
+    _assert_true("Old Book Set" in str(shop.call("_day_coaching_tip",1,0,0,{"1":{"missing":1}})),"Yesterday's advice used today's misses",failures)
+    var last_items: Array=shop.get("customer_last_purchase")
+    var counts: Array=shop.get("customer_purchase_counts")
+    last_items[0]=1
+    counts[0]=1
+    var project_before: Dictionary=shop.call("_build_save_payload")
+    shop.call("_refresh_ledger_memory")
+    _assert_true(shop.call("_home_project_lead",0)==2 and "Possible next find: Table Lamp" in (shop.get("ledger_text") as Label).text,"Book purchase did not produce a lamp lead",failures)
+    _assert_true(project_before==shop.call("_build_save_payload"),"Looking at a lead modified the shop",failures)
+    shop.set("total_sales",40)
+    for prior in range(27):
+        last_items[0]=prior
+        var pair: Array=[]
+        for stage in [1,2]:
+            counts[0]=stage
+            var next_item: int=shop.call("_home_project_lead",0)
+            _assert_true(next_item>=0 and next_item<27 and next_item!=prior and not next_item in pair and not str(shop.call("_project_line",prior,next_item)).is_empty(),"Missing follow-up for %d at %d" % [prior,stage],failures)
+            pair.append(next_item)
+    shop.call("_new_game")
+    print("FUN INTEGRATION QA: budget-aware assortment, physical checkout, paid reserve help and evidence-led coaching")
+
 func _run() -> void:
     var packed: PackedScene = load("res://main.tscn") as PackedScene
     if packed == null:
@@ -218,6 +303,7 @@ func _run() -> void:
     var failures: Array[String] = []
     _check_merchandise_focus(shop,failures)
     _check_visit_outcomes(shop,failures)
+    _check_fun_integration(shop,failures)
 
     # Route motion uses actual elapsed time, including the last few centimetres.
     shop.call("_new_game")

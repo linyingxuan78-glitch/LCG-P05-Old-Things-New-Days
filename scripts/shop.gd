@@ -7169,6 +7169,7 @@ func _refresh_shelf(index: int) -> Node3D:
                     visual.set_meta("textile_display_ordinal",unit)
                 if sku == index:
                     added_visual = visual
+            visual.set_meta("sale_unit_index",unit)
             if slot in retail_raised_slots and str(SHELF_FIXTURE_PROFILES[slot])=="open_display":
                 var preferred_cell: int = _select_raised_fixture_cell(_fixture_stock_bounds(visual),preference,occupied)
                 if preferred_cell>=0:
@@ -9318,6 +9319,8 @@ func _jump_to_customer_request() -> void:
     if desk_show_all and desk_page == target_page:
         # A reversible shortcut back to the illustrated service choices.
         desk_show_all = false
+        if _requested_item_available():
+            desk_alternative_index = customer_target
         _refresh_ui()
         _focus_menu_controls(desk_ui)
         if desk_assist_button.visible and not desk_assist_button.disabled:
@@ -9325,11 +9328,12 @@ func _jump_to_customer_request() -> void:
         return
     desk_page = target_page
     desk_show_all = true
-    if stock[customer_target] > 0 and _next_unit_price(customer_target) > customer_budget:
+    desk_backroom_mode = _customer_can_refill_request()
+    if stock[customer_target] > 0 and _customer_candidate_price(customer_target) > customer_budget:
         desk_advanced = true
     _refresh_ui()
     _focus_menu_controls(desk_ui)
-    var action: String = "stock" if carrying == customer_target else ("minus" if stock[customer_target] > 0 and _next_unit_price(customer_target) > customer_budget else "buy")
+    var action: String = "stock" if desk_backroom_mode or carrying == customer_target else ("minus" if stock[customer_target] > 0 and _customer_candidate_price(customer_target) > customer_budget else "buy")
     if not _focus_desk_product(customer_target, action):
         desk_find_request.grab_focus()
     if spoken_ui:
@@ -9503,7 +9507,7 @@ func _can_offer_bargain() -> bool:
     # only offered when the buyer is slightly below the shelf price, not broke.
     if day < 2 or day_bargain_offers >= 1 or customer_target < 0:
         return false
-    var asking: int = _next_unit_price(customer_target)
+    var asking: int = _customer_candidate_price(customer_target)
     var supplier_due: int = int(PRODUCTS[customer_target]["cost"]) if consignment_stock[customer_target] > 0 else 0
     return stock[customer_target] > 0 and asking > customer_budget and customer_budget > supplier_due and customer_budget >= maxi(1, roundi(float(asking) * 0.80))
 
@@ -9514,7 +9518,7 @@ func _open_customer_bargain() -> void:
     customer_agreed_price = -1
     day_bargain_offers += 1
     customer_phase = "negotiating"
-    customer_bargain_description.text = "%s\nShelf price: $%d   |   Visitor offers: $%d\n\nYou may accept or politely keep your original price." % [str(PRODUCTS[customer_target]["name"]),_next_unit_price(customer_target),customer_bargain_offer]
+    customer_bargain_description.text = "%s\nShelf price: $%d   |   Visitor offers: $%d\n\nYou may accept or politely keep your original price." % [str(PRODUCTS[customer_target]["name"]),_customer_candidate_price(customer_target),customer_bargain_offer]
     customer_bargain_accept.text = "ACCEPT $%d" % customer_bargain_offer
     customer_bargain_accept.tooltip_text = "Accept the offer for %s at %d dollars. No payment until checkout." % [str(PRODUCTS[customer_target]["name"]),customer_bargain_offer]
     customer_bargain_ui.visible = true
@@ -9536,7 +9540,7 @@ func _accept_customer_bargain() -> void:
     if consignment_stock[customer_target] > 0 and customer_bargain_offer <= int(PRODUCTS[customer_target]["cost"]):
         _decline_customer_bargain()
         return
-    customer_agreed_price = mini(_next_unit_price(customer_target), customer_bargain_offer)
+    customer_agreed_price = mini(_customer_candidate_price(customer_target), customer_bargain_offer)
     day_bargain_accepted += 1
     customer_bargain_ui.visible = false
     _begin_customer_pickup()
@@ -11031,6 +11035,8 @@ func _ledger_zoom_lines(labels: Array, group_size: int = 0) -> String:
         var line: String = (labels[i] as Label).text
         if not line.is_empty():
             lines.append(line)
+            if group_size==4 and i%4==3 and labels[i] in ledger_memory_labels and not labels[i].tooltip_text.is_empty():
+                lines.append(labels[i].tooltip_text)
     return "\n".join(lines)
 
 func _ledger_zoom_text() -> String:
@@ -11588,6 +11594,12 @@ func _refresh_ledger_memory() -> void:
         ledger_memory_labels[base+3].text = "Last item: " + str(row["last_item"])
         for j in range(4):
             summary.append(ledger_memory_labels[base+j].text)
+        var lead: int=_home_project_lead(i)
+        var hint: String="Possible next find: %s." % str(PRODUCTS[lead]["name"]) if lead>=0 else ""
+        ledger_memory_labels[base+3].mouse_filter=Control.MOUSE_FILTER_PASS
+        ledger_memory_labels[base+3].tooltip_text=hint
+        if not hint.is_empty():
+            summary.append(hint)
     ledger_text.text = ". ".join(summary)
     _layout_ledger_memory()
 
@@ -11960,14 +11972,7 @@ func _refresh_ledger_data() -> void:
         var latest: Dictionary = daily_history.back()
         var feedback: Variant = latest.get("feedback", {})
         if feedback is Dictionary:
-            var tip: String = _day_coaching_tip(int(feedback.get("missing", 0)), int(feedback.get("expensive", 0)), int(latest.get("unserved_at_close", 0)))
-            var specific: String=""
-            if tip=="Tip: restock requested goods.":
-                specific=_product_issue_tip(latest.get("product_demand",{}),"missing")
-            elif tip=="Tip: review shelf prices.":
-                specific=_product_issue_tip(latest.get("product_demand",{}),"expensive")
-            if not tip.is_empty():
-                coaching=specific if not specific.is_empty() else tip
+            coaching = _day_coaching_tip(int(feedback.get("missing", 0)),int(feedback.get("expensive", 0)),int(latest.get("unserved_at_close", 0)),latest.get("product_demand",{}))
     if coaching.is_empty():
         coaching=_stock_age_tip()
     if not coaching.is_empty():
@@ -13168,7 +13173,7 @@ func _customer_accessible_summary() -> String:
         else:
             summary += "%d available choices. " % choices.size()
             if desk_alternative_index in choices:
-                summary += "Selected: %s, %d dollars. " % [str(PRODUCTS[desk_alternative_index]["name"]),_next_unit_price(desk_alternative_index)]
+                summary += "Selected: %s, %d dollars. " % [str(PRODUCTS[desk_alternative_index]["name"]),_customer_candidate_price(desk_alternative_index)]
             else:
                 summary += "Open the help choices to select an item. "
         summary += _customer_help_recovery_hint() + ". "
@@ -15648,11 +15653,14 @@ func _demand_message() -> String:
 # Actual category rotation is deterministic; random events are not promised.
 # Coaching is based on observed outcomes, not random promises or penalties.
 # Only the strongest recorded issue is shown, keeping the report brief.
-func _day_coaching_tip(missing: int, expensive: int, unserved: int) -> String:
+func _day_coaching_tip(missing: int, expensive: int, unserved: int, source: Variant = null) -> String:
+    var evidence: Variant = day_product_demand if source==null else source
     if missing > 0 and missing >= expensive and missing >= unserved:
-        return "Tip: restock requested goods."
+        var specific: String = _product_issue_tip(evidence,"missing")
+        return specific if not specific.is_empty() else "Tip: restock requested goods."
     if expensive > 0 and expensive >= unserved:
-        return "Tip: review shelf prices."
+        var specific: String = _product_issue_tip(evidence,"expensive")
+        return specific if not specific.is_empty() else "Tip: review shelf prices."
     if unserved > 0:
         return "Tip: allow time for checkout."
     return ""
@@ -16600,7 +16608,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             desk_tutorial_label.size.x = 395.0 if has_request else 565.0
         var on_request_page: bool = has_request and desk_page == floori(float(customer_target) / float(CATALOG_PAGE_SIZE))
         desk_find_request.text = "BACK TO HELP" if desk_show_all and on_request_page else "FIND ITEM"
-        desk_find_request.tooltip_text = "Return to the illustrated shopper choices." if desk_show_all and on_request_page else "Show the requested product in the catalogue."
+        desk_find_request.tooltip_text = "Return to the illustrated shopper choices." if desk_show_all and on_request_page else ("Refill from paid reserve at no extra cost." if has_request and _customer_can_refill_request() else "Show the requested product in the catalogue.")
     var tutorial_target: int = _tutorial_desk_target()
     for row_index in range(CATALOG_PAGE_SIZE):
         var i: int = _catalog_index(row_index)
@@ -16729,12 +16737,12 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             var original_ready: bool = substitute >= 0 and substitute == customer_target
             var choice_text: String = _customer_help_recovery_hint()
             if substitute >= 0:
-                choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), _next_unit_price(substitute)]
+                choice_text = ("Available now: %s · $%d" if original_ready else "Suggest: %s · $%d") % [str(PRODUCTS[substitute]["name"]), _customer_candidate_price(substitute)]
             desk_feature_caption.text = "%s needs help\nBudget $%d\n%s" % [str(PRODUCTS[customer_target]["name"]), customer_budget, choice_text]
             desk_assist_button.text = "USE REQUESTED ITEM" if original_ready else ("HELP SHOPPER" if substitute >= 0 else "LET SHOPPER GO")
-            desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), _next_unit_price(substitute), customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
+            desk_assist_button.tooltip_text = "Offer %s for $%d. Budget $%d. The shopper pays only at checkout." % [str(PRODUCTS[substitute]["name"]), _customer_candidate_price(substitute), customer_budget] if substitute >= 0 else "End the request without a sale. Use Find Item first if you want to try restoring the original request."
             if choices.size() > 1 and substitute in choices:
-                desk_next_alternative.tooltip_text = "Cycle through %d available choices. Current: %s, %d dollars. Select the help action to offer it." % [choices.size(),str(PRODUCTS[substitute]["name"]),_next_unit_price(substitute)]
+                desk_next_alternative.tooltip_text = "Cycle through %d available choices. Current: %s, %d dollars. Select the help action to offer it." % [choices.size(),str(PRODUCTS[substitute]["name"]),_customer_candidate_price(substitute)]
             desk_feature_caption.tooltip_text = _customer_request_summary() + " " + _customer_help_recovery_hint()
     _refresh_tutorial_ui()
     if secondhand_events != null:
@@ -17482,6 +17490,34 @@ func _dismiss_customer() -> void:
     customer_waypoint = 0
     customer_walk_phase = 0.0
 
+# Preserve the familiar last-unit default when affordable. Otherwise find
+# the closest price within budget, breaking equal prices newest first.
+# When nothing fits, the cheapest real unit is the bargaining reference.
+func _customer_candidate_ordinal(sku: int) -> int:
+    if sku<0 or sku>=stock.size() or stock[sku]<=0:
+        return -1
+    var last: int=stock[sku]-1
+    if last==0 or consignment_stock[sku]>0:
+        return last
+    var records: Array=_condition_sequence(condition_shelf,sku,stock[sku])
+    var best: int=last
+    var quote: int=_condition_asking_price(sku,int(records[last]))
+    if quote<=customer_budget:
+        return last
+    for i in range(last-1,-1,-1):
+        var price: int=_condition_asking_price(sku,int(records[i]))
+        if (quote>customer_budget and price<quote) or (quote<price and price<=customer_budget):
+            best=i
+            quote=price
+    return best
+
+func _customer_candidate_price(sku: int) -> int:
+    return _unit_asking_price(sku,_customer_candidate_ordinal(sku))
+
+func _customer_can_refill_request() -> bool:
+    var i: int=customer_target
+    return i>=0 and i<stock.size() and stock[i]==0 and carrying<0 and not tutorial_active and control_practice_stage==0 and backroom_stock[i]>0 and _delivery_space(i)>0 and customer_budget>=1
+
 func _find_customer_alternative() -> int:
     # A physical, affordable and category-relevant substitute; never invent merchandise.
     if customer_target < 0 or customer_target >= PRODUCTS.size():
@@ -17492,8 +17528,9 @@ func _find_customer_alternative() -> int:
     for i in range(PRODUCTS.size()):
         if i == customer_target or int(PRODUCT_CATEGORIES[i]) != group_id:
             continue
-        if stock[i] > 0 and _next_unit_price(i) <= customer_budget and _next_unit_price(i) < cheapest_price:
-            cheapest_price = _next_unit_price(i)
+        var quote: int = _customer_candidate_price(i)
+        if stock[i] > 0 and quote <= customer_budget and quote < cheapest_price:
+            cheapest_price = quote
             best_index = i
     return best_index
 
@@ -17505,12 +17542,12 @@ func _customer_alternatives() -> Array[int]:
     if customer_target < 0 or customer_target >= PRODUCTS.size():
         return choices
     for i in range(PRODUCTS.size()):
-        if i != customer_target and PRODUCT_CATEGORIES[i] == PRODUCT_CATEGORIES[customer_target] and stock[i] > 0 and _next_unit_price(i) <= customer_budget:
+        if i != customer_target and PRODUCT_CATEGORIES[i] == PRODUCT_CATEGORIES[customer_target] and stock[i] > 0 and _customer_candidate_price(i) <= customer_budget:
             choices.append(i)
     return choices
 
 func _requested_item_available() -> bool:
-    return customer_target >= 0 and customer_target < PRODUCTS.size() and stock[customer_target] > 0 and _next_unit_price(customer_target) <= customer_budget
+    return customer_target >= 0 and customer_target < PRODUCTS.size() and stock[customer_target] > 0 and _customer_candidate_price(customer_target) <= customer_budget
 
 # The original item is a valid help choice again after restocking or repricing.
 # Keep substitute discovery separate: it is also used when deciding to ask for help.
@@ -17519,12 +17556,14 @@ func _can_recover_customer_request() -> bool:
         return false
     var i: int = customer_target
     if stock[i] > 0:
-        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else 1+_condition_price_adjustment(i,int(_condition_sequence(condition_shelf,i,stock[i])[stock[i]-1]))
+        var minimum: int = int(PRODUCTS[i]["cost"]) + 1 if consignment_stock[i] > 0 else 1+_condition_price_adjustment(i,int(_condition_sequence(condition_shelf,i,stock[i])[_customer_candidate_ordinal(i)]))
         return customer_budget >= maxi(1,minimum)
     if _shelf_inventory_count(_product_shelf(i)) >= SHELF_CAPACITY:
         return false
     if carrying == i:
         return customer_budget >= 1
+    if backroom_stock[i]>0:
+        return _customer_can_refill_request()
     return carrying == -1 and total_sales >= int(PRODUCTS[i]["unlock"]) and _supplier_available(i) and cash >= _supplier_cost(i) and customer_budget >= 1
 
 # Give a concrete recovery action without buying, repricing or choosing
@@ -17540,6 +17579,8 @@ func _customer_help_recovery_hint() -> String:
         return "FIND ITEM: lower price"
     if carrying == customer_target:
         return "FIND ITEM: place item"
+    if _customer_can_refill_request():
+        return "FIND ITEM: refill reserve"
     return "FIND ITEM: buy and stock"
 
 func _customer_help_choices() -> Array[int]:
@@ -17592,9 +17633,7 @@ func _assist_customer(from_desk: bool = false, selected: int = -1) -> void:
         return
     var previous_shelf: int = _product_shelf(customer_target)
     customer_target = alternative
-    day_assisted_shoppers += 1
-    total_assisted_shoppers += 1
-    customer_helped_this_visit = true
+    _mark_visit_assisted()
     customer_phase = "enter"
     customer_wait = 0.0
     if shopper_reaction != null:
@@ -17629,10 +17668,12 @@ func _customer_merchandise_focus(sku: int) -> Vector3:
     # Read the latest layout each time, never retain a model across a sale
     # or restock. Use the stable cell position rather than a moving mesh.
     var selected: Node3D=null
+    var desired: int=_customer_candidate_ordinal(sku) if is_instance_valid(customer) else stock[sku]-1
     var count: int=0
     for visual in holder.get_children():
         if visual is Node3D and not visual.is_queued_for_deletion() and int(visual.get_meta("stock_sku",-1))==sku:
-            selected=visual
+            if int(visual.get_meta("sale_unit_index",count))==desired:
+                selected=visual
             count+=1
     if selected==null or count!=stock[sku]:
         return fallback
@@ -17790,7 +17831,50 @@ func _persona_budget(base_budget: int, appearance_id: int) -> int:
         return maxi(1, base_budget)
     return maxi(1, roundi(float(base_budget) * float(SHOPPER_BUDGET_FACTORS[appearance_id])))
 
+# Each row follows a real purchase. The second lead keeps repeat purchases
+# from always producing the same request. Never unlock an item through a hint.
+const HOME_PROJECT_PAIRS = [
+    [7,15], [2,22], [1,15], [7,22], [15,13], [6,14], [5,8], [0,3], [17,6],
+    [18,21], [11,19], [10,9], [7,24], [15,26], [17,5], [2,4], [25,23], [8,14],
+    [21,9], [10,22], [24,1], [18,7], [24,1], [16,25], [22,20], [16,23], [13,24]
+]
+
+func _home_project_lead(buyer: int) -> int:
+    if buyer<0 or buyer>=customer_last_purchase.size():
+        return -1
+    var prior: int=customer_last_purchase[buyer]
+    if prior<0 or prior>=HOME_PROJECT_PAIRS.size():
+        return -1
+    var pair: Array=HOME_PROJECT_PAIRS[prior]
+    var first: int=posmod(customer_purchase_counts[buyer]-1,2)
+    for offset in range(2):
+        var sku: int=pair[(first+offset)%2]
+        if stock[sku]>0 or total_sales>=int(PRODUCTS[sku]["unlock"]):
+            return sku
+    return -1
+
+func _project_line(previous: int, item: int) -> String:
+    if previous<0 or previous>=HOME_PROJECT_PAIRS.size() or item not in HOME_PROJECT_PAIRS[previous]:
+        return ""
+    match item:
+        0,7: return "A little music while I cook."
+        1,10: return "One more chapter before bed."
+        2,11,20: return "Now I can read after dark."
+        3,12: return "Friday movie nights at home."
+        4,13,26: return "A little colour for my room."
+        5,6,8,14,17: return "Breakfast at home tomorrow!"
+        9,18,21: return "My work corner is taking shape."
+        15: return "A spot beside the window."
+        16,23,25: return "Getting ready for my next trip."
+        19: return "A friend for story time."
+        22,24: return "A cosy place to sit."
+    return ""
+
 func _shopper_story(appearance_id: int) -> String:
+    if is_instance_valid(customer) and appearance_id==last_customer_appearance and int(customer.get_meta("project_goal",-1))==customer_target and customer_target>=0 and customer_phase in ["enter","face_shelf","browse","needs_help","pickup"]:
+        var prior: int=int(customer.get_meta("project_from",-1))
+        if prior>=0 and prior<PRODUCTS.size():
+            return "For my %s." % str(PRODUCTS[prior]["name"])
     var stories: Array = [
         ["A music corner for rainy evenings.", "Rainy evenings are my quiet time.", "I might invite a neighbour over for music."],
         ["A reading nook for my family.", "We are making time for bedtime stories.", "Our next plan is a family reading afternoon."],
@@ -17886,9 +17970,15 @@ func _spawn_customer() -> void:
     var previous_item: int = customer_last_purchase[appearance_id]
     if previous_item >= 0 and rng.randf() < 0.60:
         var companion_items: Array[int] = []
-        for candidate in available:
-            if candidate != previous_item and PRODUCT_CATEGORIES[candidate] == PRODUCT_CATEGORIES[previous_item]:
-                companion_items.append(candidate)
+        var lead: int=_home_project_lead(appearance_id)
+        if lead in available:
+            companion_items.append(lead)
+            customer.set_meta("project_from",previous_item)
+            customer.set_meta("project_goal",lead)
+        else:
+            for candidate in available:
+                if candidate != previous_item and PRODUCT_CATEGORIES[candidate] == PRODUCT_CATEGORIES[previous_item]:
+                    companion_items.append(candidate)
         if not companion_items.is_empty():
             customer_target = companion_items[rng.randi_range(0, companion_items.size() - 1)]
             var companion_price: float = float(PRODUCTS[customer_target]["target"])
@@ -17941,6 +18031,15 @@ func _customer_request_summary() -> String:
         return "No current customer request."
     var shopper_name: String = str(SHOPPER_NAMES[last_customer_appearance]) if last_customer_appearance >= 0 and last_customer_appearance < SHOPPER_NAMES.size() else "A shopper"
     var summary: String = "%s is looking for %s. Budget %d dollars. %d in stock, selling price %d dollars." % [shopper_name, str(PRODUCTS[customer_target]["name"]), customer_budget, stock[customer_target], _customer_asking_price()]
+    if is_instance_valid(customer) and int(customer.get_meta("project_goal",-1))==customer_target:
+        var prior: int=int(customer.get_meta("project_from",-1))
+        if prior>=0 and prior<PRODUCTS.size():
+            summary += " To go with the %s bought here." % str(PRODUCTS[prior]["name"])
+    if stock[customer_target]>1 and is_instance_valid(customer) and not bool(customer.get_meta("checkout_selection_started",false)):
+        var unit: int=_customer_candidate_ordinal(customer_target)
+        var record: int=int(_condition_sequence(condition_shelf,customer_target,stock[customer_target])[unit])
+        if unit!=stock[customer_target]-1:
+            summary += " Best fit: %s, %d dollars. Last displayed unit: %d dollars." % [_condition_label(record),_unit_asking_price(customer_target,unit),_next_unit_price(customer_target)]
     if customer_agreed_price >= 0:
         summary += " Checkout price %d dollars." % _customer_checkout_price()
     return summary
@@ -17955,7 +18054,7 @@ func _basket_sale_ordinal(sku: int, basket: Node3D) -> int:
         # the legacy last-unit convention when no journey was started.
         if is_instance_valid(customer) and bool(customer.get_meta("checkout_selection_started",false)):
             return -1
-        return stock[sku]-1
+        return _customer_candidate_ordinal(sku) if is_instance_valid(customer) else stock[sku]-1
     if int(basket.get_meta("preview_product",-1))!=sku:
         return -1
     var selected: int=int(basket.get_meta("preview_ordinal",-1))
@@ -17991,6 +18090,8 @@ func _customer_asking_price() -> int:
     if customer_target<0 or customer_target>=prices.size():
         return 0
     var basket: Node3D=customer.get_node_or_null("CheckoutBasket") as Node3D if is_instance_valid(customer) else null
+    if basket==null and is_instance_valid(customer) and not bool(customer.get_meta("checkout_selection_started",false)):
+        return _customer_candidate_price(customer_target)
     var ordinal: int=_basket_sale_ordinal(customer_target,basket)
     # An unpaid preview identifies the unit, not a guaranteed sale price.
     # Recheck current asking price at payment; an accepted bargain is capped
@@ -18018,13 +18119,19 @@ func _start_customer_help() -> void:
     if shopper_speech != null:
         shopper_speech.text = "Could you help me?"
     _play_customer_animation("idle")
-    var help_notice: String = _customer_request_summary() + (" Shopper needs help. Press %s to restock, adjust price or suggest an item." % _pad_label("desk") if tutorial_uses_controller else " Shopper needs help. Press %s to restock, adjust price or suggest an item." % _display_binding("desk","TAB"))
+    var help_notice: String = _customer_request_summary() + (" Paid reserve available. Find Item opens Refill." if _customer_can_refill_request() else "") + (" Shopper needs help. Press %s to restock, adjust price or suggest an item." % _pad_label("desk") if tutorial_uses_controller else " Shopper needs help. Press %s to restock, adjust price or suggest an item." % _display_binding("desk","TAB"))
     _message(help_notice)
     if spoken_ui:
         _speak_short(help_notice, false)
 
+func _mark_visit_assisted() -> void:
+    if not customer_helped_this_visit:
+        day_assisted_shoppers += 1
+        total_assisted_shoppers += 1
+        customer_helped_this_visit = true
+
 func _resolve_customer_help_with_original() -> void:
-    customer_helped_this_visit = true
+    _mark_visit_assisted()
     _begin_customer_pickup()
     if shopper_reaction != null:
         shopper_reaction.text = "+"
@@ -18072,7 +18179,7 @@ func _update_customer(delta: float) -> void:
         "browse":
             if _advance_customer_shelf_gesture(delta,"interact-right",0.20):
                 # Unavailable or overpriced products are rejected at the shelf.
-                if stock[customer_target] <= 0 or _next_unit_price(customer_target) > customer_budget:
+                if stock[customer_target] <= 0 or _customer_candidate_price(customer_target) > customer_budget:
                     if _find_customer_alternative() >= 0 and rng.randf() < 0.28:
                         _start_customer_help()
                     elif _can_offer_bargain() and rng.randf() < 0.45:
@@ -18177,9 +18284,9 @@ func _show_checkout_basket() -> void:
         _box(basket, Vector3(float(side) * 0.17, 0.005, 0), Vector3(0.028, 0.13, 0.28), Color("b89467"), "BasketSide")
         _box(basket, Vector3(0, 0.005, float(side) * 0.125), Vector3(0.34, 0.13, 0.028), Color("b89467"), "BasketEnd")
     var fitted_scale: float = float(PRODUCTS[customer_target]["scale"]) * float(DISPLAY_FIT_FACTORS.get(customer_target, 1.0))
-    # The last displayed unit is the existing sale-removal convention.
+    # Carry the physical unit quoted while browsing.
     # Store the choice on the unpaid basket; this never mutates stock.
-    var ordinal: int=stock[customer_target]-1
+    var ordinal: int=_customer_candidate_ordinal(customer_target)
     var appearance: int=_textile_variant_for_unit(customer_target,ordinal) if customer_target in APPEARANCE_VARIANT_SKUS else -1
     basket.set_meta("preview_appearance",appearance)
     basket.set_meta("preview_ordinal",ordinal)
@@ -18625,6 +18732,11 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
             farewell = "%s: %s" % [str(SHOPPER_NAMES[buyer]), _shopper_story(buyer)]
         elif customer_purchase_counts[buyer] == 3:
             farewell = "%s: This has become my favourite little shop." % str(SHOPPER_NAMES[buyer])
+    var project_result: String=""
+    if is_instance_valid(customer) and int(customer.get_meta("project_goal",-1))==customer_target:
+        project_result=_project_line(int(customer.get_meta("project_from",-1)),customer_target)
+        if not project_result.is_empty():
+            farewell=project_result
     if shopper_speech != null:
         shopper_speech.text = farewell
     _recorded_shopper_line("thanks", farewell)
@@ -18639,6 +18751,12 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
     var sale_notice: String = "%s  ·  %s  ·  +$%d" % ["HELPED & SOLD" if assisted_checkout else "★ SOLD", product_name, actual_price - supplier_settlement]
     if last_customer_appearance >= 0 and last_customer_appearance < customer_purchase_counts.size() and customer_purchase_counts[last_customer_appearance] == 3:
         sale_notice += "\nRegular customer: %s · 3 finds!" % str(SHOPPER_NAMES[last_customer_appearance])
+    if not tutorial_active and not project_result.is_empty():
+        sale_notice += "\n" + project_result
+    elif not tutorial_active and not five_sale_milestone and not new_neighbour_note and last_customer_appearance>=0:
+        var next_lead: int=_home_project_lead(last_customer_appearance)
+        if next_lead>=0 and customer_purchase_counts[last_customer_appearance]<=2:
+            sale_notice += "\n%s may look for %s next." % [SHOPPER_NAMES[last_customer_appearance],PRODUCTS[next_lead]["name"]]
     if five_sale_milestone:
         sale_notice += "\nMilestone: 5 sales! Check the supplier catalogue."
     if new_neighbour_note:
@@ -18832,7 +18950,7 @@ func _finish_day() -> void:
         var tip: String = _day_coaching_tip(day_no_stock, day_over_budget, day_unserved_at_close)
         # Replace the generic hook rather than adding a third line.
         if not tip.is_empty():
-            preview = "TOMORROW  ·  DAY %d\n★ %s  ·  %s" % [day + 1, str(CATEGORY_NAMES[_featured_category(day + 1)]), tip]
+            preview = "TOMORROW  ·  DAY %d  ·  ★ %s\n%s" % [day + 1, str(CATEGORY_NAMES[_featured_category(day + 1)]), tip]
         report_tomorrow.text = preview
     # Detailed conversion, trend, feedback and offers remain in the Ledger.
     _apply_accessibility_node(report_ui)

@@ -162,7 +162,16 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         elif report_reader.visible or not (shop.get("report_text") as Label).visible:
             push_error("REPORT VISUAL QA: compact report missing")
             return false
-    if panel.has_meta("trade_offer_body"):
+    # Compact incidents use a picture-and-counters screen with no reading
+    # lane. Validate that route separately. All enlarged lanes stay checked.
+    if panel==event_panel and not bool(shop.get("desk_zoom_200")):
+        var compact_event: Control=shop.get("secondhand_events")
+        var compact_prompt: Label=compact_event.get("explanation")
+        var compact_lane: ScrollContainer=compact_event.get("detail_scroll")
+        if compact_lane.visible or not compact_prompt.visible or compact_prompt.get_rect().intersects((compact_event.get("speech_button") as Button).get_rect()):
+            push_error("INCIDENT VISUAL QA: compact prompt hidden or obstructed")
+            return false
+    elif panel.has_meta("trade_offer_body"):
         var scroll: ScrollContainer = panel.get_node("TradeOfferText")
         var body: Label = panel.get_meta("trade_offer_body")
         if scroll.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or scroll.size.y<120 or not scroll.is_ancestor_of(body) or body.clip_text:

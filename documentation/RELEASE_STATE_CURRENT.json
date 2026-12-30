@@ -2259,13 +2259,60 @@
     "scope": "Derive single result counter and named tooltip/READ narration from actual deltas; prioritize boxes for cleanup or zero-cash storage change, otherwise cash, then goodwill. No economic, inventory or save mechanics changed.",
     "local_red": "Godot 4.8 extracted original production presentation block, 0/7 named-delta cases; appliance and private keepsake showed zero instead of one.",
     "local_green": "Same engine and fixtures, corrected block 7/7, process exit 0. Covers box added (appliance, keepsake), cash spend, goodwill decrease, box removal, zero box change and no metric change.",
-    "target_native": "PENDING; existing 0156 suite asserts real decision state, icon and text",
-    "target_visual": "PENDING; retry capture now asserts actual box count and named delta",
+    "target_native": {
+      "source": "9c4fa84f60162dba3e056504bf281ca1dff24cc3",
+      "linux": {
+        "run_id": 52708827446,
+        "artifact_id": 18223681155,
+        "sha256": "0a53e12565f3d6ceb1cafe81ff5e3e819a4dcb63f6470fa4a6baa742657d224b",
+        "tests": "24/24",
+        "crc_verified": true
+      },
+      "windows": {
+        "run_id": 52708827373,
+        "artifact_id": 18224120059,
+        "sha256": "6c319d6b69fffb4d95925b777c9fe881e28fee7c2c82409587255ada9acc1790",
+        "tests": "24/24",
+        "crc_verified": true
+      },
+      "actual_marker": "INCIDENT METRIC QA: actual Set Aside added one box, correct icon/count/narration, no cash change"
+    },
+    "target_visual": {
+      "source": "9c4fa84f60162dba3e056504bf281ca1dff24cc3",
+      "run_id": 52708827365,
+      "artifact_id": 18223042251,
+      "sha256": "cd15af97bf24fc2aca5c728017cd5c643185ee41f40279087732e28815b2994c",
+      "crc_verified": true,
+      "frames": 80,
+      "reviewed": "Actual 1280x720 incident retry screenshot clearly shows box icon and 1, storage 1/8, cash $1; prior zero incorrect count corrected."
+    },
     "release_ready": false,
     "limitations": [
       "Local probe isolates presentation logic, not full native shop or real audio.",
       "Single primary metric in visual result; current totals and result explanation remain available, no complete multi-metric visual redesign.",
       "Real OS voice playback, independent nonvisual play, photosensitivity review and other outstanding release gates are not certified."
+    ]
+  },
+  "incident_zoom_increment": {
+    "date": "2026-12-30",
+    "base_source": "1ab15be6338df7f0ac50ff54130bb3abaa3a3582",
+    "scope": "Retain concurrent 200% incident implementation; fix title collision by wrapping in reader column, preserve images, keep fixed top/bottom actions, avoid compact rect at expanded fonts; distinguish compact hidden reading lane from expanded guard, assert visible geometry.",
+    "prior_visual_failure": {
+      "run_id": 52709305753,
+      "artifact_id": 18223806344,
+      "sha256": "fd82611101e11652e1f51c5d54820ff4c80e75cfb01f4ae67c4ce2735aabb02e",
+      "crc_verified": true,
+      "failures": "4 unrelated always-visible trade lane assertions on compact incident; 6 incident reader/header/action clipping errors; 86-frame source not accepted"
+    },
+    "local_green": "Revised canonical module with mock owner and fixture art, Godot 4.8 11/11, exit 0; not full target scene.",
+    "target_native": "PENDING",
+    "target_visual": {
+      "status": "PENDING",
+      "frames": 86
+    },
+    "release_ready": false,
+    "limitations": [
+      "Real target visual review and human low vision/controller/OS speech/photosensitivity tests still open."
     ]
   }
 }

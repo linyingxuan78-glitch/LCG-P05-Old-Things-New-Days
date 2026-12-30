@@ -252,6 +252,17 @@ func _run() -> void:
             issues.append("Incident 200% zoom did not reflow text and actual decisions")
         if not incident_text.text.contains("Requires 2 dollars in cash") or not incident_text.text.contains("SET ASIDE") or not incident_text.text.contains("Stored boxes:"):
             issues.append("Zoomed incident omitted choice reasons or named resources")
+        var incident_title: Label = sorter.get("detail_heading")
+        var incident_original_heading: Label = sorter.get("heading")
+        if not incident_title.is_visible_in_tree() or incident_title.get_theme_font_size("font_size")!=60 or incident_original_heading.visible:
+            issues.append("Enlarged incident heading did not reflow into the reading column")
+        var expanded_controls: Array[Control] = []
+        for child in incident_panel.get_children():
+            if child is Control and child.visible:
+                for prior in expanded_controls:
+                    if prior.get_rect().intersects(child.get_rect()):
+                        issues.append("Expanded incident controls overlap: %s and %s" % [prior.name,child.name])
+                expanded_controls.append(child)
         if incident_scroll.get_v_scroll_bar().max_value<=incident_scroll.get_v_scroll_bar().page:
             issues.append("Long incident text cannot reach its continuation")
         incident_scroll.grab_focus()

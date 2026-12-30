@@ -57,6 +57,7 @@ var speech_button: Button
 var zoom_button: Button
 var detail_scroll: ScrollContainer
 var detail_body: Label
+var detail_heading: Label
 var stat_icons: Array[TextureRect] = []
 var compact_rects: Dictionary = {}
 var speech_used: bool = false
@@ -161,6 +162,13 @@ func _build_ui() -> void:
     var column := VBoxContainer.new()
     column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     detail_scroll.add_child(column)
+    # Keep the enlarged heading in the scroll column; wrapping cannot push
+    # the fixed READ/zoom row into the title, even with a taller font.
+    detail_heading = shop.call("_text",column,Vector2.ZERO,Vector2.ZERO,30,Color("f7ebcf")) as Label
+    detail_heading.name = "IncidentTitle"
+    detail_heading.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    detail_heading.set_meta("trade_offer_scalable",true)
+    detail_heading.clip_text = false
     detail_body = shop.call("_text",column,Vector2.ZERO,Vector2.ZERO,19,Color("f5f3df")) as Label
     detail_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
     detail_body.add_theme_constant_override("line_spacing",8)
@@ -201,10 +209,10 @@ func _layout_event(reset_scroll: bool = false) -> void:
     zoom_button.text = "200%: ON" if expanded else "200%: OFF"
     # Focus and action controls remain separate from scrollable explanation.
     shop.call("_apply_accessibility_node",panel)
-    for control in compact_rects:
-        _set_event_rect(control,compact_rects[control])
     detail_scroll.visible = expanded
+    heading.visible = not expanded
     explanation.visible = not expanded
+    action_icon.visible = not expanded or not panel_choice_consumed
     for group in [stat_icons,stat_labels]:
         for control in group:
             control.visible = not expanded
@@ -212,21 +220,29 @@ func _layout_event(reset_scroll: bool = false) -> void:
     outcome_picture.visible = panel_choice_consumed
     outcome_number.visible = panel_choice_consumed
     if not expanded:
+        for control in compact_rects:
+            _set_event_rect(control,compact_rects[control])
         return
-    _set_event_rect(heading,Rect2(24,10,1112,84))
-    _set_event_rect(speech_button,Rect2(24,104,262,66))
-    _set_event_rect(zoom_button,Rect2(304,104,302,66))
-    _set_event_rect(item_picture,Rect2(24,188,176,176))
-    _set_event_rect(action_icon,Rect2(78,375,67,67))
-    _set_event_rect(outcome_picture,Rect2(24,417,70,70))
-    _set_event_rect(outcome_number,Rect2(100,417,104,82))
-    _set_event_rect(detail_scroll,Rect2(220,184,916,394 if panel_choice_consumed else 294))
-    _set_event_rect(first,Rect2(24,488,548,82))
-    _set_event_rect(second,Rect2(588,488,548,82))
-    _set_event_rect(done_button,Rect2(350,586,460,78))
-    detail_body.text = _detail_event_text()
-    if reset_scroll:
+    # Do not resize to compact rectangles at doubled font size first: that
+    # can temporarily wrap the heading and inflate its minimum height.
+    _set_event_rect(speech_button,Rect2(24,12,550,72))
+    _set_event_rect(zoom_button,Rect2(586,12,550,72))
+    _set_event_rect(item_picture,Rect2(24,112,176,176))
+    _set_event_rect(action_icon,Rect2(78,300,67,67))
+    _set_event_rect(outcome_picture,Rect2(24,320,70,70))
+    _set_event_rect(outcome_number,Rect2(100,320,104,82))
+    _set_event_rect(detail_scroll,Rect2(220,96,916,498 if panel_choice_consumed else 394))
+    _set_event_rect(first,Rect2(24,502,550,88))
+    _set_event_rect(second,Rect2(586,502,550,88))
+    _set_event_rect(done_button,Rect2(24,606,1112,64))
+    detail_heading.text = heading.text
+    # Prioritize save failure above all other text.
+    detail_heading.visible = not panel_choice_consumed
+    var complete_text: String = _detail_event_text()
+    if detail_body.text != complete_text or reset_scroll:
+        detail_body.text = complete_text
         detail_scroll.scroll_vertical = 0
+        detail_scroll.set_deferred("scroll_vertical",0)
 
 func _toggle_zoom() -> void:
     if not is_open():

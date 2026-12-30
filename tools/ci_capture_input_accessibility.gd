@@ -124,7 +124,7 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         var reader_button: Button=incident.get("speech_button")
         var incident_heading: Label=incident.get("heading")
         var back_button: Button=incident.get("done_button")
-        if reader_button.text!="READ" or reader_button.size.x<reader_button.get_combined_minimum_size().x or reader_button.get_rect().intersects(incident_heading.get_rect()) or not back_button.is_visible_in_tree():
+        if reader_button.text!="READ" or reader_button.size.x<reader_button.get_combined_minimum_size().x or (incident_heading.visible and reader_button.get_rect().intersects(incident_heading.get_rect())) or not back_button.is_visible_in_tree():
             push_error("INCIDENT VISUAL QA: reader label or action clipped")
             return false
         if label.contains("incident") and label.contains("retry"):
@@ -132,13 +132,16 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             if back_button.text != "RETRY SAVE" or metric.text != "1" or not metric.tooltip_text.contains("Stored boxes increased by 1"):
                 push_error("INCIDENT VISUAL QA: retry action or actual box delta missing")
                 return false
+        # The compact incident deliberately hides its reading lane; only
+        # the expanded version is subject to the scroll extent contract.
         if label.contains("incident_zoom"):
             var event_reader: ScrollContainer=incident.get("detail_scroll")
             var event_body: Label=incident.get("detail_body")
             var first_action: Button=incident.get("first")
             var second_action: Button=incident.get("second")
             var zoom_control: Button=incident.get("zoom_button")
-            if not event_reader.visible or event_body.get_theme_font_size("font_size")!=38 or zoom_control.text!="200%: ON" or event_reader.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or event_reader.get_rect().end.y>back_button.position.y or first_action.visible and (event_reader.get_rect().end.y>first_action.position.y or first_action.get_rect().intersects(second_action.get_rect())):
+            var reader_title: Label=incident.get("detail_heading")
+            if not event_reader.visible or incident_heading.visible or reader_title.get_theme_font_size("font_size")!=60 or event_body.get_theme_font_size("font_size")!=38 or zoom_control.text!="200%: ON" or event_reader.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or event_reader.get_rect().end.y>back_button.position.y or first_action.visible and (event_reader.get_rect().end.y>first_action.position.y or first_action.get_rect().intersects(second_action.get_rect())):
                 push_error("INCIDENT VISUAL QA: 200% content or fixed actions invalid")
                 return false
             if label.contains("retry"):
@@ -148,6 +151,14 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
             elif not event_body.text.contains("Requires 2 dollars in cash") or not event_body.text.contains("SET ASIDE"):
                 push_error("INCIDENT VISUAL QA: enlarged choice context incomplete")
                 return false
+            var visible_controls: Array[Control]=[]
+            for child in panel.get_children():
+                if child is Control and child.visible:
+                    for prior in visible_controls:
+                        if child.get_rect().intersects(prior.get_rect()):
+                            push_error("INCIDENT VISUAL QA: expanded overlap %s %s %s" % [label,child.name,prior.name])
+                            return false
+                    visible_controls.append(child)
     if panel == shop.get("report_ui"):
         var report_reader: ScrollContainer=panel.get_node("ReportReader")
         var report_body: Label=report_reader.get_node("ReportColumn/ReportReadout")
@@ -162,7 +173,7 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         elif report_reader.visible or not (shop.get("report_text") as Label).visible:
             push_error("REPORT VISUAL QA: compact report missing")
             return false
-    if panel.has_meta("trade_offer_body"):
+    if panel.has_meta("trade_offer_body") and panel != event_panel:
         var scroll: ScrollContainer = panel.get_node("TradeOfferText")
         var body: Label = panel.get_meta("trade_offer_body")
         if scroll.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or scroll.size.y<120 or not scroll.is_ancestor_of(body) or body.clip_text:

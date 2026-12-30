@@ -54,6 +54,11 @@ var first: Button
 var second: Button
 var done_button: Button
 var speech_button: Button
+var zoom_button: Button
+var detail_scroll: ScrollContainer
+var detail_body: Label
+var stat_icons: Array[TextureRect] = []
+var compact_rects: Dictionary = {}
 var speech_used: bool = false
 var return_to_desk: bool = true
 var entry_button: Button
@@ -102,6 +107,7 @@ func _build_ui() -> void:
         icon_node.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
         icon_node.mouse_filter = Control.MOUSE_FILTER_IGNORE
         panel.add_child(icon_node)
+        stat_icons.append(icon_node)
     # Three numeric boxes are anchored to their own pictograms.
     for i in range(3):
         var number_label: Label = shop.call("_text", panel, Vector2(281 + i * 157, 212), Vector2(108, 46), 23, Color("f3e8c5")) as Label
@@ -135,7 +141,103 @@ func _build_ui() -> void:
     done_button = shop.call("_button", panel, "BACK", Vector2(286, 448), Vector2(178, 52), Callable(self, "_close")) as Button
     done_button.icon = _icon("return")
     done_button.add_theme_constant_override("icon_max_width", 38)
+    zoom_button = shop.call("_button",panel,"200%: OFF",Vector2(34,448),Vector2(190,52),Callable(self,"_toggle_zoom"),"navigation") as Button
+    zoom_button.tooltip_text = "Toggle 200 percent text for the shop desk and decisions."
+    for control in [heading,speech_button,item_picture,action_icon,explanation,first,second,outcome_picture,outcome_number,outcome,done_button,zoom_button] + stat_icons + stat_labels:
+        compact_rects[control] = control.get_rect()
+        if control is Label or control is Button:
+            control.set_meta("trade_offer_scalable",true)
+    detail_scroll = ScrollContainer.new()
+    detail_scroll.name = "TradeOfferText"
+    detail_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    detail_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    detail_scroll.focus_mode = Control.FOCUS_ALL
+    detail_scroll.draw_focus_border = true
+    detail_scroll.clip_contents = true
+    detail_scroll.set_meta("trade_offer_scroll",true)
+    panel.add_child(detail_scroll)
+    detail_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    detail_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    var column := VBoxContainer.new()
+    column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    detail_scroll.add_child(column)
+    detail_body = shop.call("_text",column,Vector2.ZERO,Vector2.ZERO,19,Color("f5f3df")) as Label
+    detail_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    detail_body.add_theme_constant_override("line_spacing",8)
+    detail_body.set_meta("trade_offer_scalable",true)
+    detail_body.clip_text = false
+    var end_padding := Control.new()
+    end_padding.custom_minimum_size = Vector2(0,20)
+    end_padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(end_padding)
+    # Reuse the existing trade-reader keyboard/controller scroll and focus
+    # routing, while _menu_context_text still delegates to the incident.
+    panel.set_meta("trade_offer_body",detail_body)
+    panel.set_meta("trade_offer_heading",heading)
+    detail_scroll.visible = false
     panel.visible = false
+
+func _set_event_rect(control: Control, rect: Rect2) -> void:
+    control.custom_minimum_size = Vector2.ZERO
+    control.position = rect.position
+    control.size = rect.size
+
+func _detail_event_text() -> String:
+    var resources := "Cash: $%d   |   Stored boxes: %d/%d   |   Neighbour goodwill: %d/%d" % [int(shop.get("cash")),backroom_boxes,MAX_BACKROOM,goodwill,MAX_GOODWILL]
+    if panel_choice_consumed:
+        var warning := "SAVE FAILED — CHECK STORAGE\nYour choice is already applied. Retry saving without repeating it.\n\n" if result_save_pending else "STORE RESULT\n\n"
+        return warning + outcome_summary + "\n" + outcome_number.tooltip_text + "\n\n" + resources
+    var case_id: String = str(_current_case().get("id",""))
+    return explanation.text + "\n\n" + resources + "\n\n" + _choice_readout(first,case_id,0) + "\n\n" + _choice_readout(second,case_id,1)
+
+func _layout_event(reset_scroll: bool = false) -> void:
+    if detail_scroll == null:
+        return
+    var expanded: bool = bool(shop.get("desk_zoom_200"))
+    var extent := Vector2(1160,690) if expanded else Vector2(750,526)
+    panel.custom_minimum_size = extent
+    panel.size = extent
+    shop.call("_center_panel",panel)
+    zoom_button.text = "200%: ON" if expanded else "200%: OFF"
+    # Focus and action controls remain separate from scrollable explanation.
+    shop.call("_apply_accessibility_node",panel)
+    for control in compact_rects:
+        _set_event_rect(control,compact_rects[control])
+    detail_scroll.visible = expanded
+    explanation.visible = not expanded
+    for group in [stat_icons,stat_labels]:
+        for control in group:
+            control.visible = not expanded
+    outcome.visible = panel_choice_consumed and not expanded
+    outcome_picture.visible = panel_choice_consumed
+    outcome_number.visible = panel_choice_consumed
+    if not expanded:
+        return
+    _set_event_rect(heading,Rect2(24,10,1112,84))
+    _set_event_rect(speech_button,Rect2(24,104,262,66))
+    _set_event_rect(zoom_button,Rect2(304,104,302,66))
+    _set_event_rect(item_picture,Rect2(24,188,176,176))
+    _set_event_rect(action_icon,Rect2(78,375,67,67))
+    _set_event_rect(outcome_picture,Rect2(24,417,70,70))
+    _set_event_rect(outcome_number,Rect2(100,417,104,82))
+    _set_event_rect(detail_scroll,Rect2(220,184,916,394 if panel_choice_consumed else 294))
+    _set_event_rect(first,Rect2(24,488,548,82))
+    _set_event_rect(second,Rect2(588,488,548,82))
+    _set_event_rect(done_button,Rect2(350,586,460,78))
+    detail_body.text = _detail_event_text()
+    if reset_scroll:
+        detail_scroll.scroll_vertical = 0
+
+func _toggle_zoom() -> void:
+    if not is_open():
+        return
+    shop.set("desk_zoom_200",not bool(shop.get("desk_zoom_200")))
+    shop.call("_layout_desk_zoom")
+    shop.call("_apply_accessibility_node",shop.get("desk_ui"))
+    shop.call("_refresh_trade_offer_layouts")
+    _layout_event(true)
+    shop.call("_focus_menu_controls",panel,zoom_button.text)
+    shop.call("_save_audio_settings")
 
 func reset_state() -> void:
     active_id = ""
@@ -261,6 +363,7 @@ func _refresh_panel() -> void:
     done_button.text = "BACK"
     done_button.tooltip_text = "Return without making a decision."
     speech_button.tooltip_text = "English system voice unavailable. Read the visible event and choices." if speech_button.disabled else "Read this event, both choices and current resources."
+    _layout_event(true)
 
 func _refresh_stats() -> void:
     if stat_labels.size() != 3:
@@ -449,6 +552,7 @@ func _retry_result_save() -> bool:
         explanation.text = "SAVE FAILED — CHECK STORAGE"
         done_button.text = "RETRY SAVE"
         done_button.tooltip_text = "Your choice is already applied. Retry saving without repeating it."
+        _layout_event(true)
         shop.call("_focus_menu_controls", panel, "RETRY SAVE")
         if bool(shop.get("spoken_ui")):
             shop.call("_speak_short", accessible_context_text())
@@ -457,6 +561,7 @@ func _retry_result_save() -> bool:
     explanation.text = "STORE RESULT"
     done_button.text = "CONTINUE"
     done_button.tooltip_text = "Return without repeating this choice."
+    _layout_event(true)
     return true
 
 func _close() -> void:

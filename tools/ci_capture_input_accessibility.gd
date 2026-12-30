@@ -76,6 +76,15 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         reading_lane.scroll_vertical = int(ceil(reading_lane.get_v_scroll_bar().max_value))
         await process_frame
         await process_frame
+    if label.contains("incident_zoom_end"):
+        var lane: ScrollContainer=(shop.get("secondhand_events") as Control).get("detail_scroll")
+        lane.grab_focus()
+        lane.scroll_vertical=int(ceil(lane.get_v_scroll_bar().max_value))
+        await process_frame
+        await process_frame
+        if lane.scroll_vertical<=0:
+            push_error("INCIDENT VISUAL QA: lower choice text could not be reached")
+            return false
     await RenderingServer.frame_post_draw
     var ui_root: Control = (shop.get("ui_layer") as CanvasLayer).get_child(0) as Control
     if root.size != window_size or root.content_scale_aspect != Window.CONTENT_SCALE_ASPECT_KEEP or not ui_root.size.is_equal_approx(Vector2(1280, 720)):
@@ -118,10 +127,26 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
         if reader_button.text!="READ" or reader_button.size.x<reader_button.get_combined_minimum_size().x or reader_button.get_rect().intersects(incident_heading.get_rect()) or not back_button.is_visible_in_tree():
             push_error("INCIDENT VISUAL QA: reader label or action clipped")
             return false
-        if label.contains("incident_retry"):
+        if label.contains("incident") and label.contains("retry"):
             var metric: Label = incident.get("outcome_number")
             if back_button.text != "RETRY SAVE" or metric.text != "1" or not metric.tooltip_text.contains("Stored boxes increased by 1"):
                 push_error("INCIDENT VISUAL QA: retry action or actual box delta missing")
+                return false
+        if label.contains("incident_zoom"):
+            var event_reader: ScrollContainer=incident.get("detail_scroll")
+            var event_body: Label=incident.get("detail_body")
+            var first_action: Button=incident.get("first")
+            var second_action: Button=incident.get("second")
+            var zoom_control: Button=incident.get("zoom_button")
+            if not event_reader.visible or event_body.get_theme_font_size("font_size")!=38 or zoom_control.text!="200%: ON" or event_reader.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED or event_reader.get_rect().end.y>back_button.position.y or first_action.visible and (event_reader.get_rect().end.y>first_action.position.y or first_action.get_rect().intersects(second_action.get_rect())):
+                push_error("INCIDENT VISUAL QA: 200% content or fixed actions invalid")
+                return false
+            if label.contains("retry"):
+                if not event_body.text.begins_with("SAVE FAILED") or not event_body.text.contains("Stored boxes increased by 1") or back_button.text!="RETRY SAVE" or first_action.visible or second_action.visible:
+                    push_error("INCIDENT VISUAL QA: expanded retry state invalid")
+                    return false
+            elif not event_body.text.contains("Requires 2 dollars in cash") or not event_body.text.contains("SET ASIDE"):
+                push_error("INCIDENT VISUAL QA: enlarged choice context incomplete")
                 return false
     if panel == shop.get("report_ui"):
         var report_reader: ScrollContainer=panel.get_node("ReportReader")
@@ -674,14 +699,22 @@ func _run_capture() -> void:
     shop.call("_apply_accessibility")
     for res in [compact,normal,large]:
         ok = (await _responsive_capture(shop,"input_incident_comfort_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
+    (event_module.get("zoom_button") as Button).pressed.emit()
+    for res in [compact,normal,large]:
+        ok = (await _responsive_capture(shop,"input_incident_zoom_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
+    ok = (await _responsive_capture(shop,"input_incident_zoom_end_1280x720",normal,incident_panel)) and ok
+    (event_module.get("zoom_button") as Button).pressed.emit()
     shop.set("qa_force_save_failure",true)
     event_module.call("_choose",1)
     for res in [compact,normal]:
         ok = (await _responsive_capture(shop,"input_incident_retry_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
+    (event_module.get("zoom_button") as Button).pressed.emit()
+    for res in [compact,normal]:
+        ok = (await _responsive_capture(shop,"input_incident_zoom_retry_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
     shop.set("qa_force_save_failure",false)
     event_module.call("_close")
     if ok:
-        print("INPUT VISUAL QA PASS: 80 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, daily report and incident retry, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 86 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, daily report and incident 200% reflow/retry, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

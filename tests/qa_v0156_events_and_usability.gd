@@ -238,6 +238,37 @@ func _run() -> void:
         spoken=str(shop.get("last_narration_text"))
         if not (sorter.get("first") as Button).disabled or not spoken.contains("Requires 2 dollars in cash") or not spoken.contains("SET ASIDE") or not spoken.contains("Cash: 1 dollar"):
             issues.append("Nonvisual event reader omitted the reason for an unavailable choice")
+        var incident_zoom: Button = sorter.get("zoom_button")
+        var incident_text: Label = sorter.get("detail_body")
+        var incident_scroll: ScrollContainer = sorter.get("detail_scroll")
+        var incident_panel: Panel = sorter.get("panel")
+        var incident_fixture_before: Dictionary = sorter.call("export_state")
+        if not bool(shop.get("desk_zoom_200")):
+            incident_zoom.grab_focus()
+            incident_zoom.pressed.emit()
+        await process_frame
+        await process_frame
+        if not incident_scroll.visible or incident_text.get_theme_font_size("font_size")!=38 or (sorter.get("first") as Button).get_theme_font_size("font_size")!=44 or incident_panel.size!=Vector2(1160,690):
+            issues.append("Incident 200% zoom did not reflow text and actual decisions")
+        if not incident_text.text.contains("Requires 2 dollars in cash") or not incident_text.text.contains("SET ASIDE") or not incident_text.text.contains("Stored boxes:"):
+            issues.append("Zoomed incident omitted choice reasons or named resources")
+        if incident_scroll.get_v_scroll_bar().max_value<=incident_scroll.get_v_scroll_bar().page:
+            issues.append("Long incident text cannot reach its continuation")
+        incident_scroll.grab_focus()
+        var incident_scroll_key := InputEventKey.new()
+        incident_scroll_key.keycode = KEY_PAGEDOWN
+        incident_scroll_key.pressed = true
+        if not bool(shop.call("_handle_trade_offer_scroll",incident_scroll_key)) or incident_scroll.scroll_vertical<=0:
+            issues.append("Keyboard cannot scroll the enlarged incident text")
+        shop.call("_read_focused_control")
+        if not str(shop.get("last_narration_text")).contains("Requires 2 dollars in cash"):
+            issues.append("F2 on expanded incident scroll omitted actual choices")
+        if sorter.call("export_state")!=incident_fixture_before or int(shop.get("cash"))!=1:
+            issues.append("Incident zoom or reading mutated the business state")
+        incident_zoom.grab_focus()
+        incident_zoom.pressed.emit()
+        if incident_scroll.visible or incident_panel.size!=Vector2(750,526) or incident_zoom.text!="200%: OFF":
+            issues.append("Incident compact UI was not restored")
         shop.set("cash",read_cash)
         sorter.set("active_id",str(event_before_read.get("active_id")))
         sorter.call("_refresh_panel")
@@ -269,6 +300,16 @@ func _run() -> void:
         var retry_read: String = str(shop.get("last_narration_text"))
         if not retry_read.contains("Save failed") or not retry_read.contains("already applied") or not retry_read.contains(str(sorter.get("outcome_summary"))) or retry_read.contains("First choice:"):
             issues.append("Decision result and pending save were not narrated as settled")
+        incident_zoom.grab_focus()
+        incident_zoom.pressed.emit()
+        await process_frame
+        if not incident_text.text.begins_with("SAVE FAILED") or not incident_text.text.contains("already applied") or retry_button.text!="RETRY SAVE" or (sorter.get("first") as Button).visible or (sorter.get("second") as Button).visible:
+            issues.append("Expanded save-failure result missing message or shows stale decisions")
+        if sorter.call("export_state")!=after_choice:
+            issues.append("Zooming pending save repeated the incident")
+        incident_zoom.pressed.emit()
+        if incident_scroll.visible or not (sorter.get("outcome") as Label).visible:
+            issues.append("Compact pending result was not restored")
         var cash_after_choice: int = int(shop.get("cash"))
         var cost_after_choice: int = int(shop.get("day_cost"))
         var stock_after_choice: Array = (shop.get("stock") as Array).duplicate()
@@ -312,7 +353,7 @@ func _run() -> void:
         shop.set("spoken_ui",previous_speech)
         shop.set("narration_volume",previous_narration)
         shop.set("master_volume",previous_master)
-        print("INCIDENT SPEECH QA: safe focus, two choices, named resources, shared mute, unavailable reason, retry and read-only accounting checked")
+        print("INCIDENT SPEECH QA: safe focus, two choices, named resources, shared mute, unavailable reason, retry and read-only accounting checked; INCIDENT REFLOW QA: 200% text, keyboard scroll, F2, compact/retry restore")
         # Paid cleanup must also remain a single transaction across save failure.
         sorter.call("import_state", {"active_id":"","handled":true,"boxes":2,"goodwill":0,"outcome":""}, int(shop.get("day")), int(shop.get("total_sales")))
         sorter.call("open")

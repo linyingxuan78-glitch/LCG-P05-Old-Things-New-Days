@@ -1130,14 +1130,8 @@
         {
           "id": 52648125091,
           "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-          "status": "in_progress",
-          "conclusion": null
-        },
-        {
-          "id": 52648125215,
-          "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52648125030,
@@ -1154,6 +1148,12 @@
         {
           "id": 52648125025,
           "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52648125215,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
           "status": "completed",
           "conclusion": "success"
         }
@@ -1179,7 +1179,7 @@
         ],
         "result": "PASS: all active controls and enlarged reader fit, single vertical lane; not a target 4.4.1 game certification."
       },
-      "status": "Linux/Windows native 24/24, target visual 51/51 and MAT success; W3 and Windows export/smoke remain in progress at observation. Release HOLD.",
+      "status": "ALL FIVE workflows completed successfully at pinned source; Linux/Windows 24/24, target visual 51/51, MAT and W3 completed, gated Windows EXE workflow success. Public release remains HOLD.",
       "target_visual": {
         "run": 52648125030,
         "artifact": 18199330086,
@@ -1224,7 +1224,7 @@
         "import": "PASS",
         "startup": "PASS",
         "ledger_qa": "PASS",
-        "internal_export": "In progress at observation; standalone and final artifact not verified or promoted."
+        "internal_export": "Workflow completed successfully (gated internal export and standalone checks); resulting ZIP not independently re-downloaded or promoted here."
       },
       "mat": {
         "run": 52648125025,
@@ -1232,8 +1232,217 @@
       },
       "w3": {
         "run": 52648125215,
-        "status": "IN PROGRESS at observation"
+        "status": "SUCCESS; exact W3 artifact not independently re-reviewed in this increment."
       }
     }
+  },
+  "hud_reader_increment": {
+    "date": "2026-12-30",
+    "status": "Final Windows 24/24, visual 56/56, MAT and gated Windows/standalone workflow success; final Linux and W3 in progress at observation. Public release HOLD.",
+    "audit": "documentation/HUD_READER_AUDIT_2026-12-30.md",
+    "source": "c504a9d211c3c4b57926933723dd21ad72400972",
+    "scope": "Paused HUD DETAILS 200% alternate reader; one vertical text lane; latest expired notice and current model plus world context before pause; refreshed world status on ledger/pause entry. No independent inventory, gameplay expansion, save schema change or global 200% claim.",
+    "initial": {
+      "source": "ab1fe13ae8ed57a4cf3f591cd5df715bc6f2b9df",
+      "workflow_snapshot": [
+        {
+          "id": 52651239585,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52651239548,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52651239601,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52651239688,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "failure"
+        },
+        {
+          "id": 52651239440,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "failure"
+        }
+      ],
+      "reason": "Literal percent in formatted keyboard help raised Godot unsupported format character; five workflows failed despite PNG generation. Linux/Windows 2/24 clean."
+    },
+    "format_correction": {
+      "source": "f02692f8722e8fc4ba21bd5776b99e793222bb8a",
+      "workflow_snapshot": [
+        {
+          "id": 52651866422,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52651866355,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52651866460,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52651866394,
+          "name": "LCG P05 native Godot QA",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52651866352,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "linux": {
+        "run": 52651866394,
+        "artifact": 18200571293,
+        "sha256": "99ed1069a057102464f40febc57fa052aafbb931346e407a1f6919414735f545",
+        "crc": "PASS",
+        "suites": "24/24",
+        "status": "PASS"
+      },
+      "windows": {
+        "run": 52651866352,
+        "artifact": 18198498925,
+        "sha256": "9364e51e62d3c60fa6798b2e8ec85ef03240f3db789bf3800a1d37fba0f43135",
+        "crc": "PASS",
+        "suites": "24/24",
+        "status": "PASS; gated EXE workflow success, ZIP not separately verified"
+      },
+      "visual": {
+        "run": 52651866355,
+        "artifact": 18198379834,
+        "sha256": "d9cac00ecaba49f58f9b1447c337c37d392e3cad1b73ba09146dd4acd1647b82",
+        "crc": "PASS",
+        "frames": 56,
+        "status": "PASS; subsequent visual review identified text too near scroll bottom edge."
+      }
+    },
+    "final_edge_correction": {
+      "source": "c504a9d211c3c4b57926933723dd21ad72400972",
+      "workflow_snapshot": [
+        {
+          "id": 52652207595,
+          "name": "W3 Windows visual capture 720p and 1080p (internal)",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52652207602,
+          "name": "LCG P05 native Godot QA",
+          "status": "in_progress",
+          "conclusion": null
+        },
+        {
+          "id": 52652207540,
+          "name": "Input accessibility visual capture (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52652207623,
+          "name": "MAT E01 R01 Windows coverage (internal)",
+          "status": "completed",
+          "conclusion": "success"
+        },
+        {
+          "id": 52652207597,
+          "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+          "status": "completed",
+          "conclusion": "success"
+        }
+      ],
+      "local_probe": {
+        "engine": "Godot 4.8 extracted layout, not full game",
+        "fonts": [
+          "default",
+          "Atkinson Hyperlegible Next",
+          "Inter"
+        ],
+        "scroll_heights": [
+          412,
+          414,
+          418
+        ],
+        "footer_heights": [
+          86,
+          84,
+          80
+        ],
+        "bottom_margin": 79,
+        "status": "PASS"
+      },
+      "target_visual": {
+        "run": 52652207540,
+        "artifact": 18199711941,
+        "bytes": 9034496,
+        "sha256": "2b4706a2ca23c452e15ee9aca3046aeda60b26378187bf264941132e75853ae2",
+        "crc": "PASS",
+        "frames": 56,
+        "new_frames_reviewed": 5,
+        "dimensions": [
+          [
+            960,
+            540
+          ],
+          [
+            1280,
+            720
+          ],
+          [
+            1920,
+            1080
+          ]
+        ],
+        "status": "PASS: five exact-source HUD reader screenshots reviewed; final notice continuation and history reference entirely visible at bottom, no unwanted overlaps."
+      },
+      "native_windows": {
+        "run": 52652207597,
+        "artifact": 18199619504,
+        "sha256": "3c1937f6cac24fd086811a096a6512099665d8c891a69cda5eea0a76c3017896",
+        "crc": "PASS",
+        "suites": "24/24",
+        "status": "PASS; import/startup clean; gated EXE and standalone workflow completed successfully. Output ZIP not independently re-downloaded or promoted."
+      },
+      "native_linux": {
+        "run": 52652207602,
+        "status": "IN PROGRESS at observation"
+      },
+      "mat": {
+        "run": 52652207623,
+        "status": "SUCCESS"
+      },
+      "w3": {
+        "run": 52652207595,
+        "status": "IN PROGRESS at observation"
+      }
+    },
+    "mandatory_gates": "PRESERVED",
+    "pending": [
+      "live in-world HUD bounded long-notice reflow and game-wide 200% text access",
+      "remaining menu and input-path validation; physical controllers and assistive technology",
+      "complete nonvisual business flow and human evaluation",
+      "independent qualified photosensitivity evaluation; real Windows playtest"
+    ],
+    "next": "Bound the live notice preview while preserving the full message in the reader and ledger, then advance other mandatory UX/accessibility gaps."
   }
 }

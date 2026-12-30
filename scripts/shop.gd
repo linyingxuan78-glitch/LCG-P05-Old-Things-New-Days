@@ -13028,6 +13028,8 @@ func _desk_catalogue_readout() -> String:
         var price_text: String = "Next unit %d dollars" % _next_unit_price(i) if stock[i] > 0 else "No unit on sale; asking price %d dollars" % prices[i]
         var available: String = "Buy: " + _backroom_explanation(i,_backroom_buy_block(i)) if desk_backroom_mode else "Buy: " + _catalogue_buy_explanation(i,_catalogue_buy_block(i))
         var item: String = "%d. %s. Cost %d dollars. %s. %d on display, %d in reserve. Shared display %d of %d. %s" % [row_index+1,name,_supplier_cost(i),price_text,stock[i],backroom_stock[i],_shelf_inventory_count(_product_shelf(i)),SHELF_CAPACITY,available]
+        if desk_backroom_mode:
+            item += " " + _reserve_move_description(i)
         if not desk_show_all and row_index >= 3:
             item += " Reveal with All 9."
         result.append(item)
@@ -15655,6 +15657,25 @@ func _backroom_explanation(index: int, block: String) -> String:
         "": return "Buy one item directly into paid reserve stock. It is not on sale until refilled."
     return _catalogue_buy_explanation(index,block)
 
+func _reserve_item_details(index: int) -> String:
+    var asking: String = "Next unit selling price %d dollars." % _next_unit_price(index) if stock[index] > 0 else "No unit on sale; base asking price %d dollars." % prices[index]
+    return "%s. Supplier price %d dollars. %d paid reserve units. %d on sale. Shared shelf %d of %d. %s" % [str(PRODUCTS[index]["name"]),_supplier_cost(index),backroom_stock[index],stock[index],_shelf_inventory_count(_product_shelf(index)),SHELF_CAPACITY,asking]
+
+func _reserve_move_description(index: int) -> String:
+    if tutorial_active or control_practice_stage > 0:
+        return "Complete or skip the opening guide before using the backroom."
+    if carrying == index:
+        if _backroom_total() >= _active_backroom_capacity():
+            return "Store unavailable: backroom is full. Place the item on its sales display instead."
+        return "Store the paid item in hand without another charge."
+    if carrying >= 0:
+        return "Refill unavailable: place or store the item in hand first."
+    if backroom_stock[index] <= 0:
+        return "Refill unavailable: no paid reserve stock."
+    if _delivery_space(index) <= 0:
+        return "Refill unavailable: shared sales display is full."
+    return "Refill one paid reserve item onto its sales display at no additional cost."
+
 func _buy_to_backroom(index: int) -> bool:
     var block: String = _backroom_buy_block(index)
     if block == "invalid":
@@ -15788,13 +15809,27 @@ func _toggle_backroom_desk() -> void:
     desk_backroom_mode = not desk_backroom_mode
     desk_backroom_preview = false
     desk_backroom_confirm_quote.clear()
+    if desk_backroom_mode and carrying >= 0 and carrying < PRODUCTS.size():
+        desk_page = floori(float(carrying) / float(CATALOG_PAGE_SIZE))
+        if carrying % CATALOG_PAGE_SIZE >= 3:
+            desk_show_all = true
     _request_ui_cue("panel_open" if desk_backroom_mode else "panel_close")
     _refresh_ui()
     _focus_menu_controls(desk_ui,"",true)
+    if desk_backroom_mode and carrying >= 0:
+        _focus_desk_product(carrying,"stock")
+
+func _restore_reserve_product_focus(index: int) -> void:
+    if desk_ui == null or not desk_ui.is_visible_in_tree() or not desk_backroom_mode:
+        return
+    _focus_menu_controls(desk_ui,"",true)
+    if not _focus_desk_product(index,"stock"):
+        desk_backroom_button.grab_focus()
 
 func _desk_buy_action(index: int) -> void:
     if desk_backroom_mode:
-        _buy_to_backroom(index)
+        if _buy_to_backroom(index):
+            _restore_reserve_product_focus(index)
     else:
         _buy_product(index)
 
@@ -15802,9 +15837,11 @@ func _desk_stock_action(index: int) -> void:
     if not desk_backroom_mode:
         _stock_from_desk(index)
     elif carrying == index:
-        _store_carried_backroom(index)
+        if _store_carried_backroom(index):
+            _restore_reserve_product_focus(index)
     else:
-        _refill_from_backroom(index)
+        if _refill_from_backroom(index):
+            _restore_reserve_product_focus(index)
 
 func _procurement_snapshot(index: int) -> Dictionary:
     var before: Dictionary = _inventory_transfer_snapshot(index)
@@ -16449,7 +16486,8 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             var reserve_block: String = _backroom_buy_block(i)
             buy_button.text = "BUY IN"
             buy_button.disabled = not reserve_block.is_empty()
-            buy_button.tooltip_text = _backroom_explanation(i,reserve_block)
+            var reserve_details: String = _reserve_item_details(i)
+            buy_button.tooltip_text = reserve_details + " " + supplier_status + " " + _backroom_explanation(i,reserve_block)
             (row["label"] as Label).text = ("%d RESERVE · %d ON SALE" if desk_zoom_active else "%d RES · %d ON SALE") % [backroom_stock[i],stock[i]]
             (row["label"] as Label).tooltip_text = "%d paid reserve units; %d on sale; shared display %d/%d." % [backroom_stock[i],stock[i],shared_count,SHELF_CAPACITY]
             var short_status: String = str({"invalid":"UNAVAILABLE","tutorial":"GUIDE FIRST","locked":"LOCKED","supply":"NO SUPPLY","storage_full":"ROOM FULL","carrying":"ITEM IN HAND","cash":"LOW CASH"}.get(reserve_block,"UNAVAILABLE"))
@@ -16458,7 +16496,7 @@ func _refresh_ui(refresh_catalogue: bool = true) -> void:
             move_button.text = "STORE" if carrying == i else "REFILL"
             move_button.visible = show_this_card and (carrying == i or backroom_stock[i] > 0)
             move_button.disabled = (_backroom_total() >= _active_backroom_capacity()) if carrying == i else (carrying >= 0 or backroom_stock[i] <= 0 or _delivery_space(i) <= 0)
-            move_button.tooltip_text = "Move the paid item in hand to the backroom, without another charge." if carrying == i else ("Move one paid reserve item to its sales display at no additional cost." if _delivery_space(i)>0 else "Sales display is full.")
+            move_button.tooltip_text = reserve_details + " " + _reserve_move_description(i)
         # Measure the final mode-specific text rather than the previous label.
         _layout_catalogue_card(row,show_advanced)
     _refresh_catalogue_recommendation()

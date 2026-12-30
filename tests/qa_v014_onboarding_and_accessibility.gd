@@ -626,6 +626,7 @@ func _run() -> void:
     _check(bool(shop.call("_apply_save_payload", payload)) and (shop.get("notice_history") as Array).is_empty(), "Legacy save retained unrelated notices", problems)
     # Legacy save payloads may lack the new tutorial keys; older saves are not forced to restart onboarding.
     _qa_nonvisual_business(shop, problems)
+    _qa_nonvisual_reserve(shop, problems)
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
@@ -759,6 +760,80 @@ func _qa_nonvisual_business(shop: Node, problems: Array[String]) -> void:
     var final_stock: Array = (shop.get("stock") as Array).duplicate()
     shop.call("_reset_model")
     _check(bool(shop.call("_apply_save_payload", payload)) and int(shop.get("day")) == 2 and int(shop.get("cash")) == final_cash and shop.get("stock") == final_stock, "Nonvisual business state did not survive save payload restore", problems)
+
+# Nonvisual reserve transactions use the same buttons and handlers as players.
+# No direct transaction calls: keyboard focus navigation and controller use.
+func _qa_nonvisual_reserve(shop: Node, problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    shop.set("alternate_keys", {"backward":KEY_T,"interact":KEY_B})
+    shop.set("spoken_ui", true)
+    shop.set("picture_guides", false)
+    shop.call("_change_narration_volume",1.0)
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    var desk: Control = shop.get("desk_ui")
+    if not desk.visible:
+        shop.call("_unhandled_input",_qa_key(KEY_TAB))
+    var mode: Button = shop.get("desk_backroom_button")
+    if not _qa_activate_by_focus(shop,mode):
+        problems.append("Keyboard could not enter reserve catalogue")
+        return
+    var rows: Array = shop.get("desk_rows")
+    var first: Dictionary = rows[0]
+    var item_name: String = (first["name"] as Label).text.strip_edges().trim_prefix("* ").trim_suffix(" *")
+    var buy: Button = first["buy"]
+    var move: Button = first["stock"]
+    var opening_cash: int = int(shop.get("cash"))
+    var opening_stock: int = int((shop.get("stock") as Array)[0])
+    var opening_reserve: int = int((shop.get("backroom_stock") as Array)[0])
+    var cost: int = int(shop.call("_supplier_cost",0))
+    var description: String = str(shop.call("_accessible_button_description",buy))
+    _check(description.contains("BUY IN") and description.contains(item_name) and description.contains("%d dollars" % cost) and description.contains("%d paid reserve units" % opening_reserve),"Reserve BUY IN lacks named item, cost or quantity",problems)
+    _check(bool(shop.call("_handle_accessible_global_hotkey",_qa_key(KEY_F7))),"Reserve F7 ignored",problems)
+    var catalogue: String = str(shop.get("last_narration_text"))
+    _check(catalogue.contains(item_name) and catalogue.contains("Reserve catalogue") and catalogue.contains("Refill unavailable: no paid reserve stock"),"Reserve F7 lacks product/action availability",problems)
+    if not _qa_activate_by_focus(shop,buy):
+        problems.append("Keyboard could not BUY IN")
+        return
+    _check(int(shop.get("cash")) == opening_cash-cost and int((shop.get("backroom_stock") as Array)[0]) == opening_reserve+1 and int((shop.get("stock") as Array)[0]) == opening_stock,"BUY IN did not preserve paid reserve transaction",problems)
+    _check(root.gui_get_focus_owner() == move and move.text == "REFILL","BUY IN did not restore focus to same item's REFILL",problems)
+    shop.call("_handle_read_aloud_hotkey",_qa_key(KEY_F2))
+    description = str(shop.get("last_narration_text"))
+    _check(description.contains(item_name) and description.contains("REFILL") and description.contains("at no additional cost"),"Focused REFILL speech lacks product or no-charge rule",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int(shop.get("cash")) == opening_cash-cost and int((shop.get("backroom_stock") as Array)[0]) == opening_reserve and int((shop.get("stock") as Array)[0]) == opening_stock+1,"Controller REFILL charged again or moved wrong stock",problems)
+    _check(root.gui_get_focus_owner() == buy and not move.visible,"Last REFILL did not restore available same-product BUY IN",problems)
+    if not _qa_activate_by_focus(shop,mode) or not _qa_activate_by_focus(shop,buy):
+        problems.append("Keyboard could not buy a held sales item")
+        return
+    _check(int(shop.get("carrying")) == 0,"Sales BUY did not put product in hand",problems)
+    var paid_cash: int = int(shop.get("cash"))
+    # Browse a different page before switching modes; STORE must return to
+    # the actual held product, not leave the player stranded on another page.
+    shop.call("_change_catalog_page",1)
+    if not _qa_activate_by_focus(shop,mode):
+        problems.append("Keyboard could not return to reserve with carried item")
+        return
+    _check(int(shop.get("desk_page")) == 0 and root.gui_get_focus_owner() == move and move.text == "STORE","Reserve switch did not reveal and focus held item",problems)
+    shop.call("_handle_read_aloud_hotkey",_qa_key(KEY_F2))
+    description = str(shop.get("last_narration_text"))
+    _check(description.contains("STORE") and description.contains(item_name) and description.contains("without another charge"),"STORE speech lacks named item or payment rule",problems)
+    shop.call("_handle_accessible_global_hotkey",_qa_key(KEY_F7))
+    _check(str(shop.get("last_narration_text")).contains("Refill unavailable: place or store the item in hand first"),"Reserve F7 does not explain carrying block",problems)
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    _check(int(shop.get("cash")) == paid_cash and int(shop.get("carrying")) == -1 and int((shop.get("backroom_stock") as Array)[0]) == opening_reserve+1,"STORE charged again or lost held item",problems)
+    _check(root.gui_get_focus_owner() == move and move.text == "REFILL","STORE did not keep actionable focus on same product",problems)
+    if not _qa_activate_by_focus(shop,move):
+        problems.append("Keyboard could not REFILL stored item")
+        return
+    _check(int(shop.get("cash")) == paid_cash and int((shop.get("stock") as Array)[0]) == opening_stock+2 and int((shop.get("backroom_stock") as Array)[0]) == opening_reserve,"Stored item could not be refilled without another payment",problems)
+    var payload: Dictionary = shop.call("_build_save_payload")
+    var expected_stock: Array = (shop.get("stock") as Array).duplicate()
+    var expected_reserve: Array = (shop.get("backroom_stock") as Array).duplicate()
+    shop.call("_reset_model")
+    _check(bool(shop.call("_apply_save_payload",payload)) and int(shop.get("cash")) == paid_cash and shop.get("stock") == expected_stock and shop.get("backroom_stock") == expected_reserve,"Reserve workflow lost stock or cash on save restore",problems)
+    print("RESERVE NONVISUAL: item=%s, keyboard BUY IN/REFILL, controller REFILL/STORE, focus and save checked" % item_name)
 
 # Real input handlers plus atomic preference validation. Native GUI navigation
 # remains a recovery channel, not proof of full keyboard/controller remapping.
@@ -1181,11 +1256,13 @@ func _qa_desk_zoom(shop: Node, problems: Array[String]) -> void:
     buy.grab_focus()
     shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
     _check(int((shop.get("backroom_stock") as Array)[0]) == before_reserve+1 and int(shop.get("cash")) < start_cash,"Zoomed reserve BUY IN failed",problems)
+    _check(root.gui_get_focus_owner() == stock_button and str(shop.call("_focused_readout")).contains("REFILL"),"Zoomed reserve purchase did not focus REFILL",problems)
     start_cash = int(shop.get("cash"))
     start_stock = int((shop.get("stock") as Array)[0])
     stock_button.grab_focus()
     shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
     _check(int((shop.get("backroom_stock") as Array)[0]) == before_reserve and int((shop.get("stock") as Array)[0]) == start_stock+1 and int(shop.get("cash")) == start_cash,"Zoomed REFILL changed payment or stock incorrectly",problems)
+    _check(before_reserve > 0 or root.gui_get_focus_owner() == buy,"Zoomed last REFILL did not return to BUY IN",problems)
     shop.call("_message","Zoomed transaction notice stays readable.")
     shop.set("message_time",0.0)
     shop.call("_sync_desk_hud")

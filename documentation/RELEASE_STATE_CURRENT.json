@@ -1622,8 +1622,8 @@
         {
           "id": 52656430291,
           "name": "W3 Windows visual capture 720p and 1080p (internal)",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52656430289,
@@ -1691,7 +1691,7 @@
         "status": "FAIL: same artificial stress assertion; gated EXE withheld."
       }
     },
-    "status": "Corrected production visual 60/60 and MAT success; native 23/24 on same source due solely to artificial tall metrics test. Test-only revision rerunning two target native workflows; current 4.4.1 result pending. Release HOLD.",
+    "status": "PASS: target Windows and Linux 24/24 at the test-only revision; corrected production visual capture and MAT pass at df2a6e19. No release promotion or human accessibility certification.",
     "test_expectation_revision": {
       "source": "aec105b49a52cd5b67e962df02e308cec013fce1",
       "changed": "Existing artificial line-spacing test allowed one intact line when 180px budget requires it; retained unmodified font, full raw text, route visible, positive visible row count <=4, bound, and nonoverlap, added diagnostics. Standard real-font tests still require at least two rows and original suite unchanged; production/capture code unchanged from corrected source.",
@@ -1715,17 +1715,58 @@
         {
           "id": 52657016068,
           "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         },
         {
           "id": 52657016096,
           "name": "LCG P05 native Godot QA",
-          "status": "in_progress",
-          "conclusion": null
+          "status": "completed",
+          "conclusion": "success"
         }
-      ]
+      ],
+      "target_native": {
+        "windows": {
+          "run": 52657016068,
+          "artifact": 18201993380,
+          "sha256": "c73b07ac848935eaf18d53c33c85a15386ffc7e7ac832489beec8d57d48412da",
+          "suites": "24/24",
+          "crc": "PASS",
+          "status": "PASS; import and startup clean; gated internal EXE run succeeded"
+        },
+        "linux": {
+          "run": 52657016096,
+          "artifact": 18200604061,
+          "sha256": "e6337714cc15460c59027c53bf8167f9c6f159b576683b6ca345537a5335699d",
+          "suites": "24/24",
+          "crc": "PASS",
+          "status": "PASS; import and startup clean"
+        },
+        "stress": "font=18 rows=1 panel=[P: (16.0, 584.0), S: (660.0, 118.0)] route=[P: (13.0, 78.0), S: (636.0, 34.0)]"
+      }
     },
     "production_source": "df2a6e19e44e25d8726515b956b22bf85623ab7e"
+  },
+  "nonvisual_reserve_increment": {
+    "date": "2026-12-30",
+    "scope": "Named reserve BUY IN/STORE/REFILL descriptions, price and counts, action readiness in F7, same-SKU focus after successful transactions and carried SKU page discovery when switching to reserve. Existing transaction/save mechanisms unchanged.",
+    "audit": "documentation/NONVISUAL_RESERVE_AUDIT_2026-12-30.md",
+    "local_red": {
+      "engine": "Godot 4.8 isolated actual tooltip/reader code using fixture inventory",
+      "checks": 7,
+      "failures": 7
+    },
+    "local_green": {
+      "engine": "Godot 4.8 isolated actual tooltip/reader code using fixture inventory",
+      "checks": 7,
+      "failures": 0
+    },
+    "target_native": "Pending new commit CI: actual input and save regression included.",
+    "release_ready": false,
+    "limitations": [
+      "No full blind-user operating claim",
+      "No independent system speech playback or assistive-technology certification",
+      "No physical Windows human test or photosensitivity certification"
+    ]
   }
 }

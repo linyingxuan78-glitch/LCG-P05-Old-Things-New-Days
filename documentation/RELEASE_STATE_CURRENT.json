@@ -2086,17 +2086,77 @@
       "failures": 0,
       "extended": "Long-text scroll and compact restoration PASS; not target Godot 4.4.1 validation"
     },
-    "target_native": "PENDING",
+    "target_native": {
+      "windows": {
+        "run": 52669476687,
+        "artifact": 18206799511,
+        "archive_sha256": "0f4dbd6fe7928dc5ff05e2ddb41067b6f6152ff6d4ad02fd469c5dc76fdcfdfe",
+        "crc": "PASS",
+        "engine": "4.4.1",
+        "suites": "24/24 PASS",
+        "import": "clean",
+        "startup": "clean"
+      },
+      "linux_xvfb": {
+        "run": 52669476696,
+        "artifact": 18207736306,
+        "archive_sha256": "fc595fe0e15e779a41eaad01d29960ad32f6266e32e902486da8ba145d1b9bea",
+        "crc": "PASS",
+        "suites": "24/24 PASS",
+        "import": "clean",
+        "startup": "clean",
+        "original_no_engine_runner": "BLOCKED; separate configured Xvfb diagnostic passed"
+      },
+      "marker": "REPORT ZOOM: actual close-day failure, figures, F2, scroll, zoom and single explicit retry checked"
+    },
     "target_visual": {
-      "expected_frames": 74,
-      "new_frames": 6,
-      "status": "PENDING"
+      "run": 52669476678,
+      "artifact": 18206818827,
+      "archive_sha256": "2d954871c52ec78be015d16242783466aa553445e13db7b856f2aab86a72cb78",
+      "crc": "PASS",
+      "frames": "74/74 PASS",
+      "new_frames_reviewed": 6,
+      "review": "Normal and 200% high contrast at 960x540, 1280x720, 1920x1080; warning prioritized, action visible. Bottom of longer reading may require scrolling; no action/text-lane intersection. Not real-user observation."
     },
     "release_ready": false,
     "limitations": [
       "No new voice materials; OS speech playback on real Windows remains unverified.",
       "No full human blind-player or photosensitivity specialist validation.",
       "Native QA controls save failure response with QA-only failure flag; disk fault coverage remains in separate save recovery suite."
-    ]
+    ],
+    "source": "1efe7fd858fc86a3a2cf7ebba5656e67f5bcd1fd",
+    "workflow_snapshot": [
+      {
+        "id": 52669476687,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52669476677,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52669476696,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52669476678,
+        "name": "Input accessibility visual capture (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52669476757,
+        "name": "MAT E01 R01 Windows coverage (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "status": "Verified scoped implementation in strict target Windows native, configured Linux diagnostic, and 74 actual captured frames. Remaining gated export and W3 snapshot below. Internal only; no public readiness claim."
   }
 }

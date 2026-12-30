@@ -1999,11 +1999,18 @@
       "panels": 2,
       "extended": "Long text scrolling, compact restoration and complete content PASS"
     },
-    "target_native": "Pending",
+    "target_native": {
+      "windows_4_4_1": "24/24 PASS; clean import and startup; strict gate passed",
+      "linux_xvfb": "24/24 diagnostic PASS; original unconfigured runner separately reported missing executable",
+      "windows_log_artifact": 18205922159,
+      "linux_log_artifact": 18204334730
+    },
     "target_visual": {
       "expected_frames": 68,
       "new_targeted_frames": 8,
-      "status": "Pending"
+      "status": "PASS",
+      "artifact": 18204528645,
+      "review": "Eight trade-offer captures visually reviewed at standard and 200% high contrast; no text or action clipping observed; normal and zoomed dialogs deliberately cover some background HUD."
     },
     "audio_audit": {
       "source": "c96196b2fe442e028dddb33a3f7d78e57c6c9cde",
@@ -2015,6 +2022,51 @@
       "narration": "Godot local OS English TTS, not prerecorded. Voice availability and actual output must be verified on physical Windows. No new asset required for this increment.",
       "static_voice": "Optional sidecar dialogue missing from inspected standalone. Not silently claimed implemented/bundled. Source tree game_media path returns 404; cannot conclude older authorized media packs lack clips."
     },
-    "release_ready": false
+    "release_ready": false,
+    "source": "f3abae3423bd5659ecaae8bc1fda8d4c4a1fe4fe",
+    "workflow_snapshot": [
+      {
+        "id": 52665668364,
+        "name": "Input accessibility visual capture (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52665668386,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52665668388,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "in_progress",
+        "conclusion": null
+      },
+      {
+        "id": 52665668387,
+        "name": "MAT E01 R01 Windows coverage (internal)",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52665668423,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "completed",
+        "conclusion": "success"
+      }
+    ],
+    "candidate": {
+      "artifact_id": 18205736616,
+      "run_id": 52665668423,
+      "archive_sha256": "9739f691294e48066fb726a762bfd4c736ff1bfab3d610a5a12bcf6c41fd6c9c",
+      "exe_sha256": "43b1e1a2adb9f787ebfe16c8204319fedce95824a94011741165f8154966165d",
+      "exe_bytes": 109439264,
+      "standalone_smoke_artifact": 18204449080,
+      "standalone_status": "PASS exit 0, 10/10 UI audio roles and 3/3 license records; CRC and EXE hash verified after download",
+      "physical_voice_playback": "NOT TESTED",
+      "distribution": "INTERNAL TEST ONLY"
+    },
+    "status": "Implemented; strict native and responsive captured UI verified; remaining physical and independent testing required"
   }
 }

@@ -140,6 +140,31 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                     push_error("DESK ZOOM QA: selected card is partially hidden")
                     return false
         print("DESK ZOOM QA: single-axis, card bounds, doubled fonts and whole focused card")
+    if panel == shop.get("ledger_ui") and bool(shop.get("ledger_zoom_200")):
+        var lane: ScrollContainer = shop.get("ledger_zoom_scroll")
+        var column: VBoxContainer = shop.get("ledger_zoom_column")
+        var body: Label = shop.get("ledger_zoom_readout")
+        var controls: Array = [shop.get("ledger_heading"),shop.get("ledger_zoom_hint"),lane,shop.get("ledger_zoom_button"),shop.get("ledger_back_button")]
+        for button in shop.get("ledger_zoom_actions"):
+            if button.visible:
+                controls.append(button)
+                if button.get_theme_font_size("font_size")!=2*int(button.get_meta("ui_original_font_size")):
+                    push_error("LEDGER ZOOM QA: action font not doubled")
+                    return false
+        for i in range(controls.size()):
+            var control: Control = controls[i]
+            var bounds := Rect2(control.position,control.size.max(control.get_combined_minimum_size()))
+            if not Rect2(Vector2.ZERO,panel.size).grow(0.5).encloses(bounds):
+                push_error("LEDGER ZOOM QA: target outside panel " + str(control.name))
+                return false
+            for j in range(i):
+                if controls[j].get_rect().intersects(bounds):
+                    push_error("LEDGER ZOOM QA: target overlap " + str(control.name) + " / " + str(controls[j].name))
+                    return false
+        if lane.horizontal_scroll_mode != ScrollContainer.SCROLL_MODE_DISABLED or column.size.x > lane.size.x or body.clip_text or body.get_theme_font_size("font_size") != 2*int(body.get_meta("ui_original_font_size")) or body.text.is_empty() or body.text!=str(shop.call("_ledger_zoom_text")):
+            push_error("LEDGER ZOOM QA: text bounds or content invalid")
+            return false
+        print("LEDGER ZOOM QA: single-axis readout and all active controls fit")
     if panel == shop.get("controller_ui") or panel == shop.get("controller_pick_ui"):
         var rows: Dictionary = shop.get("controller_action_buttons") if panel == shop.get("controller_ui") else shop.get("controller_choice_buttons")
         for entry in rows.values():
@@ -350,8 +375,65 @@ func _run_capture() -> void:
         ok = (await _shot(shop,"desk_zoom_reserve",res,"desk_ui")) and ok
     shop.call("_toggle_desk_zoom")
     shop.call("_toggle_desk")
+    # Deterministic synthetic past-day fixture. Original chart and readable
+    # alternative use the very same data; these are not actual player results.
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    shop.set("day",8)
+    shop.set("cash",1234)
+    var history: Array = shop.get("daily_history")
+    for day_index in range(1,8):
+        history.append({"day":day_index,"revenue":day_index*10,"cash_change":(day_index-4)*8,"visitors":day_index+3,"sales":day_index,"hot_sales":1,"trend":"Home","product_demand":{"0":{"sold":2,"missing":1}}})
+    history[6].erase("cash_change")
+    var notices: Array = shop.get("notice_history")
+    notices.append("Restock complete. " + "The transaction remains available for review without a reading deadline. ".repeat(15) + "END OF NOTICE")
+    var discovered: Array = shop.get("discovered_keepsakes")
+    if not 0 in discovered:
+        discovered.append(0)
+    shop.set("last_keepsake_index",0)
+    shop.call("_open_ledger")
+    shop.set("high_contrast",false)
+    shop.set("large_text",false)
+    shop.call("_apply_accessibility")
+    ok = (await _shot(shop,"ledger_standard",normal,"ledger_ui")) and ok
+    (shop.get("ledger_zoom_button") as Button).pressed.emit()
+    var ledger_reader: ScrollContainer=shop.get("ledger_zoom_scroll")
+    ledger_reader.grab_focus()
+    ok = (await _shot(shop,"ledger_zoom_summary",normal,"ledger_ui")) and ok
+    shop.set("high_contrast",true)
+    shop.set("large_text",true)
+    shop.call("_apply_accessibility")
+    for res in [compact,large]:
+        ok = (await _shot(shop,"ledger_zoom_summary",res,"ledger_ui")) and ok
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_cash_flow",normal,"ledger_ui")) and ok
+    (shop.get("ledger_day_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_day",normal,"ledger_ui")) and ok
+    (shop.get("ledger_stock_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_stock",compact,"ledger_ui")) and ok
+    (shop.get("ledger_product_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_products",normal,"ledger_ui")) and ok
+    (shop.get("ledger_events_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_events",normal,"ledger_ui")) and ok
+    (shop.get("ledger_market_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_market",normal,"ledger_ui")) and ok
+    (shop.get("ledger_world_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_world",normal,"ledger_ui")) and ok
+    (shop.get("ledger_customer_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_shopper",normal,"ledger_ui")) and ok
+    (shop.get("ledger_memory_button") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_memory",large,"ledger_ui")) and ok
+    (shop.get("ledger_trend_button") as Button).pressed.emit()
+    (shop.get("notice_history_tab") as Button).pressed.emit()
+    ledger_reader.grab_focus()
+    ok = (await _shot(shop,"ledger_zoom_notices",compact,"ledger_ui")) and ok
+    (shop.get("keepsake_album_tab") as Button).pressed.emit()
+    (shop.get("keepsake_album_tab") as Button).pressed.emit()
+    ok = (await _shot(shop,"ledger_zoom_album",normal,"ledger_ui")) and ok
+    shop.call("_toggle_ledger_zoom")
+    shop.call("_close_ledger")
     if ok:
-        print("INPUT VISUAL QA PASS: 36 target frames; panel bounds, 200% settings and desk reflow, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 51 target frames; panel bounds, 200% settings, desk and ledger reflow, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

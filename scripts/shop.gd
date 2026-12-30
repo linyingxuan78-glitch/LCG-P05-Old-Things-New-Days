@@ -856,6 +856,19 @@ var renovation_preview_viewport: SubViewport
 var renovation_preview_pivot: Node3D
 var ledger_ui: Panel
 var ledger_text: Label
+# Independent readable ledger presentation; charts and business snapshots
+# remain unchanged when the player switches between the two views.
+var ledger_zoom_200: bool = false
+var ledger_zoom_active: bool = false
+var ledger_zoom_button: Button
+var ledger_back_button: Button
+var ledger_zoom_scroll: ScrollContainer
+var ledger_zoom_column: VBoxContainer
+var ledger_zoom_readout: Label
+var ledger_zoom_hint: Label
+var ledger_zoom_picture: TextureRect
+var ledger_zoom_actions: Array[Button] = []
+var ledger_zoom_originals: Dictionary = {}
 var ledger_trend_mode: bool = false
 var ledger_trend_chart: Control
 var ledger_trend_button: Button
@@ -8728,7 +8741,7 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
-        if menu == settings_ui or reflowed_desk:
+        if menu == settings_ui or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
             # Explicit vertical neighbors follow the same order as Tab / D-pad.
             control.focus_neighbor_top = control.focus_previous
             control.focus_neighbor_bottom = control.focus_next
@@ -10357,7 +10370,13 @@ func _create_ledger_ui(parent: Node) -> void:
     _center_panel(ledger_ui)
     ledger_heading = _text(ledger_ui, Vector2(30, 18), Vector2(495, 53), UI_FONT_PAGE, Color("f4eee1"))
     ledger_heading.text = "BUSINESS LEDGER"
-    _button(ledger_ui, "BACK TO DESK", Vector2(535, 20), Vector2(202, 41), _close_ledger, "navigation")
+    ledger_zoom_button = _button(ledger_ui,"200%",Vector2(535,20),Vector2(78,41),_toggle_ledger_zoom,"navigation")
+    ledger_zoom_button.add_theme_font_size_override("font_size",15)
+    ledger_zoom_button.set_meta("ui_original_font_size",15)
+    ledger_zoom_button.tooltip_text = "Switch to 200% ledger text and vertical scrolling; normal view retains charts."
+    ledger_back_button = _button(ledger_ui, "BACK TO DESK", Vector2(619,20), Vector2(118,41), _close_ledger, "navigation")
+    ledger_back_button.add_theme_font_size_override("font_size",14)
+    ledger_back_button.set_meta("ui_original_font_size",14)
     ledger_text = _text(ledger_ui, Vector2(32, 88), Vector2(706, 405), 19, Color("eee8d8"))
     keepsake_album_tab = _button(ledger_ui, "OLD THINGS ALBUM", Vector2(32, 507), Vector2(250, 42), _toggle_keepsake_album)
     keepsake_album_picture = TextureRect.new()
@@ -10524,8 +10543,188 @@ func _create_ledger_ui(parent: Node) -> void:
     ui_vfx.call("configure_accent", ledger_ui, "paper", Vector2(32, 420), Vector2(208, 64))
     ui_vfx.call("configure_accent", ledger_ui, "album_fade", Vector2(32, 96), Vector2(208, 8))
     ui_vfx.call("configure_accent", ledger_ui, "ledger_bookmark", Vector2(13, 88), Vector2(8, 52))
+    _prepare_ledger_zoom()
     _refresh_keepsake_album()
     ledger_ui.visible = false
+
+# Use the existing native navigation/actions. The enlarged reader renders
+# their real snapshots as a structured text alternative, never new figures.
+func _prepare_ledger_zoom() -> void:
+    ledger_zoom_actions.assign([ledger_trend_button,ledger_stock_button,ledger_market_button,ledger_customer_button,ledger_day_button,ledger_world_button,ledger_events_button,ledger_product_button,ledger_memory_button,ledger_product_prev,ledger_product_priority,ledger_product_next,keepsake_album_tab,notice_history_tab,keepsake_album_prev,keepsake_album_next])
+    var controls: Array[Control] = [ledger_heading,ledger_zoom_button,ledger_back_button]
+    controls.append_array(ledger_zoom_actions)
+    for control in controls:
+        ledger_zoom_originals[control] = {"position":control.position,"size":control.size,"minimum":control.custom_minimum_size,"pivot":control.pivot_offset}
+        control.set_meta("ledger_zoom_scalable",true)
+    ledger_zoom_hint = _text(ledger_ui,Vector2(24,84),Vector2(1112,42),13,Color("eee8d8"))
+    ledger_zoom_hint.text = "Text view · Focus text: Left/Right or D-pad scroll · PgUp/PgDn"
+    ledger_zoom_hint.set_meta("ledger_zoom_scalable",true)
+    ledger_zoom_hint.hide()
+    ledger_zoom_scroll = ScrollContainer.new()
+    ledger_zoom_scroll.name = "LedgerTextScroll"
+    ledger_zoom_scroll.position = Vector2(24,132)
+    ledger_zoom_scroll.size = Vector2(1112,450)
+    ledger_zoom_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    ledger_zoom_scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    ledger_zoom_scroll.focus_mode = Control.FOCUS_ALL
+    ledger_zoom_scroll.draw_focus_border = true
+    ledger_zoom_scroll.clip_contents = true
+    ledger_ui.add_child(ledger_zoom_scroll)
+    ledger_zoom_scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    ledger_zoom_scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_desk_zoom_scroll_theme(ledger_zoom_scroll)
+    ledger_zoom_column = VBoxContainer.new()
+    ledger_zoom_column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    ledger_zoom_column.add_theme_constant_override("separation",16)
+    ledger_zoom_scroll.add_child(ledger_zoom_column)
+    ledger_zoom_picture = TextureRect.new()
+    ledger_zoom_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+    ledger_zoom_picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+    ledger_zoom_picture.custom_minimum_size = Vector2(0,200)
+    ledger_zoom_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    ledger_zoom_column.add_child(ledger_zoom_picture)
+    ledger_zoom_picture.hide()
+    ledger_zoom_readout = _text(ledger_zoom_column,Vector2.ZERO,Vector2(1080,0),19,Color("eee8d8"))
+    ledger_zoom_readout.set_meta("ledger_zoom_scalable",true)
+    ledger_zoom_readout.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    ledger_zoom_readout.add_theme_constant_override("line_spacing",8)
+    ledger_zoom_readout.clip_text = false
+    ledger_zoom_scroll.focus_entered.connect(_speak_ledger_reader_focus)
+    ledger_zoom_scroll.hide()
+
+func _speak_ledger_reader_focus() -> void:
+    if spoken_ui and ledger_zoom_active and ledger_zoom_scroll.has_focus():
+        _speak_short("Ledger text. Left or right scrolls. Use the read focus shortcut to hear the full page.")
+
+func _ledger_zoom_rect(control: Control, at: Vector2, dimensions: Vector2) -> void:
+    control.custom_minimum_size = Vector2.ZERO
+    control.position = at
+    control.size = dimensions
+    control.pivot_offset = control.size * 0.5
+
+func _layout_ledger_zoom_content() -> void:
+    if not ledger_zoom_active:
+        return
+    # The header always contains the title, zoom and return. Other live
+    # actions occupy only the number of rows needed by the active ledger page.
+    _ledger_zoom_rect(ledger_heading,Vector2(24,8),Vector2(680,90))
+    _ledger_zoom_rect(ledger_zoom_button,Vector2(710,14),Vector2(178,58))
+    _ledger_zoom_rect(ledger_back_button,Vector2(896,14),Vector2(240,58))
+    _ledger_zoom_rect(ledger_zoom_hint,Vector2(24,104),Vector2(1112,44))
+    var visible_actions: Array[Button] = []
+    for button in ledger_zoom_actions:
+        if button.visible:
+            visible_actions.append(button)
+    var rows: int = ceili(float(visible_actions.size())/3.0)
+    var start: float = 672.0-float(rows)*68.0
+    _ledger_zoom_rect(ledger_zoom_scroll,Vector2(24,152),Vector2(1112,start-164.0))
+    for i in range(visible_actions.size()):
+        _ledger_zoom_rect(visible_actions[i],Vector2(24.0+float(i%3)*374.0,start+float(floori(float(i)/3.0))*68.0),Vector2(364,58))
+
+func _layout_ledger_zoom() -> void:
+    if ledger_zoom_scroll == null:
+        return
+    if ledger_zoom_active != ledger_zoom_200:
+        ledger_zoom_active = ledger_zoom_200
+        var dimensions := Vector2(1160,690) if ledger_zoom_active else Vector2(770,565)
+        ledger_ui.custom_minimum_size = dimensions
+        ledger_ui.size = dimensions
+        _center_panel(ledger_ui)
+        ledger_zoom_button.text = "200%: ON" if ledger_zoom_active else "200%"
+        ledger_zoom_button.tooltip_text = "Restore regular ledger charts." if ledger_zoom_active else "Switch to 200% ledger text and vertical scrolling; normal view retains charts."
+        _apply_accessibility_node(ledger_ui)
+        if not ledger_zoom_active:
+            for item in ledger_zoom_originals:
+                var control: Control = item as Control
+                var original: Dictionary = ledger_zoom_originals[item]
+                control.custom_minimum_size = original["minimum"]
+                control.position = original["position"]
+                control.size = original["size"]
+                control.pivot_offset = original["pivot"]
+            ledger_zoom_scroll.hide()
+            ledger_zoom_hint.hide()
+            # Recompute page-dependent compact positions and visibility.
+            _refresh_keepsake_album_data()
+            return
+        ledger_zoom_scroll.scroll_vertical = 0
+    if not ledger_zoom_active:
+        return
+    # Original data controls remain alive for their own read-only snapshots.
+    # Hide their fixed geometry only while the enlarged alternative is open.
+    for surface in [ledger_text,ledger_trend_chart,ledger_stock_chart,ledger_market_chart,ledger_customer_chart,ledger_memory_panel,ledger_day_panel,ledger_world_panel,ledger_events_panel,ledger_product_panel,keepsake_album_scroll,keepsake_album_picture]:
+        surface.hide()
+    ledger_zoom_hint.show()
+    ledger_zoom_scroll.show()
+    _layout_ledger_zoom_content()
+    _refresh_ledger_zoom_data()
+
+func _ledger_zoom_lines(labels: Array, group_size: int = 0) -> String:
+    var lines: PackedStringArray = []
+    for i in range(labels.size()):
+        if group_size>0 and i>0 and i%group_size==0:
+            lines.append("")
+        var line: String = (labels[i] as Label).text
+        if not line.is_empty():
+            lines.append(line)
+    return "\n".join(lines)
+
+func _ledger_zoom_text() -> String:
+    if keepsake_album_mode:
+        return keepsake_album_caption.text
+    if ledger_trend_mode and ledger_stock_mode and ledger_product_mode:
+        return _ledger_zoom_lines(ledger_product_labels)
+    if ledger_trend_mode and ledger_stock_mode and ledger_events_mode:
+        return _ledger_zoom_lines(ledger_events_labels)
+    if ledger_trend_mode and ledger_market_mode and ledger_world_mode:
+        return _ledger_zoom_lines(ledger_world_labels)
+    if ledger_trend_mode and ledger_day_mode:
+        return _ledger_zoom_lines(ledger_day_labels)
+    if ledger_trend_mode and ledger_customer_mode and ledger_memory_mode:
+        return _ledger_zoom_lines(ledger_memory_labels,4)
+    if ledger_trend_mode and ledger_customer_mode:
+        return _ledger_zoom_lines(ledger_customer_chart.get("lines"))
+    # Native chart summaries already contain exact values and terms such
+    # as cash movement, not accounting profit, plus each recorded row.
+    return ledger_text.text.replace("    |    ","\n")
+
+func _refresh_ledger_zoom_data() -> void:
+    if not ledger_zoom_active or ledger_zoom_readout == null:
+        return
+    var base_size: int = 23 if keepsake_album_mode else 19
+    ledger_zoom_readout.set_meta("ui_original_font_size",base_size)
+    ledger_zoom_readout.add_theme_font_size_override("font_size",2*base_size)
+    ledger_zoom_picture.texture = keepsake_album_picture.texture if keepsake_album_mode else null
+    ledger_zoom_picture.visible = keepsake_album_mode and ledger_zoom_picture.texture != null
+    var next: String = _ledger_zoom_text()
+    if ledger_zoom_readout.text != next:
+        ledger_zoom_readout.text = next
+        ledger_zoom_scroll.scroll_vertical = 0
+
+func _toggle_ledger_zoom() -> void:
+    if ledger_ui == null or not ledger_ui.is_visible_in_tree():
+        return
+    ledger_zoom_200 = not ledger_zoom_200
+    _layout_ledger_zoom()
+    _focus_menu_controls(ledger_ui,ledger_zoom_button.text)
+    _save_audio_settings()
+
+func _handle_ledger_zoom_scroll(event: InputEvent) -> bool:
+    if not ledger_zoom_active or not ledger_zoom_scroll.is_visible_in_tree() or not ledger_zoom_scroll.has_focus() or _active_controller_menu()!=ledger_ui:
+        return false
+    if not event is InputEventKey or not event.pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
+        return false
+    match event.keycode:
+        KEY_LEFT:
+            ledger_zoom_scroll.scroll_vertical -= 80
+        KEY_RIGHT:
+            ledger_zoom_scroll.scroll_vertical += 80
+        KEY_PAGEUP:
+            ledger_zoom_scroll.scroll_vertical -= maxi(80,int(ledger_zoom_scroll.size.y)-60)
+        KEY_PAGEDOWN:
+            ledger_zoom_scroll.scroll_vertical += maxi(80,int(ledger_zoom_scroll.size.y)-60)
+        _:
+            return false
+    return true
 
 func _open_ledger() -> void:
     if not playing or report_ui.visible or paused:
@@ -10550,7 +10749,7 @@ func _open_ledger() -> void:
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
     _focus_menu_controls(ledger_ui)
-    if not was_visible and ui_vfx != null and _active_alternate_menu() == ledger_ui:
+    if not was_visible and ui_vfx != null and not ledger_zoom_active and _active_alternate_menu() == ledger_ui:
         ui_vfx.call("play_accent", "ledger_bookmark")
 
 func _close_ledger() -> void:
@@ -10811,6 +11010,7 @@ func _refresh_ledger_products(no_priority: bool=false) -> void:
         spoken.append(lab.text)
     ledger_text.text=". ".join(spoken)
     _layout_ledger_products()
+    _refresh_ledger_zoom_data()
 
 # Avoid a per-label clip region when the full single-line text safely fits.
 # Overflow retains the previous clipping behaviour. Re-evaluate with the
@@ -11026,7 +11226,7 @@ func _refresh_ledger_memory() -> void:
     _layout_ledger_memory()
 
 func _layout_ledger_analytics_buttons() -> void:
-    if ledger_customer_button == null:
+    if ledger_customer_button == null or ledger_zoom_active:
         return
     if ledger_trend_mode:
         var buttons: Array[Button] = [ledger_market_button, ledger_stock_button, ledger_customer_button, ledger_trend_button]
@@ -11136,7 +11336,7 @@ func _toggle_keepsake_album() -> void:
         keepsake_album_index = maxi(0, last_keepsake_index)
     _refresh_keepsake_album()
     _focus_menu_controls(ledger_ui, "", true)
-    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
+    if ledger_ui.is_visible_in_tree() and not ledger_zoom_active and keepsake_album_mode and keepsake_album_index in discovered_keepsakes:
         _request_ui_cue("transition")
         if ui_vfx != null:
             ui_vfx.call("play_accent", "album_fade")
@@ -11155,7 +11355,7 @@ func _turn_keepsake_page(direction: int) -> void:
     _refresh_keepsake_album()
     # Only an intentional page change to an already discovered story.
     # Ordinary refresh, locked pages and reopening the ledger are quiet.
-    if ledger_ui.is_visible_in_tree() and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
+    if ledger_ui.is_visible_in_tree() and not ledger_zoom_active and keepsake_album_mode and keepsake_album_index != previous_index and keepsake_album_index in discovered_keepsakes:
         _request_ui_cue("transition")
         if ui_vfx != null:
             ui_vfx.call("play_accent", "paper")
@@ -11190,6 +11390,7 @@ func _refresh_notice_history() -> void:
     else:
         notice_history_index = clampi(notice_history_index, 0, notice_history.size() - 1)
         ledger_text.text = "RECENT NOTICES  %d / %d\n\n%s\n\nUse Previous and Next to review. No reading deadline." % [notice_history_index + 1, notice_history.size(), notice_history[notice_history_index]]
+    _refresh_ledger_zoom_data()
 
 # Use only the most recent completed purchase remembered for each shopper.
 # Older saves and shoppers who have since bought something else must not
@@ -11213,6 +11414,10 @@ func _keepsake_recipient_line(index: int) -> String:
     return line
 
 func _refresh_keepsake_album() -> void:
+    _refresh_keepsake_album_data()
+    _layout_ledger_zoom()
+
+func _refresh_keepsake_album_data() -> void:
     if ui_vfx != null:
         ui_vfx.call("cancel_paper")
         ui_vfx.call("cancel_album_fade")
@@ -11229,7 +11434,8 @@ func _refresh_keepsake_album() -> void:
     var events_navigation: bool = ledger_trend_mode and ledger_stock_mode and not keepsake_album_mode and not notice_history_mode
     if events_navigation:
         ledger_heading.text="PRODUCTS" if ledger_product_mode else ("EVENTS" if ledger_events_mode else "STOCK")
-    ledger_heading.set_size(Vector2(175 if events_navigation else (345 if ledger_customer_mode or day_navigation or world_navigation else 495),53))
+    if not ledger_zoom_active:
+        ledger_heading.set_size(Vector2(175 if events_navigation else (345 if ledger_customer_mode or day_navigation or world_navigation else 495),53))
     if ledger_product_button!=null:
         ledger_product_button.visible=events_navigation
         ledger_product_button.text="STOCK" if ledger_product_mode else "PRODUCTS"
@@ -11314,6 +11520,10 @@ func _refresh_keepsake_album() -> void:
     keepsake_album_next.tooltip_text = ""
 
 func _refresh_ledger() -> void:
+    _refresh_ledger_data()
+    _refresh_ledger_zoom_data()
+
+func _refresh_ledger_data() -> void:
     if ledger_text == null or notice_history_mode:
         return
     if ledger_trend_mode and ledger_stock_mode and ledger_product_mode:
@@ -11716,6 +11926,8 @@ func _settings_scale_for(node: Node) -> float:
     if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
         return 2.0
     if desk_zoom_200 and desk_ui != null and desk_ui.is_ancestor_of(node):
+        return 2.0
+    if ledger_zoom_200 and node.has_meta("ledger_zoom_scalable"):
         return 2.0
     return UI_LARGE_TEXT_FACTOR if large_text else 1.0
 
@@ -12682,6 +12894,8 @@ func _focused_readout(focused: Control = null) -> String:
         return keyboard_speech_help.text
     if focused == help_guide_scroll and focused != null and help_guide_text != null:
         return help_guide_text.text
+    if focused == ledger_zoom_scroll and focused != null:
+        return ledger_zoom_readout.text + ". Left or right scrolls; Tab or up and down changes focus."
     if focused == keepsake_album_scroll and focused != null and keepsake_album_caption != null:
         return keepsake_album_caption.text + ". Left or right scrolls the story. Tab or up and down changes focus."
     if focused is Range:
@@ -13635,6 +13849,7 @@ func _apply_accessibility(qa_ui_only: bool = false) -> void:
     _layout_ledger_events()
     _layout_ledger_products()
     _layout_ledger_analytics_buttons()
+    _layout_ledger_zoom_content()
     if ui_vfx != null:
         ui_vfx.call("refresh_milestone_contrast", high_contrast)
     _layout_cash_hud()
@@ -13784,7 +13999,7 @@ func _apply_accessibility_node(node: Node) -> void:
         _apply_volume_slider_theme(node as HSlider)
     elif node == settings_zoom_scroll:
         _apply_settings_zoom_scroll_theme()
-    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll:
+    elif node == desk_zoom_scroll or node == desk_zoom_notice_scroll or node == ledger_zoom_scroll:
         _apply_desk_zoom_scroll_theme(node as ScrollContainer)
     elif node is Panel and node.has_meta("ui_original_background"):
         var panel: Panel = node as Panel
@@ -14476,6 +14691,8 @@ func _sync_desk_hud() -> void:
     # Do not obscure them with old world notices or the crosshair. Other
     # trading dialogs keep their existing error/notice route.
     var reading_modal: bool = (settings_ui != null and settings_ui.visible) or (keyboard_ui != null and keyboard_ui.visible) or _controller_settings_active() or (report_ui != null and report_ui.visible) or (renovation_catalog_ui != null and renovation_catalog_ui.visible)
+    if ledger_ui != null and ledger_ui.visible and ledger_zoom_active:
+        reading_modal = true
     var world_visible: bool = playing and not desk_open and not reading_modal
     if _world_guides_available():
         narration_context_menu = null
@@ -16421,7 +16638,7 @@ func _input(event: InputEvent) -> void:
         get_viewport().set_input_as_handled()
         return
     _track_tutorial_input(event)
-    if _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
+    if _handle_ledger_zoom_scroll(event) or _handle_desk_page_shortcut(event) or _handle_joypad_button(event) or _handle_alternate_menu_input(event):
         get_viewport().set_input_as_handled()
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -18628,7 +18845,7 @@ func _apply_save_payload(data: Dictionary) -> bool:
 func _save_audio_settings() -> void:
     if qa_mode:
         return
-    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"settings_zoom_200":settings_zoom_200,"desk_zoom_200":desk_zoom_200,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
+    var prefs: Dictionary = {"master":master_volume,"music":music_volume,"sfx":sfx_volume,"ui":ui_volume,"hover_sounds":hover_sounds,"voice":recorded_voice_volume,"font_mode":font_mode,"spoken_ui":spoken_ui,"narration_rate_index":narration_rate_index,"narration_pitch_index":narration_pitch_index,"narration_volume":narration_volume,"alternate_keys":alternate_keys,"replace_original_keys":replace_original_keys,"controller_profile":controller_profile,"large_text":large_text,"settings_zoom_200":settings_zoom_200,"desk_zoom_200":desk_zoom_200,"ledger_zoom_200":ledger_zoom_200,"high_contrast":high_contrast,"reduced_motion":reduced_motion,"picture_guides":picture_guides,"compact_hud":compact_hud,"gentle_camera":gentle_camera,"soft_lighting":soft_lighting,"mouse_speed_mode":mouse_speed_mode,"relaxed_mode":relaxed_mode}
     var file: FileAccess = FileAccess.open(SETTINGS_PATH, FileAccess.WRITE)
     if file != null:
         file.store_string(JSON.stringify(prefs))
@@ -18661,6 +18878,7 @@ func _load_audio_settings() -> void:
     large_text = bool(prefs.get("large_text", false))
     settings_zoom_200 = bool(prefs.get("settings_zoom_200", false))
     desk_zoom_200 = bool(prefs.get("desk_zoom_200", false))
+    ledger_zoom_200 = bool(prefs.get("ledger_zoom_200", false))
     high_contrast = bool(prefs.get("high_contrast", false))
     reduced_motion = bool(prefs.get("reduced_motion", false))
     picture_guides = bool(prefs.get("picture_guides", true))

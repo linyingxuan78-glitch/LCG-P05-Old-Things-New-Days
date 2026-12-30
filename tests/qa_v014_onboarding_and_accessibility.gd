@@ -631,6 +631,7 @@ func _run() -> void:
     await _qa_settings_zoom(shop, problems)
     await _qa_focus_precedence(shop, problems)
     await _qa_desk_zoom(shop, problems)
+    await _qa_ledger_zoom(shop, problems)
     if problems.is_empty():
         print("v0.14 QA PASS: tutorial events, skip/replay, help and accessibility controls")
         quit(0)
@@ -1196,3 +1197,135 @@ func _qa_desk_zoom(shop: Node, problems: Array[String]) -> void:
     _check(not bool(shop.get("desk_zoom_200")) and not scroll.visible and desk.size.is_equal_approx(Vector2(942,690)) and (first["card"] as Control).position.is_equal_approx(compact_pos) and buy.get_parent() == desk,"Compact desk did not restore",problems)
     _check(not notice.visible and not bool(shop.get("settings_zoom_200")),"Desk preference interfered with settings or notice",problems)
     shop.call("_toggle_desk")
+
+# Target-native acceptance of the enlarged reader; each action is an existing
+# catalogue/ledger callback. No new or duplicated business model.
+func _qa_ledger_zoom_bounds(shop: Node, problems: Array[String]) -> void:
+    var panel: Control = shop.get("ledger_ui")
+    var scroll: ScrollContainer = shop.get("ledger_zoom_scroll")
+    var column: VBoxContainer = shop.get("ledger_zoom_column")
+    var body: Label = shop.get("ledger_zoom_readout")
+    var title: Label = shop.get("ledger_heading")
+    await process_frame
+    await process_frame
+    var rect := Rect2(Vector2.ZERO,panel.size)
+    _check(panel.size.is_equal_approx(Vector2(1160,690)) and scroll.visible and scroll.horizontal_scroll_mode == ScrollContainer.SCROLL_MODE_DISABLED and column.size.x <= scroll.size.x and body.get_parent()==column and not body.clip_text,"Ledger zoom lane invalid: "+title.text,problems)
+    _check(body.get_theme_font_size("font_size")==2*int(body.get_meta("ui_original_font_size")) and body.text == str(shop.call("_ledger_zoom_text")) and not body.text.is_empty(),"Ledger zoom text not doubled or missing current snapshot: "+title.text,problems)
+    var surfaces: Array = [title,shop.get("ledger_zoom_hint"),scroll,shop.get("ledger_zoom_button"),shop.get("ledger_back_button")]
+    for button in shop.get("ledger_zoom_actions"):
+        if button.visible:
+            surfaces.append(button)
+            _check(button.get_theme_font_size("font_size")==2*int(button.get_meta("ui_original_font_size")),"Ledger button not doubled: "+button.text,problems)
+    for i in range(surfaces.size()):
+        var item: Control = surfaces[i]
+        var extent := Rect2(item.position,item.size.max(item.get_combined_minimum_size()))
+        _check(rect.grow(0.5).encloses(extent),"Ledger zoom target outside panel: %s / %s" % [title.text,item.name],problems)
+        for j in range(i):
+            _check(not surfaces[j].get_rect().intersects(extent),"Ledger zoom overlap: %s / %s / %s" % [title.text,item.name,surfaces[j].name],problems)
+    for source in ["ledger_text","ledger_trend_chart","ledger_stock_chart","ledger_market_chart","ledger_customer_chart","ledger_memory_panel","ledger_day_panel","ledger_world_panel","ledger_events_panel","ledger_product_panel","keepsake_album_scroll","keepsake_album_picture"]:
+        _check(not (shop.get(source) as Control).visible,"Old fixed data surface visible in zoom: "+source,problems)
+    var focused: Control=root.gui_get_focus_owner()
+    _check(focused!=null and panel.is_ancestor_of(focused) and focused.is_visible_in_tree(),"Ledger focus not reachable: "+title.text,problems)
+
+func _qa_ledger_press(shop: Node, property: String, expected: String, problems: Array[String]) -> void:
+    var button: Button=shop.get(property)
+    _check(button.visible and not button.disabled,"Ledger action unavailable: "+property,problems)
+    button.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    await _qa_ledger_zoom_bounds(shop,problems)
+    _check((shop.get("ledger_heading") as Label).text==expected,"Ledger navigation did not reach "+expected,problems)
+
+func _qa_ledger_zoom(shop: Node, problems: Array[String]) -> void:
+    shop.call("_new_game")
+    shop.set("tutorial_active",false)
+    var history: Array=shop.get("daily_history")
+    var original_font: int=int(shop.get("font_mode"))
+    var original_large: bool=bool(shop.get("large_text"))
+    var original_contrast: bool=bool(shop.get("high_contrast"))
+    for day_index in range(1,8):
+        history.append({"day":day_index,"revenue":day_index*10,"cash_change":(day_index-4)*8,"sales":day_index,"visitors":day_index+3,"hot_sales":1,"trend":"Home","product_demand":{"0":{"sold":2,"missing":1}}})
+    history[6].erase("cash_change")
+    shop.set("day",8)
+    shop.set("cash",1234)
+    var notices: Array=shop.get("notice_history")
+    notices.append("Long notice. "+"A full transaction detail remains readable at this scale. ".repeat(30)+"END OF NOTICE")
+    var discovered: Array=shop.get("discovered_keepsakes")
+    if not 0 in discovered:
+        discovered.append(0)
+    shop.set("last_keepsake_index",0)
+    shop.call("_open_ledger")
+    var panel: Control=shop.get("ledger_ui")
+    var zoom: Button=shop.get("ledger_zoom_button")
+    var back: Button=shop.get("ledger_back_button")
+    var scroll: ScrollContainer=shop.get("ledger_zoom_scroll")
+    var body: Label=shop.get("ledger_zoom_readout")
+    var prior: Dictionary=shop.call("_build_save_payload")
+    var rng_before: int=(shop.get("rng") as RandomNumberGenerator).state
+    zoom.grab_focus()
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_A))
+    await _qa_ledger_zoom_bounds(shop,problems)
+    _check(body.text.contains("Cash $1234") and body.text.contains("Day 7") and not bool(shop.get("desk_zoom_200")) and not bool(shop.get("settings_zoom_200")),"Ledger zoom does not show real summary or changed a different preference",problems)
+    shop.call("_sync_desk_hud")
+    _check(not (shop.get("hud_ui") as Control).visible,"Enlarged ledger must not stack the world HUD",problems)
+    await _qa_ledger_press(shop,"ledger_trend_button","CASH FLOW",problems)
+    _check(body.text.contains("Cash change not recorded") and body.text.contains("not accounting profit"),"Cash-flow text lost missing data or qualifier",problems)
+    await _qa_ledger_press(shop,"ledger_day_button","DAY OVERVIEW",problems)
+    _check(body.text.contains("Daily goal") and body.text.contains("Trading paused"),"Day data missing",problems)
+    await _qa_ledger_press(shop,"ledger_day_button","CASH FLOW",problems)
+    await _qa_ledger_press(shop,"ledger_stock_button","STOCK",problems)
+    _check(body.text.contains("on shelf") and body.text.contains("reserved") and body.text.contains("free"),"Stock quantities missing in text view",problems)
+    await _qa_ledger_press(shop,"ledger_product_button","PRODUCTS",problems)
+    var item_before: int=int(shop.get("ledger_product_index"))
+    await _qa_ledger_press(shop,"ledger_product_next","PRODUCTS",problems)
+    _check(int(shop.get("ledger_product_index"))==item_before+1 and body.text.contains("Unknown dates"),"Product page or acquisition data missing",problems)
+    await _qa_ledger_press(shop,"ledger_product_prev","PRODUCTS",problems)
+    await _qa_ledger_press(shop,"ledger_product_priority","PRODUCTS",problems)
+    await _qa_ledger_press(shop,"ledger_events_button","EVENTS",problems)
+    _check(body.text.contains("Backroom storage") and (body.text.contains("Latest result") or body.text.contains("No decision result")),"Event snapshot missing",problems)
+    await _qa_ledger_press(shop,"ledger_market_button","MARKET OVERVIEW",problems)
+    _check(body.text.contains("Featured sales") and body.text.contains("All sales"),"Market rows missing",problems)
+    await _qa_ledger_press(shop,"ledger_world_button","WORLD OVERVIEW",problems)
+    _check(body.text.contains("not a guaranteed visitor count"),"World snapshot qualifier missing",problems)
+    await _qa_ledger_press(shop,"ledger_customer_button","CUSTOMER INSIGHT",problems)
+    _check(body.text.contains("NOW:") and body.text.contains("Snapshot"),"Shopper phase data missing",problems)
+    await _qa_ledger_press(shop,"ledger_memory_button","SHOPPER MEMORY",problems)
+    _check(body.text.contains("Preference:") and body.text.contains("Last item:"),"Shopper memory records missing",problems)
+    for font_choice in [0,1]:
+        for comfort in [false,true]:
+            shop.set("font_mode",font_choice)
+            shop.set("high_contrast",comfort)
+            shop.set("large_text",comfort)
+            shop.call("_apply_accessibility",true)
+            await _qa_ledger_zoom_bounds(shop,problems)
+    await _qa_ledger_press(shop,"ledger_trend_button","BUSINESS LEDGER",problems)
+    await _qa_ledger_press(shop,"notice_history_tab","RECENT NOTICES",problems)
+    _check(body.text.contains("END OF NOTICE"),"Long notice truncated or unavailable",problems)
+    scroll.grab_focus()
+    await process_frame
+    _check(root.gui_get_focus_owner()==scroll and scroll.get_v_scroll_bar().max_value>scroll.size.y,"Long ledger page must be vertically scrollable and focusable",problems)
+    var old_scroll: int=scroll.scroll_vertical
+    shop.call("_handle_joypad_button",_qa_pad(JOY_BUTTON_DPAD_RIGHT))
+    _check(scroll.scroll_vertical>old_scroll,"Controller cannot scroll ledger text",problems)
+    old_scroll=scroll.scroll_vertical
+    _check(bool(shop.call("_handle_ledger_zoom_scroll",_qa_key(KEY_PAGEDOWN))) and scroll.scroll_vertical>old_scroll,"Keyboard cannot page ledger text",problems)
+    _check(str(shop.call("_focused_readout")).contains("END OF NOTICE"),"Read focus lost part of the notice",problems)
+    await _qa_ledger_press(shop,"keepsake_album_tab","BUSINESS LEDGER",problems)
+    await _qa_ledger_press(shop,"keepsake_album_tab","OLD THINGS ALBUM",problems)
+    _check(body.text.contains("OLD THINGS, NEW HOMES") and (shop.get("ledger_zoom_picture") as TextureRect).visible and body.get_theme_font_size("font_size")==46,"Album image or enlarged caption missing",problems)
+    await _qa_ledger_press(shop,"keepsake_album_next","OLD THINGS ALBUM",problems)
+    await _qa_ledger_press(shop,"keepsake_album_prev","OLD THINGS ALBUM",problems)
+    await _qa_ledger_press(shop,"keepsake_album_tab","BUSINESS LEDGER",problems)
+    await _qa_ledger_press(shop,"ledger_trend_button","CASH FLOW",problems)
+    zoom.pressed.emit()
+    await process_frame
+    await process_frame
+    _check(not bool(shop.get("ledger_zoom_200")) and panel.size.is_equal_approx(Vector2(770,565)) and not scroll.visible and (shop.get("ledger_trend_chart") as Control).visible and bool(shop.get("ledger_trend_mode")),"Compact chart or page not restored",problems)
+    _check(back.position.is_equal_approx(Vector2(619,20)),"Compact return control position changed",problems)
+    var after: Dictionary=shop.call("_build_save_payload")
+    _check(prior==after and (shop.get("rng") as RandomNumberGenerator).state==rng_before,"Ledger reader modified business save or RNG",problems)
+    shop.set("font_mode",original_font)
+    shop.set("large_text",original_large)
+    shop.set("high_contrast",original_contrast)
+    shop.call("_apply_accessibility",true)
+    back.pressed.emit()
+    _check(not panel.visible,"Ledger back did not return to game",problems)

@@ -1369,6 +1369,7 @@ func _qa_hud_reader(shop: Node, problems: Array[String]) -> void:
     shop.set("relaxed_mode",false)
     shop.call("_reset_keyboard_keys")
     shop.call("_reset_controller_profile")
+    _check(str(shop.call("_keyboard_controls_guide")).contains("HUD DETAILS 200%: review"),"HUD reader keyboard guide format or instructions are invalid",problems)
     # Run existing production transaction functions, with a deterministic checkout.
     shop.call("_toggle_desk")
     var opening_cash: int = int(shop.get("cash"))

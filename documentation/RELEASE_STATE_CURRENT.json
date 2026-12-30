@@ -2040,8 +2040,8 @@
       {
         "id": 52665668388,
         "name": "W3 Windows visual capture 720p and 1080p (internal)",
-        "status": "in_progress",
-        "conclusion": null
+        "status": "completed",
+        "conclusion": "success"
       },
       {
         "id": 52665668387,
@@ -2067,6 +2067,36 @@
       "physical_voice_playback": "NOT TESTED",
       "distribution": "INTERNAL TEST ONLY"
     },
-    "status": "Implemented; strict native and responsive captured UI verified; remaining physical and independent testing required"
+    "status": "All five source workflows completed success; strict native and responsive captured UI verified; remaining physical and independent testing required."
+  },
+  "report_zoom_increment": {
+    "date": "2026-12-30",
+    "scope": "End-of-day report 200% shared catalogue preference, fixed explicit continuation/retry, full scrolling text and priority save failure narration, compact original layout preserved.",
+    "local_red": {
+      "engine": "Godot 4.8 isolated actual report construction, layout and font scale",
+      "fonts": [
+        "default",
+        "Atkinson",
+        "Inter"
+      ],
+      "failures": 6,
+      "checks": 6
+    },
+    "local_green": {
+      "failures": 0,
+      "extended": "Long-text scroll and compact restoration PASS; not target Godot 4.4.1 validation"
+    },
+    "target_native": "PENDING",
+    "target_visual": {
+      "expected_frames": 74,
+      "new_frames": 6,
+      "status": "PENDING"
+    },
+    "release_ready": false,
+    "limitations": [
+      "No new voice materials; OS speech playback on real Windows remains unverified.",
+      "No full human blind-player or photosensitivity specialist validation.",
+      "Native QA controls save failure response with QA-only failure flag; disk fault coverage remains in separate save recovery suite."
+    ]
   }
 }

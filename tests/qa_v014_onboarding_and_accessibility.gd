@@ -629,6 +629,7 @@ func _run() -> void:
     _qa_nonvisual_reserve(shop, problems)
     _qa_nonvisual_customer(shop, problems)
     await _qa_trade_offer_zoom(shop, problems)
+    await _qa_report_zoom(shop, problems)
     _qa_keyboard_replacement(shop, problems)
     _qa_controller_profile(shop, problems)
     await _qa_settings_zoom(shop, problems)
@@ -1030,6 +1031,73 @@ func _qa_trade_offer_zoom(shop: Node,problems: Array[String]) -> void:
     shop.set("large_text",false)
     shop.call("_apply_accessibility",true)
     print("TRADE OFFER ZOOM: actual bargain and resident dialogs, 200 percent, scroll, focus and transaction isolation checked")
+
+func _qa_report_zoom(shop: Node,problems: Array[String]) -> void:
+    shop.call("_reset_keyboard_keys")
+    shop.call("_reset_controller_profile")
+    shop.set("alternate_keys",{"backward":KEY_T,"interact":KEY_B})
+    shop.set("spoken_ui",true)
+    shop.set("desk_zoom_200",false)
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",2)
+    shop.set("day_sales",2)
+    shop.set("day_visitors",3)
+    shop.set("day_revenue",34)
+    shop.set("qa_force_save_failure",true)
+    shop.call("_finish_day")
+    var report: Panel=shop.get("report_ui")
+    var zoom: Button=report.get_node_or_null("ReportZoom")
+    var reader: ScrollContainer=report.get_node_or_null("ReportReader")
+    var action: Button=shop.get("report_continue")
+    _check(report.visible and bool(shop.get("report_save_pending")) and action.text=="RETRY SAVE","Real close-day failure did not keep report open",problems)
+    if zoom==null or reader==null:
+        problems.append("Day report lacks 200 percent reading controls")
+        shop.set("qa_force_save_failure",false)
+        shop.call("_close_report")
+        return
+    var cash_before: int=int(shop.get("cash"))
+    var history_before: Array=(shop.get("daily_history") as Array).duplicate(true)
+    if not _qa_activate_by_focus(shop,zoom):
+        problems.append("Keyboard could not activate report zoom")
+        shop.set("qa_force_save_failure",false)
+        shop.call("_close_report")
+        return
+    await process_frame
+    await process_frame
+    var body: Label=reader.get_node("ReportColumn/ReportReadout")
+    _check(reader.visible and body.text.begins_with("SAVE FAILED") and body.text.contains("2 SOLD") and body.text.contains("34 INCOME"),"Zoomed retry report omitted or delayed essential information",problems)
+    _check(body.get_theme_font_size("font_size")==46 and (shop.get("report_title") as Label).get_theme_font_size("font_size")==2*int((shop.get("report_title") as Label).get_meta("ui_original_font_size")) and action.get_theme_font_size("font_size")==36,"Report heading, figures or action not 200 percent",problems)
+    _check(reader.get_rect().end.y<=action.position.y and action.get_rect().end.y<=report.size.y and report.size.y<=720 and reader.horizontal_scroll_mode==ScrollContainer.SCROLL_MODE_DISABLED,"Report reading lane or retry action clipped",problems)
+    _check(root.gui_get_focus_owner()==zoom and int(shop.get("day"))==2 and int(shop.get("cash"))==cash_before and shop.get("daily_history")==history_before and bool(shop.get("report_save_pending")),"Report zoom changed ledger, cash, day, retry or focus",problems)
+    var source: Label=shop.get("report_tomorrow")
+    var before: String=source.text
+    source.text=before+"\n"+("Storage details remain readable without advancing the day. ".repeat(25))+"END OF RETRY"
+    shop.call("_layout_financial_report")
+    await process_frame
+    await process_frame
+    reader.grab_focus()
+    _check(reader.get_v_scroll_bar().max_value>reader.size.y,"Long retry report was not scrollable",problems)
+    _check(bool(shop.call("_handle_trade_offer_scroll",_qa_key(KEY_PAGEDOWN))) and reader.scroll_vertical>0,"Keyboard could not scroll long report",problems)
+    shop.call("_handle_read_aloud_hotkey",_qa_key(KEY_F2))
+    _check(str(shop.get("last_narration_text")).contains("END OF RETRY") and str(shop.get("last_narration_text")).contains("2 SOLD"),"F2 did not read full report",problems)
+    source.text=before
+    shop.call("_layout_financial_report")
+    if not _qa_activate_by_focus(shop,zoom):
+        problems.append("Keyboard could not restore compact report")
+    await process_frame
+    _check(not reader.visible and (shop.get("report_text") as Label).visible and action.text=="RETRY SAVE" and bool(shop.get("report_save_pending")) and int(shop.get("day"))==2,"Compact restoration lost retry or changed day",problems)
+    shop.set("qa_force_save_failure",false)
+    if not _qa_activate_by_focus(shop,action):
+        problems.append("Explicit retry save could not be activated")
+        shop.call("_close_report")
+    _check(not report.visible and int(shop.get("day"))==3 and (shop.get("daily_history") as Array).size()==1,"Explicit retry did not advance exactly once",problems)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility",true)
+    print("REPORT ZOOM: actual close-day failure, figures, F2, scroll, zoom and single explicit retry checked")
 
 # Real input handlers plus atomic preference validation. Native GUI navigation
 # remains a recovery channel, not proof of full keyboard/controller remapping.

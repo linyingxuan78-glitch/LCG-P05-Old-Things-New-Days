@@ -109,6 +109,20 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 push_error("LIVE NOTICE QA: bounded preview or full reading route invalid")
                 return false
         print("LIVE NOTICE QA: up-to-four-row preview budget and full-reading route verified")
+    if panel == shop.get("report_ui"):
+        var report_reader: ScrollContainer=panel.get_node("ReportReader")
+        var report_body: Label=report_reader.get_node("ReportColumn/ReportReadout")
+        var report_action: Button=shop.get("report_continue")
+        if bool(shop.get("desk_zoom_200")):
+            if not report_reader.visible or report_body.get_theme_font_size("font_size")!=46 or report_reader.get_rect().end.y>report_action.position.y or report_action.get_rect().end.y>panel.size.y or report_reader.horizontal_scroll_mode!=ScrollContainer.SCROLL_MODE_DISABLED:
+                push_error("REPORT VISUAL QA: enlarged report reading lane or action invalid")
+                return false
+            if label.contains("report_retry") and (not report_body.text.begins_with("SAVE FAILED") or report_action.text!="RETRY SAVE"):
+                push_error("REPORT VISUAL QA: retry warning hidden")
+                return false
+        elif report_reader.visible or not (shop.get("report_text") as Label).visible:
+            push_error("REPORT VISUAL QA: compact report missing")
+            return false
     if panel.has_meta("trade_offer_body"):
         var scroll: ScrollContainer = panel.get_node("TradeOfferText")
         var body: Label = panel.get_meta("trade_offer_body")
@@ -597,8 +611,36 @@ func _run_capture() -> void:
     for res in [compact,normal,large]:
         ok = (await _shot(shop,"resident_zoom",res,"resident_offer_ui")) and ok
     shop.call("_close_resident_offer")
+    # Real closed-day report and a controlled failure-response retry fixture.
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",2)
+    shop.set("day_sales",2)
+    shop.set("day_visitors",3)
+    shop.set("day_revenue",34)
+    shop.set("desk_zoom_200",false)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    shop.call("_finish_day")
+    var daily_report: Panel=shop.get("report_ui")
+    ok = (await _shot(shop,"report_standard",normal,"report_ui")) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    (daily_report.get_node("ReportZoom") as Button).pressed.emit()
+    (daily_report.get_node("ReportReader") as ScrollContainer).grab_focus()
+    for res in [compact,normal,large]:
+        ok = (await _shot(shop,"report_zoom",res,"report_ui")) and ok
+    shop.call("_close_report")
+    shop.set("qa_force_save_failure",true)
+    shop.call("_finish_day")
+    for res in [compact,normal]:
+        ok = (await _shot(shop,"report_retry",res,"report_ui")) and ok
+    shop.set("qa_force_save_failure",false)
+    shop.call("_close_report")
     if ok:
-        print("INPUT VISUAL QA PASS: 68 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 74 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, daily report and retry, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

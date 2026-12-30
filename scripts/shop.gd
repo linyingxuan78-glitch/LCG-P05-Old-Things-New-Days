@@ -8759,7 +8759,7 @@ func _focus_menu_controls(menu: Control, preferred_text: String = "", preserve_f
         var control: Control = focusables[index]
         control.focus_next = control.get_path_to(focusables[(index + 1) % focusables.size()])
         control.focus_previous = control.get_path_to(focusables[(index - 1 + focusables.size()) % focusables.size()])
-        if menu == settings_ui or menu == hud_reader_ui or menu.has_meta("trade_offer_body") or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
+        if menu == settings_ui or menu == hud_reader_ui or menu == report_ui or menu.has_meta("trade_offer_body") or reflowed_desk or (menu == ledger_ui and ledger_zoom_active):
             # Explicit vertical neighbors follow the same order as Tab / D-pad.
             control.focus_neighbor_top = control.focus_previous
             control.focus_neighbor_bottom = control.focus_next
@@ -9461,9 +9461,9 @@ func _toggle_trade_offer_zoom(panel: Panel) -> void:
 
 func _handle_trade_offer_scroll(event: InputEvent) -> bool:
     var active: Control = _active_controller_menu()
-    if active == null or not active.has_meta("trade_offer_body"):
+    if active == null or (active != report_ui and not active.has_meta("trade_offer_body")):
         return false
-    var scroll: ScrollContainer = active.get_node("TradeOfferText")
+    var scroll: ScrollContainer = active.get_node("ReportReader" if active == report_ui else "TradeOfferText")
     if not scroll.has_focus() or not event is InputEventKey or not event.pressed or event.ctrl_pressed or event.alt_pressed or event.meta_pressed or event.shift_pressed:
         return false
     match event.keycode:
@@ -9852,9 +9852,11 @@ func _create_report_ui(parent: Node) -> void:
         symbol.mouse_filter = Control.MOUSE_FILTER_IGNORE
         symbol.texture = load(str(item["path"]))
         report_ui.add_child(symbol)
+        symbol.set_meta("report_summary_icon",true)
         symbol.position = item["at"]
         symbol.size = Vector2(39, 39)
     report_continue = _button(report_ui, "CONTINUE SHOPPING", Vector2(181, 362), Vector2(290, 50), _close_report, "primary")
+    _prepare_report_reader()
     # Dedicated footer below the Continue button; no icon/reading overlap.
     ui_vfx.call("configure_accent", report_ui, "report_reveal", Vector2(35, 437), Vector2(582, 7))
     report_ui.visible = false
@@ -12295,7 +12297,7 @@ func _settings_scale_for(node: Node) -> float:
         return 2.0
     if settings_zoom_200 and settings_ui != null and settings_ui.is_ancestor_of(node):
         return 2.0
-    if desk_zoom_200 and (node.has_meta("trade_offer_scalable") or (desk_ui != null and desk_ui.is_ancestor_of(node))):
+    if desk_zoom_200 and (node.has_meta("report_zoom_scalable") or node.has_meta("trade_offer_scalable") or (desk_ui != null and desk_ui.is_ancestor_of(node))):
         return 2.0
     if ledger_zoom_200 and node.has_meta("ledger_zoom_scalable"):
         return 2.0
@@ -13265,6 +13267,8 @@ func _spoken_world_target(collider: Object) -> String:
 func _menu_context_text(menu: Control) -> String:
     if menu == null:
         return ""
+    if menu == report_ui:
+        return report_title.text + ". " + _report_readout_text()
     if menu.has_meta("trade_offer_body"):
         return str((menu.get_meta("trade_offer_heading") as Label).text) + ". " + str((menu.get_meta("trade_offer_body") as Label).text)
     if menu == hud_reader_ui:
@@ -13311,6 +13315,8 @@ func _focused_readout(focused: Control = null) -> String:
         focused = null
     if splash_ui != null and splash_ui.visible:
         return "Old Things, New Days. Enter skips the opening. %s toggles read aloud." % _display_binding("toggle_read","F6")
+    if focused is ScrollContainer and active != null and active == report_ui and focused == report_ui.get_node_or_null("ReportReader"):
+        return _menu_context_text(active) + ". Left or right scrolls the report. Tab changes focus."
     if focused is ScrollContainer and focused.has_meta("trade_offer_scroll") and active != null and active.has_meta("trade_offer_body"):
         return _menu_context_text(active) + ". Left or right scrolls the text. Tab changes focus."
     if focused == desk_zoom_notice_scroll and focused != null:
@@ -18656,9 +18662,101 @@ func _complete_sale(allow_purchase: bool = true) -> bool:
 # four-line summary expands under large text and alternate fonts. Keep the
 # next-day/save-retry notice, button and reveal accent in disjoint regions.
 # Legacy report geometry remains unchanged.
+func _prepare_report_reader() -> void:
+    var zoom: Button = _button(report_ui,"200%: OFF",Vector2(440,20),Vector2(180,50),_toggle_report_zoom,"navigation")
+    zoom.name = "ReportZoom"
+    zoom.tooltip_text = "Toggle 200 percent text for the report, catalogue and trade offers."
+    var scroll := ScrollContainer.new()
+    scroll.name = "ReportReader"
+    scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+    scroll.vertical_scroll_mode = ScrollContainer.SCROLL_MODE_SHOW_ALWAYS
+    scroll.focus_mode = Control.FOCUS_ALL
+    scroll.draw_focus_border = true
+    scroll.clip_contents = true
+    scroll.set_meta("trade_offer_scroll",true)
+    report_ui.add_child(scroll)
+    scroll.get_v_scroll_bar().focus_mode = Control.FOCUS_NONE
+    scroll.get_h_scroll_bar().focus_mode = Control.FOCUS_NONE
+    _apply_desk_zoom_scroll_theme(scroll)
+    var column := VBoxContainer.new()
+    column.name = "ReportColumn"
+    column.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    scroll.add_child(column)
+    var body: Label = _text(column,Vector2.ZERO,Vector2.ZERO,23,COZY_PALETTE[0])
+    body.name = "ReportReadout"
+    body.clip_text = false
+    body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+    body.add_theme_constant_override("line_spacing",8)
+    var padding := Control.new()
+    padding.custom_minimum_size = Vector2(0,24)
+    padding.mouse_filter = Control.MOUSE_FILTER_IGNORE
+    column.add_child(padding)
+    for item in [report_title,report_continue,zoom,body]:
+        item.set_meta("report_zoom_scalable",true)
+    scroll.focus_entered.connect(_speak_report_reader)
+    scroll.hide()
+
+func _report_readout_text() -> String:
+    # Save problems take priority; retain every original figure and tomorrow
+    # message verbatim. No data calculation is moved into presentation.
+    if report_continue.text == "RETRY SAVE":
+        return report_tomorrow.text + "\n\n" + report_text.text
+    return report_text.text + "\n\n" + report_tomorrow.text
+
+func _speak_report_reader() -> void:
+    if spoken_ui:
+        _speak_short(report_title.text + ". " + _report_readout_text())
+
+func _toggle_report_zoom() -> void:
+    if report_ui == null or not report_ui.is_visible_in_tree():
+        return
+    desk_zoom_200 = not desk_zoom_200
+    _layout_desk_zoom()
+    if desk_ui != null:
+        _apply_accessibility_node(desk_ui)
+    _refresh_trade_offer_layouts()
+    _apply_accessibility_node(report_ui)
+    _layout_financial_report()
+    _focus_menu_controls(report_ui,"",true)
+    _save_audio_settings()
+
 func _layout_financial_report() -> void:
     if report_ui == null or report_text == null or report_tomorrow == null or report_continue == null:
         return
+    var zoom: Button = report_ui.get_node("ReportZoom")
+    var reader: ScrollContainer = report_ui.get_node("ReportReader")
+    var body: Label = reader.get_node("ReportColumn/ReportReadout")
+    var expanded: bool = desk_zoom_200
+    report_text.visible = not expanded
+    report_tomorrow.visible = not expanded
+    for child in report_ui.get_children():
+        if child.has_meta("report_summary_icon"):
+            child.visible = not expanded
+    reader.visible = expanded
+    zoom.text = "200%: ON" if expanded else "200%: OFF"
+    if expanded:
+        var dimensions := Vector2(1160,690)
+        report_ui.custom_minimum_size = dimensions
+        report_ui.size = dimensions
+        _center_panel(report_ui)
+        _trade_offer_rect(zoom,Vector2(888,12),Vector2(248,72))
+        _trade_offer_rect(report_title,Vector2(24,12),Vector2(852,_wrapped_hud_height(report_title,852,72)))
+        var read_top: float = maxf(96.0, report_title.get_rect().end.y + 12.0)
+        _trade_offer_rect(report_continue,Vector2(24,594),Vector2(1112,72))
+        _trade_offer_rect(reader,Vector2(24,read_top),Vector2(1112,582-read_top))
+        var complete_text: String = _report_readout_text()
+        if body.text != complete_text:
+            body.text = complete_text
+            reader.scroll_vertical = 0
+            reader.set_deferred("scroll_vertical",0)
+        if ui_vfx != null:
+            var accent: Control = ui_vfx.call("accent_for","report_reveal") as Control
+            if accent != null:
+                accent.position = Vector2(35,675)
+        return
+    _trade_offer_rect(zoom,Vector2(440,20),Vector2(180,50))
+    _trade_offer_rect(report_title,Vector2(28,20),Vector2(400,64))
+    _trade_offer_rect(report_continue,Vector2(181,362),Vector2(290,50))
     var panel_height: float = 460.0
     report_text.position = Vector2(35, 142)
     if renovation_ownership_present:
@@ -18733,12 +18831,14 @@ func _finish_day() -> void:
             preview = "TOMORROW  ·  DAY %d\n★ %s  ·  %s" % [day + 1, str(CATEGORY_NAMES[_featured_category(day + 1)]), tip]
         report_tomorrow.text = preview
     # Detailed conversion, trend, feedback and offers remain in the Ledger.
+    _apply_accessibility_node(report_ui)
     _layout_financial_report()
+    (report_ui.get_node("ReportReader") as ScrollContainer).set_deferred("scroll_vertical",0)
     report_ui.visible = true
     desk_ui.visible = false
     _refresh_tutorial_ui()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-    _focus_menu_controls(report_ui)
+    _focus_menu_controls(report_ui, "200%: ON" if desk_zoom_200 else "CONTINUE SHOPPING")
     if report_save_pending:
         _show_report_save_failure()
     else:

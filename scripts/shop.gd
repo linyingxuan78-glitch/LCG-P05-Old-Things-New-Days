@@ -13269,6 +13269,8 @@ func _menu_context_text(menu: Control) -> String:
         return ""
     if menu == report_ui:
         return report_title.text + ". " + _report_readout_text()
+    if secondhand_events != null and menu == secondhand_events.get("panel"):
+        return str(secondhand_events.call("accessible_context_text"))
     if menu.has_meta("trade_offer_body"):
         return str((menu.get_meta("trade_offer_heading") as Label).text) + ". " + str((menu.get_meta("trade_offer_body") as Label).text)
     if menu == hud_reader_ui:
@@ -13421,7 +13423,9 @@ func _speak_button_focus(button: Button) -> void:
         var in_desk: bool = desk_ui != null and desk_ui.visible and desk_ui.is_ancestor_of(button)
         var in_bargain: bool = customer_bargain_ui != null and customer_bargain_ui.visible and customer_bargain_ui.is_ancestor_of(button)
         var in_resident: bool = resident_offer_ui != null and resident_offer_ui.visible and resident_offer_ui.is_ancestor_of(button)
-        _speak_short(_accessible_button_description(button) if in_desk or in_bargain or in_resident else button.text)
+        var event_panel: Control = secondhand_events.get("panel") if secondhand_events != null else null
+        var in_event: bool = event_panel != null and event_panel.visible and event_panel.is_ancestor_of(button)
+        _speak_short(_accessible_button_description(button) if in_desk or in_bargain or in_resident or in_event else button.text)
 
 func _cycle_mouse_speed() -> void:
     mouse_speed_mode = (mouse_speed_mode + 1) % LOOK_SPEED_MULTIPLIERS.size()

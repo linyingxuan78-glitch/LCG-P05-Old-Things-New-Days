@@ -1,0 +1,13 @@
+# Optional second-hand incident narration audit — 2026-12-30
+
+Previous daily-report source 1efe7fd858fc86a3a2cf7ebba5656e67f5bcd1fd now has all five workflow runs succeeded. Windows internal artifact 18208090777 metadata digest 418931a62420c5aff1d8a355945465e9e60619f8a7d7e09486ff097e1d148e98; source-free smoke log 18207438054 independently downloaded, CRC and archive digest b1447571f5e185c60566dba65d52eb81f0e0cd34f6bf13637abad2fc65748b7d verified. Exit 0; 10/10 UI roles and 3/3 licence records. EXE hash reported by the smoke log bcfcbf5f5d18fdbf7cd6af402b5c43eb1f6d66fd9d9fe8d8fc3e41e1403a4c9a, 109441760 bytes. Archive/EXE not independently downloaded in this checkpoint. No human or real audio endpoint validation.
+
+## Changes
+- Previous event-specific DisplayServer speech used master only and fixed rate/pitch; removed direct speech submission. Explicit named READ action and F2 use the same local narrator and independent narration level, rate and pitch.
+- Context speaks actual incident, named cash, stored boxes/capacity and goodwill/capacity, both choice explanations, availability and matched reason (insufficient cash or display room). Decision eligibility and explanation share one function; no new decision or changed costs.
+- Optional event defaults to Back, named focus announces context; actual result and retry state are narrated, not actionable stale choices. Save-failure text first, clear choice already applied, no automatic repeat.
+- Preserve picture cues, add visible READ label next to existing speaker icon. English OS voice availability remains guarded for the explicit UI control. No audio assets needed. Existing generic comfort/high contrast used, not full 200% incident reflow.
+- Reference from project guidance: XAG 106 screen narration and XAG 104 audio accessibility. User-level real voice playback and independent assistive technology tests remain mandatory. No coverage/certification implied for all accessibility.
+
+## Verification
+RED 5 failures in isolated Godot 4.8 using actual original event code and shared production narration method, fixture controls and silent QA sink. GREEN zero failures on same behavioral probe; extended full shelf, funds and paid/free eligibility checks pass. Added native QA to real incident opening and save-failure path, explicit voice request/mute, F2 labeled resources/both choices, blocked reason, safe Back, no read-side effects, result and existing single-transaction save retry. Visual capture adds six named incident frames for 80 total at standard 720p, comfort 540p/720p/1080p, retry 540p/720p. Target Godot 4.4.1 and screenshots pending. Remain INTERNAL TEST ONLY; no public release.

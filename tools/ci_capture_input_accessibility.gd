@@ -109,6 +109,18 @@ func _responsive_capture(shop: Node3D, label: String, window_size: Vector2i, pan
                 push_error("LIVE NOTICE QA: bounded preview or full reading route invalid")
                 return false
         print("LIVE NOTICE QA: up-to-four-row preview budget and full-reading route verified")
+    var event_panel: Control = (shop.get("secondhand_events") as Control).get("panel")
+    if panel==event_panel:
+        var incident: Control=shop.get("secondhand_events")
+        var reader_button: Button=incident.get("speech_button")
+        var incident_heading: Label=incident.get("heading")
+        var back_button: Button=incident.get("done_button")
+        if reader_button.text!="READ" or reader_button.size.x<reader_button.get_combined_minimum_size().x or reader_button.get_rect().intersects(incident_heading.get_rect()) or not back_button.is_visible_in_tree():
+            push_error("INCIDENT VISUAL QA: reader label or action clipped")
+            return false
+        if label.contains("incident_retry") and back_button.text!="RETRY SAVE":
+            push_error("INCIDENT VISUAL QA: retry action missing")
+            return false
     if panel == shop.get("report_ui"):
         var report_reader: ScrollContainer=panel.get_node("ReportReader")
         var report_body: Label=report_reader.get_node("ReportColumn/ReportReadout")
@@ -639,8 +651,35 @@ func _run_capture() -> void:
         ok = (await _shot(shop,"report_retry",res,"report_ui")) and ok
     shop.set("qa_force_save_failure",false)
     shop.call("_close_report")
+    # Actual optional incident from the desk. One case has a blocked cost
+    # and the result uses the same controlled QA failure path as other saves.
+    shop.call("_new_game")
+    shop.call("_skip_tutorial")
+    shop.set("day",6)
+    shop.set("cash",1)
+    shop.set("desk_zoom_200",false)
+    shop.set("large_text",false)
+    shop.set("high_contrast",false)
+    shop.call("_apply_accessibility")
+    var event_module: Control=shop.get("secondhand_events")
+    event_module.call("new_day",6,0)
+    shop.call("_toggle_desk")
+    event_module.call("open")
+    var incident_panel: Panel=event_module.get("panel")
+    ok = (await _responsive_capture(shop,"input_incident_standard_1280x720",normal,incident_panel)) and ok
+    shop.set("large_text",true)
+    shop.set("high_contrast",true)
+    shop.call("_apply_accessibility")
+    for res in [compact,normal,large]:
+        ok = (await _responsive_capture(shop,"input_incident_comfort_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
+    shop.set("qa_force_save_failure",true)
+    event_module.call("_choose",1)
+    for res in [compact,normal]:
+        ok = (await _responsive_capture(shop,"input_incident_retry_%dx%d" % [res.x,res.y],res,incident_panel)) and ok
+    shop.set("qa_force_save_failure",false)
+    event_module.call("_close")
     if ok:
-        print("INPUT VISUAL QA PASS: 74 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, daily report and retry, focus precedence and sampled volume contrast")
+        print("INPUT VISUAL QA PASS: 80 target frames; panel bounds, 200% settings, desk, ledger and HUD reader reflow, bounded live notice, daily report and incident retry, focus precedence and sampled volume contrast")
     else:
         push_error("INPUT VISUAL QA FAILED")
     quit(0 if ok else 1)

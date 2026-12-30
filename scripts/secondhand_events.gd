@@ -72,10 +72,10 @@ func _icon(name: String) -> Texture2D:
 func _build_ui() -> void:
     panel = shop.call("_panel", self, Vector2.ZERO, Vector2(750, 526), Color(0.055, 0.125, 0.115, 0.99)) as Panel
     shop.call("_center_panel", panel)
-    heading = shop.call("_text", panel, Vector2(25, 20), Vector2(608, 48), 30, Color("f7ebcf")) as Label
-    speech_button = shop.call("_button", panel, "", Vector2(656, 20), Vector2(66, 54), Callable(self, "_speak_event")) as Button
+    heading = shop.call("_text", panel, Vector2(25, 20), Vector2(565, 48), 30, Color("f7ebcf")) as Label
+    speech_button = shop.call("_button", panel, "READ", Vector2(602, 20), Vector2(120, 54), Callable(self, "_speak_event")) as Button
     speech_button.icon = _icon("speaker")
-    speech_button.add_theme_constant_override("icon_max_width", 47)
+    speech_button.add_theme_constant_override("icon_max_width", 28)
     speech_button.tooltip_text = "Listen to this event and both choices (English system voice)"
     item_picture = TextureRect.new()
     item_picture.position = Vector2(44, 86)
@@ -230,7 +230,7 @@ func open(from_world: bool = false) -> void:
     shop.call("_refresh_tutorial_ui")
     _refresh_panel()
     Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
-    shop.call("_focus_menu_controls", panel)
+    shop.call("_focus_menu_controls", panel, "BACK")
 
 func _refresh_panel() -> void:
     var entry: Dictionary = _current_case()
@@ -255,11 +255,12 @@ func _refresh_panel() -> void:
         var data: Dictionary = (entry["options"] as Array)[i]
         buttons[i].text = str(data["name"])
         buttons[i].icon = _icon(str(data["icon"]))
-        buttons[i].tooltip_text = str(data["hint"])
-        buttons[i].disabled = not _can_choose(str(entry["id"]), i)
+        var reason: String = _choice_unavailable_reason(str(entry["id"]),i)
+        buttons[i].tooltip_text = str(data["hint"]) + (" Unavailable: " + reason if not reason.is_empty() else "")
+        buttons[i].disabled = not reason.is_empty()
     done_button.text = "BACK"
     done_button.tooltip_text = "Return without making a decision."
-    speech_button.tooltip_text = "Listen to this event and both choices (English system voice)"
+    speech_button.tooltip_text = "English system voice unavailable. Read the visible event and choices." if speech_button.disabled else "Read this event, both choices and current resources."
 
 func _refresh_stats() -> void:
     if stat_labels.size() != 3:
@@ -271,20 +272,33 @@ func _refresh_stats() -> void:
 func _has_shelf_space(index: int) -> bool:
     return int(shop.call("_delivery_space", index)) >= 1
 
-func _can_choose(case_id: String, option: int) -> bool:
-    if option == 1 and case_id == "backroom_cleanup":
-        return int(shop.get("cash")) >= 1
+func _choice_unavailable_reason(case_id: String, option: int) -> String:
+    if option == 1 and case_id == "backroom_cleanup" and int(shop.get("cash")) < 1:
+        return "Requires 1 dollar in cash."
     if option != 0:
-        return true
-    if case_id == "appliance_check":
-        return int(shop.get("cash")) >= 2 and _has_shelf_space(5)
-    if case_id == "mixed_donation":
-        return int(shop.get("cash")) >= 2 and _has_shelf_space(25)
-    if case_id == "blocked_aisle":
-        return int(shop.get("cash")) >= 1
-    if case_id == "furniture_repair":
-        return int(shop.get("cash")) >= 4 and _has_shelf_space(24)
-    return true
+        return ""
+    var cost: int = 0
+    var sku: int = -1
+    match case_id:
+        "appliance_check":
+            cost = 2
+            sku = 5
+        "mixed_donation":
+            cost = 2
+            sku = 25
+        "blocked_aisle":
+            cost = 1
+        "furniture_repair":
+            cost = 4
+            sku = 24
+    if cost > 0 and int(shop.get("cash")) < cost:
+        return "Requires %d dollars in cash." % cost if cost != 1 else "Requires 1 dollar in cash."
+    if sku >= 0 and not _has_shelf_space(sku):
+        return "No room on the display shelf."
+    return ""
+
+func _can_choose(case_id: String, option: int) -> bool:
+    return _choice_unavailable_reason(case_id,option).is_empty()
 
 func _charge(amount: int) -> void:
     shop.set("cash", int(shop.get("cash")) - amount)
@@ -416,6 +430,8 @@ func _choose(option: int) -> void:
     _retry_result_save()
     shop.call("_refresh_ui")
     shop.call("_focus_menu_controls", panel, done_button.text)
+    if bool(shop.get("spoken_ui")) and not result_save_pending:
+        shop.call("_speak_short", accessible_context_text())
 
 func _retry_result_save() -> bool:
     if not result_save_pending:
@@ -426,7 +442,7 @@ func _retry_result_save() -> bool:
         done_button.tooltip_text = "Your choice is already applied. Retry saving without repeating it."
         shop.call("_focus_menu_controls", panel, "RETRY SAVE")
         if bool(shop.get("spoken_ui")):
-            shop.call("_speak_short", "Save failed. Check storage. Retry saving your choice.")
+            shop.call("_speak_short", accessible_context_text())
         return false
     result_save_pending = false
     explanation.text = "STORE RESULT"
@@ -452,25 +468,34 @@ func _close() -> void:
         if return_to_desk:
             shop.call("_focus_menu_controls", shop.get("desk_ui"), "SORT")
 
+func _choice_readout(button: Button, case_id: String, option: int) -> String:
+    var detail: String = button.text + ". " + button.tooltip_text
+    if button.disabled:
+        var reason: String = _choice_unavailable_reason(case_id,option)
+        if not detail.contains("Unavailable"):
+            detail += ". Unavailable."
+        if not reason.is_empty() and not detail.contains(reason):
+            detail += " " + reason
+    else:
+        detail += ". Available."
+    return detail
+
+func accessible_context_text() -> String:
+    var cash_amount: int = int(shop.get("cash"))
+    var stats: String = "Cash: %d %s. Stored boxes: %d of %d. Neighbour goodwill: %d of %d." % [cash_amount,"dollar" if cash_amount==1 else "dollars",backroom_boxes,MAX_BACKROOM,goodwill,MAX_GOODWILL]
+    if panel_choice_consumed:
+        var result: String = "Save failed. Check storage. Your choice is already applied. Retry saving without repeating it. " if result_save_pending else "Decision result. "
+        return result + outcome_summary + ". " + stats + (" Retry save to continue." if result_save_pending else " Continue returns without repeating the choice.")
+    var entry: Dictionary = _current_case()
+    var case_id: String = str(entry.get("id",""))
+    return "Optional second-hand decision. " + heading.text + ". " + explanation.text + ". " + stats + " First choice: " + _choice_readout(first,case_id,0) + " Second choice: " + _choice_readout(second,case_id,1) + " Back returns without a decision."
+
 func _speak_event() -> void:
-    # Device-native speech helps players with limited reading. Do not claim
-    # all languages or all devices have voices; the button disables if absent.
-    if not is_open() or bool(shop.get("qa_mode")):
+    # Same local system voice and independent narration volume, speed and pitch
+    # as F2. No separate direct speech path or recorded clips.
+    if not is_open() or int(shop.call("_effective_narration_volume"))<=0:
         return
-    var voices: PackedStringArray = DisplayServer.tts_get_voices_for_language("en")
-    if voices.is_empty():
-        return
-    var spoken: String = outcome_summary if panel_choice_consumed else (
-        heading.text + ". " + explanation.text.replace("\n", " ") + ". " +
-        "First choice: " + first.text + ". " + first.tooltip_text + ". " +
-        "Second choice: " + second.text + ". " + second.tooltip_text
-    )
-    if result_save_pending:
-        spoken += " Save failed. Check storage and retry."
-    var volume: int = clampi(roundi(float(shop.get("master_volume")) * 75.0), 0, 100)
-    if volume <= 0:
-        return
-    DisplayServer.tts_speak(spoken, voices[0], volume, 1.0, 0.85, 0, true)
+    shop.call("_speak_short",accessible_context_text())
     speech_used = true
 
 # Presentation-only view. Do not open an incident, make a choice, or save here.

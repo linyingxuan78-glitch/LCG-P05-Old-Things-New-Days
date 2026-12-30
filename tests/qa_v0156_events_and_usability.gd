@@ -199,6 +199,51 @@ func _run() -> void:
                         issues.append("A long counter could overlap the next pictogram")
             if root.gui_get_focus_owner() == null:
                 issues.append("Sorting panel needs keyboard focus for non-mouse users")
+        # Real event context is read-only, uses actual displayed choices and
+        # shared narration settings (silent QA sink, not speaker hardware).
+        var event_before_read: Dictionary = sorter.call("export_state")
+        var read_cash: int = int(shop.get("cash"))
+        var previous_speech: bool = bool(shop.get("spoken_ui"))
+        var previous_narration: float = float(shop.get("narration_volume"))
+        var previous_master: float = float(shop.get("master_volume"))
+        shop.set("spoken_ui",true)
+        shop.set("narration_volume",1.0)
+        shop.set("master_volume",1.0)
+        var back: Button = sorter.get("done_button")
+        if root.gui_get_focus_owner()!=back or back.text!="BACK":
+            issues.append("Optional event initial focus is not safe Back")
+        var reader_button: Button = sorter.get("speech_button")
+        if reader_button.text!="READ":
+            issues.append("Optional event speaker lacks visible action name")
+        shop.call("_read_focused_control")
+        var spoken: String = str(shop.get("last_narration_text"))
+        if not spoken.contains("Cash:") or not spoken.contains("Stored boxes: 2 of 8") or not spoken.contains("Neighbour goodwill:") or not spoken.contains("FREE RACK") or not spoken.contains("KEEP BOX"):
+            issues.append("F2 did not expose named resources and both choices")
+        var requests: int = int(shop.get("qa_narration_requests"))
+        sorter.call("_speak_event")
+        if int(shop.get("qa_narration_requests"))!=requests+1 or not str(shop.get("last_narration_text")).contains("KEEP BOX"):
+            issues.append("Explicit event reader bypassed shared narrator")
+        shop.set("narration_volume",0.0)
+        sorter.call("_speak_event")
+        if int(shop.get("qa_narration_requests"))!=requests+1:
+            issues.append("Event reader ignored the independent narration mute")
+        shop.set("narration_volume",1.0)
+        # Controlled alternative incident: no money for inspection. The same
+        # validation that disables the action supplies the spoken reason.
+        sorter.set("active_id","appliance_check")
+        shop.set("cash",1)
+        sorter.call("_refresh_panel")
+        (sorter.get("done_button") as Button).grab_focus()
+        shop.call("_read_focused_control")
+        spoken=str(shop.get("last_narration_text"))
+        if not (sorter.get("first") as Button).disabled or not spoken.contains("Requires 2 dollars in cash") or not spoken.contains("SET ASIDE") or not spoken.contains("Cash: 1 dollar"):
+            issues.append("Nonvisual event reader omitted the reason for an unavailable choice")
+        shop.set("cash",read_cash)
+        sorter.set("active_id",str(event_before_read.get("active_id")))
+        sorter.call("_refresh_panel")
+        shop.call("_focus_menu_controls",sorter.get("panel"),"BACK")
+        if sorter.call("export_state")!=event_before_read or int(shop.get("cash"))!=read_cash:
+            issues.append("Reading or previewing event state changed business data")
         var before_choice: Dictionary = sorter.call("export_state")
         sorter.call("_choose", -1)
         sorter.call("_choose", 2)
@@ -220,6 +265,10 @@ func _run() -> void:
         var retry_button: Button = sorter.get("done_button")
         if not bool(sorter.get("result_save_pending")) or retry_button.text != "RETRY SAVE":
             issues.append("Failed decision save did not expose retry")
+        shop.call("_read_focused_control")
+        var retry_read: String = str(shop.get("last_narration_text"))
+        if not retry_read.contains("Save failed") or not retry_read.contains("already applied") or not retry_read.contains(str(sorter.get("outcome_summary"))) or retry_read.contains("First choice:"):
+            issues.append("Decision result and pending save were not narrated as settled")
         var cash_after_choice: int = int(shop.get("cash"))
         var cost_after_choice: int = int(shop.get("day_cost"))
         var stock_after_choice: Array = (shop.get("stock") as Array).duplicate()
@@ -260,6 +309,10 @@ func _run() -> void:
         sorter.call("_close")
         if not (shop.get("desk_ui") as Panel).visible:
             issues.append("Closing optional incident should return to the shop desk")
+        shop.set("spoken_ui",previous_speech)
+        shop.set("narration_volume",previous_narration)
+        shop.set("master_volume",previous_master)
+        print("INCIDENT SPEECH QA: safe focus, two choices, named resources, shared mute, unavailable reason, retry and read-only accounting checked")
         # Paid cleanup must also remain a single transaction across save failure.
         sorter.call("import_state", {"active_id":"","handled":true,"boxes":2,"goodwill":0,"outcome":""}, int(shop.get("day")), int(shop.get("total_sales")))
         sorter.call("open")

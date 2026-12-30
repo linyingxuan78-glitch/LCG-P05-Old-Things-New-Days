@@ -2127,24 +2127,6 @@
     "source": "1efe7fd858fc86a3a2cf7ebba5656e67f5bcd1fd",
     "workflow_snapshot": [
       {
-        "id": 52669476687,
-        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
-        "status": "in_progress",
-        "conclusion": null
-      },
-      {
-        "id": 52669476677,
-        "name": "W3 Windows visual capture 720p and 1080p (internal)",
-        "status": "in_progress",
-        "conclusion": null
-      },
-      {
-        "id": 52669476696,
-        "name": "LCG P05 native Godot QA",
-        "status": "completed",
-        "conclusion": "success"
-      },
-      {
         "id": 52669476678,
         "name": "Input accessibility visual capture (internal)",
         "status": "completed",
@@ -2155,8 +2137,66 @@
         "name": "MAT E01 R01 Windows coverage (internal)",
         "status": "completed",
         "conclusion": "success"
+      },
+      {
+        "id": 52669476696,
+        "name": "LCG P05 native Godot QA",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52669476687,
+        "name": "LCG P05 Windows 4.4.1 verification and gated internal EXE",
+        "status": "completed",
+        "conclusion": "success"
+      },
+      {
+        "id": 52669476677,
+        "name": "W3 Windows visual capture 720p and 1080p (internal)",
+        "status": "completed",
+        "conclusion": "success"
       }
     ],
-    "status": "Verified scoped implementation in strict target Windows native, configured Linux diagnostic, and 74 actual captured frames. Remaining gated export and W3 snapshot below. Internal only; no public readiness claim."
+    "status": "All five source workflows completed success. Target native, 74 actual captures, internal-only standalone startup verified; physical playback and human verification open.",
+    "internal_exe": {
+      "run": 52669476687,
+      "artifact": 18208090777,
+      "archive_sha256": "418931a62420c5aff1d8a355945465e9e60619f8a7d7e09486ff097e1d148e98",
+      "archive_verification": "metadata only",
+      "standalone": {
+        "artifact": 18207438054,
+        "sha256": "b1447571f5e185c60566dba65d52eb81f0e0cd34f6bf13637abad2fc65748b7d",
+        "crc": "PASS",
+        "exit_code": 0,
+        "exe_sha256": "bcfcbf5f5d18fdbf7cd6af402b5c43eb1f6d66fd9d9fe8d8fc3e41e1403a4c9a",
+        "exe_bytes": 109441760,
+        "scope": "Headless Windows source-free startup; 10/10 UI audio roles, 3/3 licenses; no real speakers"
+      }
+    }
+  },
+  "incident_narration_increment": {
+    "date": "2026-12-30",
+    "scope": "Optional secondhand events: explicit READ and F2 use the existing local narrator, named cash/storage/goodwill, both options with actual availability reasons, safe Back initial focus, result and save-failure priority, no transaction or new material changes.",
+    "audit": "documentation/INCIDENT_NARRATION_AUDIT_2026-12-30.md",
+    "local_red": {
+      "engine": "Godot 4.8 with actual secondhand module and shared narration method, fixture controls and silent QA sink",
+      "failures": 5
+    },
+    "local_green": {
+      "failures": 0,
+      "extended": "Full shelf, sufficient funds, paid/free choice semantics PASS"
+    },
+    "target_native": "PENDING",
+    "target_visual": {
+      "expected_frames": 80,
+      "new_frames": 6,
+      "status": "PENDING"
+    },
+    "release_ready": false,
+    "limitations": [
+      "OS voice playback and real assistive device/low vision/fully blind play not verified.",
+      "No new recorded dialogue or gameplay events.",
+      "Incident comfort capture at existing large-text scale, not full 200% incident-specific reflow."
+    ]
   }
 }
